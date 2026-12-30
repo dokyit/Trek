@@ -535,8 +535,9 @@ impl Render for ThreadWindow {
                             cx,
                         ))
                         .child(crate::background_strip::cached(&self.background_strip, cx))
-                        .child(Composer::element(
+                        .child(Composer::element_under(
                             &self.composer,
+                            &self.background_strip,
                             &mut self.composer_changed,
                             cx,
                         )),

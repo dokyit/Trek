@@ -3764,8 +3764,9 @@ impl TrekWindow {
                                     // The composer: Trek's own, or a plugin's around it.
                                     .child(crate::plugins::render::surface(
                                         trek_core::plugins::Surface::Composer,
-                                        Composer::element(
+                                        Composer::element_under(
                                             &self.composer,
+                                            &self.background_strip,
                                             &mut self.composer_changed,
                                             cx,
                                         ),

@@ -384,7 +384,12 @@ impl TrekWindow {
                 self.thread_view.clone(),
                 self.working_bar.clone(),
                 self.background_strip.clone(),
-                Composer::element(&self.composer, &mut self.composer_changed, cx),
+                Composer::element_under(
+                    &self.composer,
+                    &self.background_strip,
+                    &mut self.composer_changed,
+                    cx,
+                ),
             ),
             Pane::Right => {
                 let p = self.beside_pane(window, cx);
@@ -394,7 +399,8 @@ impl TrekWindow {
                     p.background_strip.clone(),
                 );
                 let composer_entity = p.composer.clone();
-                let composer = Composer::element(&composer_entity, &mut p.composer_changed, cx);
+                let composer =
+                    Composer::element_under(&composer_entity, &strip, &mut p.composer_changed, cx);
                 (view, bar, strip, composer)
             }
         };

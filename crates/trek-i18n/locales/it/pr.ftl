@@ -40,6 +40,7 @@ pr-checks-failing = { $count ->
     [one] 1 controllo non riuscito
    *[other] { $count } controlli non riusciti
 }
+pr-checks-left = { $count } da finire
 pr-checks-cancelled = Controlli annullati
 pr-checks-cancelled-mark = Annullati
 
@@ -59,6 +60,18 @@ pr-job-failed-mark = { $job } · non riuscito
 pr-job-skipped-mark = { $job } · saltato
 pr-job-publish = Pubblicazione
 
+pr-checks-passed-of = Controlli riusciti: { $passed } su { $count }
+pr-checks-running-count = { $count } in corso
+pr-checks-waiting-count = { $count } in attesa
+pr-checks-skipped-count = { $count ->
+    [one] 1 saltato
+   *[other] { $count } saltati
+}
+pr-still-running = In corso: { $checks }
+pr-still-waiting = In attesa: { $checks }
+pr-still-running-and-waiting = In corso: { $checks } · { $count } in attesa
+pr-check-skipped = Saltato
+
 ## The card's foot: how it went, and what to do next
 
 pr-conflicts-resolved = Conflitti risolti
@@ -71,7 +84,6 @@ pr-resolve = Risolvi conflitti
 pr-merge = Merge
 pr-no-conflicts = Nessun conflitto
 pr-no-conflicts-passed = Nessun conflitto · controlli riusciti: { $checks }
-pr-no-conflicts-all-passed = Nessun conflitto · tutti i { $count } controlli riusciti
 pr-branch-deleted = eliminato · { $ago }
 pr-landed = { $count ->
     [one] Merge di 1 commit

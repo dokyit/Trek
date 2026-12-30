@@ -76,10 +76,10 @@ struct PrCard: View {
             .padding(.horizontal, 14)
             .padding(.top, 12)
             .padding(.bottom, 13)
-        } else if showsChecks {
+        } else if card.showsChecks {
             CardDivider()
             VStack(spacing: 0) {
-                CardSectionLabel(head: "Checks (\(card.checks.count))", state: checksState)
+                CardSectionLabel(head: "Checks (\(card.checksCounted))", state: card.checksState)
                 ForEach(card.checks, id: \.name) { c in
                     CardJobRow(state: c.state, label: c.name)
                 }
@@ -101,19 +101,6 @@ struct PrCard: View {
             }
             .padding(.bottom, 6)
         }
-    }
-
-    /// Checks while they're the news: some still running, or one failed; once all have passed
-    /// they're said in a line under Ready to merge, and the commits show instead.
-    private var showsChecks: Bool {
-        !card.checks.isEmpty && (card.phase == .checking || card.phase == .open)
-            && card.checks.contains { $0.state != .pass }
-    }
-
-    private var checksState: String {
-        let failed = card.checks.filter { $0.state == .fail }.count
-        if failed > 0 { return "\(failed) failed" }
-        return "\(card.checks.filter { $0.state == .pass }.count) of \(card.checks.count) passed"
     }
 
     private func commitRow(_ c: CardCommit) -> some View {
