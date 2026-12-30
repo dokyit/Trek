@@ -34,8 +34,9 @@ struct ChangesCard: View {
             }
             .padding(4)
         }
-        .background(Trek.foreground.opacity(0.025), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Trek.foreground.opacity(0.1), lineWidth: 0.75))
+        .background(Trek.foreground.opacity(0.025), in: RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous))
+        .background(Trek.underCard, in: RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous).strokeBorder(Trek.foreground.opacity(0.1), lineWidth: 0.75))
         // `-TrekSheet diff`: the turn's files listed, for screenshots.
         .onAppear { if Launch.sheet == "diff", diff == nil { diff = DiffRequest(path: nil) } }
         .sheet(item: $diff) { request in
@@ -59,13 +60,13 @@ struct ChangesCard: View {
         let big = typeSize.isAccessibilitySize
         return BesideOrOver(spacing: big ? 2 : 6) {
             BesideOrOver(spacing: big ? 2 : 5) {
-                Text("CHANGED FILES (\(changes.files.count))").tracking(0.3)
+                Text("Changed files (\(changes.files.count))")
                 if changes.added + changes.removed > 0 {
                     if !big { Text("·") }
                     LineCounts(added: changes.added, removed: changes.removed, quiet: false)
                 }
             }
-            .font(.ui(.caption).weight(.medium))
+            .font(.ui(.footnote).weight(.medium))
             .foregroundStyle(Trek.muted)
             .lineLimit(big ? 2 : 1)
             .layoutPriority(1)
@@ -106,7 +107,7 @@ struct ChangesCard: View {
     private func headerLabel(_ title: String, symbol: String, labelled: Bool) -> some View {
         HStack(spacing: 4) {
             Image(symbol: symbol).font(.system(size: 11, weight: .semibold))
-            if labelled { Text(title).font(.ui(.caption).weight(.semibold)) }
+            if labelled { Text(title).font(.ui(.footnote).weight(.semibold)) }
         }
         .foregroundStyle(Trek.foreground.opacity(0.85))
         .fixedSize()
@@ -245,12 +246,12 @@ struct FileTag: View {
 
     private func tag(_ text: String, _ color: Color) -> some View {
         Text(text)
-            .font(.ui(.caption2).weight(.medium))
+            .font(.ui(.footnote).weight(.medium))
             .foregroundStyle(color)
             .lineLimit(1)
             .truncationMode(.middle)
             .padding(.horizontal, 5)
             .padding(.vertical, 1.5)
-            .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .background(color.opacity(0.12), in: SoftCorners(.small))
     }
 }

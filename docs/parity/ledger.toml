@@ -2153,7 +2153,7 @@ macos = "yes"
 windows = "yes"
 linux = "yes"
 live = ["count hub-where 1"]
-how = { macos = "Sharing's computer name.", windows = "The DNS host name for both: machine pairing used COMPUTERNAME, the upper-case NetBIOS name (T-BOOK for T-Book), until this audit.", linux = "systemd's pretty host name (/etc/machine-info), else the host name." }
+how = { macos = "Sharing's computer name.", windows = "The DNS host name for both: machine pairing used COMPUTERNAME, the upper-case NetBIOS name (STUDIO for Studio), until this audit.", linux = "systemd's pretty host name (/etc/machine-info), else the host name." }
 code = ["crates/trek-app/src/remote.rs", "crates/trek-app/src/machines.rs"]
 
 # ---------- Found by the 2026-11 sweep of unclaimed platform gates ----------
@@ -2459,6 +2459,29 @@ code = ["crates/trek-agents/src/codex.rs", "crates/trek-app/src/thread_view.rs"]
 tests = ["crates/trek-agents/src/codex.rs", "crates/trek-app/src/thread_view.rs"]
 
 [[feature]]
+id = "codex-project-reads"
+area = "Agents"
+what = "At Supervised, Codex's commands read the project's files, the system's and tools' own folders and any folder the thread is given to read, and any other file only once the user has allowed it; a Codex that can't be kept to that may read any file, and the thread says so"
+macos = "yes"
+windows = "no"
+linux = "yes"
+live_skip = "Codex's sandbox is the real Codex CLI's, which an isolated run never starts (rules_live.rs runs the real CLI against a stand-in: codex_asks_before_it_reads_outside_the_project_at_supervised)."
+note = "Windows: Codex's sandbox there runs as the user and can't keep them from a file, so a command reads any file without asking, as before. It would take a sandbox of Codex's own that can."
+code = ["crates/trek-agents/src/codex_reads.rs", "crates/trek-agents/src/codex.rs"]
+tests = ["crates/trek-agents/src/codex_reads.rs", "crates/trek-agents/tests/rules_live.rs"]
+
+[[feature]]
+id = "project-setup"
+area = "Agents"
+what = "A project's own Claude Code setup (hooks, MCP servers, variables, permissions, helper commands, plugins) is off until the user allows it: one question per project over the composer that lists what it would run or change, asked again when that changes, and turned off again in Settings › Project"
+macos = "yes"
+windows = "yes"
+linux = "yes"
+live = ["project-setup demo", "wait 1200", "count project-setup 1", "count project-setup-line* 5+", "click project-setup-allow", "wait 1200", "count project-setup 0", "project-setup change", "wait 1200", "count project-setup-line* 1", "click project-setup-off", "wait 1200", "count project-setup 0"]
+code = ["crates/trek-core/src/project_config.rs", "crates/trek-agents/src/claude.rs", "crates/trek-app/src/project_setup.rs", "crates/trek-app/src/workspace/project_setup.rs"]
+tests = ["crates/trek-core/src/project_config/tests.rs", "crates/trek-agents/tests/rules_live.rs", "crates/trek-app/src/project_setup.rs", "crates/trek-app/tests/project_setup.rs"]
+
+[[feature]]
 id = "verification-skills"
 area = "Agents"
 what = "A verification skill: the agent checks its work with the project's own CLI, and the turn is marked Verified"
@@ -2578,6 +2601,18 @@ live = ["route project:{project}", "pace 0", "send Show a short answer", "wait i
 how = { macos = "The git on the login PATH; with none, Trek names the Xcode command line tools or Homebrew. Its own read-only calls run no hooks (core.hooksPath=/dev/null). A file's executable bit is read from the disk; a hook runs when it's executable.", windows = "The git on the PATH; with none, Trek names Git for Windows or WinGet. Trek's own calls point hooks at an empty folder (git won't take /dev/null for one), and a hook that starts with #! runs through Git's own sh. A file's executable bit, which Windows files lack, comes from git's index, so a checkpoint or a hunk taken back out keeps a script executable." }
 code = ["crates/trek-core/src/git.rs", "crates/trek-core/src/checkpoint.rs"]
 tests = ["crates/trek-core/src/git.rs", "crates/trek-core/src/checkpoint.rs", "crates/trek-core/src/worktree.rs", "crates/trek-app/tests/worktrees.rs"]
+
+[[feature]]
+id = "worktree-copied-files"
+area = "Threads"
+what = "A new worktree gets the files you chose to copy when they're the project's own; a link on the list to a folder in the project is copied as that folder; what leads outside the project, and a link to a folder met inside a copied one, is left out, and the thread names it"
+macos = "yes"
+windows = "yes"
+linux = "yes"
+live_skip = "It takes a project with a link that leads out of it, which the driver's project has none of; the tests make one."
+how = { macos = "Symbolic links are followed to where they lead.", windows = "Junctions and symbolic links are followed the same way; making a junction needs no rights, so that's what the test uses." }
+code = ["crates/trek-core/src/worktree.rs", "crates/trek-core/src/carry.rs", "crates/trek-app/src/workspace/worktrees.rs"]
+tests = ["crates/trek-core/src/worktree.rs", "crates/trek-app/tests/worktrees.rs", "crates/trek-app/tests/machines/carrying.rs"]
 
 [[feature]]
 id = "import-threads"
@@ -2897,6 +2932,32 @@ how = { macos = "WKWebView through wry: the picture is WebKit's own snapshot, an
 note = "On Windows a page whose script sends it elsewhere stays held, but shows WebView2's own error page until Esc. On Linux it was seen on X11 with software drawing at 100, 125 and 200 %, not on Wayland or with a graphics card. Where GTK's scale is a whole number and the display's isn't, a picture has GTK's sharpness. A page that takes more than 1 GB is stopped: seen on a Mac, Windows and Ubuntu, and on the last two that the pages beside it run on."
 code = ["crates/trek-app/src/designs/live.rs", "crates/trek-app/src/designs/pics.rs", "crates/trek-app/src/artifact/weight.rs", "crates/trek-app/src/shots/designs.rs", "crates/trek-core/src/designs/page.rs"]
 tests = ["crates/trek-core/src/designs/page.rs", "crates/trek-app/src/designs/pics.rs"]
+
+[[feature]]
+id = "designs-real-first"
+area = "Notes"
+what = "Designs: a request that names a site, an address or a project starts from the real pages: Trek opens them out of sight, puts their pictures on the board, and gives the agent their words, style, pictures, logo and fonts"
+macos = "yes"
+windows = "partial"
+linux = "partial"
+live_skip = "It opens a real address, which the checks don't. What's read, fetched and laid out, and which address the words mean, is in the tests of trek-core."
+how = { macos = "WKWebView through wry with a store that's forgotten (`NativeSurface::site`). A project's running address is the port a process working in its folder listens on (lsof).", windows = "The same code through WebView2, in the data folder pages are opened in. Seen on Windows 11: real pages stood on the board 9 to 14 seconds after the request. Which address a project runs at isn't found there: Trek uses a page in its folder or the site its files name, or asks.", linux = "The same code through WebKitGTK in the system's sandbox; a project's running address through lsof, where it's installed." }
+note = "Partial on Windows for a project's own running address alone. Linux waits for a look at the real thing there."
+code = ["crates/trek-app/src/designs/real.rs", "crates/trek-app/src/designs/live.rs", "crates/trek-app/src/artifact/native.rs", "crates/trek-core/src/designs/real.rs", "crates/trek-core/src/designs/seek.rs", "crates/trek-core/src/designs/fetch.rs"]
+tests = ["crates/trek-core/src/designs/real.rs", "crates/trek-core/src/designs/seek.rs", "crates/trek-core/src/designs/fetch.rs"]
+
+[[feature]]
+id = "designs-export"
+area = "Notes"
+what = "Designs: screens leave a board as web pages that open by themselves, as pictures or as a PDF, for one, several or the whole board; a screen's picture or its HTML goes on the clipboard"
+macos = "yes"
+windows = "yes"
+linux = "partial"
+live_skip = "It ends in the system's own save dialog. What's written is in the tests of trek-core, and `designs export` writes it to a folder in the isolated app."
+how = { macos = "Shared code; the save panel is the system's.", windows = "The same code, with Ctrl for ⌘. Seen on Windows 11: web pages, pictures and PDFs through the system's save and folder windows. Exported pages keep their pictures offline and after a move. A copied picture pastes into Paint.", linux = "The same code, with Ctrl for ⌘. A picture goes on the clipboard on X11 and on Wayland alike." }
+note = "A PDF holds each screen as a picture, so its text can't be selected, on all three. Linux waits for a look at the real thing there."
+code = ["crates/trek-app/src/designs/export.rs", "crates/trek-core/src/designs/export.rs", "vendor/gpui-pre-linux/src/linux/x11/clipboard.rs", "vendor/gpui-pre-linux/src/linux/wayland/clipboard.rs"]
+tests = ["crates/trek-core/src/designs/export.rs"]
 
 [[feature]]
 id = "bots"

@@ -104,13 +104,13 @@ struct RoomForQuotes: ViewModifier {
 struct QuotePicker: View {
     /// The answer, as written. Empty as the picker closes: what it showed stays till it has.
     var markdown: String
+    @Binding var picked: NSRange
     var quote: (Quote) -> Void
     var close: () -> Void
     /// It's a column beside the thread, under the thread's own bar. Else a sheet with a bar of its
     /// own, over the app's toasts.
     var beside: Bool
     @State private var pieces: [AnswerWords.Piece]?
-    @State private var picked = NSRange(location: 0, length: 0)
     /// VoiceOver goes to the column as it opens: nothing else says it's there.
     @AccessibilityFocusState private var heading: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -122,9 +122,10 @@ struct QuotePicker: View {
         .task(id: markdown) {
             guard !markdown.isEmpty else { return }
             let markdown = markdown
-            picked = NSRange(location: 0, length: 0)
             pieces = nil
-            pieces = await Task.detached(priority: .userInitiated) { AnswerWords.pieces(markdown) }.value
+            let read = await Task.detached(priority: .userInitiated) { AnswerWords.pieces(markdown) }.value
+            // Another answer's Quote was pressed meanwhile: this one's words aren't wanted any more.
+            if !Task.isCancelled { pieces = read }
         }
     }
 
@@ -172,8 +173,9 @@ struct QuotePicker: View {
             Divider().overlay(Trek.border)
             words
         }
-        // From under the thread's bar, whose title may reach over it, to the foot of the screen.
-        .background(Trek.background, ignoresSafeAreaEdges: .bottom)
+        // From under the thread's bar, whose title may reach over it, to the foot of the screen:
+        // the thread's own ground, so a picked background runs on behind it as one picture.
+        .background { ColumnGround().ignoresSafeArea(edges: .bottom) }
         .overlay(alignment: .leading) { Trek.border.frame(width: 1).ignoresSafeArea(edges: .bottom) }
         .accessibilityElement(children: .contain)
         .accessibilityAction(.escape, close)
@@ -187,7 +189,7 @@ struct QuotePicker: View {
     private var sheet: some View {
         NavigationStack {
             words
-            .background(Trek.background)
+            .background(PageGround())
             .navigationTitle("Quote")
             .navigationSubtitle("Pick the words to ask about")
             .navigationBarTitleDisplayMode(.inline)
@@ -195,9 +197,11 @@ struct QuotePicker: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close", systemImage: "xmark", action: close)
                 }
+                .plainInBar()
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Quote", action: take).disabled(picked.length == 0)
                 }
+                .plainInBar()
             }
         }
     }
@@ -238,10 +242,20 @@ private struct PickableText: UIViewRepresentable {
         c.parent = self
         let look = LookStore.shared.generation
         guard c.pieces != pieces || c.scale != scale || c.look != look else { return }
-        let kept = c.pieces == pieces ? view.selectedRange : NSRange(location: 0, length: 0)
+        // Drawn anew (an iPad turned upright), what was picked is where it was.
+        let new = c.pieces != pieces
+        let kept = new ? picked : view.selectedRange
         (c.pieces, c.scale, c.look) = (pieces, scale, look)
         view.attributedText = Self.set(pieces, scale: scale)
-        if kept.length > 0 { view.selectedRange = kept }
+        guard kept.length > 0, NSMaxRange(kept) <= view.textStorage.length else { return }
+        view.selectedRange = kept
+        // Once it's in its place, with its size. (A selection is drawn only where the focus is.)
+        if new {
+            DispatchQueue.main.async {
+                view.becomeFirstResponder()
+                view.scrollRangeToVisible(kept)
+            }
+        }
     }
 
     /// `pieces` in the conversation's face.
@@ -300,7 +314,8 @@ private struct PickableText: UIViewRepresentable {
     }
 }
 
-/// The quotes going with the next message, over the field: each on a line, and taken off with ×.
+/// The quotes going with the next message, as rows at the message box's top, over the words:
+/// each on a line, and taken off with ×.
 struct QuoteStrip: View {
     @Binding var quotes: [Quote]
 
@@ -330,7 +345,7 @@ struct QuoteStrip: View {
         }
         .font(.ui(.subheadline))
         .foregroundStyle(Trek.foreground)
-        .glassPanel()
+        .notice()
         .accessibilityElement(children: .contain)
         .accessibilityLabel(quotes.count == 1 ? "Quoted words" : "\(quotes.count) quotes")
     }

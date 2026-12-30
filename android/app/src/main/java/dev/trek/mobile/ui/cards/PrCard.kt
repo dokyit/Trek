@@ -36,6 +36,7 @@ import dev.trek.mobile.model.CardWords
 import dev.trek.mobile.model.baseOrMain
 import dev.trek.mobile.model.cancelledDetail
 import dev.trek.mobile.model.checksCancelled
+import dev.trek.mobile.model.checksCounted
 import dev.trek.mobile.model.checksState
 import dev.trek.mobile.model.conflictsTitle
 import dev.trek.mobile.model.earlierCommits
@@ -122,7 +123,7 @@ private fun PrMiddle(card: RemoteCard) {
         card.showsChecks -> {
             CardDivider()
             Column(Modifier.padding(bottom = 6.dp)) {
-                CardSectionLabel("CHECKS (${card.checks.size})", card.checksState)
+                CardSectionLabel("CHECKS (${card.checksCounted})", card.checksState)
                 for (c in card.checks) CardJobRow(c.state, c.name)
             }
         }

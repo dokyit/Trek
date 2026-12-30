@@ -5521,7 +5521,14 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
                         .ok()
                 })
                 .ok_or_else(|| anyhow::anyhow!("attach: no Trek window"))?;
-            let composer = trek.read(cx).composer.clone();
+            // The box on show: a board has one of its own.
+            let composer = match ws.read(cx).route {
+                Route::Designs => {
+                    let designs = trek.read(cx).designs.clone();
+                    designs.update(cx, |d, cx| d.composer(window, cx))
+                }
+                _ => trek.read(cx).composer.clone(),
+            };
             composer.update(cx, |c, cx| c.add_paths(&paths, window, cx));
             Ok(())
         })??;
@@ -6139,6 +6146,9 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
                 }
                 ws.ask_for(feature, false, cx);
             }
+            // A made-up project with a Claude Code setup of its own, on a Claude Code draft
+            // (`project-setup demo`), then with one more hook (`change`). No agent runs.
+            ("project-setup", what) => ws.project_setup_demo(what, cx)?,
             // The Agents step with Node.js missing for Pi's npm install, being installed by Trek,
             // or failed to install (`node-missing`, `node-installing`, `node-failed`).
             ("onboarding", node) if node.starts_with("node-") => {
@@ -7214,7 +7224,8 @@ fn accounts_demo(ws: &Entity<Workspace>, cx: &mut App) {
 /// screen (`pr_card::demo`), so its states can be shot without a real `gh`. States: open,
 /// creating, pushing, opening, fetching, checking, conflicted, resolving, resolved, ready,
 /// cancelled (its checks were), merging, merged, closed, failed, release, release-published, release-failed, run,
-/// run-running, run-passed, run-failed.
+/// run-running, run-passed, run-failed, and a workspace's 40 checks at work: checks-running,
+/// checks-failed (one, while others run), checks-waiting (none begun), checks-passed, checks-five, checks-one.
 fn pr_demo(ws: &Entity<Workspace>, arg: &str, cx: &mut App) {
     ws.update(cx, |ws, cx| {
         let Some(id) = ws

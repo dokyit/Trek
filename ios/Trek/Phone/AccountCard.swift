@@ -74,7 +74,7 @@ struct AccountCard<Actions: View>: View {
                         Text(title).font(.ui(.headline)).lineLimit(2).truncationMode(.middle)
                         if isDefault {
                             Text("New threads")
-                                .font(.ui(.caption2).weight(.semibold))
+                                .font(.ui(.footnote).weight(.semibold))
                                 .foregroundStyle(Trek.muted)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 3)
@@ -154,7 +154,7 @@ struct AccountCard<Actions: View>: View {
                 .font(.ui(.footnote).weight(.medium))
                 UsageBar(percent: limit.percent)
                 if let at = limit.resetsAt {
-                    Text("Resets \(Resets.until(at))").font(.ui(.caption)).foregroundStyle(Trek.muted)
+                    Text("Resets \(Resets.until(at))").font(.ui(.footnote)).foregroundStyle(Trek.muted)
                 }
             }
             .accessibilityElement(children: .combine)

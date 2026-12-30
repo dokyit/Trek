@@ -26,6 +26,45 @@ struct SmallPartsTests {
         }
     }
 
+    // MARK: A limit's window, said once
+
+    @Test func theWindowIsShownOnlyWhereTheNameDoesntSayIt() {
+        func chip(_ label: String, _ window: String?) -> String? { UsageLimit(label: label, percent: 10, window: window).chip }
+        #expect(chip("5-hour limit", "5h") == nil)
+        #expect(chip("Weekly limit", "7d") == nil)
+        #expect(chip("Weekly · Opus", "7d") == nil)
+        #expect(chip("Daily limit", "24h") == nil)
+        #expect(chip("Monthly spend", "30d") == nil)
+        #expect(chip("Monthly limit", "28d") == nil)
+        // Where the name doesn't say how long, the window does.
+        #expect(chip("Session", "5h") == "5h")
+        #expect(chip("Opus", "7d") == "7d")
+        #expect(chip("5-hour limit", "7d") == "7d")
+        #expect(chip("Weekly limit", "5h") == "5h")
+        #expect(chip("Limit", nil) == nil)
+        // "15-hour" doesn't say "5h".
+        #expect(chip("15-hour limit", "5h") == "5h")
+        #expect(chip("15-hour limit", "15h") == nil)
+        // One it can't read is shown as sent, unless it is a word of the name.
+        #expect(chip("Weekly limit", "rolling") == "rolling")
+        #expect(chip("Rolling limit", "rolling") == nil)
+        #expect(chip("Limit", "") == nil)
+    }
+
+    @Test func aResetTheLimitAboveSaidIsNotSaidAgain() {
+        func limit(_ label: String, _ at: Int64?) -> UsageLimit { UsageLimit(label: label, percent: 10, resetsAt: at, window: "7d") }
+        let t: Int64 = 1_800_000_000_000
+        #expect(UsageLimit.freshResets([limit("5-hour limit", t), limit("Weekly limit", t + 86_400_000), limit("Weekly · Opus", t + 86_400_000 + 20_000)])
+            == [true, true, false])
+        #expect(UsageLimit.freshResets([limit("a", nil), limit("b", t), limit("c", t + 60_000)]) == [false, true, true])
+        // Either side of a minute's turn, they are still one reset.
+        #expect(UsageLimit.freshResets([limit("a", 59_999), limit("b", 60_001)]) == [true, false])
+        // Only the limit right above: under another reset, the first one's is said again.
+        #expect(UsageLimit.freshResets([limit("a", t), limit("b", t + 3_600_000), limit("c", t)]) == [true, true, true])
+        #expect(UsageLimit.freshResets([limit("a", t), limit("b", t), limit("c", t)]) == [true, false, false])
+        #expect(UsageLimit.freshResets([]).isEmpty)
+    }
+
     // MARK: The pencil
 
     @Test func aThreadWithAnUnsentMessageIsMarked() {

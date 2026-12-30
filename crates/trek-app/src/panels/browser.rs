@@ -341,7 +341,7 @@ fn safari_version() -> &'static str {
 
 /// The user agent the Browser's views send: Safari's, at the version installed.
 #[cfg(target_os = "macos")]
-fn user_agent() -> &'static str {
+pub(crate) fn user_agent() -> &'static str {
     static UA: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     UA.get_or_init(|| safari_user_agent(safari_version()))
 }
@@ -1475,7 +1475,7 @@ pub struct BrowserPanel {
     adblock_reload: bool,
     picking: bool,
     /// A part is being picked for a board of screens (`bring`): where its picture goes.
-    part_wanted: Option<async_channel::Sender<Result<crate::designs::Page, String>>>,
+    part_wanted: Option<async_channel::Sender<Result<crate::designs::Page, trek_i18n::Said>>>,
     /// A page is being taken for one, and is scrolled meanwhile.
     taking: bool,
     /// Asks the picker what the user picked, while `picking` (`watch_pick`).

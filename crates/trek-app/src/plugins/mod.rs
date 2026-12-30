@@ -1108,7 +1108,7 @@ pub fn permission_line(p: &core::Permission, cx: &App) -> AnyElement {
             .xsmall()
             .text_color(theme.muted_foreground.opacity(0.8)),
         )
-        .child(p.words())
+        .child(p.words().shown().into_owned())
         .into_any_element()
 }
 

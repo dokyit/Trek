@@ -25,8 +25,9 @@ data class Quote(
         const val CLOSE = "\n</conversation-quote>"
 
         /**
-         * All that may be quoted in one message. A draft is kept to [DraftBook.MAX_LENGTH]
-         * characters, and the quotes come first: past this they'd push out what was typed.
+         * All that may be quoted in one message, as it goes ([prepend]: each line has its "> ").
+         * A draft is kept to [DraftBook.MAX_LENGTH] characters, and the quotes come first: past
+         * this they'd push out what was typed.
          */
         const val LONGEST = 10_000
 
@@ -131,12 +132,27 @@ data class ComposerDraft(val words: String = "", val quotes: List<Quote> = empty
 
     /** [quote] goes with the next message too. Null when that would be more than one message quotes. */
     fun quoting(quote: Quote): ComposerDraft? =
-        copy(quotes = quotes + quote).takeIf { all -> all.quotes.sumOf { it.text.length } <= Quote.LONGEST }
+        copy(quotes = quotes + quote).takeIf { Quote.prepend(it.quotes, "").length <= Quote.LONGEST }
 
     /** A message that didn't go comes back, ahead of anything typed since. */
-    fun restoring(text: String): ComposerDraft {
+    fun restoring(text: String, between: String = "\n"): ComposerDraft {
         val (quoted, said) = Quote.split(text)
-        return ComposerDraft(if (said.isEmpty()) words else if (words.isBlank()) said else said + "\n" + words, quoted + quotes)
+        return ComposerDraft(if (said.isEmpty()) words else if (words.isBlank()) said else said + between + words, quoted + quotes)
+    }
+
+    /** `/side` as it's sent: what it asks, quotes and all, and what stays in the thread's composer. */
+    data class Aside(val question: String, val left: ComposerDraft, val cameBack: Boolean)
+
+    /**
+     * What `/side` here asks, or null when this isn't the command. [back]: a question that came back
+     * with something already here ([AppModel.putBackAside]). It goes by itself, and the rest stays.
+     */
+    fun aside(back: ComposerDraft?): Aside? {
+        if (back != null && (words.trim() == back.words || words.startsWith(back.words + "\n\n"))) {
+            val question = SideCommand.question(back.words) ?: return null
+            return Aside(Quote.prepend(back.quotes.filter { it in quotes }, question), without(back.unsent), cameBack = true)
+        }
+        return SideCommand.question(words)?.let { Aside(Quote.prepend(quotes, it), ComposerDraft(), cameBack = false) }
     }
 
     /**
@@ -151,7 +167,8 @@ data class ComposerDraft(val words: String = "", val quotes: List<Quote> = empty
             sent.isEmpty() -> words
             else -> rest(sent) ?: words
         }
-        return ComposerDraft(left, quotes.filter { it !in quoted })
+        // One for each that went: the same words picked again meanwhile are another.
+        return ComposerDraft(left, quotes.toMutableList().apply { quoted.forEach { remove(it) } })
     }
 
     /**
@@ -160,7 +177,7 @@ data class ComposerDraft(val words: String = "", val quotes: List<Quote> = empty
      */
     private fun rest(sent: String): String? {
         val at = Regex("(?:^\\s*|\\n)${Regex.escape(sent)}(?:\\s*\\n\\n|\\s*$)").find(words)?.range ?: return null
-        val ahead = words.substring(0, at.first)
+        val ahead = words.substring(0, at.first).removeSuffix("\n")
         val after = words.substring(at.last + 1)
         return if (ahead.isEmpty() || after.isEmpty()) ahead + after else ahead + "\n\n" + after
     }

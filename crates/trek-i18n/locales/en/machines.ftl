@@ -144,13 +144,15 @@ machine-pair-code = Code
 machine-pair-fingerprint = Fingerprint (the whole one, as the link carries it)
 machine-pair-link = Pairing link
 machine-pair-title = Add a machine
-machine-pair-how = On the other machine, open Settings › Phone & Machines, let phones connect, and choose “Show pairing code”. Copy the link under “Pair another machine” and paste it here. Threads you start there then show here, in the sidebar under its name. Pairing { -this-computer } with itself works too.
+machine-pair-how = On the other machine, open Settings › Phone & Machines, let phones connect, and choose “{ mobile-pair-show }”. If it offers “{ mobile-pair-iphone }”, pick that. Copy the link under “{ mobile-pair-machine }” and paste it here. Threads you start there then show here, in the sidebar under its name. Pairing { -this-computer } with itself works too.
 machine-pair-typed = Address and code
 machine-pair-submit = Pair
 machine-pairing = Pairing…
 machine-pair-done = Paired with { $name }
 machine-pair-closed = the connection closed
 machine-pair-no-answer = No answer from { $address }. Is Trek's phone server on there, and { -this-computer } on the same network or tailnet?
+# The two were paired before Trek told computers from phones. Shown on the computer that asks.
+machine-pair-again = { $machine } takes { -this-computer } for a phone, because the two were paired with a very old Trek. Pair them again; you lose nothing. On { $machine }, open Settings › Phone & Machines and choose “{ mobile-pair-show }”. If it offers “{ mobile-pair-iphone }”, pick that. Copy the link under “{ mobile-pair-machine }”, then choose “{ mobile-machine-add }” in the same place here and paste it.
 machine-link-not-one = That isn't a pairing link: it starts with trek://pair?
 machine-link-no-address = The link names no address (host=)
 machine-link-no-code = The link has no pairing code (code=)

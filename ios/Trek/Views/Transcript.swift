@@ -19,7 +19,7 @@ struct UserBubble: View {
                     MessageImages(threadID: threadID, itemID: itemID, count: images)
                 } else if images > 0 {
                     Label("\(images) image\(images == 1 ? "" : "s")", systemImage: "photo")
-                        .font(.ui(.caption)).foregroundStyle(Trek.muted)
+                        .font(.ui(.footnote)).foregroundStyle(Trek.muted)
                 }
                 RichText(markdown: preview ?? text, size: 16)
                     .lineSpacing(2)
@@ -36,8 +36,8 @@ struct UserBubble: View {
             }
             .padding(.horizontal, 15)
             .padding(.vertical, 11)
-            .background(Trek.surface, in: RoundedRectangle(cornerRadius: Trek.corner(18), style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Trek.corner(18), style: .continuous).strokeBorder(Trek.border, lineWidth: 0.5))
+            .background(Trek.surface, in: RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous).strokeBorder(Trek.border, lineWidth: 0.5))
         }
     }
 }
@@ -311,8 +311,8 @@ struct ToolRow: View {
                             .foregroundStyle(c.mark == .failed ? Trek.failed : Trek.muted)
                             .padding(10)
                     }
-                    .background(Trek.surface, in: RoundedRectangle(cornerRadius: Trek.corner(10), style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: Trek.corner(10), style: .continuous).strokeBorder(Trek.border, lineWidth: 0.5))
+                    .background(Trek.surface, in: RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous).strokeBorder(Trek.border, lineWidth: 0.5))
                     ToolOutputRest(call: c, threadID: threadID)
                 }
             }
@@ -352,7 +352,7 @@ private struct ToolOutputRest: View {
                     .layoutPriority(1)
                 }
             }
-            .font(.ui(.caption))
+            .font(.ui(.footnote))
             .sheet(isPresented: $showing) {
                 if let whole { LongTextSheet(title: "Output", text: whole.output, note: whole.note) }
             }

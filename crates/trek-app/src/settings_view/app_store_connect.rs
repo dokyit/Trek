@@ -19,7 +19,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::PathBuf;
 use trek_core::app_store_connect::{self as asc, FoundKey, Stored};
-use trek_i18n::t;
+use trek_i18n::{Said, said, t};
 
 /// The key as Settings knows it: never the key itself.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -45,7 +45,7 @@ pub(crate) struct AscProbe {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Install {
     Running(asc::Step),
-    Failed(String),
+    Failed(Said),
 }
 
 /// The row's state on the Settings view.
@@ -57,7 +57,7 @@ pub(crate) struct AscRow {
     /// A key being saved, removed or unlocked.
     busy: bool,
     /// Why the last save didn't go through, for the sheet.
-    pub(crate) error: Option<String>,
+    pub(crate) error: Option<Said>,
 }
 
 fn key_state(stored: Stored) -> KeyState {
@@ -96,7 +96,7 @@ pub(crate) fn status(
             return (
                 Tone::Bad,
                 t!("connections-install-failed"),
-                Some(why.clone()),
+                Some(why.shown().into_owned()),
             );
         }
         None => {}
@@ -192,7 +192,7 @@ impl SettingsView {
             return;
         }
         self.asc.install = Some(Install::Running(asc::Step::Downloading));
-        let (tx, rx) = async_channel::unbounded::<Result<Option<asc::Step>, String>>();
+        let (tx, rx) = async_channel::unbounded::<Result<Option<asc::Step>, Said>>();
         std::thread::Builder::new()
             .name("asc-mcp install".into())
             .spawn(move || {
@@ -234,7 +234,7 @@ impl SettingsView {
     /// turn App Store Connect on: the user chose this key for it.
     fn save_app_store_connect_key(
         &mut self,
-        make: impl FnOnce() -> Result<asc::Credentials, String> + Send + 'static,
+        make: impl FnOnce() -> Result<asc::Credentials, Said> + Send + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -245,11 +245,11 @@ impl SettingsView {
         self.asc.error = None;
         let saved = trek_core::runtime().spawn_blocking(move || {
             let credentials = make()?;
-            asc::save(&credentials).map_err(|e| t!("asc-not-saved", error = e.to_string()))?;
-            Ok::<_, String>(())
+            asc::save(&credentials).map_err(|e| said!("asc-not-saved", error = Said::of(&*e)))?;
+            Ok::<_, Said>(())
         });
         cx.spawn_in(window, async move |this, cx| {
-            let saved = saved.await.unwrap_or_else(|e| Err(e.to_string()));
+            let saved = saved.await.unwrap_or_else(|e| Err(e.to_string().into()));
             let _ = this.update_in(cx, |this, window, cx| {
                 this.asc.busy = false;
                 match saved {
@@ -288,7 +288,7 @@ impl SettingsView {
             let _ = this.update(cx, |this, cx| {
                 this.asc.busy = false;
                 if let Ok(Err(e)) = removed {
-                    this.asc.error = Some(t!("asc-not-removed", error = e.to_string()));
+                    this.asc.error = Some(said!("asc-not-removed", error = Said::of(&*e)));
                 }
                 this.asc.probe.invalidate();
                 cx.notify();
@@ -556,7 +556,7 @@ impl AscSheet {
         let detail = match &install {
             Some(Install::Running(asc::Step::Downloading)) => t!("asc-step-downloading"),
             Some(Install::Running(asc::Step::Building)) => t!("asc-step-building"),
-            Some(Install::Failed(why)) => why.clone(),
+            Some(Install::Failed(why)) => why.shown().into_owned(),
             None if installed => t!("asc-step-installed", version = asc::VERSION),
             None => t!("asc-step-install-note", version = asc::VERSION),
         };
@@ -582,7 +582,8 @@ impl AscSheet {
         let theme = cx.theme().clone();
         let (busy, error) = {
             let s = self.settings.read(cx);
-            (s.asc.busy, s.asc.error.clone())
+            let error = s.asc.error.as_ref().map(|e| e.shown().into_owned());
+            (s.asc.busy, error)
         };
         let key = probe.map(|p| p.key.clone()).unwrap_or_default();
         let found = probe.map(|p| p.found.clone()).unwrap_or_default();

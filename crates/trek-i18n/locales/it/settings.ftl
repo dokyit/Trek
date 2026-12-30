@@ -61,7 +61,7 @@ settings-blurb-privacy = Cosa condivide Trek con il suo sviluppatore se lo conse
 ## General
 
 settings-general-language = Lingua
-settings-general-language-note = Lingua dei menu e delle impostazioni di Trek. Gli agenti rispondono nella lingua in cui scrivi.
+settings-general-language-note = Lingua dei testi di Trek. Gli agenti rispondono nella lingua in cui scrivi.
 settings-general-language-system = Come il sistema
 settings-general-language-system-is = Come il sistema ({ $language })
 
@@ -919,3 +919,29 @@ settings-adblock-note = { -os.kind ->
 }
 settings-material = Materiale
 settings-about-legal = Trek non è affiliato ai produttori degli agenti che esegue, né approvato da loro. Nomi e loghi di agenti e provider sono marchi dei rispettivi proprietari e servono solo a indicare quale agente usa un thread.
+
+## Why a skill couldn't be added, moved or made (Settings › Skills)
+
+skill-err-no-name = Dai un nome alla skill
+skill-err-name-taken = Esiste già una skill di nome { $name }
+skill-err-name-there = Lì c’è già una skill di nome { $name }
+skill-err-there = Esiste già una skill in { $path }
+skill-err-exists = { $path } esiste già
+skill-err-no-md = Questa cartella non contiene SKILL.md
+skill-err-not-folder = Non è una cartella
+skill-err-trash = Impossibile spostare { $path } nel Cestino
+skill-err-copy = Impossibile copiare la skill: { $why }
+skill-err-move = Impossibile spostare { $path }: { $why }
+skill-err-move-link = Impossibile spostare { $path }: { $why }
+skill-err-link-unread = è un collegamento illeggibile: { $error }
+skill-err-link-folder = è un collegamento alla cartella { $target } che non si può conservare: { $why }
+skill-err-link-file = è un collegamento al file { $target } che non si può conservare: non si può copiare il file al suo posto ({ $error }) e Windows crea collegamenti solo in modalità sviluppatore
+skill-err-junction = questo Windows non segue le giunzioni create senza un amministratore (Redirection Guard) e crea collegamenti solo in modalità sviluppatore
+mobile-no-avahi = Quando l’indirizzo di questo computer cambia, un telefono abbinato non può ritrovarlo da solo: Avahi, che lo annuncia sulla rete, non è in esecuzione. Per averlo, installa Avahi (Ubuntu o Debian: sudo apt install avahi-daemon; Fedora: sudo dnf install avahi; Arch: sudo pacman -S avahi) e avvialo con sudo systemctl enable --now avahi-daemon. Fino ad allora il telefono conserva gli indirizzi con cui è stato abbinato.
+mobile-start-failed = Impossibile avviare il server per i telefoni: { $error }. Nuovo tentativo in corso.
+mobile-unpair-failed = Impossibile annullare l’abbinamento: { $error }.
+mobile-phone-not-saved = Impossibile salvare il telefono: { $error }.
+mobile-update-not-started = Impossibile avviare l’aggiornamento: { $error }
+keyring-none = Nessun portachiavi ha risposto: Trek conserva le chiavi nel portachiavi del desktop (GNOME Keyring o KWallet, tramite Secret Service) e in questa sessione non ne è attivo nessuno. Avviane uno, oppure esporta la chiave nella shell da cui parte Trek ({ $error })
+keychain-shut-save = Impossibile salvare { $account } finché questo Mac non viene sbloccato
+keychain-shut-delete = Impossibile eliminare { $account } finché questo Mac non viene sbloccato

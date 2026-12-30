@@ -15,6 +15,30 @@ struct BotsPlace: View {
     }
 }
 
+/// Bots as the pane beside an iPad's sidebar. With one computer that serves them as chats, the
+/// list and the picked bot's chat side by side (`BotsHome(beside:)`); else as anywhere.
+struct BotsPane: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.sidebar) private var sidebar
+
+    var body: some View {
+        let serving = model.links.filter { !$0.isPhone && $0.serves(IntegrationKind.bots.feature) }
+        let chats = serving.count == 1 ? serving.first.flatMap { $0.botChats ? $0 : nil } : nil
+        Group {
+            if let chats {
+                BotsHome(link: chats, beside: true).id(chats.id)
+            } else {
+                NavigationStack { IntegrationPlace(kind: .bots).bringsSidebarBack() }
+            }
+        }
+        // The computer whose bots stood side by side isn't the one shown any more (another
+        // serves bots too now, or it was unpaired): the room its page took is the sidebar's again.
+        .onChange(of: chats?.id) { old, _ in
+            if old != nil { sidebar?.bringBack() }
+        }
+    }
+}
+
 /// The Mac's sidebar › Bots, as Settings has it: every bot with how it stands, each one's page
 /// (on and off, its key again, take over, remove), and Add: one of Trek's own, or one connected
 /// from another platform. Asked of `link`, and asked again while something is under way.
@@ -74,7 +98,7 @@ struct BotsView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle("Bots")
         .navigationSubtitle(link.name)
         .confirmationDialog(removing.map { "Remove \($0.name)?" } ?? "", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
@@ -124,7 +148,7 @@ struct BotRowLabel: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            BotAvatar(hash: bot.avatar, bot: bot.id, name: bot.name, link: link)
+            BotAvatar(hash: bot.avatar, bot: bot.id, link: link)
             VStack(alignment: .leading, spacing: 3) {
                 Text(bot.name).foregroundStyle(Trek.foreground)
                 Text([platform?.isTrek == true ? nil : platform?.name, bot.detail].compactMap { $0?.isEmpty == false ? $0 : nil }
@@ -162,7 +186,7 @@ struct BotDetailView: View {
                 let platform = list?.platform(bot.platform)
                 Section {
                     HStack(spacing: 14) {
-                        BotAvatar(hash: bot.avatar, bot: bot.id, name: bot.name, link: link, size: 52)
+                        BotAvatar(hash: bot.avatar, bot: bot.id, link: link, size: 52)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(bot.name).font(.ui(.title3).weight(.semibold))
                             Text(platform?.isTrek == true ? "One of Trek's own" : "On \(platform?.name ?? bot.platform)")
@@ -245,7 +269,7 @@ struct BotDetailView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle(bot?.name ?? "Bot")
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Remove \(bot?.name ?? "this bot")?", isPresented: $removing, titleVisibility: .visible) {

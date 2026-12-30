@@ -12,6 +12,7 @@
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::ops::Range;
+use trek_i18n::Said;
 
 /// What can be pointed at on a page that was numbered, as JSON (`Part::read`).
 pub const PARTS_JS: &str = include_str!("parts.js");
@@ -58,16 +59,16 @@ const NEVER: &[&str] = &[
 ];
 
 /// A tag in the text.
-struct Tag<'a> {
-    name: String,
-    at: Range<usize>,
-    kind: Kind,
+pub(super) struct Tag<'a> {
+    pub name: String,
+    pub at: Range<usize>,
+    pub kind: Kind,
     /// Between its name and its `>`.
-    attrs: &'a str,
+    pub attrs: &'a str,
 }
 
 #[derive(PartialEq, Clone, Copy)]
-enum Kind {
+pub(super) enum Kind {
     Open,
     /// `<br>`, or `<path/>` in a drawing.
     Whole,
@@ -75,14 +76,14 @@ enum Kind {
 }
 
 /// Where `find` is in `text` from `at` on, whatever the case of its letters.
-fn find(text: &str, find: &str, at: usize) -> Option<usize> {
+pub(super) fn find(text: &str, find: &str, at: usize) -> Option<usize> {
     let (text, find) = (text.as_bytes(), find.as_bytes());
     (at..=text.len().checked_sub(find.len())?)
         .find(|n| text[*n..*n + find.len()].eq_ignore_ascii_case(find))
 }
 
 /// The tags of `html`, one after the other, as a browser finds them.
-fn tags(html: &str) -> Vec<Tag<'_>> {
+pub(super) fn tags(html: &str) -> Vec<Tag<'_>> {
     let bytes = html.as_bytes();
     let mut out: Vec<Tag> = vec![];
     let mut drawing = 0;
@@ -150,7 +151,7 @@ fn tag_end(bytes: &[u8], mut n: usize) -> Option<usize> {
 }
 
 /// The attributes of a tag: each name in small letters, and its value as it's written.
-fn attrs(of: &str) -> Vec<(String, &str)> {
+pub(super) fn attrs(of: &str) -> Vec<(String, &str)> {
     let mut out = vec![];
     let mut rest = of.trim_start_matches(|c: char| c.is_whitespace() || c == '/');
     while !rest.is_empty() {
@@ -243,9 +244,38 @@ pub struct Part {
 const MOST: usize = 400;
 const WORDS: usize = 60;
 
+/// What a part can be, with the message that says it.
+const KINDS: [(&str, &str); 6] = [
+    ("Button", "designs-part-button"),
+    ("Link", "designs-part-link"),
+    ("Field", "designs-part-field"),
+    ("Picture", "designs-part-picture"),
+    ("Heading", "designs-part-heading"),
+    ("Text", "designs-part-text"),
+];
+
+/// Between what a part is and what it says.
+const IS: &str = " · ";
+
+/// The part's `name` ([`Part::name`]) as the person reads it: agents and boards have it in
+/// English.
+pub fn said(name: &str) -> Said {
+    let (kind, words) = match name.split_once(IS) {
+        Some((kind, words)) => (kind, Some(words)),
+        None => (name, None),
+    };
+    let Some((_, key)) = KINDS.iter().find(|(k, _)| *k == kind) else {
+        return name.into();
+    };
+    let kind = Said::message(key, []);
+    match words {
+        Some(words) => kind.and(IS, words),
+        None => kind,
+    }
+}
+
 impl Part {
     pub fn read(answer: &str) -> Vec<Part> {
-        const KINDS: [&str; 6] = ["Button", "Link", "Field", "Picture", "Heading", "Text"];
         let parts: Vec<Part> = serde_json::from_str(answer).unwrap_or_default();
         let sound = |p: &Part| {
             [p.x, p.y, p.w, p.h, p.over[0], p.over[1]]
@@ -254,7 +284,7 @@ impl Part {
                 && p.over.iter().all(|v| *v >= 0.)
                 && p.w >= 1.
                 && p.h >= 1.
-                && KINDS.contains(&&*p.kind)
+                && KINDS.iter().any(|(k, _)| *k == p.kind)
         };
         let mut parts: Vec<Part> = parts.into_iter().filter(sound).take(MOST).collect();
         for p in &mut parts {
@@ -268,7 +298,7 @@ impl Part {
     pub fn name(&self) -> String {
         match self.words.is_empty() {
             true => self.kind.clone(),
-            false => format!("{} · {}", self.kind, self.words),
+            false => format!("{}{IS}{}", self.kind, self.words),
         }
     }
 }

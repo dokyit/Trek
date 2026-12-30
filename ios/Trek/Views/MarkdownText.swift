@@ -349,8 +349,9 @@ struct MarkdownTable: View {
             }
             .fixedSize()
             .background(Trek.surface.opacity(0.6))
-            .clipShape(RoundedRectangle(cornerRadius: Trek.corner(12), style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Trek.corner(12), style: .continuous).strokeBorder(Trek.border, lineWidth: 0.75))
+            .background(Trek.underCard)
+            .clipShape(RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous).strokeBorder(Trek.border, lineWidth: 0.75))
             .padding(.vertical, 1)
         }
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)

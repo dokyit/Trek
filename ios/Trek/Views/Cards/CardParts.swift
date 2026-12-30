@@ -93,7 +93,7 @@ struct CardBadge: View {
     var body: some View {
         HStack(spacing: 4) {
             if let icon { CardIcon(name: icon, size: 11) }
-            Text(label).font(.ui(size: 12, weight: .medium, relativeTo: .caption))
+            Text(label).font(.ui(size: 13, weight: .medium, relativeTo: .footnote))
         }
         .foregroundStyle(hue?.text ?? Trek.muted)
         .padding(.horizontal, 9)
@@ -115,7 +115,7 @@ struct MonoPill: View {
             .truncationMode(.middle)
             .padding(.horizontal, 5)
             .padding(.vertical, 1)
-            .background(CardInk.pill, in: RoundedRectangle(cornerRadius: Trek.corner(4), style: .continuous))
+            .background(CardInk.pill, in: SoftCorners(.small))
     }
 }
 
@@ -181,20 +181,20 @@ struct StateMark: View {
     }
 }
 
-/// The section's label: "JOBS (3) · 2 of 3 passed".
+/// The section's label: "Jobs (3) · 2 of 3 passed".
 struct CardSectionLabel: View {
     var head: String
     var state: String?
 
     var body: some View {
         HStack(spacing: 5) {
-            Text(head).tracking(0.3)
+            Text(head)
             if let state, !state.isEmpty {
                 Text("·")
                 Text(state).contentTransition(.numericText())
             }
         }
-        .font(.ui(size: 12, weight: .medium, relativeTo: .caption))
+        .font(.ui(size: 13, weight: .medium, relativeTo: .footnote))
         .foregroundStyle(Trek.muted)
         .lineLimit(1)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -214,7 +214,7 @@ struct CardJobRow: View {
         HStack(spacing: 10) {
             StateMark(state: state)
             Text(label)
-                .font(.ui(size: 14, relativeTo: .subheadline))
+                .font(.ui(size: 15, relativeTo: .subheadline))
                 .foregroundStyle(tone)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -275,14 +275,14 @@ struct CardButton: View {
                 case .dark: if let icon { CardIcon(name: icon, size: 13) }
                 default: EmptyView()
                 }
-                Text(label).font(.ui(size: 14, weight: .medium, relativeTo: .subheadline))
+                Text(label).font(.ui(size: 15, weight: .medium, relativeTo: .subheadline))
                 if isLink { CardIcon(name: "arrow-up-right", size: 12) }
             }
             .foregroundStyle(foreground)
             .padding(.horizontal, isLink ? 12 : 16)
             .frame(minHeight: 34)
-            .background(background, in: Capsule())
-            .contentShape(Capsule())
+            .background(background, in: ControlLook.shape(height: 34))
+            .contentShape(ControlLook.shape(height: 34))
             .fixedSize()
         }
         .buttonStyle(CardPress())
@@ -390,9 +390,10 @@ struct CardFrame<Body: View, Footer: View>: View {
             footer()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(CardInk.fill, in: RoundedRectangle(cornerRadius: Trek.corner(14), style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Trek.corner(14), style: .continuous).strokeBorder(CardInk.hairline, lineWidth: 0.75))
-        .clipShape(RoundedRectangle(cornerRadius: Trek.corner(14), style: .continuous))
+        .background(CardInk.fill, in: RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous))
+        .background(Trek.underCard, in: RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous).strokeBorder(CardInk.hairline, lineWidth: 0.75))
+        .clipShape(RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous))
         .contextMenu { CardMenu(card: card) }
         .animation(.snappy(duration: 0.3), value: card)
     }
@@ -451,7 +452,7 @@ struct CardHeader: View {
                     ForEach(meta, id: \.self) { m in
                         switch m {
                         case .pill(let s): MonoPill(text: s)
-                        case .arrow: Text("→").font(.ui(size: 11, relativeTo: .caption2)).foregroundStyle(Trek.muted.opacity(0.85))
+                        case .arrow: Text("→").font(.ui(size: 13, relativeTo: .footnote)).foregroundStyle(Trek.muted.opacity(0.85))
                         case .text(let s): Text(s).font(.ui(size: 13, relativeTo: .footnote)).foregroundStyle(Trek.muted).monospacedDigit()
                         case .lines(let a, let r):
                             HStack(spacing: 5) {

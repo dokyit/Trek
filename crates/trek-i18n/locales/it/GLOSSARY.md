@@ -22,4 +22,5 @@ borrowed technical nouns unchanged in the plural. Preserve names in `../NAMES.tx
 | subscription | abbonamento | |
 | API key | chiave API | |
 | needs you | richiede il tuo intervento | |
+| board, screen | la lavagna, la schermata | In Designs, whose name stays |
 | Settings | Impostazioni | |

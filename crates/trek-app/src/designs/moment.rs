@@ -14,6 +14,7 @@ use trek_core::AgentId;
 use trek_core::designs::work::{Ask, TAKES};
 use trek_core::designs::{Frame, chat};
 use trek_core::settings::FollowUp;
+use trek_i18n::t;
 
 /// What can be done, whatever it's pressed with.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -31,6 +32,8 @@ pub(super) enum Do {
     /// Point at its parts, or stop doing so.
     Point,
     Build,
+    /// Take it off the board, as a file or on the clipboard.
+    Export,
     /// Go to where its agent works, or to what it asks.
     Thread,
     Answer,
@@ -51,6 +54,14 @@ pub(super) enum Do {
     LetGo,
     /// The same, where all there is of it is a place on the board.
     Remove,
+    /// The first page is good, or more are wanted: draw the others.
+    Rest,
+    /// The others aren't wanted.
+    Enough,
+    /// Bring in a page or pictures of what it's about.
+    Add,
+    /// Draw it without what's there having been seen.
+    Unseen,
 }
 
 impl Do {
@@ -67,8 +78,12 @@ impl Do {
             Do::Improve => "I",
             Do::Point => "P",
             Do::Build => "B",
+            Do::Export => "⌘E",
             Do::Thread | Do::Answer => "F",
-            Do::Stop | Do::LetGo | Do::Remove => "X",
+            Do::Stop | Do::LetGo | Do::Remove | Do::Enough => "X",
+            Do::Rest => "Y",
+            Do::Add => "N",
+            Do::Unseen => "",
             Do::AsItIs => "O",
         }
         // keys: end
@@ -154,7 +169,9 @@ impl DesignsView {
         let job = self.job_here();
         let at_work = job.map(|j| match j.needs {
             true => vec![Do::Answer, Do::Stop],
-            false => vec![Do::Stop, Do::Thread],
+            false if j.thread.is_some() => vec![Do::Stop, Do::Thread],
+            // Trek is still looking at what's there: no agent has begun.
+            false => vec![Do::Stop],
         });
         if self.choosing.is_some() {
             let here = !super::work::is_waiting(&at.id);
@@ -163,7 +180,7 @@ impl DesignsView {
                 label: vec![vec![Do::AsItIs]],
                 menu: vec![
                     keep,
-                    vec![Do::AsItIs],
+                    vec![Do::AsItIs, Do::Export],
                     at_work.unwrap_or_default(),
                     vec![Do::KeepNone],
                 ],
@@ -173,17 +190,17 @@ impl DesignsView {
             Some(_) => Do::Close,
             None => Do::Open,
         };
-        let of_page = |takes: Option<Do>| match at.page {
-            true => takes.into_iter().chain([Do::Improve, Do::Point]).collect(),
-            // A picture has nothing an agent could change.
-            false => vec![],
+        // From a picture a page can be drawn, but it has no parts: the menu says so.
+        let of_page = |takes: Option<Do>| -> Vec<Do> {
+            takes.into_iter().chain([Do::Improve, Do::Point]).collect()
         };
         let left = self.left_says(&at.id, cx).map(|(_, ways)| ways);
         if super::work::is_waiting(&at.id) {
             let waits = left.is_some();
+            let threaded = (self.left_on(&at.id)).is_some_and(|(n, _)| n.worker.is_some());
             let work = match left {
                 Some(mut ways) => {
-                    if !ways.contains(&Do::Thread) {
+                    if threaded && !ways.contains(&Do::Thread) {
                         ways.insert(ways.len() - 1, Do::Thread);
                     }
                     ways
@@ -192,13 +209,17 @@ impl DesignsView {
             };
             return Offers {
                 label: match waits {
-                    true => vec![vec![Do::Thread]],
+                    true if threaded => vec![vec![Do::Thread]],
+                    true => vec![],
                     false => vec![work.clone()],
                 },
                 menu: vec![work],
             };
         }
-        let whole = |rows: Vec<Do>| rows.into_iter().chain([Do::Build]).collect::<Vec<_>>();
+        let whole = |rows: Vec<Do>| {
+            let all = rows.into_iter().chain([Do::Build, Do::Export]);
+            all.collect::<Vec<_>>()
+        };
         if let Some(work) = at_work {
             // Beside one part, others may be changed.
             let more = match job.is_some_and(|j| j.on.is_some()) {
@@ -226,7 +247,12 @@ impl DesignsView {
             Do::Versions
         };
         Offers {
-            label: vec![of_page(Some(takes)), vec![Do::Build]],
+            label: vec![
+                (of_page(Some(takes)).into_iter())
+                    .filter(|what| at.page || *what != Do::Point)
+                    .collect(),
+                vec![Do::Build],
+            ],
             menu: vec![
                 vec![open],
                 // Pointing is in the group after this one.
@@ -271,6 +297,7 @@ impl DesignsView {
         let own = was.is_some_and(|t| t.account.is_none());
         let signs_in = |a: &AgentId| matches!(a, AgentId::ClaudeCode | AgentId::Codex);
         why::Now {
+            brought: self.brought_since(&note.id),
             agent: agent.map(|a| a.display_name()).unwrap_or_default(),
             goes_on: self.goes_on_in(note, left, cx).is_some(),
             other,
@@ -293,17 +320,35 @@ impl DesignsView {
 
     /// Return on a frame whose request isn't done: the main thing there is to do about it.
     pub(super) fn left_return(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.rest_waits() {
+            // It's there to be looked at: Return opens it, as any page.
+            return self.open_frame(cx);
+        }
         let ways = self.one().and_then(|f| self.left_says(&f.id, cx));
         if let Some(way) = ways.and_then(|(_, ways)| ways.first().copied()) {
             self.does(way, window, cx);
         }
     }
 
+    /// The picked page is the first of several, or there are more to be had: Y has them drawn.
+    pub(super) fn rest_waits(&self) -> bool {
+        let left = self.one().and_then(|f| self.left_on(&f.id));
+        let fault = left.and_then(|(_, l)| Some(l.wrong.as_ref()?.fault));
+        self.choosing.is_none() && fault.is_some_and(|f| f.waits())
+    }
+
     /// What's done with it instead.
     pub(super) fn no_more(&self, id: &str) -> Do {
         let place = super::work::is_waiting(id);
-        let copy =
-            |l: &chat::Left| (!l.came || place) && matches!(l.ask, Ask::Improve | Ask::New { .. });
+        let copy = |l: &chat::Left| {
+            (!l.came || place)
+                && matches!(l.ask, Ask::Improve | Ask::Redraw { .. } | Ask::New { .. })
+        };
+        if (self.left_on(id))
+            .is_some_and(|(_, l)| l.wrong.as_ref().is_some_and(|w| w.fault.waits()))
+        {
+            return Do::Enough;
+        }
         match self.left_on(id).is_some_and(|(_, l)| copy(l)) {
             true => Do::Remove,
             false => Do::LetGo,
@@ -382,6 +427,7 @@ impl DesignsView {
             Do::Point if self.pointing.is_some() => self.leave_pointing(cx),
             Do::Point => self.point(cx),
             Do::Build => self.ask_build(window, cx),
+            Do::Export => self.ask_export(false, cx),
             Do::Thread | Do::Answer => self.follow_agent(cx),
             Do::Stop => self.stop_picked(cx),
             Do::Look => self.look(cx),
@@ -391,7 +437,11 @@ impl DesignsView {
             Do::GoOn | Do::Again => self.again(None, cx),
             Do::Model => self.pick_model(cx),
             Do::SignIn => self.sign_in(cx),
-            Do::LetGo | Do::Remove => self.let_left_go(cx),
+            Do::LetGo | Do::Remove | Do::Enough => self.let_left_go(cx),
+            Do::Rest => self.again(None, cx),
+            // Its first row is for words, and those are in the box.
+            Do::Add => self.menu = Some((super::MenuOf::New, 1)),
+            Do::Unseen => self.unseen(cx),
             Do::AsItIs => {
                 let on = self.choosing.as_ref().is_some_and(|c| c.holding);
                 self.hold(!on, cx)
@@ -402,13 +452,28 @@ impl DesignsView {
 
     // ───────────────────────────── the message box ─────────────────────────────
 
+    /// The picked page is the first of several, and the others wait for a yes to it.
+    fn first_waits(&self) -> bool {
+        let left = self.one().and_then(|f| self.left_on(&f.id));
+        let fault = left.and_then(|(_, l)| Some(l.wrong.as_ref()?.fault));
+        self.choosing.is_none() && fault == Some(chat::Fault::First)
+    }
+
+    /// Trek has asked which site the picked page is about.
+    fn asked_which(&self) -> bool {
+        let left = self.one().and_then(|f| self.left_on(&f.id));
+        let fault = left.and_then(|(_, l)| Some(l.wrong.as_ref()?.fault));
+        fault == Some(chat::Fault::WhichOne)
+    }
+
     /// What the message box is about now, and why nothing can be sent if so.
     pub(super) fn about(&self) -> OnBoard {
         let board = (self.kept.as_ref())
             .and_then(|k| k.dir.file_name())
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let part = self.pointed().map(|(_, p)| SharedString::from(p.name()));
+        let part =
+            (self.pointed()).map(|(_, p)| trek_core::designs::part::said(&p.name()).shown().into());
         let of = |hint: String, cant: Option<String>| OnBoard {
             board: board.clone(),
             hint: hint.into(),
@@ -420,49 +485,51 @@ impl DesignsView {
         let Some(at) = self.one() else {
             // Nothing is picked: it's for what isn't there yet.
             return match self.is_new() {
-                true => of("Say what to design".into(), None),
+                true => of(t!("designs-say-what"), None),
                 false => of(
-                    "Pick one page to say what to change".into(),
-                    Some("Pick one page first, then say what to change on it.".into()),
+                    t!("designs-box-pick-one"),
+                    Some(t!("designs-box-pick-one-first")),
                 ),
             };
         };
-        let name = match self.choosing.is_some() {
-            true => "this version".into(),
-            // Its agent hasn't named it yet.
-            false if at.name == super::work::UNNAMED => "this page".into(),
-            false => at.name.clone(),
+        // Its agent hasn't named it yet.
+        let unnamed = super::is_called(&at.name, &super::work::unnamed());
+        let more = || match self.choosing.is_some() {
+            true => t!("designs-box-more-version"),
+            false if unnamed => t!("designs-box-more-page"),
+            false => t!("designs-box-more-about", screen = &at.name),
+        };
+        let change = || match self.choosing.is_some() {
+            true => t!("designs-box-change-version"),
+            false if unnamed => t!("designs-box-change-on-page"),
+            false => t!("designs-box-change-on", screen = &at.name),
+        };
+        let picture = || match self.choosing.is_some() {
+            true => t!("designs-picture-hint-version"),
+            false if unnamed => t!("designs-picture-hint-page"),
+            false => t!("designs-picture-hint", name = &at.name),
         };
         match self.hears() {
             Some(job) => {
                 let starts = job.thread.is_none();
-                let why = format!("{} is only just being started on.", at.name);
+                let why = t!("designs-box-starting", screen = &at.name);
                 // The chip beside it names the part.
                 let more = match part.is_some() {
-                    true => "Say more".into(),
-                    false => format!("Say more about {name}"),
+                    true => t!("designs-box-more"),
+                    false => more(),
                 };
                 of(more, starts.then_some(why))
             }
-            None if super::work::is_waiting(&at.id) && self.left_waits() => {
-                of(format!("Say more about {name}"), None)
-            }
+            None if self.asked_which() => of(t!("designs-which-one-hint"), None),
+            None if super::work::is_waiting(&at.id) && self.left_waits() => of(more(), None),
             None if super::work::is_waiting(&at.id) => of(
-                "Say what to change in this version".into(),
-                Some("That version isn’t here yet.".into()),
+                t!("designs-box-change-version"),
+                Some(t!("designs-box-version-waits")),
             ),
-            None if !at.page => of(
-                format!("Say what to change on {name}"),
-                Some(format!(
-                    "{} is a picture. An agent needs the page itself.",
-                    at.name
-                )),
-            ),
-            None if part.is_some() => of("Say what to change".into(), None),
-            None if self.choosing.is_some() => {
-                of("Say what to change in this version".into(), None)
-            }
-            None => of(format!("Say what to change on {name}"), None),
+            None if self.rest_waits() && self.first_waits() => of(t!("designs-first-hint"), None),
+            None if !at.page => of(picture(), None),
+            None if part.is_some() => of(t!("designs-box-change"), None),
+            None => of(change(), None),
         }
     }
 
@@ -493,10 +560,24 @@ impl DesignsView {
         let at_it = (self.hears()).and_then(|j| Some((j.id.clone(), j.thread.clone()?)));
         if let Some((id, thread)) = at_it {
             self.note_more(&id, words.clone(), &with, cx);
-            self.workspace.update(cx, |ws, cx| {
-                ws.send_as(&thread, words, with, Some(FollowUp::Steer), cx)
+            let folder = self.workspace.read(cx).thread(&thread);
+            let folder = folder.and_then(|t| t.cwd.clone());
+            let workspace = self.workspace.clone();
+            // What's attached goes in its folder, as with what was asked first.
+            let lent = cx.background_spawn(async move {
+                match folder {
+                    Some(of) => trek_core::designs::given::lend(&of, &words, &words),
+                    None => words,
+                }
             });
-            self.say("Told the agent.", cx);
+            cx.spawn(async move |_, cx| {
+                let words = lent.await;
+                workspace.update(cx, |ws, cx| {
+                    ws.send_as(&thread, words, with, Some(FollowUp::Steer), cx)
+                })
+            })
+            .detach();
+            self.say(t!("designs-told-agent"), cx);
             true
         } else if self.is_new() {
             self.design(words, with, cx)
@@ -509,6 +590,10 @@ impl DesignsView {
                 self.pick_model(cx);
                 return false;
             }
+            self.again(Some((words, with)), cx);
+            true
+        } else if self.first_waits() && self.pointing.is_none() {
+            // Whoever drew it hears that it's good, or what isn't yet.
             self.again(Some((words, with)), cx);
             true
         } else if self.pointing.is_some() {

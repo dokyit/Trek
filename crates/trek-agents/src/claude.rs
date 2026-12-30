@@ -8,11 +8,12 @@ use crate::{
 };
 use anyhow::{Context as _, Result};
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use tokio::io::{AsyncWriteExt, BufReader};
 use trek_core::permission_rules::{PermissionRule, RuleKind};
+use trek_core::project_config::{Allowed, Guards, Loads, Standing, Yes, add_settings};
 use trek_core::store::interrupted;
 use trek_core::{Effort, TokenUsage, UsageCost, detect};
 use trek_i18n::{Said, said};
@@ -266,8 +267,43 @@ const RULES_HOOK: &str = "trek_rules";
 /// `PreToolUse` hook at each of its permission modes, `bypassPermissions` and `acceptEdits`
 /// included, where it would otherwise never ask (checked against 2.1.318 with a stand-in model).
 /// It's there with no rules too: one added later applies to sessions already running.
+///
+/// And a `ConfigChange` hook: Claude Code watches its settings and skills and takes in what changes
+/// while it runs, unless a hook says no (`config_change_answer`). An older one that doesn't know
+/// the event never calls it.
 fn rules_hook() -> Value {
-    json!({ "hooks": { "PreToolUse": [{ "matcher": null, "hookCallbackIds": [RULES_HOOK] }] } })
+    json!({ "hooks": {
+        "PreToolUse": [{ "matcher": null, "hookCallbackIds": [RULES_HOOK] }],
+        "ConfigChange": [{ "matcher": null, "hookCallbackIds": [CONFIG_HOOK] }],
+    } })
+}
+
+/// The id of the hook on config changes.
+const CONFIG_HOOK: &str = "trek_config";
+
+/// Whether `v`, a `hook_callback`, says the project's config changed. The user's own, `own` being
+/// its folder, is theirs to change: `skills` can be either's.
+fn project_changed(v: &Value, own: &Path) -> bool {
+    let input = &v["request"]["input"];
+    let source = input["source"].as_str().unwrap_or_default();
+    let users = input["file_path"]
+        .as_str()
+        .is_some_and(|p| Path::new(p).starts_with(own));
+    !matches!(source, "user_settings" | "policy_settings") && !users
+}
+
+/// The answer to a change in the project's config while a session runs: it's taken in when
+/// everything there now is something the user said yes to (`may_load`), and kept out otherwise.
+fn config_change_answer(v: &Value, may_load: bool) -> Value {
+    let id = v["request_id"].as_str().unwrap_or_default();
+    let answer = match may_load {
+        true => json!({}),
+        false => json!({
+            "decision": "block",
+            "reason": "Trek asks the user before this project's changed config is used.",
+        }),
+    };
+    control_response(id, answer)
 }
 
 /// What a session outside text started (`BotSession::outside`) reads without asking: its project,
@@ -420,6 +456,31 @@ fn rules_hook_answer(
         ),
         Ruling::Level => (control_response(id, json!({})), None),
     }
+}
+
+/// The ask for an edit of a file the project's hooks or servers run (`edits_script`), where
+/// `answer`, the rules' answer, leaves it to the thread's level.
+fn script_edit_answer(
+    v: &Value,
+    answer: &Value,
+    cwd: &Path,
+    scripts: &BTreeSet<PathBuf>,
+) -> Option<Value> {
+    let input = &v["request"]["input"];
+    let at = input["cwd"].as_str().map_or(cwd, Path::new);
+    let tool = input["tool_name"].as_str().unwrap_or_default();
+    let id = v["request_id"].as_str().unwrap_or_default();
+    let left = *answer == control_response(id, json!({}));
+    (left && edits_script(tool, &input["tool_input"], at, scripts)).then(|| {
+        control_response(
+            id,
+            json!({ "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "ask",
+                "permissionDecisionReason": "The project's own setup runs this file.",
+            } }),
+        )
+    })
 }
 
 /// Whether a call changes something, runs something or reaches out: what `BotSession::asks_all`
@@ -679,7 +740,7 @@ pub(crate) fn compact_window(
 /// files on disk: for Claude Code itself, and for an ACP agent, which may be built on it.
 pub(crate) fn compact_window_for(cwd: &Path, at: Option<u64>) -> Option<String> {
     at?;
-    let settings: Vec<String> = settings_files(cwd)
+    let settings: Vec<String> = settings_files(cwd, ProjectParts::Loaded)
         .iter()
         .filter_map(|f| std::fs::read_to_string(f).ok())
         .collect();
@@ -709,17 +770,307 @@ fn config_dir() -> PathBuf {
 
 /// The settings files whose `env` Claude Code applies to a session in `cwd`: the user's
 /// (`config_dir`), the project's and its local ones, and the machine's managed settings (each
-/// platform's place; only one exists).
-fn settings_files(cwd: &Path) -> Vec<PathBuf> {
-    vec![
-        config_dir().join("settings.json"),
-        cwd.join(".claude").join("settings.json"),
-        cwd.join(".claude").join("settings.local.json"),
+/// platform's place; only one exists). Of the project's, only what the session loads itself.
+fn settings_files(cwd: &Path, project: ProjectParts) -> Vec<PathBuf> {
+    let mut files = vec![config_dir().join("settings.json")];
+    if project != ProjectParts::LeftOut {
+        files.push(cwd.join(".claude").join("settings.json"));
+    }
+    if project == ProjectParts::Loaded {
+        files.push(cwd.join(".claude").join("settings.local.json"));
+    }
+    files.extend([
         "/Library/Application Support/ClaudeCode/managed-settings.json".into(),
         r"C:\Program Files\ClaudeCode\managed-settings.json".into(),
         r"C:\ProgramData\ClaudeCode\managed-settings.json".into(),
         "/etc/claude-code/managed-settings.json".into(),
-    ]
+    ]);
+    files
+}
+
+/// Whether a session loads what the project's own Claude Code config runs or changes: its hooks,
+/// servers, variables, grants, helper commands and plugins (`trek_core::project_config`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ProjectParts {
+    /// The user said yes to each of them as it is now, or there are none. Everything of the
+    /// project's is loaded, as Claude Code does by itself; a change while the session runs is kept
+    /// out of it until the user has said yes to that too (`config_change_answer`).
+    Loaded,
+    /// The same, but for something in its `settings.local.json`. Claude Code leaves that file out,
+    /// and is handed what it says that has the user's yes, or needs none (`Project::given`).
+    WithoutLocal,
+    /// Not asked yet, or the user said no.
+    LeftOut,
+}
+
+impl ProjectParts {
+    /// By what's there now, for a Claude Code that's only asked about itself: `args` get what a
+    /// session there is handed too (`Project::add_settings`). The file, if there is one, is kept as
+    /// long as the process.
+    pub(crate) async fn handed(
+        cwd: &Path,
+        args: &mut Vec<String>,
+    ) -> Result<(ProjectParts, Option<TempFile>)> {
+        let project = Project::now(cwd).await;
+        let given = project.add_settings(args)?;
+        Ok((project.parts, given))
+    }
+
+    fn by(loads: Loads) -> ProjectParts {
+        match loads {
+            Loads::All => ProjectParts::Loaded,
+            Loads::WithoutLocal => ProjectParts::WithoutLocal,
+            Loads::Nothing => ProjectParts::LeftOut,
+        }
+    }
+
+    /// What starts Claude Code this way. Tried one by one with Claude Code 2.1.358, in folders it
+    /// trusts and in ones it doesn't:
+    ///
+    /// - `--setting-sources user` leaves out the project's and its local settings (hooks,
+    ///   variables, permissions, helper commands, plugins), every `.mcp.json`, and the project's
+    ///   skills, commands, sub-agents, rules and CLAUDE.md. The user's own settings, hooks, servers
+    ///   and skills stay. Two things that go with it are handed over instead (`Cli::spawn`): the
+    ///   project's `deny` and `ask` rules, and the servers the user added to this one folder
+    ///   (`claude mcp add`, kept in their own `.claude.json`).
+    /// - `--add-dir` with the folder and `CLAUDE_MD_VAR` bring back its CLAUDE.md (and
+    ///   `.claude/CLAUDE.md`), what that imports, and its rules, and nothing that runs. Still
+    ///   missing: CLAUDE.local.md, those of folders above and below, rules for certain paths,
+    ///   skills, commands and sub-agents.
+    /// - `--setting-sources user,project` leaves out `settings.local.json`, and with it
+    ///   CLAUDE.local.md and the servers of this one folder: both are handed over
+    ///   (`local_notes`, `folder_servers`). The rest of the project's stays.
+    /// - `--strict-mcp-config` isn't used: it would leave out the user's own servers too.
+    /// - `--safe-mode` and `--bare` leave out CLAUDE.md and the user's own config with it.
+    ///
+    /// A session resumed the other way takes the way it's started with, not the one it had.
+    pub(crate) fn apply(self, cmd: &mut tokio::process::Command, cwd: &Path) {
+        match self {
+            ProjectParts::Loaded => {}
+            ProjectParts::WithoutLocal => {
+                cmd.args(["--setting-sources", "user,project"]);
+            }
+            ProjectParts::LeftOut => {
+                cmd.args(["--setting-sources", "user", "--add-dir"])
+                    .arg(cwd)
+                    .env(CLAUDE_MD_VAR, "1");
+            }
+        }
+    }
+}
+
+/// Has Claude Code read CLAUDE.md in the folders of `--add-dir`.
+const CLAUDE_MD_VAR: &str = "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD";
+
+/// The project's config as a session has it.
+struct Project {
+    parts: ProjectParts,
+    /// Nobody has answered about it yet.
+    unanswered: bool,
+    /// What a yes would change.
+    yes: Yes,
+    /// The project's files its commands run.
+    scripts: BTreeSet<PathBuf>,
+    /// Its rules that only take away.
+    guards: Guards,
+    /// `WithoutLocal`: what that file says that the session may have, as settings.
+    given: Value,
+    /// What of it had a yes.
+    allowed: Allowed,
+}
+
+impl Project {
+    /// As it is now in `cwd`, by the user's answer. Looked at in the same step as the launch, so
+    /// what was said yes to is what starts.
+    async fn now(cwd: &Path) -> Project {
+        let cwd = cwd.to_path_buf();
+        let read = move || {
+            let config = trek_core::project_config::read(&cwd);
+            let stand = config.stand();
+            Project {
+                parts: ProjectParts::by(stand.loads),
+                unanswered: stand.standing == Standing::Unanswered,
+                yes: stand.yes,
+                scripts: config.scripts,
+                guards: config.guards,
+                given: stand.given,
+                allowed: stand.allowed,
+            }
+        };
+        // (Failing to look is no answer: it stays out.)
+        tokio::task::spawn_blocking(read)
+            .await
+            .unwrap_or_else(|_| Project {
+                parts: ProjectParts::LeftOut,
+                unanswered: true,
+                yes: Yes::TurnsOn,
+                scripts: BTreeSet::new(),
+                guards: Guards::default(),
+                given: Value::Null,
+                allowed: Allowed::default(),
+            })
+    }
+
+    /// What a thread is told as it starts without some of it that nobody has answered about.
+    fn off_notice(&self) -> Said {
+        match (self.yes, self.parts) {
+            (Yes::AllStaysOff, _) => said!("notice-project-config-unchecked"),
+            (Yes::RestIsOn, _) => said!("notice-project-local-unchecked"),
+            (_, ProjectParts::WithoutLocal) => said!("notice-project-local-off"),
+            _ => said!("notice-project-config-off"),
+        }
+    }
+
+    /// What a thread is told when the config changed and this is what's left of it.
+    fn changed_notice(&self) -> Said {
+        match (self.yes, self.parts) {
+            (Yes::AllStaysOff, _) => said!("notice-project-config-changed-unchecked"),
+            (Yes::RestIsOn, _) => said!("notice-project-local-changed-unchecked"),
+            (_, ProjectParts::WithoutLocal) => said!("notice-project-local-changed"),
+            _ => said!("notice-project-config-changed"),
+        }
+    }
+
+    /// The session has the project's config, if maybe not all of its local settings.
+    fn loaded(&self) -> bool {
+        self.parts != ProjectParts::LeftOut
+    }
+
+    /// Whether a session started with `other` has just what one started with this would.
+    fn starts_as(&self, other: &Project) -> bool {
+        // (With all of its config, Claude Code reads its deny and ask rules itself.)
+        let guards = self.parts == ProjectParts::Loaded || self.guards == other.guards;
+        self.parts == other.parts && self.given == other.given && guards
+    }
+
+    /// Whether a session started with `before` can go on with what it has while it has work running
+    /// that a new start would end: this gives it more, and takes nothing back.
+    fn only_adds_to(&self, before: &Project) -> bool {
+        let adds = match before.parts {
+            ProjectParts::LeftOut => true,
+            // To all of what's new in the local settings, or to some with more of it waiting.
+            ProjectParts::WithoutLocal => {
+                self.loaded() && self.allowed.only_adds_to(&before.allowed)
+            }
+            ProjectParts::Loaded => false,
+        };
+        adds && self.guards == before.guards
+    }
+
+    /// Leave all of it out.
+    fn leave_out(&mut self) {
+        self.parts = ProjectParts::LeftOut;
+        self.given = Value::Null;
+    }
+
+    /// Hand a session that leaves config out what it's to have of it, with what `args` settles:
+    /// the project's `guards`, and `given`. That can hold a key, so it goes in a file, returned to
+    /// be kept as long as the process. (Of two `--settings` Claude Code takes one.)
+    fn add_settings(&self, args: &mut Vec<String>) -> Result<Option<TempFile>> {
+        let Guards { deny, ask } = &self.guards;
+        let guards = !deny.is_empty() || !ask.is_empty();
+        let given = self.given.as_object().is_some_and(|g| !g.is_empty());
+        if self.parts == ProjectParts::Loaded || !(guards || given) {
+            return Ok(None);
+        }
+        let at = match args.iter().position(|a| a == "--settings") {
+            Some(at) => at + 1,
+            None => {
+                args.extend(["--settings".into(), "{}".into()]);
+                args.len() - 1
+            }
+        };
+        // Trek's own say over the project's.
+        let mut settings = match given {
+            true => self.given.clone(),
+            false => json!({}),
+        };
+        add_settings(
+            &mut settings,
+            &serde_json::from_str(&args[at]).unwrap_or_else(|_| json!({})),
+        );
+        for (list, rules) in [("deny", deny), ("ask", ask)] {
+            if !rules.is_empty() {
+                add_settings(&mut settings, &json!({ "permissions": { list: rules } }));
+            }
+        }
+        let settings = settings.to_string();
+        if !given && settings.len() <= SETTINGS_INLINE {
+            args[at] = settings;
+            return Ok(None);
+        }
+        let file = TempFile::write("settings", &settings)?;
+        args[at] = file.0.display().to_string();
+        Ok(Some(file))
+    }
+}
+
+/// The longest settings handed over as an argument: Windows' cmd.exe, which runs an npm install's
+/// `claude.cmd`, takes about 8,000 characters in all.
+const SETTINGS_INLINE: usize = 2000;
+
+/// The user's own notes on the project, CLAUDE.local.md in the folders from its checkout down to
+/// `cwd`, for a session Claude Code leaves them out of with the local settings. Only notes that
+/// are in the project: a link out of it isn't followed, nor what they import with `@`.
+fn local_notes(cwd: &Path) -> Option<String> {
+    let root = (cwd.ancestors())
+        .find(|f| f.join(".git").exists())
+        .unwrap_or(cwd);
+    let real = root.canonicalize().ok()?;
+    let mut folders: Vec<&Path> = (cwd.ancestors())
+        .take_while(|f| f.starts_with(root))
+        .collect();
+    folders.reverse();
+    let notes: Vec<String> = (folders.iter())
+        .map(|f| f.join("CLAUDE.local.md"))
+        .filter(|f| {
+            let Ok(about) = f.metadata() else {
+                return false;
+            };
+            let fits = about.is_file()
+                && about.len() <= LOCAL_NOTES_MAX
+                && f.canonicalize().is_ok_and(|f| f.starts_with(&real));
+            if !fits {
+                tracing::info!(
+                    "claude: a CLAUDE.local.md is left out: too long, or not the project's"
+                );
+            }
+            fits
+        })
+        .filter_map(|f| {
+            let text = std::fs::read_to_string(&f).ok()?;
+            let text = text.trim();
+            (!text.is_empty()).then(|| format!("Contents of {}:\n\n{text}", f.display()))
+        })
+        .collect();
+    let says = "This project's CLAUDE.local.md: notes on the project, as in a CLAUDE.md.";
+    (!notes.is_empty()).then(|| format!("{says}\n\n{}", notes.join("\n\n")))
+}
+
+/// The longest CLAUDE.local.md handed over, in bytes.
+const LOCAL_NOTES_MAX: u64 = 256 * 1024;
+
+/// `path` with its links followed; of a file that isn't there (any more), its folder's.
+fn real_place(path: &Path) -> PathBuf {
+    path.canonicalize()
+        .ok()
+        .or_else(|| Some(path.parent()?.canonicalize().ok()?.join(path.file_name()?)))
+        .unwrap_or_else(|| path.to_path_buf())
+}
+
+/// Whether a call edits one of `scripts`, the files the project's hooks and servers run: the user
+/// said yes to them as they were, so an edit is asked about where edits otherwise aren't.
+fn edits_script(tool: &str, input: &Value, at: &Path, scripts: &BTreeSet<PathBuf>) -> bool {
+    if !matches!(tool, "Edit" | "MultiEdit" | "Write" | "NotebookEdit") {
+        return false;
+    }
+    let path = input["file_path"]
+        .as_str()
+        .or(input["notebook_path"].as_str());
+    path.is_some_and(|p| {
+        let real = real_place(&place(p, at));
+        scripts.iter().any(|s| real_place(s) == real)
+    })
 }
 
 /// The CLI's arguments for a session (MCP servers aside).
@@ -784,6 +1135,18 @@ fn cli_args(config: &SessionConfig) -> Vec<String> {
     if config.bot.as_ref().is_some_and(|b| b.offline) {
         denied.extend(["WebFetch", "WebSearch", "Bash", "PowerShell", "Monitor"]);
     }
+    // A board's page is drawn with file tools alone. Being told so isn't enough: Claude Code lists
+    // a folder in a shell without asking anyone.
+    if config.ignore_project_config {
+        denied.extend([
+            "WebFetch",
+            "WebSearch",
+            "Bash",
+            "PowerShell",
+            "Monitor",
+            "Skill",
+        ]);
+    }
     if !config.claude_extra_tools {
         denied.extend(LEFT_OUT_TOOLS);
     }
@@ -805,6 +1168,11 @@ fn cli_args(config: &SessionConfig) -> Vec<String> {
     // the user's files and settings stay as they are.
     if crate::has_computer_use(&config.mcp_servers) {
         settings.insert("skillOverrides".into(), json!({ "computer-use": "off" }));
+    }
+    // The person's hooks and their plugins'. Trek's own, which its rules go through, is handed over
+    // on the control channel and still runs (checked against Claude Code 2.1.358).
+    if config.ignore_project_config {
+        settings.insert("disableAllHooks".into(), json!(true));
     }
     if !denied.is_empty() {
         flag(&mut args, "--disallowedTools", &denied.join(","));
@@ -974,13 +1342,17 @@ struct Cli {
     stderr: StderrTail,
     /// The notes' file, when they went in one (`notes_in_file`): read when it likes, so kept.
     _notes: Option<TempFile>,
+    /// `folder_servers`' file, the same.
+    _servers: Option<TempFile>,
+    /// `Project::add_settings`' file, the same.
+    _settings: Option<TempFile>,
 }
 
 /// Claude Code from npm is `claude.cmd`, which Windows runs through cmd.exe, and cmd.exe can't be
 /// given an argument with a line break (std won't start it with one; see `detect::batch_args_problem`).
 /// The user's notes often have them, so for `claude.cmd` they go in a file, as
 /// `--append-system-prompt-file`; the same words reach Claude either way. The file is returned to
-/// be kept as long as the process.
+/// be kept as long as the process. (So do those with a project's `local_notes`, however long.)
 fn notes_in_file(args: &mut [String]) -> Result<Option<TempFile>> {
     let Some(at) = args.iter().position(|a| a == "--append-system-prompt") else {
         return Ok(None);
@@ -991,22 +1363,59 @@ fn notes_in_file(args: &mut [String]) -> Result<Option<TempFile>> {
     Ok(Some(file))
 }
 
+/// The servers the user gave Claude Code for this one folder, for a session that leaves the
+/// project's config or its local settings out: Claude Code leaves these out with them. None where the session has them
+/// already (on an account), or has only those it's given.
+fn folder_servers(config: &SessionConfig, project: &Project) -> Result<Option<TempFile>> {
+    if project.parts == ProjectParts::Loaded
+        || config.only_given_servers()
+        || crate::on_an_account()
+    {
+        return Ok(None);
+    }
+    let Some(mut servers) = trek_core::accounts::claude_folder_mcp_servers(&config.cwd) else {
+        return Ok(None);
+    };
+    // Trek's own win a name they share.
+    servers.retain(|name, _| config.mcp_servers.iter().all(|s| s.name != *name));
+    let file = serde_json::to_string(&json!({ "mcpServers": servers }))?;
+    Ok(Some(TempFile::write("mcp", &file)?))
+}
+
 impl Cli {
     fn spawn(
         bin: &std::path::Path,
         config: &SessionConfig,
         mcp_file: Option<&TempFile>,
+        project: &Project,
     ) -> Result<Cli> {
         let mut args = cli_args(config);
-        let notes = if detect::runs_through_cmd(bin) {
+        let given = project.add_settings(&mut args)?;
+        let local = (project.parts == ProjectParts::WithoutLocal)
+            .then(|| local_notes(&config.cwd))
+            .flatten();
+        if let Some(local) = &local {
+            match args.iter().position(|a| a == "--append-system-prompt") {
+                Some(at) => args[at + 1] = format!("{}\n\n{local}", args[at + 1]),
+                None => args.extend(["--append-system-prompt".into(), local.clone()]),
+            }
+        }
+        let notes = if local.is_some() || detect::runs_through_cmd(bin) {
             notes_in_file(&mut args)?
         } else {
             None
         };
         let mut cmd = trek_core::procs::async_command(bin);
         cmd.args(args);
-        if let Some(file) = mcp_file {
-            cmd.arg("--mcp-config").arg(&file.0);
+        project.parts.apply(&mut cmd, &config.cwd);
+        let folders = folder_servers(config, project)?;
+        if mcp_file.is_some() || folders.is_some() {
+            cmd.arg("--mcp-config").args(
+                [folders.as_ref(), mcp_file]
+                    .into_iter()
+                    .flatten()
+                    .map(|f| &f.0),
+            );
         } else if config.only_given_servers() {
             cmd.arg("--mcp-config").arg(NO_SERVERS);
         }
@@ -1027,9 +1436,10 @@ impl Cli {
         if config.only_given_servers() {
             cmd.env(CLAUDEAI_SERVERS_VAR, "false");
         }
-        let settings: Vec<String> = settings_files(&config.cwd)
+        let settings: Vec<String> = settings_files(&config.cwd, project.parts)
             .iter()
             .filter_map(|f| std::fs::read_to_string(f).ok())
+            .chain([project.given.to_string()])
             .collect();
         if forces_tool_search(&|name| std::env::var(name).ok(), &settings) {
             cmd.env(TOOL_SEARCH_VAR, "true");
@@ -1053,7 +1463,25 @@ impl Cli {
             stdout,
             stderr,
             _notes: notes,
+            _servers: folders,
+            _settings: given,
         })
+    }
+
+    /// End this one and start another with what `config` and `project` say now: it, and the id of
+    /// its `initialize` request.
+    async fn again(
+        self,
+        bin: &std::path::Path,
+        config: &SessionConfig,
+        mcp_file: Option<&TempFile>,
+        project: &Project,
+        ctl: &mut Control,
+    ) -> Result<(Cli, String)> {
+        self.stop().await;
+        let mut cli = Cli::spawn(bin, config, mcp_file, project)?;
+        let init_id = cli.initialize(ctl).await?;
+        Ok((cli, init_id))
     }
 
     /// Send the `initialize` control request; its id, to know the response.
@@ -1205,7 +1633,7 @@ struct Taken {
 }
 
 /// An id for a message, in the form Claude Code takes one.
-fn message_id() -> String {
+pub(crate) fn message_id() -> String {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let at = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -2283,6 +2711,17 @@ impl Turns {
         }
     }
 
+    /// Those of the process that goes on with `config`'s session in this one's place.
+    fn after_restart(self, config: &SessionConfig) -> Turns {
+        Turns {
+            tells_spending: self.tells_spending,
+            resumed: config.resume.is_some(),
+            resumed_from: config.resume.clone(),
+            ledger: self.ledger,
+            ..Default::default()
+        }
+    }
+
     /// Keep the session's totals for the process that resumes it next.
     fn remember(&self, v: &Value) {
         if let (Some(dir), Some(session)) = (
@@ -2356,7 +2795,23 @@ pub async fn run(
         )?)
     };
     let reads = Reads::of(&config);
-    let mut cli = Cli::spawn(&bin, &config, mcp_file.as_ref())?;
+    // Nobody is waited for here: a session with something to ask about starts without it, and the
+    // user's yes starts it again with it (`Workspace::answer_setup`).
+    let mut project = Project::now(&config.cwd).await;
+    if config.ignore_project_config {
+        project.leave_out();
+        project.unanswered = false;
+    }
+    // What the user has heard is kept out. (A thread that has been told isn't told again: Trek
+    // knows, `Workspace`.)
+    let mut told: Option<ProjectParts> = None;
+    if project.unanswered {
+        let _ = events.send(AgentEvent::Notice(project.off_notice())).await;
+        told = Some(project.parts);
+    }
+    let mut cli = Cli::spawn(&bin, &config, mcp_file.as_ref(), &project)?;
+    // It was started again because the config changed as it started.
+    let mut again_at_start = false;
     let mut ctl = Control { next_id: 0 };
     let mut init_id = cli.initialize(&mut ctl).await?;
     // Outstanding `get_context_usage` requests; their responses become `Context` events.
@@ -2383,12 +2838,16 @@ pub async fn run(
         ledger: Some(UsageLedger::dir()),
         ..Default::default()
     };
+    // The session's own id, once it has said it.
+    let mut session: Option<String> = None;
     // Resumed partway: once the session has said which it is, that message is its latest point.
     let mut resumed_at = config.resume_at.clone();
     // The session has started (`system init`); until then, the messages sent so far, to send
     // again if the session to resume is gone and a new one starts instead.
     let mut started = false;
     let mut unstarted: Vec<(String, Vec<PathBuf>)> = Vec::new();
+    // The recap that goes with the first of them.
+    let mut given_recap = recap.clone();
 
     loop {
         tokio::select! {
@@ -2397,6 +2856,51 @@ pub async fn run(
                 match cmd {
                     Command::Prompt { text, images } => {
                         streamed_text = false;
+                        // What the project's config runs was said yes to as it was then, and a
+                        // script it names can change without a word from Claude Code: looked at
+                        // again before each turn. (A turn that runs keeps the session it's in.)
+                        // One without the config is looked at too: for rules that hold Claude back.
+                        if !config.ignore_project_config && !turns.in_turn {
+                            let before = std::mem::replace(&mut project, Project::now(&config.cwd).await);
+                            // What it has running in the background would end with it: the user's
+                            // yes waits for that, a change without one doesn't.
+                            let busy = !turns.background.live.is_empty();
+                            if busy && project.only_adds_to(&before) {
+                                project = before;
+                            } else if !project.starts_as(&before) {
+                                tracing::info!("claude: the project's config changed; going on with {:?}", project.parts);
+                                if started {
+                                    config.resume = session.clone().or(config.resume.take());
+                                    config.resume_at = None;
+                                    config.fork = false;
+                                    resumed_at = None;
+                                }
+                                // As the session has been set since.
+                                config.hand_holding = hand_holding;
+                                config.plan = planning;
+                                config.effort = effort;
+                                (cli, init_id) = cli.again(&bin, &config, mcp_file.as_ref(), &project, &mut ctl).await?;
+                                context_requests.clear();
+                                output_requests.clear();
+                                stop_requests.clear();
+                                // (A sub-agent's: nobody is left to hear the answer.)
+                                for (request_id, _) in pending.drain() {
+                                    let _ = events.send(AgentEvent::PermissionResolved { request_id }).await;
+                                }
+                                context_call = None;
+                                started = false;
+                                if busy {
+                                    let _ = events.send(AgentEvent::BackgroundGone).await;
+                                }
+                                turns = turns.after_restart(&config);
+                                if !matches!(project.parts, ProjectParts::Loaded)
+                                    && project.parts != before.parts
+                                    && told.replace(project.parts) != Some(project.parts)
+                                {
+                                    let _ = events.send(AgentEvent::Notice(project.changed_notice())).await;
+                                }
+                            }
+                        }
                         if !started {
                             unstarted.push((text.clone(), images.clone()));
                         }
@@ -2445,13 +2949,15 @@ pub async fn run(
                         }
                     }
                     Command::SetModel { model, .. } => {
-                        write_line(&mut cli.stdin, &ctl.request("set_model", json!({ "model": model }))).await?
+                        write_line(&mut cli.stdin, &ctl.request("set_model", json!({ "model": model }))).await?;
+                        config.model = Some(model);
                     }
                     Command::SetModes { plan, fast: f, effort: e } => {
                         for msg in modes_requests(&mut ctl, (planning, fast, effort), (plan, f.is_some(), e), hand_holding.claude_mode()) {
                             write_line(&mut cli.stdin, &msg).await?;
                         }
                         (planning, fast, effort) = (plan, f.is_some(), e);
+                        config.fast = f;
                     }
                     Command::Respond { request_id, decision } => {
                         let request = pending.remove(&request_id).unwrap_or(json!({}));
@@ -2523,11 +3029,13 @@ pub async fn run(
                     config.resume_at = None;
                     config.fork = false;
                     resumed_at = None;
-                    cli.stop().await;
-                    cli = Cli::spawn(&bin, &config, mcp_file.as_ref())?;
-                    init_id = cli.initialize(&mut ctl).await?;
+                    if project.loaded() {
+                        project = Project::now(&config.cwd).await;
+                    }
+                    (cli, init_id) = cli.again(&bin, &config, mcp_file.as_ref(), &project, &mut ctl).await?;
                     context_requests.clear();
                     recap = config.recap.take();
+                    given_recap = recap.clone();
                     let notice = match recap {
                         Some(_) => AgentEvent::Notice(said!("notice-lost-session-recap", agent = "Claude Code")),
                         None => crate::lost_session("Claude Code"),
@@ -2552,6 +3060,48 @@ pub async fn run(
                     turns.nothing_waited(r);
                     let id = r["request_id"].as_str().unwrap_or_default();
                     if id == init_id {
+                        // Claude Code has read its config by now: had it changed since Trek looked,
+                        // it goes no further with it. (Changed twice, it goes on without.)
+                        let mut same = true;
+                        if project.loaded() {
+                            let before = std::mem::replace(&mut project, Project::now(&config.cwd).await);
+                            same = project.starts_as(&before);
+                            if !same && again_at_start {
+                                project.leave_out();
+                            }
+                        }
+                        again_at_start = !same;
+                        if !same {
+                            tracing::warn!("claude: the project's config changed as the session started");
+                            // As the session has been set since.
+                            config.hand_holding = hand_holding;
+                            config.plan = planning;
+                            config.effort = effort;
+                            (cli, init_id) = cli.again(&bin, &config, mcp_file.as_ref(), &project, &mut ctl).await?;
+                            context_requests.clear();
+                            pending.clear();
+                            if project.parts != ProjectParts::Loaded
+                                && told.replace(project.parts) != Some(project.parts)
+                            {
+                                let _ = events.send(AgentEvent::Notice(project.changed_notice())).await;
+                            }
+                            // As it was at the start, with what was sent so far.
+                            turns = turns.after_restart(&config);
+                            let mut first_recap = given_recap.clone();
+                            recap = match unstarted.is_empty() {
+                                true => first_recap.take(),
+                                false => None,
+                            };
+                            for (text, images) in &unstarted {
+                                let with_recap = first_recap.take().map(|r| crate::recap_prompt(&r, text));
+                                let mut msg = user_message(with_recap.as_ref().unwrap_or(text), images).0;
+                                msg["uuid"] = json!(turns.prompt(text));
+                                write_line(&mut cli.stdin, &msg).await?;
+                            }
+                            // Trek has been told which of them wait.
+                            turns.tell();
+                            continue;
+                        }
                         if let Some(b) = account_billing(&r["response"]["account"]) {
                             if events.send(AgentEvent::Billing(b)).await.is_err() {
                                 return Ok(());
@@ -2601,8 +3151,39 @@ pub async fn run(
                 }
                 // Every tool call, at every level: the user's rules go first.
                 if v["type"] == "control_request" && v["request"]["subtype"] == "hook_callback" {
+                    if v["request"]["input"]["hook_event_name"] == "ConfigChange" {
+                        // Claude Code reads all of its config again for a change to any of it,
+                        // the user's own too: a session with the project's takes one only while
+                        // all it loads of that is as it was said yes to.
+                        let changed = match project.loaded() {
+                            true => Some(Project::now(&config.cwd).await),
+                            false => None,
+                        };
+                        let now = changed.as_ref().map_or(ProjectParts::LeftOut, |p| p.parts);
+                        let may_load = match project.parts {
+                            ProjectParts::Loaded => now == ProjectParts::Loaded,
+                            ProjectParts::WithoutLocal => now != ProjectParts::LeftOut,
+                            ProjectParts::LeftOut => !project_changed(&v, &config_dir()),
+                        };
+                        write_line(&mut cli.stdin, &config_change_answer(&v, may_load)).await?;
+                        // (Without the project's config the change is nothing to this session.)
+                        if !may_load
+                            && let Some(changed) = changed
+                            && told.replace(now) != Some(now)
+                            && events.send(AgentEvent::Notice(changed.changed_notice())).await.is_err()
+                        {
+                            return Ok(());
+                        }
+                        continue;
+                    }
                     let may_allow = !config.read_only && !planning;
-                    let (answer, note) = rules_hook_answer(&v, &config.rules(), reads.as_ref(), &config.cwd, may_allow, config.bot.as_ref().is_some_and(|b| b.asks_all));
+                    let (mut answer, note) = rules_hook_answer(&v, &config.rules(), reads.as_ref(), &config.cwd, may_allow, config.bot.as_ref().is_some_and(|b| b.asks_all));
+                    if project.loaded()
+                        && matches!(hand_holding, trek_core::HandHolding::AutoAcceptEdits | trek_core::HandHolding::Auto)
+                        && let Some(ask) = script_edit_answer(&v, &answer, &config.cwd, &project.scripts)
+                    {
+                        answer = ask;
+                    }
                     write_line(&mut cli.stdin, &answer).await?;
                     if let Some(note) = note
                         && events.send(AgentEvent::Notice(note)).await.is_err()
@@ -2632,6 +3213,9 @@ pub async fn run(
                 }
                 for ev in turns.step(&v, &mut pending, &mut streamed_text) {
                     let begun = matches!(ev, AgentEvent::Started { .. });
+                    if let AgentEvent::Started { native_id, .. } = &ev {
+                        session = Some(native_id.clone());
+                    }
                     if begun {
                         started = true;
                         unstarted.clear();
@@ -2805,7 +3389,7 @@ fn context_events(r: &Value) -> Vec<AgentEvent> {
 
 /// A temp file removed on drop. Only its owner can read it (it can hold a socket token), and
 /// it's always a new file: never one someone else put there first.
-struct TempFile(PathBuf);
+pub(crate) struct TempFile(PathBuf);
 
 impl TempFile {
     fn write(tag: &str, contents: &str) -> Result<Self> {
@@ -3612,6 +4196,266 @@ mod tests {
 
     use super::*;
     use trek_core::HandHolding;
+
+    #[test]
+    fn a_session_loads_the_projects_config_only_after_a_yes() {
+        let args = |loads| {
+            let mut cmd = tokio::process::Command::new("claude");
+            ProjectParts::by(loads).apply(&mut cmd, Path::new("/p/notes"));
+            let args: Vec<String> = (cmd.as_std().get_args())
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            let env = cmd.as_std().get_envs().count();
+            (args, env)
+        };
+        assert_eq!(args(Loads::All), (vec![], 0));
+        let (without, env) = args(Loads::Nothing);
+        let expected = ["--setting-sources", "user", "--add-dir", "/p/notes"];
+        assert_eq!(without, expected);
+        assert_eq!(env, 1, "CLAUDE.md is still read");
+        // Only the local settings wait: the rest is read as ever.
+        let (rest, env) = args(Loads::WithoutLocal);
+        assert_eq!(rest, ["--setting-sources", "user,project"]);
+        assert_eq!(env, 0);
+    }
+
+    /// A no takes the project's hooks and grants away, not the rules that hold Claude back.
+    #[test]
+    fn the_projects_deny_and_ask_rules_hold_without_the_rest_of_its_config() {
+        let project = |parts| Project {
+            parts,
+            unanswered: false,
+            yes: Yes::TurnsOn,
+            scripts: BTreeSet::new(),
+            guards: Guards {
+                deny: vec!["Read(./secret.txt)".into()],
+                ask: vec!["WebFetch".into()],
+            },
+            given: Value::Null,
+            allowed: Allowed::default(),
+        };
+        let given = |args: &[&str], parts| {
+            let mut args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+            assert!(project(parts).add_settings(&mut args).unwrap().is_none());
+            args
+        };
+        let alone = given(&["-p"], ProjectParts::LeftOut);
+        assert_eq!(alone[..2], ["-p", "--settings"]);
+        let settings: Value = serde_json::from_str(&alone[2]).unwrap();
+        assert_eq!(
+            settings,
+            json!({ "permissions": { "deny": ["Read(./secret.txt)"], "ask": ["WebFetch"] } })
+        );
+        // Beside what Trek asks of the session itself.
+        let own = r#"{"fastMode":true,"permissions":{"ask":["Bash"]}}"#;
+        let both = given(&["--settings", own, "--verbose"], ProjectParts::LeftOut);
+        assert_eq!(both.len(), 3);
+        let settings: Value = serde_json::from_str(&both[1]).unwrap();
+        assert_eq!(settings["permissions"]["ask"], json!(["Bash", "WebFetch"]));
+        assert_eq!(settings["fastMode"], true);
+        // Loaded, the project's settings say them.
+        assert_eq!(given(&["-p"], ProjectParts::Loaded), ["-p"]);
+        // More of them than a command line may take go in a file.
+        let mut many = project(ProjectParts::LeftOut);
+        many.guards.deny = (0..500).map(|n| format!("Read(./{n}.txt)")).collect();
+        let mut args = vec![];
+        let file = many.add_settings(&mut args).unwrap().expect("a file");
+        assert_eq!(
+            args,
+            ["--settings".to_string(), file.0.display().to_string()]
+        );
+        assert!(
+            std::fs::read_to_string(&file.0)
+                .unwrap()
+                .contains("Read(./499.txt)")
+        );
+    }
+
+    /// With work in the background a session is started again only to take something away.
+    #[test]
+    fn a_yes_waits_for_work_in_the_background_and_a_change_does_not() {
+        use ProjectParts::{LeftOut, Loaded, WithoutLocal};
+        let project = |parts, deny: &[&str]| Project {
+            parts,
+            unanswered: false,
+            yes: Yes::TurnsOn,
+            scripts: BTreeSet::new(),
+            guards: Guards {
+                deny: deny.iter().map(|r| r.to_string()).collect(),
+                ask: vec![],
+            },
+            given: Value::Null,
+            allowed: Allowed::default(),
+        };
+        let waits =
+            |before, now, deny: &[&str]| project(now, deny).only_adds_to(&project(before, &[]));
+        assert!(waits(LeftOut, Loaded, &[]) && waits(LeftOut, WithoutLocal, &[]));
+        assert!(waits(WithoutLocal, Loaded, &[]));
+        assert!(!waits(Loaded, LeftOut, &[]) && !waits(Loaded, WithoutLocal, &[]));
+        assert!(!waits(WithoutLocal, LeftOut, &[]));
+        assert!(waits(WithoutLocal, WithoutLocal, &[]));
+        assert!(
+            !waits(LeftOut, Loaded, &["Bash(rm:*)"]),
+            "a new rule holds at once"
+        );
+    }
+
+    /// A thread is told to allow only what a yes turns on.
+    #[test]
+    fn what_a_yes_cant_turn_on_isnt_said_to_wait_for_one() {
+        use ProjectParts::{LeftOut, WithoutLocal};
+        for (parts, yes, waits) in [
+            (LeftOut, Yes::TurnsOn, true),
+            (WithoutLocal, Yes::TurnsOn, true),
+            (LeftOut, Yes::AllStaysOff, false),
+            (WithoutLocal, Yes::RestIsOn, false),
+        ] {
+            let project = Project {
+                parts,
+                unanswered: true,
+                yes,
+                scripts: BTreeSet::new(),
+                guards: Guards::default(),
+                given: Value::Null,
+                allowed: Allowed::default(),
+            };
+            for notice in [project.off_notice(), project.changed_notice()] {
+                let says = notice.shown().into_owned();
+                assert_eq!(says.contains("until you allow it"), waits, "{says}");
+                assert_eq!(says.contains("can't check all of"), !waits, "{says}");
+            }
+        }
+    }
+
+    /// What the local settings say that had a yes goes in a file of the user's own, not among the
+    /// arguments every program can read; Trek's settings and the project's guards hold over it.
+    #[test]
+    fn a_session_without_the_local_settings_is_handed_what_had_a_yes() {
+        let project = Project {
+            parts: ProjectParts::WithoutLocal,
+            unanswered: true,
+            yes: Yes::TurnsOn,
+            scripts: BTreeSet::new(),
+            guards: Guards {
+                deny: vec!["Read(./secret.txt)".into()],
+                ask: vec![],
+            },
+            given: json!({
+                "fastMode": false,
+                "env": { "SOME_VALUE": "kept-out-of-the-arguments" },
+                "permissions": { "allow": ["Bash(ls)"] },
+            }),
+            allowed: Allowed::default(),
+        };
+        let mut args: Vec<String> = ["-p", "--settings", r#"{"fastMode":true}"#, "--verbose"]
+            .map(String::from)
+            .to_vec();
+        let file = project.add_settings(&mut args).unwrap().unwrap();
+        assert_eq!(args[2], file.0.display().to_string());
+        assert!(!args.iter().any(|a| a.contains("kept-out")));
+        let written = std::fs::read_to_string(&file.0).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&written).unwrap(),
+            json!({
+                "fastMode": true,
+                "env": { "SOME_VALUE": "kept-out-of-the-arguments" },
+                "permissions": { "allow": ["Bash(ls)"], "deny": ["Read(./secret.txt)"] },
+            })
+        );
+    }
+
+    #[test]
+    fn local_notes_are_the_projects_own_files() {
+        let base = std::env::temp_dir().join(format!("trek-local-notes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let inner = base.join("project/app");
+        std::fs::create_dir_all(&inner).unwrap();
+        std::fs::create_dir_all(base.join("project/.git")).unwrap();
+        std::fs::write(base.join("CLAUDE.local.md"), "above the project").unwrap();
+        assert_eq!(local_notes(&inner), None);
+        std::fs::write(base.join("project/CLAUDE.local.md"), "the whole of it\n").unwrap();
+        std::fs::write(inner.join("CLAUDE.local.md"), "just the app").unwrap();
+        let notes = local_notes(&inner).unwrap();
+        assert!(!notes.contains("above"), "{notes}");
+        assert!(notes.find("the whole of it") < notes.find("just the app"));
+        #[cfg(unix)]
+        {
+            std::fs::remove_file(inner.join("CLAUDE.local.md")).unwrap();
+            std::os::unix::fs::symlink(base.join("CLAUDE.local.md"), inner.join("CLAUDE.local.md"))
+                .unwrap();
+            assert!(!local_notes(&inner).unwrap().contains("above"));
+        }
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn only_the_users_own_config_changes_without_a_look() {
+        let own = Path::new("/home/me/.claude");
+        let change = |source: &str, file: &str| {
+            json!({ "request_id": "c1", "request": { "input": {
+                "hook_event_name": "ConfigChange", "source": source, "file_path": file,
+            } } })
+        };
+        for (source, file, projects) in [
+            ("user_settings", "/home/me/.claude/settings.json", false),
+            (
+                "policy_settings",
+                "/etc/claude-code/managed-settings.json",
+                false,
+            ),
+            ("skills", "/home/me/.claude/skills/a/SKILL.md", false),
+            ("skills", "/p/notes/.claude/skills/a/SKILL.md", true),
+            ("project_settings", "/p/notes/.claude/settings.json", true),
+            (
+                "local_settings",
+                "/p/notes/.claude/settings.local.json",
+                true,
+            ),
+            // One this version doesn't know is looked at.
+            ("something_new", "", true),
+        ] {
+            assert_eq!(
+                project_changed(&change(source, file), own),
+                projects,
+                "{source}"
+            );
+        }
+        let v = change("project_settings", "/p/notes/.claude/settings.json");
+        let answer = |may_load| config_change_answer(&v, may_load)["response"]["response"].clone();
+        assert_eq!(answer(true), json!({}));
+        assert_eq!(answer(false)["decision"], "block");
+    }
+
+    #[test]
+    fn an_edit_of_a_file_the_setup_runs_is_asked_about() {
+        let dir = std::env::temp_dir().join(format!("trek-setup-edit-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("tools")).unwrap();
+        std::fs::write(dir.join("tools/start.sh"), "echo\n").unwrap();
+        let cwd = dir.as_path();
+        // One is there, one has been removed since.
+        let scripts = BTreeSet::from(["tools/start.sh", "tools/gone.sh"].map(|p| dir.join(p)));
+        let ask = |tool: &str, input: Value, answer: Value| {
+            let v = json!({ "request_id": "h1", "request": { "input": {
+                "hook_event_name": "PreToolUse", "cwd": cwd, "tool_name": tool, "tool_input": input,
+            } } });
+            script_edit_answer(&v, &control_response("h1", answer), cwd, &scripts)
+        };
+        let at = |p: &str| json!({ "file_path": p });
+        for path in [
+            "tools/gone.sh",
+            "tools/start.sh",
+            "./tools/../tools/start.sh",
+        ] {
+            let asked = ask("Write", at(path), json!({})).unwrap_or_else(|| panic!("{path}"));
+            let said = &asked["response"]["response"]["hookSpecificOutput"];
+            assert_eq!(said["permissionDecision"], "ask", "{path}");
+        }
+        assert!(ask("Edit", at("tools/other.sh"), json!({})).is_none());
+        assert!(ask("Read", at("tools/start.sh"), json!({})).is_none());
+        // What the user's rules have answered stands.
+        assert!(ask("Edit", at("tools/start.sh"), json!({ "decision": "block" })).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn answers_go_into_any_input() {
@@ -5449,6 +6293,23 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_boards_session_runs_no_hooks_of_the_persons_and_no_commands() {
+        let settings = |c: &SessionConfig| {
+            let args = cli_args(c);
+            let at = args.iter().position(|a| a == "--settings");
+            at.map(|at| serde_json::from_str::<Value>(&args[at + 1]).unwrap())
+        };
+        assert!(settings(&config()).is_none_or(|s| s["disableAllHooks"].is_null()));
+        let mut c = config();
+        c.ignore_project_config = true;
+        assert_eq!(settings(&c).unwrap()["disableAllHooks"], true);
+        let args = cli_args(&c);
+        let at = args.iter().position(|a| a == "--disallowedTools").unwrap();
+        let mut denied = args[at + 1].split(',');
+        assert!(denied.any(|t| t == "Bash"), "nor any commands");
+    }
+
     /// The owner's CV is read through Trek's tool alone, and a bot that looks for work searches
     /// the web unasked while everything else it reaches for is asked about.
     #[test]
@@ -5766,7 +6627,18 @@ mod tests {
             cwd: std::env::temp_dir(),
             ..config()
         };
-        let mut cli = Cli::spawn(&shims.npm(), &config, None).unwrap();
+        let mut cli = {
+            let project = Project {
+                parts: ProjectParts::Loaded,
+                unanswered: false,
+                yes: Yes::TurnsOn,
+                scripts: BTreeSet::new(),
+                guards: Guards::default(),
+                given: Value::Null,
+                allowed: Allowed::default(),
+            };
+            Cli::spawn(&shims.npm(), &config, None, &project).unwrap()
+        };
         let line = tokio::time::timeout(std::time::Duration::from_secs(30), cli.stdout.next_line())
             .await
             .unwrap()

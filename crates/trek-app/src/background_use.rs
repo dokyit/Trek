@@ -53,8 +53,6 @@ const SWEEP: Duration = Duration::from_millis(if cfg!(any(test, feature = "test-
 });
 /// How long a click's ring shows.
 const RING: Duration = Duration::from_millis(900);
-/// The Stop button's tooltip: the user takes the computer back by stopping the agent's turn.
-const STOP: &str = "Stop the agent";
 
 /// The window an agent works in, as it last said.
 #[derive(Debug, Clone, PartialEq)]
@@ -613,7 +611,7 @@ impl Render for Pip {
         let count = m.sessions.len();
         let app = s.window.app.clone();
         let detail = if s.step.detail.is_empty() {
-            "Working".to_string()
+            t!("mark-working")
         } else {
             s.step.detail.clone()
         };
@@ -662,9 +660,10 @@ impl Render for Pip {
                 .text_size(px(text::LABEL))
                 .text_color(muted)
                 .hover(|el| el.bg(fg.opacity(0.08)).text_color(fg))
-                .tip(STOP)
+                // The user takes the computer back by stopping the agent's turn.
+                .tip(t!("keys-stop"))
                 .child(Icon::new(Lucide::Square).xsmall())
-                .child("Stop")
+                .child(t!("composer-stop"))
                 .on_click(move |_, _, cx| BackgroundUse::stop_current(&model, cx))
         };
         let shell = div()
@@ -711,7 +710,7 @@ impl Render for Pip {
                             icon_button(
                                 "background-use-unfold",
                                 Lucide::Maximize2,
-                                "Show the picture".into(),
+                                t!("background-use-unfold").into(),
                             )
                             .on_click(move |_, _, cx| {
                                 model.update(cx, |m, cx| m.set_folded(false, cx))
@@ -775,12 +774,12 @@ impl Render for Pip {
                 .justify_center()
                 .text_size(px(text::LABEL))
                 .text_color(muted)
-                .child(format!("Watching {app}…"))
+                .child(t!("background-use-watching", app = &app))
                 .into_any_element(),
         };
         // "Working in Safari · Docs", or "Waiting · you're using Safari".
         let title = if waiting {
-            format!("you're using {app}")
+            t!("background-use-you-use", app = &app)
         } else {
             driving
         };
@@ -808,7 +807,11 @@ impl Render for Pip {
                                     .flex_none()
                                     .text_size(px(text::LABEL))
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child(if waiting { "Waiting" } else { "Working in" }),
+                                    .child(if waiting {
+                                        t!("sidebar-waiting")
+                                    } else {
+                                        t!("background-use-working-in")
+                                    }),
                             )
                             .child(
                                 div()
@@ -824,7 +827,7 @@ impl Render for Pip {
                                     icon_button(
                                         "background-use-next",
                                         Lucide::ArrowLeftRight,
-                                        "Show the next thread using the computer".into(),
+                                        t!("background-use-next").into(),
                                     )
                                     .on_click(move |_, _, cx| m1.update(cx, |m, cx| m.next(cx))),
                                 )
@@ -834,7 +837,7 @@ impl Render for Pip {
                                 icon_button(
                                     "background-use-fold",
                                     Lucide::Minus,
-                                    "Fold to a pill".into(),
+                                    t!("background-use-fold").into(),
                                 )
                                 .on_click(move |_, _, cx| {
                                     m2.update(cx, |m, cx| m.set_folded(true, cx))
@@ -844,11 +847,7 @@ impl Render for Pip {
                                 icon_button(
                                     "background-use-hide",
                                     Lucide::X,
-                                    format!(
-                                        "Put away (bring it back from the {})",
-                                        t!("platform-tray").to_lowercase()
-                                    )
-                                    .into(),
+                                    t!("background-use-hide").into(),
                                 )
                                 .on_click(move |_, _, cx| m3.update(cx, |m, cx| m.tuck(cx))),
                             ),
@@ -880,7 +879,11 @@ impl Render for Pip {
                                             .text_size(px(text::META))
                                             .text_color(muted)
                                             .child(if count > 1 {
-                                                format!("{thread} · {count} threads")
+                                                t!(
+                                                    "background-use-threads",
+                                                    thread = thread,
+                                                    count = count
+                                                )
                                             } else {
                                                 thread
                                             }),
@@ -890,7 +893,7 @@ impl Render for Pip {
                                 icon_button(
                                     "background-use-open",
                                     Lucide::ArrowUpRight,
-                                    "Open the thread in Trek".into(),
+                                    t!("background-use-open").into(),
                                 )
                                 .on_click(move |_, _, cx| BackgroundUse::open_thread(&open, cx)),
                             ),

@@ -91,11 +91,11 @@ struct SettingsView: View {
             .scrollContentBackground(.hidden)
             .fadesUnderBottomBars(Trek.grouped)
             .readableMargins()
-            .background(Trek.grouped)
+            .background(PageGround(color: Trek.grouped))
             .navigationTitle("Settings")
             .toolbar {
                 if let done {
-                    ToolbarItem(placement: .confirmationAction) { Button("Done", action: done) }
+                    ToolbarItem(placement: .confirmationAction) { Button("Done", action: done) }.plainInBar()
                 }
             }
             .navigationDestination(for: SettingsRoute.self) { route in
@@ -516,7 +516,7 @@ private struct MachineLabel: View {
         HStack(spacing: 14) {
             MachineMark(kind: link.kind, size: 20)
                 .frame(width: 42, height: 42)
-                .background(link.kind.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .background(link.kind.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous))
             VStack(alignment: .leading, spacing: 3) {
                 Text(link.name).font(.ui(.headline))
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -588,7 +588,7 @@ struct MachineView: View {
                             HStack(spacing: 6) {
                                 Text(route).font(.code(.subheadline))
                                 if route == paired.address, link.connection == .connected {
-                                    Image(systemName: "checkmark").font(.ui(.caption).weight(.semibold)).foregroundStyle(Trek.done)
+                                    Image(systemName: "checkmark").font(.ui(.footnote).weight(.semibold)).foregroundStyle(Trek.done)
                                 }
                             }
                         }
@@ -635,7 +635,7 @@ struct MachineView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle(link.name)
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -706,10 +706,10 @@ private struct MachineSummary: View {
             VStack(spacing: 6) {
                 MachineMark(kind: link.kind, size: 32)
                     .frame(width: 72, height: 72)
-                    .background(Trek.row, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .background(Trek.row, in: SoftCorners(.panel))
                     .padding(.bottom, 4)
                 Text(link.name)
-                    .font(.ui(.title2).weight(.semibold))
+                    .font(.ui(.title3).weight(.semibold))
                     .multilineTextAlignment(.center)
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Circle().fill(MachineStatus.color(link, demo: model.mode == .demo)).frame(width: 7, height: 7)
@@ -731,7 +731,7 @@ private struct MachineSummary: View {
                 figure(link.projects.count, link.projects.count == 1 ? "project" : "projects")
             }
             .padding(.vertical, 12)
-            .background(Trek.row, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .background(Trek.row, in: RoundedRectangle(cornerRadius: Trek.corner(.panel), style: .continuous))
         }
     }
 
@@ -744,7 +744,7 @@ private struct MachineSummary: View {
     private func figure(_ n: Int, _ label: String) -> some View {
         VStack(spacing: 2) {
             Text("\(n)").font(.ui(.title3).weight(.semibold).monospacedDigit()).foregroundStyle(Trek.foreground)
-            Text(label).font(.ui(.caption).weight(.medium)).foregroundStyle(Trek.muted).lineLimit(1).minimumScaleFactor(0.8)
+            Text(label).font(.ui(.footnote).weight(.medium)).foregroundStyle(Trek.muted).lineLimit(1).minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
@@ -773,7 +773,7 @@ private struct AgentRow: View {
                         Text(agent.name).foregroundStyle(Trek.foreground)
                         if isDefault {
                             Text("Default")
-                                .font(.ui(.caption2).weight(.semibold))
+                                .font(.ui(.footnote).weight(.semibold))
                                 .foregroundStyle(Trek.muted)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
@@ -899,17 +899,18 @@ struct CloudPushDetails: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(Trek.grouped)
+            .background(PageGround(color: Trek.grouped))
             .navigationTitle("iCloud Details")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }.plainInBar()
                 if let rows {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Copy", systemImage: "doc.on.doc") {
                             UIPasteboard.general.string = rows.map { "\($0.0): \($0.1)" }.joined(separator: "\n")
                         }
                     }
+                    .plainInBar()
                 }
             }
             .task { rows = await model.cloudPush.details() }
@@ -955,7 +956,7 @@ struct PageSitesView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle("Interactive pages")
         .navigationBarTitleDisplayMode(.inline)
     }

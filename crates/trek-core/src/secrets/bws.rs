@@ -11,6 +11,7 @@ use super::providers::{Alone, FETCH_TIMEOUT, STATUS_TIMEOUT, held, program, serv
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::time::Duration;
+use trek_i18n::{Said, said};
 use zeroize::Zeroizing;
 
 /// The Keychain's name for the access token.
@@ -27,7 +28,7 @@ pub enum BitwardenSecrets {
     TokenLocked,
     /// Its token, and whether Bitwarden took it: how many projects it reaches, and the server
     /// when it isn't Bitwarden's US one.
-    Token(Result<(usize, Option<String>), String>),
+    Token(Result<(usize, Option<String>), Said>),
 }
 
 /// What the Keychain holds: the token, and the server it's for (empty: Bitwarden's US cloud).
@@ -60,7 +61,7 @@ fn run(
     access: &Access,
     args: &[&str],
     timeout: Duration,
-) -> Result<Zeroizing<String>, String> {
+) -> Result<Zeroizing<String>, Said> {
     super::remember_value("BWS_ACCESS_TOKEN", &access.token);
     let alone = Alone::new("bws")?;
     let mut args = args.to_vec();
@@ -91,11 +92,11 @@ fn token_id(token: &str) -> Option<String> {
     uuid::Uuid::parse_str(id).ok().map(|id| id.to_string())
 }
 
-fn projects(bws: &Path, access: &Access) -> Result<usize, String> {
+fn projects(bws: &Path, access: &Access) -> Result<usize, Said> {
     let out = run(bws, access, &["project", "list"], STATUS_TIMEOUT)?;
     serde_json::from_str::<Vec<serde::de::IgnoredAny>>(&out)
         .map(|p| p.len())
-        .map_err(|_| "Bitwarden's answer wasn't JSON.".into())
+        .map_err(|_| said!("managers-err-not-json", name = "Bitwarden"))
 }
 
 /// Where it stands. Blocking (runs `bws`).
@@ -115,10 +116,10 @@ pub fn status() -> BitwardenSecrets {
 
 /// Keep a machine account's access token for `at` (a server's address, or empty for Bitwarden's
 /// US cloud), after Bitwarden takes it.
-pub fn save(token: &str, at: &str) -> Result<(), String> {
+pub fn save(token: &str, at: &str) -> Result<(), Said> {
     let token = token.trim();
     if token.is_empty() || token.chars().any(char::is_whitespace) {
-        return Err("Paste the machine account's access token.".into());
+        return Err(said!("managers-err-bws-token"));
     }
     let access = Access {
         server: match at.trim() {
@@ -127,12 +128,12 @@ pub fn save(token: &str, at: &str) -> Result<(), String> {
         },
         token: token.to_string(),
     };
-    let bws = program(Provider::BitwardenSecrets)
-        .ok_or("Bitwarden's Secrets Manager CLI (bws) isn't installed.")?;
+    let bws = program(Provider::BitwardenSecrets).ok_or_else(|| said!("managers-err-no-bws"))?;
     forget_names();
-    projects(&bws, &access).map_err(|e| format!("Bitwarden didn't take it: {e}"))?;
+    projects(&bws, &access)
+        .map_err(|e| said!("managers-err-not-taken", name = "Bitwarden", why = e))?;
     let kept = Zeroizing::new(serde_json::to_string(&access).map_err(|e| e.to_string())?);
-    crate::keychain::write(ACCOUNT, &kept).map_err(|e| e.to_string())
+    crate::keychain::write(ACCOUNT, &kept).map_err(|e| Said::of(&*e))
 }
 
 /// Forget the token.

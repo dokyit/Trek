@@ -5,8 +5,9 @@
 //! own beside `board.json`, so undoing a change on the board takes nothing back that was said.
 
 use super::work::{Ask, TAKES};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 use std::path::{Path, PathBuf};
+use trek_i18n::Said;
 
 pub(super) const CHAT_FILE: &str = "chat.json";
 
@@ -60,6 +61,9 @@ pub struct Left {
     pub here: [Option<String>; TAKES],
     #[serde(default)]
     pub came: bool,
+    /// The person wants it drawn without what's there already having been seen.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unseen: bool,
     /// What its agent said the page would be, in a sentence, before it was there.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub plan: String,
@@ -72,9 +76,18 @@ pub struct Left {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Why {
     pub fault: Fault,
-    /// In the words of whoever met it, an agent's or the computer's, where they say more.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub said: String,
+    /// In the words of whoever met it, an agent's or the computer's, where they say more. Saved
+    /// as their English alone: a build that knows only a string here would lose the whole chat.
+    #[serde(
+        default,
+        skip_serializing_if = "str::is_empty",
+        serialize_with = "in_english"
+    )]
+    pub said: Said,
+}
+
+fn in_english<S: Serializer>(said: &Said, to: S) -> Result<S::Ok, S::Error> {
+    to.serialize_str(said)
 }
 
 /// What was the matter, as far as it says what the person can do about it.
@@ -115,20 +128,38 @@ pub enum Fault {
     PartGone,
     /// It's more than an agent is given to change alone.
     PartTooLarge,
+    /// The words speak of something that's there, and nothing says where.
+    WhichOne,
+    /// The real page it's about couldn't be seen.
+    NotSeen,
+    /// The real page is behind a sign-in.
+    Behind,
+    /// Nothing is wrong: the first of several pages is there to be looked at, and `said` are the
+    /// others.
+    First,
+    /// Nor here: all that one request makes is made, and `said` are the pages that are left.
+    More,
     #[default]
     #[serde(other)]
     Other,
+}
+
+impl Fault {
+    /// It's a step on the way, and not something that went wrong.
+    pub fn waits(self) -> bool {
+        matches!(self, Fault::First | Fault::More)
+    }
 }
 
 impl Why {
     pub fn of(fault: Fault) -> Why {
         Why {
             fault,
-            said: String::new(),
+            said: Said::default(),
         }
     }
 
-    pub fn said(fault: Fault, said: impl Into<String>) -> Why {
+    pub fn said(fault: Fault, said: impl Into<Said>) -> Why {
         Why {
             fault,
             said: said.into(),
@@ -136,8 +167,8 @@ impl Why {
     }
 }
 
-impl From<String> for Why {
-    fn from(said: String) -> Why {
+impl From<Said> for Why {
+    fn from(said: Said) -> Why {
         Why::said(Fault::Other, said)
     }
 }
@@ -331,6 +362,15 @@ mod tests {
     }
 
     #[test]
+    fn a_reason_is_saved_as_an_earlier_trek_reads_it() {
+        let why = Why::said(Fault::Other, trek_i18n::said!("designs-new-page"));
+        assert_eq!(
+            serde_json::to_value(&why).unwrap(),
+            serde_json::json!({"fault": "other", "said": "New page"})
+        );
+    }
+
+    #[test]
     fn a_page_says_how_long_it_took_until_something_else_is_done_to_it() {
         let mut chat = Chat::default();
         let mut drawn = note("1", "a", "i1");
@@ -353,6 +393,7 @@ mod tests {
             set: 1,
             here: Default::default(),
             came: false,
+            unseen: false,
             plan: String::new(),
             wrong: None,
         };

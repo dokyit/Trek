@@ -55,12 +55,12 @@ pub fn tool_name(tool: PanelTool) -> String {
         PanelTool::Simulator => t!("palette-simulator"),
         PanelTool::Explorer => t!("palette-explorer"),
         PanelTool::SideChat => t!("palette-side-chat"),
+        PanelTool::Design => t!("tool-design"),
         PanelTool::Browser
         | PanelTool::Android
         | PanelTool::Phone
         | PanelTool::Git
-        | PanelTool::Plugin
-        | PanelTool::Design => tool.label().to_string(),
+        | PanelTool::Plugin => tool.label().to_string(),
     }
 }
 
@@ -76,7 +76,7 @@ pub fn tool_blurb(tool: PanelTool) -> String {
         PanelTool::SideChat => t!("tool-side-chat-note"),
         PanelTool::Git => t!("tool-git-note"),
         PanelTool::Plugin => t!("tool-plugin-note"),
-        PanelTool::Design => "What was asked on this board, and what came of it".into(),
+        PanelTool::Design => t!("tool-design-note"),
     }
 }
 

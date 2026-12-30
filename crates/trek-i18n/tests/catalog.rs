@@ -543,6 +543,53 @@ fn italian_uses_the_selected_platform_and_day_count() {
     trek_i18n::test::preview(false);
 }
 
+/// The files a new worktree didn't get, one or several, up to three of them by name.
+#[test]
+fn files_a_worktree_didnt_get_are_named_and_counted() {
+    let said = |files: &str, more: usize, count: usize| {
+        trek_i18n::t!(
+            "notice-worktree-left-out",
+            files = files,
+            more = more,
+            count = count
+        )
+    };
+    assert_eq!(
+        said(".env, .env.local", 0, 2),
+        ".env, .env.local weren't copied into the worktree: they lead outside the project or are links to a folder."
+    );
+    assert_eq!(
+        said("a, b, c", 2, 5),
+        "a, b, c and 2 more weren't copied into the worktree: they lead outside the project or are links to a folder."
+    );
+    trek_i18n::test::preview(true);
+    trek_i18n::apply(Some("it"));
+    assert_eq!(
+        said("a, b, c", 1, 4),
+        "a, b, c e un altro non sono stati copiati nel worktree: portano fuori dal progetto o sono link a una cartella."
+    );
+    trek_i18n::set(trek_i18n::english());
+    trek_i18n::test::preview(false);
+}
+
+#[test]
+fn what_was_put_together_comes_apart_in_each_language() {
+    use trek_i18n::{Said, said};
+    let why = said!("designs-real-silent");
+    let both = Said::from("lamps.example").and("\n", why.clone());
+    let (at, came) = both.split("\n").unwrap();
+    assert_eq!((at.as_str(), came.as_str()), ("lamps.example", &*why));
+    trek_i18n::set(trek_i18n::by_code("it").unwrap());
+    let (theirs, shown) = (why.shown().into_owned(), came.shown().into_owned());
+    trek_i18n::set(trek_i18n::english());
+    assert_eq!(shown, theirs);
+    assert_ne!(shown, *why);
+    // Read again from a file that has the English alone.
+    let plain = Said::from(both.to_string());
+    assert_eq!(plain.split("\n").unwrap().1, *why);
+    assert!(why.split("\n").is_none());
+}
+
 /// A saved text keeps its English and follows the language it's read in, through JSON, joined to
 /// other words, and with its secrets taken out.
 #[test]
@@ -556,6 +603,10 @@ fn a_saved_text_shows_in_the_language_of_the_day() {
         "boom · Your rule stopped `rm x` (Deny command `rm`)."
     );
     assert_eq!(whole.shown(), whole.as_str());
+    let page = said!("designs-new-page");
+    let everywhere: Vec<_> = page.everywhere().collect();
+    assert_eq!(everywhere, ["New page", "Nuova pagina"]);
+    assert_eq!(Said::from("boom").everywhere().count(), 1);
 
     let json = serde_json::to_string(&whole).unwrap();
     let read: Said = serde_json::from_str(&json).unwrap();

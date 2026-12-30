@@ -212,9 +212,9 @@ struct NoteFileCard: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Trek.foreground.opacity(0.04), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Trek.border, lineWidth: 0.5))
-        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Trek.foreground.opacity(0.04), in: RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous).strokeBorder(Trek.border, lineWidth: 0.5))
+        .contentShape(RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous))
     }
 
     private var videoCard: some View {
@@ -229,8 +229,8 @@ struct NoteFileCard: View {
                     }
                 }
                 .overlay { badge }
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Trek.border, lineWidth: 0.5))
+                .clipShape(RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous).strokeBorder(Trek.border, lineWidth: 0.5))
                 .frame(maxWidth: .infinity, maxHeight: 300)
             text.padding(.horizontal, 2)
         }
@@ -274,9 +274,9 @@ struct NoteFileCard: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Trek.foreground.opacity(0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Trek.border, lineWidth: 0.5))
-        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(Trek.foreground.opacity(0.04), in: RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous).strokeBorder(Trek.border, lineWidth: 0.5))
+        .contentShape(RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous))
     }
 
     private var text: some View {
@@ -341,9 +341,11 @@ private struct PDFSheet: View {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Done", systemImage: "xmark") { dismiss() }
                     }
+                    .plainInBar()
                     ToolbarItem(placement: .topBarTrailing) {
                         ShareLink(item: url)
                     }
+                    .plainInBar()
                 }
         }
     }
@@ -382,9 +384,11 @@ struct VideoSheet: View {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Done", systemImage: "xmark") { dismiss() }
                     }
+                    .plainInBar()
                     ToolbarItem(placement: .topBarTrailing) {
                         ShareLink(item: url)
                     }
+                    .plainInBar()
                 }
         }
         .onAppear {

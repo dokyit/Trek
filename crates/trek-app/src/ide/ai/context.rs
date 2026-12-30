@@ -7,6 +7,7 @@
 //! does a ⌘K inline edit (`trek_core::inline_edit`).
 
 use std::path::{Path, PathBuf};
+use trek_i18n::t;
 
 const OPEN: &str = "<trek-context>";
 const CLOSE: &str = "</trek-context>";
@@ -68,7 +69,7 @@ impl ContextChip {
             ContextChip::Selection { lines: (a, b), .. } if a == b => format!("{name}:{a}"),
             ContextChip::Selection { lines: (a, b), .. } => format!("{name}:{a}–{b}"),
             ContextChip::Problem { line, .. } => format!("⚠ {name}:{line}"),
-            ContextChip::Terminal { .. } => "Terminal".into(),
+            ContextChip::Terminal { .. } => t!("palette-terminal"),
         }
     }
 
@@ -224,7 +225,7 @@ fn split_context(rest: &str) -> Sent<'_> {
             context.push(format!("⚠ {}", name(head)));
             skip_range = true;
         } else if line == TERMINAL {
-            context.push("Terminal".into());
+            context.push(t!("palette-terminal"));
         } else if let Some(p) = line.strip_prefix('@') {
             context.push(name(p).to_string());
         } else if let Some((p, range)) = line.rsplit_once(':').filter(|(_, r)| {

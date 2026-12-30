@@ -1,9 +1,9 @@
 # Trek on the App Store (iPhone and iPad)
 
 What the store build needs and what App Review reads.
-The build itself: `ios/scripts/testflight.sh` (README, "For the App Store").
+The build itself: `ios/scripts/testflight.sh` (ios/README.md, "Uploading to TestFlight and the App Store").
 
-## Readiness, checked 2026-12-08
+## Readiness
 
 | Requirement | State | Where |
 | --- | --- | --- |
@@ -44,10 +44,7 @@ phone:
 
 ## App Review notes
 
-For App Store Connect, App Review Information › Notes (4,000 characters at most). Version 0.4.81
-has the notes set on 2026-12-10; those below also cover ChatGPT plans, the user's own servers and
-Hugging Face, for the next version. No sign-in is needed, so the demo account
-is empty. The contact is the one TestFlight's beta review uses.
+For App Store Connect, App Review Information › Notes (4,000 characters at most).
 
 > No sign-in is needed: leave the demo account empty.
 >
@@ -87,14 +84,14 @@ is empty. The contact is the one TestFlight's beta review uses.
 >
 > Explore the demo shows every feature without a purchase. No ads, no tracking. Source code: github.com/dokyit/Trek.
 
-## Metadata (live in App Store Connect)
+## Metadata
 
 Copy rules (site/PRODUCT.md): few words, short plain sentences, claim only what the app does; the
 desktop app is the story; "Trek" with a capital T. No other companies' names in the name, subtitle
 or keywords (guideline 2.3.7); the description names the agents it works with, as facts.
 
 - **Name** (30): `Trek: Coding Agent Inbox`
-- **Subtitle** (30): `Run AI coding from anywhere` (goes in with 0.4.82; live until then: `Your Mac's agents, in reach`).
+- **Subtitle** (30): `Run AI coding from anywhere`.
   It has to stay true with no Mac paired: there, a new sign-in or model works on the device itself, and a
   thread writes, explains and reviews code in chat, but nothing on the device runs code or opens a project.
 - **Promotional text** (170): `Trek runs your coding agents side by side on your Mac. This is its inbox: answer approvals, questions and plans while the agents keep working there.`
@@ -125,27 +122,22 @@ or keywords (guideline 2.3.7); the description names the agents it works with, a
   > Terms of Use: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
   > Privacy Policy: https://trekdesktop.com/privacy/
 
-- **Keywords** (100, no spaces after commas): `vibe,code,developer,programming,remote,approval,review,git,diff,worktree,llm,local,offline,chat`
-  (goes in with 0.4.82). Single words, and none from the name or the subtitle, which count already
+- **Keywords** (100, no spaces after commas): `vibe,code,developer,programming,remote,approval,review,git,diff,worktree,llm,local,offline,chat`.
+  Single words, and none from the name or the subtitle, which count already
   (coding, agent, inbox, AI). Each is something this app does: no `terminal`, as it has none.
 - **Support URL**: `https://trekdesktop.com/support/` · **Marketing URL**: `https://trekdesktop.com/`
 - **Privacy policy URL**: `https://trekdesktop.com/privacy/` (its "The iPhone and iPad app" section)
 - **Category**: Developer Tools (secondary: Productivity)
 - **Copyright**: `2026`, then the seller name as App Store Connect shows it
-- **Version**: the build's own: App Store Connect attaches only a build whose version matches. The
-  store can be ahead of the desktop's releases (0.4.81 went to review while main still built
-  0.4.80): `TREK_APP_VERSION=0.4.81 ios/scripts/testflight.sh` (ios/README.md, "Version and build").
-- **Release**: manual, so an approved version waits for the account holder to release it.
-- **Price**: free. **Availability**: every country or region except China mainland, which needs an ICP
-  filing and a generative-AI licence. Not on Apple silicon Macs or Apple Vision Pro (a Mac has the real
-  Trek).
+- **Version**: the build's own: App Store Connect attaches only a build whose version matches.
+  `TREK_APP_VERSION=<version> ios/scripts/testflight.sh` sets another (ios/README.md, "Version and build").
 - **Content rights**: doesn't use third-party content.
 - **Screenshots**: `ios/screenshots/appstore/iphone-6.9/` (1320 x 2868) and `ios/screenshots/appstore/ipad-13/`
   (2064 x 2752): captures of the demo from `ios/scripts/appstore-screenshots.sh`, captioned by
   `ios/scripts/appstore-captions.swift` (Spectral on Night navy; ember only as the "needs you" dot).
   App Store Connect scales them down for the smaller sizes.
 
-## App Privacy answers (published 2026-12-08)
+## App Privacy answers
 
 - Data collected: yes. Each for App Functionality, linked to the user, not used for tracking:
   - Contact Info › Email Address (only if given in the feedback form).
@@ -178,8 +170,8 @@ Lifetime, read from `Transaction.currentEntitlements` and `Transaction.updates`;
 revocation takes it away. Users whose verified `AppTransaction.originalAppVersion` (in production)
 is build 202612081712 (0.4.80 on the store) or earlier have it free.
 
-The products themselves are set up in App Store Connect by the account holder
-(`ios/scripts/asc-plus-products.mjs`).
+`ios/scripts/asc-plus-products.mjs` makes the products in App Store Connect, and with `--check` says
+what's missing.
 
 The paywall (under Restore Purchases) and Settings › Trek Plus have **Redeem Code**, which opens
 Apple's own sheet (`offerCodeRedemption`); a redeemed code arrives as a transaction like a purchase,
@@ -204,10 +196,13 @@ export asks for, so the export signs by hand:
   hoc with `ios/Trek.entitlements` (the app) and `ios/TrekNotify.entitlements` (the extension) so
   the export, which re-signs every bundle for distribution, keeps those entitlements.
 
+When the certificate expires, make a new one (CSR to `POST /v1/certificates`, type
+`DISTRIBUTION`) and run the profiles script: it makes new profiles for the new certificate.
+
 ## iCloud
 
 Notes from a Mac reach the phone through the user's own iCloud (`TrekCloud/CloudNotes.swift`,
-`crates/trek-app/src/icloud.rs`, `docs/PRIVACY.md`). Set up on 2026-12-07:
+`crates/trek-app/src/icloud.rs`, `docs/PRIVACY.md`):
 
 - **Container** `iCloud.dev.trek.Trek` (developer.apple.com › Identifiers › iCloud Containers),
   assigned to the App IDs `dev.trek.TrekMobile`, `dev.trek.TrekMobile.Notify` and the Mac's
@@ -222,28 +217,12 @@ Notes from a Mac reach the phone through the user's own iCloud (`TrekCloud/Cloud
 - **Subscriptions are schema too.** Production refuses a query subscription (`CKError` 12,
   "attempting to create a subscription in a production container") until one of that shape has
   been saved in **Development** and the schema deployed; the Console's deploy dialog lists no
-  change for it, but it carries it. The first TestFlight build hit this on 2026-12-07: the phone
-  said "On" while every `SubscriptionCreate` failed (Console › Logs, `BAD_REQUEST`). To add or
-  change a subscription: save it once in Development with `ios/cloudkit/save-in-development.swift`
-  (its header says how to sign it), then Deploy Schema Changes, then ship the build.
+  change for it, but it carries it. To add or change a subscription:
+  save it once in Development with `ios/cloudkit/save-in-development.swift` (its header says how to
+  sign it), then Deploy Schema Changes, then ship the build.
 - **Builds**: only one with `TrekCloudPush` = YES in its Info.plist touches CloudKit (CloudKit stops
   an app that asks for a container it isn't entitled to); `testflight.sh` sets it. Simulator and
   development builds leave it alone and Settings doesn't show the row.
 - **The Mac**: a Developer ID build embeds `script/lib/trek-developer-id.provisionprofile` and
   signs with `script/lib/icloud.entitlements` (`script/lib/sign.sh`); `script/mac-profile.mjs`
   makes the profile again.
-
-When the certificate expires, make a new one (CSR to `POST /v1/certificates`, type
-`DISTRIBUTION`) and run the script: it makes new profiles for the new certificate.
-
-## Risks to know before submitting
-
-- **Name**: "Trek" alone is almost certainly taken on the App Store; the name above leads with it.
-- **Other companies' logos**: the app shows agent and provider logos (Anthropic, OpenAI, Google,
-  …) to say which tool a thread runs. The review notes say why. If App Review objects under 5.2,
-  the fallback is the agent's name in text.
-- **Minimum functionality and companion apps (4.2, 4.2.3)**: the app works on its own (threads on
-  the device) and the demo shows approvals, plans, questions, sending and Basecamp without a Mac. The
-  empty first screen offers the demo; keep it there.
-- **The mark**: the icon is the signpost, kept for the phone on 2026-12-07 while the desktop's mark
-  is open. Whatever ships on the store is what people see first.

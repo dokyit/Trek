@@ -12,9 +12,11 @@ struct BotCharacter: View {
     var spoken = true
     /// The one a screen is about (the top of a chat, a bot's page): it also breathes and waves.
     var lively = false
+    /// It stands in a bar, which nothing scrolls out of view (`BotFigure.pinned`).
+    var pinned = false
 
-    init(_ bot: BotRow, link: HostLink, size: CGFloat, spoken: Bool = true, lively: Bool = false) {
-        (self.bot, self.link, self.size, self.spoken, self.lively) = (bot, link, size, spoken, lively)
+    init(_ bot: BotRow, link: HostLink, size: CGFloat, spoken: Bool = true, lively: Bool = false, pinned: Bool = false) {
+        (self.bot, self.link, self.size, self.spoken, self.lively, self.pinned) = (bot, link, size, spoken, lively, pinned)
     }
 
     private var label: String? {
@@ -25,14 +27,14 @@ struct BotCharacter: View {
     var figure: BotFigure? {
         guard let look = bot.look, BotCast.all.contains(look.character) else { return nil }
         return BotFigure(character: look.character, dressed: look.dressed == true, mood: look.mood, unread: bot.unread,
-                         size: size, id: bot.id, label: label, lively: lively)
+                         size: size, id: bot.id, label: label, lively: lively, pinned: pinned)
     }
 
     var body: some View {
         if let figure {
             figure
         } else {
-            BotAvatar(hash: bot.avatar, bot: bot.id, name: bot.name, link: link, size: size)
+            BotAvatar(hash: bot.avatar, bot: bot.id, link: link, size: size)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(label ?? "")
                 .accessibilityAddTraits(.isImage)
@@ -65,6 +67,10 @@ struct BotFigure: View {
     var label: String?
     /// It breathes, and waves as it comes to need you.
     var lively = false
+    /// It stands in a bar: in view for as long as it is there. A bar lays its items out off
+    /// their place first, and the word that one is out of view came then, with no word after
+    /// it that it was back: the figure held no picture, and its place in the bar stayed empty.
+    var pinned = false
 
     @State private var drawn: Drawn?
     @State private var held: Set<BotPoseKey> = []
@@ -89,7 +95,7 @@ struct BotFigure: View {
     private var store: BotPoseStore { .shared }
     private var clock: BotClock { .shared }
 
-    private var visible: Bool { appeared && inView }
+    private var visible: Bool { appeared && (inView || pinned) }
     private var live: Bool { visible && phase == .active && motion }
     private var fit: CGFloat { BotCast.fit(character) }
 

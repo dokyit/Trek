@@ -63,7 +63,7 @@ struct ConnectionsView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle("Connections")
         .navigationSubtitle(link.name)
         .confirmationDialog(removing.map { "Remove \($0.title)?" } ?? "", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
@@ -223,7 +223,7 @@ struct ConnectionDetailView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle(row?.title ?? name)
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Remove \(row?.title ?? name)?", isPresented: $removing, titleVisibility: .visible) {
@@ -328,7 +328,7 @@ struct CatalogView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .searchable(text: $query, prompt: "Search the catalog")
         .navigationTitle("Catalog")
         .navigationBarTitleDisplayMode(.inline)
@@ -450,7 +450,7 @@ struct CatalogEntryView: View {
                                     .autocorrectionDisabled()
                             }
                             if let hint = ask.hint, !hint.isEmpty {
-                                Text(hint).font(.ui(.caption)).foregroundStyle(Trek.muted)
+                                Text(hint).font(.ui(.footnote)).foregroundStyle(Trek.muted)
                             }
                         }
                     }
@@ -476,7 +476,7 @@ struct CatalogEntryView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle(entry.name)
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear {

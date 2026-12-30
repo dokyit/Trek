@@ -111,7 +111,8 @@ EMBED = re.compile(r'(include_str!|include_bytes!|#\[folder\s*=)\s*\((?:[^;]*)$|
 # File names too common to mean a crate reads this one when it names a file of that name.
 GENERIC_NAMES = {'README.md', 'SKILL.md', 'CHANGELOG.md', 'LICENSE.md', 'mod.rs', 'lib.rs', 'main.rs',
                  'Cargo.toml', 'package.json', 'Contents.json', 'config.toml', 'settings.json',
-                 'manifest.json', 'styles.css', 'style.css', 'script.js', 'main.js'}
+                 'manifest.json', 'styles.css', 'style.css', 'script.js', 'main.js',
+                 'sitemap.xml'}
 # What the Android job (android/'s unit tests and debug build) builds on: the app and the workflow
 # that runs it. android/ is in UNREAD_PREFIX, as no crate builds or reads it.
 ANDROID_PREFIX = ('android/',)

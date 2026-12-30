@@ -698,3 +698,73 @@ usage-grok-not-opened = La dashboard di Grok Build non si è aperta
 
 # Cursor was renamed Grok Build. The older of its two programs, listed beside the new one.
 agent-grok-build-old = Grok Build (vecchia app Cursor)
+
+agent-not-installed = { $name } non è stato installato. Il terminale mostra il motivo.
+agent-installed = { $name } è installato.
+agent-signed-in = Accesso a { $agent } effettuato
+agent-sign-in-failed = Impossibile accedere a { $agent }: { $why }
+agent-no-answer = non ha risposto
+## Keys, as the provider finds them
+
+key-refused-toast = Per { $name } questa chiave non è valida. È salvata: incollane un’altra per sostituirla.
+key-needs-workspace-toast = Questa chiave Anthropic è di un’organizzazione. Incolla l’ID del suo workspace (wrkspc_…) sotto la chiave in Impostazioni › { settings-page-models }. La chiave in sé è valida.
+key-works = Funziona
+key-works-models = Funziona · { $count ->
+    [one] 1 modello
+   *[other] { $count } modelli
+}
+key-refused = Non valida per { $name }
+key-needs-workspace = Serve l’ID di un workspace. La chiave è valida.
+key-unchecked = Salvata, non controllata
+## Trek's data and settings
+
+save-failed-full = Trek non ha potuto salvare il tuo lavoro: il disco è pieno. Libera un po’ di spazio e Trek riprende a salvare.
+save-failed-read-only = Trek non ha potuto salvare il tuo lavoro: non può scrivere nella sua cartella dei dati ({ $folder }). Controlla che la cartella sia tua e non in sola lettura.
+save-failed = Trek non ha potuto salvare il tuo lavoro: { $why }. Finché non ci riesce, ciò che cambia ora potrebbe andare perso dopo un riavvio.
+launch-newer-data = Questa cartella dei dati è stata usata per ultima da un Trek più recente. I thread che ha salvato potrebbero comparire qui solo in parte, e finché non aggiorni non puoi tornare indietro né modificarli.
+launch-another-trek = Un altro Trek sta usando questa cartella dei dati. Le impostazioni e i bot modificati in questo non vengono salvati, e i tuoi bot sono attivi nell’altro.
+launch-settings-unreadable = Impossibile leggere settings.toml ({ $why }). Trek usa le impostazioni predefinite e non salva le modifiche finché il file non viene corretto o rimosso e Trek riavviato.
+launch-settings-dropped = Impossibile leggere alcune impostazioni, che per ora hanno il valore predefinito: { $settings }{ $more ->
+    [0] {""}
+    [one] {" "}e un’altra
+   *[other] {" "}e altre { $more }
+}. Restano nel file finché non le cambi.
+launch-settings-copy = Ne trovi una copia in { $path }.
+background-not-used = Impossibile usare quell’immagine: { $error }
+background-use = Usa come sfondo
+## Projects
+
+project-not-renamed = Impossibile rinominare: { $error }
+project-removed = { $project } rimosso da Trek
+open-folder = Apri cartella
+open-project = Apri progetto
+project-not-opened = Impossibile aprire la cartella: { $error }
+import-in-sidebar = «{ $title }» è nella sidebar
+import-not-shown = Impossibile mostrarlo: { $error }
+secret-saved-confirm = consentire a un agente di inserire la tua password per { $account } su { $site }
+## A secret allowed for longer than once, as Settings and a bot's page list it
+
+grant-for-bot = { $pattern } per { $bot }
+grant-in-project = { $pattern } in { $project }
+grant-bot-removed = un bot rimosso
+grant-project-gone = un progetto
+grant-in-file = in un file
+grant-only-command = solo per eseguire: { $command }
+split-no-room = Non c’è spazio per due thread. Allarga la finestra, nascondi la sidebar o chiudi il pannello dei tool.
+## The modes of a chat in the editor
+
+ide-mode-agent = Agente
+ide-mode-ask = Domande
+ide-mode-agent-note = Legge, modifica ed esegue comandi per completare il lavoro.
+ide-mode-plan-note = Prima pianifica e aspetta il tuo via libera per modificare qualcosa.
+ide-mode-ask-note = Risponde alle domande sul codice. Non modifica nulla.
+ide-inline-asks = La chat per le modifiche inline di questo file è in modalità { ide-mode-ask }, che non modifica nulla. Per modificare passa a { ide-mode-agent }.
+agent-sign-in-done = Accesso a { $agent } effettuato.
+agent-sign-in-done-terminal = Accesso a { $agent } effettuato. Puoi chiudere il terminale.
+media-starting = Avvio del download di { $tool } in corso…
+media-downloading = Download di { $tool } in corso · { $percent }%
+media-downloading-size = Download di { $tool } in corso · { $size } MB
+media-finishing = Installazione di { $tool } in corso…
+media-installed = { $tool } è installato per Trek
+node-installed = Node.js è installato per gli agenti di Trek
+update-error-no-mcp = trek-mcp non è accanto a Trek

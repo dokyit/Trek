@@ -85,7 +85,7 @@ struct FeedbackView: View {
         }
         .scrollContentBackground(.hidden)
         .fadesUnderBottomBars(Trek.grouped)
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle("Send feedback")
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: feedback) { problem = nil }

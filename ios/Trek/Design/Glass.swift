@@ -3,23 +3,24 @@ import UIKit
 
 // Trek's Liquid Glass, in one place (ios/docs/motion-audit.md, "Glass").
 //
-// Glass is for what floats over the content and is pressed: the composer, its chips, the bars. The
-// content itself (cards in a list, a paywall's plans, an empty state's button) is never glass: it
-// sits on `contentCard`, with `ContentButton`s. So glass never lies on glass, and what's glass is
-// always over something that shows through it.
+// Glass is for what floats over the content: the composer and the bars over it. The content
+// itself (cards in a list, a paywall's plans, an empty state's button) is never glass: it sits on
+// `contentCard`, with `ContentButton`s. So glass never lies on glass, and what's glass is always
+// over something that shows through it. A control that only picks something (a thread's model, its
+// access) is no glass either: it's its words (`QuietControl`), as on the computer.
 
 enum GlassLook {
-    /// The composer's corner, and every panel's stacked over it: its round buttons (34 points)
-    /// sit 5 in from its edge, and share its centre.
-    static let corner: CGFloat = 22
+    /// The message box's corner, and that of a panel over it: its buttons (34 points) sit 5 in
+    /// from its edge.
+    static let corner: CGFloat = Trek.Corner.panel.rawValue
     /// Between two pieces of glass, and how near two have to be before they flow together: the
     /// same, so at rest they're apart, and one that comes or goes leaves from its neighbour.
     static let gap: CGFloat = 8
     /// The spring all of it moves with (`Animation.glass`, and the list behind it).
     static let spring = 0.36
     static let bounce = 0.18
-    /// How long a panel's words take to go. What takes their place (the conversation, the chips)
-    /// waits for that, so two texts are never read through each other.
+    /// How long a panel's words take to go. The conversation waits for that, so two texts are
+    /// never read through each other.
     static let leave = 0.09
 
     static var panel: RoundedRectangle { RoundedRectangle(cornerRadius: Trek.corner(corner), style: .continuous) }
@@ -42,24 +43,43 @@ extension AnyTransition {
         guard motion else { return fade }
         return .scale(scale: 0.94, anchor: .bottom).combined(with: .offset(y: 12)).combined(with: fade)
     }
-
-    /// What a panel stood in for: back once the panel's words are gone.
-    static var afterPanel: AnyTransition {
-        .asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.18).delay(GlassLook.leave)), removal: .opacity)
-    }
 }
 
 extension View {
-    /// A panel floating over the conversation, stacked on the composer. `rim`: what it says at a
-    /// glance (a failure's red), as a line round it; the glass itself stays clear of colour.
-    func glassPanel(rim: Color? = nil) -> some View {
+    /// A panel floating over the conversation, stacked on the composer. The glass stays clear of
+    /// colour: what a notice says at a glance is its row's tint in the box (`notice`).
+    func glassPanel() -> some View {
         // Its whole shape takes touches: what's under it isn't pressed through it.
         contentShape(GlassLook.panel)
             .glassEffect(.regular, in: GlassLook.panel)
             .glassRim(GlassLook.panel)
-            .overlay {
-                if let rim { GlassLook.panel.strokeBorder(rim, lineWidth: 1).allowsHitTesting(false) }
+            .groundsGlass(GlassLook.panel)
+    }
+
+    /// A notice in the message box: a row at its top, on the box's own glass, with a hairline
+    /// under it. `tint`: a breath of a status colour behind it (red: something broke). The box
+    /// clips it to its corners.
+    func notice(tint: Color? = nil) -> some View {
+        frame(maxWidth: .infinity, alignment: .leading)
+            .background { if let tint { tint.opacity(0.07) } }
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(Trek.foreground.opacity(0.1)).frame(height: 1).allowsHitTesting(false)
             }
+    }
+
+    /// The face of a notice's button: the main one on the card's button colour, the others a
+    /// thin line. 32 points to the eye and 44 to a finger.
+    func barButton(strong: Bool) -> some View {
+        let reach = (ControlLook.touch - 32) / 2
+        return padding(.horizontal, 12)
+            .frame(minHeight: 32)
+            .background { if strong { ControlLook.shape(height: 32).fill(CardInk.button) } }
+            .overlay {
+                if !strong { ControlLook.shape(height: 32).strokeBorder(Trek.foreground.opacity(0.18), lineWidth: 1) }
+            }
+            .padding(.vertical, reach)
+            .contentShape(.interaction, Rectangle())
+            .padding(.vertical, -reach)
     }
 
     /// A pill floating there. `pressed`: the pill is one button, so the glass answers the finger;
@@ -73,15 +93,19 @@ extension View {
     /// fainter against a dark page than it is without the setting.
     func glassRim(_ shape: some InsettableShape) -> some View { modifier(GlassRim(shape: shape)) }
 
+    /// Glass that holds words, over picked art: it stands on the look's own ground. Art lit
+    /// through the glass would lighten what its grey words stand on past what they can take.
+    func groundsGlass(_ shape: some InsettableShape) -> some View { background(Trek.underCard, in: shape) }
+
     /// What a typed answer goes in, on a card.
-    func fieldGround(radius: CGFloat = 8) -> some View {
+    func fieldGround(radius: Trek.Corner = .control) -> some View {
         let shape = RoundedRectangle(cornerRadius: Trek.corner(radius), style: .continuous)
         return background(Trek.foreground.opacity(0.05), in: shape)
             .overlay(shape.strokeBorder(Trek.foreground.opacity(0.1), lineWidth: 1).allowsHitTesting(false))
     }
 
     /// A card in the content: the theme's surface with a hairline, never glass.
-    func contentCard(radius: CGFloat = 16) -> some View {
+    func contentCard(radius: Trek.Corner = .card) -> some View {
         let shape = RoundedRectangle(cornerRadius: Trek.corner(radius), style: .continuous)
         return background(Trek.surface, in: shape)
             .overlay(shape.strokeBorder(Trek.border, lineWidth: 0.75).allowsHitTesting(false))
@@ -144,7 +168,7 @@ enum ControlLook {
     /// A button or a quiet control `height` high. A small one's corner is smaller, so it doesn't
     /// round into a pill.
     static func shape(height: CGFloat = 36) -> RoundedRectangle {
-        RoundedRectangle(cornerRadius: min(Trek.corner(height < 32 ? 6 : 10), height * 0.4), style: .continuous)
+        RoundedRectangle(cornerRadius: min(Trek.corner(height < 32 ? .small : .control), height * 0.4), style: .continuous)
     }
     /// Under the finger.
     static func soft(_ scheme: ColorScheme) -> Double { scheme == .dark ? 0.08 : 0.06 }
@@ -201,7 +225,14 @@ struct ContentButton: ButtonStyle {
                 .opacity(down && prominent ? 0.75 : enabled || prominent ? 1 : 0.5)
                 .scaleEffect(down && motion ? 0.97 : 1)
                 .animation(down ? .snappy(duration: 0.1) : .snappy(duration: 0.22), value: down)
+                // Drawn `height` high, touched at a finger's 44: the reach takes no room in
+                // the row.
+                .padding(.vertical, reach)
+                .contentShape(.interaction, Rectangle())
+                .padding(.vertical, -reach)
         }
+
+        private var reach: CGFloat { max(0, (ControlLook.touch - metrics.height) / 2) }
 
         private var ink: Color {
             if prominent { return enabled ? Trek.background : Trek.muted }
@@ -213,6 +244,72 @@ struct ContentButton: ButtonStyle {
             // No fill at rest: the line says it's a button, its words what it does.
             return AnyShapeStyle(Trek.foreground.opacity(down ? ControlLook.soft(scheme) : 0))
         }
+    }
+}
+
+/// A control that picks or switches something beside other things (a thread's model, its access,
+/// plan mode): its icon and words and no shape at rest, a soft fill under the finger or the
+/// pointer, a firmer one when it's on. Drawn `height` high and touched at 44.
+struct QuietControl: ViewModifier {
+    var on = false
+    var pressed = false
+    var height: CGFloat = 30
+    /// It takes only `height` of its row, and the touch reaches past that. Off, it takes the 44
+    /// itself: for a menu's label (a menu is touched only inside its own frame; `quietMenu` then
+    /// gives the row its room back) and inside what clips (a row that scrolls).
+    var overhangs = true
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        let shape = ControlLook.shape(height: height)
+        let reach = max(0, (ControlLook.touch - height) / 2)
+        content
+            .padding(.horizontal, 8)
+            .frame(minWidth: ControlLook.touch)
+            .frame(height: height)
+            .background { if on || pressed { shape.fill(Trek.foreground.opacity(fill)) } }
+            // With Increase Contrast a faint fill alone doesn't say "on".
+            .overlay { if on, contrast == .increased { shape.strokeBorder(Trek.muted, lineWidth: 1).allowsHitTesting(false) } }
+            .contentShape(.hoverEffect, shape)
+            .hoverEffect(.highlight)
+            .padding(.vertical, reach)
+            .contentShape(.interaction, Rectangle())
+            .padding(.vertical, overhangs ? -reach : 0)
+    }
+
+    private var fill: Double {
+        switch (on, pressed) {
+        case (true, true): ControlLook.firm(scheme) + 0.04
+        case (true, false): ControlLook.firm(scheme)
+        default: ControlLook.soft(scheme)
+        }
+    }
+}
+
+/// A button that is a quiet control.
+struct QuietButton: ButtonStyle {
+    var on = false
+    var height: CGFloat = 30
+    /// Off where the row has no room to lend: it wraps or clips, and each takes its own 44.
+    var overhangs = true
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.modifier(QuietControl(on: on, pressed: configuration.isPressed, height: height, overhangs: overhangs))
+    }
+}
+
+extension View {
+    /// What a menu shows as its label, as a quiet control (a button takes `QuietButton`). The menu
+    /// itself takes `quietMenu`, unless its row has the 44 points to give.
+    func quietControl(on: Bool = false, height: CGFloat = 30) -> some View {
+        modifier(QuietControl(on: on, height: height, overhangs: false))
+    }
+
+    /// On a menu whose label is a quiet control: it takes only `height` of its row, as the buttons
+    /// beside it do, and is still touched at 44.
+    func quietMenu(height: CGFloat = 30) -> some View {
+        padding(.vertical, -max(0, (ControlLook.touch - height) / 2))
     }
 }
 
@@ -330,7 +427,8 @@ private struct ScrollEdge: UIViewRepresentable {
 /// Transparency, Increase Contrast and Low Power Mode.
 struct GlassGround: View {
     var solid: Bool
-    /// The thread's page may have art edge to edge: the ground is then that art, in its place.
+    /// The thread's page may have art edge to edge where another screen has none: the ground is
+    /// then that art, in its place.
     var overArt = false
     /// Which edge of the screen it stands on: it fades out at the other end.
     var edge: VerticalEdge = .bottom
@@ -345,7 +443,7 @@ struct GlassGround: View {
 
     var body: some View {
         Trek.background
-            .overlay { if overArt { ArtBackdrop(surface: .thread, fullOnly: true) } }
+            .overlay { ArtBackdrop(surface: overArt ? .thread : .page, fullOnly: true) }
             .clipped()
             .mask {
                 VStack(spacing: 0) {
@@ -380,6 +478,14 @@ struct TitleGround: View {
         GlassGround(solid: GlassGround.isSolid(opaque: opaque, contrast: contrast, saving: PowerSaving.shared.on),
                     overArt: true, edge: .top, cover: botChat ? 1 : 0.94, fade: 18)
     }
+}
+
+extension ToolbarContent {
+    /// A bar's button with no glass behind it: its symbol or its word stands on the bar, as the
+    /// Mac's do. Glass is for what floats over a page (the message box, the tab bar); a row of
+    /// grey circles along the top was the loudest thing on a calm screen. The system keeps the
+    /// button's 44 points.
+    func plainInBar() -> some ToolbarContent { sharedBackgroundVisibility(.hidden) }
 }
 
 extension Text {

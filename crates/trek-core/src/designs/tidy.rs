@@ -9,7 +9,7 @@
 //! what Trek puts there goes, and none that's new: a page's files are there before the board
 //! names it.
 
-use super::{BASE, BOARD_FILE, SMALL, chat, page, style};
+use super::{BASE, BOARD_FILE, SMALL, chat, page, real, style};
 use std::collections::HashSet;
 use std::path::Path;
 use std::time::Duration;
@@ -66,7 +66,7 @@ fn only_ours(folder: &Path) -> bool {
     let Ok(entries) = std::fs::read_dir(folder) else {
         return false;
     };
-    let ours = [page::ENTRY, page::LIST, BASE, SMALL];
+    let ours = [page::ENTRY, page::LIST, real::FILE, BASE, SMALL];
     entries.into_iter().all(|e| {
         e.is_ok_and(|e| {
             let name = e.file_name();
@@ -95,6 +95,8 @@ mod tests {
             h: 900.,
             set: 1,
             fresh: false,
+            picture: false,
+            real: false,
         }];
         kept.board.frames.push(f);
         let away = Frame::new("away".into(), "Old", Kind::Web, (1440., 900.));

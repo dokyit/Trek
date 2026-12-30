@@ -11,6 +11,7 @@ use crate::*;
 use gpui_kit::component::{ActiveTheme as _, IconName, StyledExt as _, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use trek_i18n::t;
 
 /// Open `id` in its own window, or bring its window forward if it already has one.
 pub fn open(workspace: Entity<Workspace>, id: &str, cx: &mut App) {
@@ -357,12 +358,11 @@ impl ThreadWindow {
                 .when_some(settle_id, |el, id| {
                     el.child(crate::chrome::no_drag(
                         "settle",
-                        crate::ui::icon_button("settle", IconName::Check, "Settle (⌘E)").on_click(
-                            cx.listener(move |this, _, _, cx| {
+                        crate::ui::icon_button("settle", IconName::Check, t!("window-settle-tip"))
+                            .on_click(cx.listener(move |this, _, _, cx| {
                                 let id = id.clone();
                                 this.workspace.update(cx, |ws, cx| ws.settle(&id, cx))
-                            }),
-                        ),
+                            })),
                     ))
                 }),
         )
@@ -390,6 +390,7 @@ impl Render for ThreadWindow {
         );
         crate::root::place_toasts(
             self.composer.read(cx).height().max(px(120.)) + px(16.),
+            None,
             window,
             cx,
         );
@@ -534,8 +535,9 @@ impl Render for ThreadWindow {
                             cx,
                         ))
                         .child(crate::background_strip::cached(&self.background_strip, cx))
-                        .child(Composer::element(
+                        .child(Composer::element_under(
                             &self.composer,
+                            &self.background_strip,
                             &mut self.composer_changed,
                             cx,
                         )),

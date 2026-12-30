@@ -42,13 +42,11 @@ struct BotChatScreen: View {
                 if thread != nil { started = nil }
             }
             .onAppear {
-                model.botFoots.insert("chat")
                 if Launch.botShows == "page", !Self.shown {
                     Self.shown = true
                     showsPage = true
                 }
             }
-            .onDisappear { model.botFoots.remove("chat") }
             .sheet(isPresented: $showsPage) {
                 // Removed there: its chat goes too (where this chat is the whole screen, the
                 // screen turns to what's left by itself).
@@ -98,35 +96,84 @@ struct BotMissing: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Trek.background.ignoresSafeArea())
+        .background(PageGround())
         .navigationBarTitleDisplayMode(.inline)
     }
 }
 
 // MARK: The bot's header
 
-/// The bar of a bot's chat: the bot itself stands in the middle of it. A tap opens its page.
+/// The bar of a bot's chat: the bot itself stands in the middle of it, over its name. Beside
+/// the list of bots (`beside`), the bot, its name and what it's for stand at the bar's start, and
+/// its page opens from the bar's end. A tap on the bot opens its page.
 struct BotChatBar: ToolbarContent {
     var seat: BotSeat
+    /// The width of the chat's column beside the list of bots; 0 where the chat has the screen.
+    var beside: CGFloat = 0
 
     var body: some ToolbarContent {
-        ToolbarItem(placement: .principal) {
-            if let bot = seat.bot {
-                Button(action: seat.page) {
-                    BotCharacter(bot, link: seat.link, size: Self.size, spoken: false, lively: true)
+        if beside > 0 {
+            ToolbarItem(placement: .topBarLeading) {
+                if let bot = seat.bot {
+                    // In line with the chat under it, which is centred in a wide column.
+                    let lead = max(0, (beside - (Trek.readableWidth + 40)) / 2) + 2
+                    Button(action: seat.page) {
+                        HStack(spacing: 10) {
+                            BotCharacter(bot, link: seat.link, size: 38, spoken: false, lively: true, pinned: true)
+                            // A bar gives its items what they ask for: each asks for no more
+                            // than the column has, and what the bot is for goes first.
+                            Text(bot.name)
+                                .font(.ui(.title3))
+                                .fontWeight(.semibold)
+                                .foregroundStyle(Trek.foreground)
+                                .lineLimit(1)
+                                .frame(maxWidth: max(80, min(260, beside - 170)), alignment: .leading)
+                            if beside >= 560, let what = bot.detail, !what.isEmpty {
+                                Text(what)
+                                    .font(.ui(.subheadline))
+                                    .foregroundStyle(Trek.muted)
+                                    .lineLimit(1)
+                                    .frame(maxWidth: beside - 440 - lead, alignment: .leading)
+                            }
+                        }
+                        .fixedSize()
+                        .barText()
+                        .padding(.leading, lead)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.press)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel([bot.name, bot.detail ?? "", bot.words].filter { !$0.isEmpty }.joined(separator: ", "))
+                    .accessibilityHint("Opens its page")
+                    .accessibilityAddTraits(.isHeader)
                 }
-                .buttonStyle(.press)
-                // It stands on its name, which is right under the bar.
-                .frame(width: Self.size, height: 44, alignment: .bottom)
-                .accessibilityLabel([bot.name, bot.words].filter { !$0.isEmpty }.joined(separator: ", "))
-                .accessibilityHint("Opens its page")
             }
+            .plainInBar()
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("\(seat.bot?.name ?? "This bot")'s page", systemImage: "ellipsis", action: seat.page)
+            }
+            .plainInBar()
+        } else {
+            ToolbarItem(placement: .principal) {
+                if let bot = seat.bot {
+                    Button(action: seat.page) {
+                        BotCharacter(bot, link: seat.link, size: Self.size, spoken: false, lively: true, pinned: true)
+                    }
+                    .buttonStyle(.press)
+                    // It stands on its name, which is right under the bar.
+                    .frame(width: Self.size, height: 44, alignment: .bottom)
+                    .accessibilityLabel([bot.name, bot.words].filter { !$0.isEmpty }.joined(separator: ", "))
+                    .accessibilityHint("Opens its page")
+                }
+            }
+            .plainInBar()
         }
-        .sharedBackgroundVisibility(.hidden)
         if let add = seat.add {
             ToolbarItem(placement: .topBarTrailing) {
                 Button(action: add) { NewBotLabel() }
             }
+            .plainInBar()
         }
     }
 
@@ -139,6 +186,10 @@ struct BotChatBar: ToolbarContent {
 extension EnvironmentValues {
     /// The thread on screen is a bot's chat: its header is the bot, and its foot says less.
     @Entry var isBotChat = false
+    /// A bot's chat stands beside the list of bots (an iPad), in a column this wide: the bot and
+    /// its name are in the chat's bar, at its start, and nothing stands under the bar for them.
+    /// 0 anywhere else.
+    @Entry var botBeside: CGFloat = 0
 }
 
 /// Under the bar: the bot's name on glass, and what's under it (who a chat is with). A tap opens
@@ -206,6 +257,8 @@ private struct BotChatHeader<Under: View>: ViewModifier {
     var seat: BotSeat
     var under: Under
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.botBeside) private var column
+    private var beside: Bool { column > 0 }
 
     private var unreachable: HostLink? { seat.link.away ? seat.link : nil }
 
@@ -213,19 +266,22 @@ private struct BotChatHeader<Under: View>: ViewModifier {
         content
             .safeAreaBar(edge: .top, spacing: 0) {
                 VStack(spacing: 8) {
-                    // The name first: the bot in the bar stands on it.
-                    BotNameplate(seat: seat) { under }
+                    // The name first: the bot in the bar stands on it. Beside the list of bots
+                    // the bar has the name, and only who the chat is with stands here.
+                    if beside { under } else { BotNameplate(seat: seat) { under } }
                     if let link = unreachable { BotsAway(link: link) }
                 }
                 .padding(.horizontal, 14)
-                .padding(.top, -BotChatBar.lift)
+                .padding(.top, beside ? 0 : -BotChatBar.lift)
                 .padding(.bottom, 6)
                 .readableWidth(extra: 40)
             }
             .navigationTitle(seat.bot?.name ?? "Bot")
             .navigationBarTitleDisplayMode(.inline)
+            // The bar's own words say whose chat it is.
+            .toolbar(removing: beside ? .title : nil)
             .toolbarVisibility(sizeClass == .regular ? .automatic : .hidden, for: .tabBar)
-            .toolbar { BotChatBar(seat: seat) }
+            .toolbar { BotChatBar(seat: seat, beside: column) }
     }
 }
 
@@ -313,7 +369,7 @@ struct BotFirstWords: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .scrollDismissesKeyboard(.interactively)
-        .background(Trek.background)
+        .background(PageGround())
         .glassFoot {
             Composer(text: $c.draft, mode: .constant(.steer), photos: .constant([]), files: .constant([]),
                      placeholder: "Ask \(bot.name)", working: false, attaches: false, uploading: sending,

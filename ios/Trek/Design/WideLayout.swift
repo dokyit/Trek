@@ -29,7 +29,7 @@ extension EnvironmentValues {
 extension View {
     /// The root of a column beside an iPad's sidebar: the split view's own column grounds (the
     /// sidebar's panel, the detail's solid colour) cleared, so the one backdrop behind both shows.
-    func clearsColumn() -> some View { modifier(ClearsColumn()) }
+    func clearsColumn(_ on: Bool = true) -> some View { modifier(ClearsColumn(on: on)) }
 }
 
 /// A ground that lets the shared backdrop through but still counts as one: given `.clear`,
@@ -37,10 +37,11 @@ extension View {
 let yieldedGround = Color.black.opacity(0.001)
 
 private struct ClearsColumn: ViewModifier {
+    var on = true
     @Environment(\.sharedBackdrop) private var shared
 
     func body(content: Content) -> some View {
-        if shared {
+        if shared, on {
             content
                 .containerBackground(yieldedGround, for: .navigation)
                 .containerBackground(yieldedGround, for: .navigationSplitView)
@@ -74,7 +75,7 @@ struct SharedGround: View {
         ZStack(alignment: .top) {
             Trek.background
             ArtBackdrop(surface: .thread)
-            if sidebar, LookStore.shared.art.flatMap({ $0.shows(on: .thread) }) == nil {
+            if sidebar, !ArtBackdrop.fills(.thread) {
                 ArtBackdrop(surface: .threadList, height: 300)
             }
         }
@@ -94,6 +95,8 @@ struct SplitBackdrop: View {
 /// stands, so a list that changes redraws nothing beside it.
 @Observable
 final class SidebarRoom {
+    /// The room the sidebar takes while it's shown (the split view's column is set to this).
+    nonisolated static let width: CGFloat = 340
     /// The window's width: what the page would have with the sidebar out of the way.
     fileprivate(set) var whole: CGFloat = 0
     /// What the split view shows.
@@ -114,9 +117,96 @@ final class SidebarRoom {
         yielded = true
     }
 
+    /// The reader's own button: away, or back.
+    func toggle() { columns = columns == .detailOnly ? .all : .detailOnly }
+
     /// Brings it back, if it was put away for a page and not by the reader.
     func bringBack() {
         if yielded { columns = .all }
+    }
+}
+
+/// The sidebar's own button, in place of the split view's (which comes on glass): in the sidebar's
+/// bar it puts the sidebar away, and in the bar of the page beside it, it brings it back.
+struct SidebarButton: ToolbarContent {
+    var room: SidebarRoom
+    /// Read where a view's body is: the bar is drawn again when the sidebar comes or goes.
+    var hidden: Bool
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button(hidden ? "Show sidebar" : "Hide sidebar", systemImage: "sidebar.left") {
+                withAnimation { room.toggle() }
+            }
+            .keyboardShortcut("s", modifiers: [.control, .command])
+        }
+        .plainInBar()
+    }
+}
+
+extension View {
+    /// A page beside an iPad's sidebar, at the root of its stack or pushed there: while the
+    /// sidebar is away, its bar has the button that brings it back. Nothing where there is no
+    /// sidebar (an iPhone). `on`: false where the page is in a sheet, which stands over both.
+    func bringsSidebarBack(_ on: Bool = true) -> some View { modifier(BringsSidebarBack(on: on)) }
+}
+
+private struct BringsSidebarBack: ViewModifier {
+    var on: Bool
+    @Environment(\.sidebar) private var sidebar
+
+    func body(content: Content) -> some View {
+        if on, let sidebar {
+            content
+                .toolbar(removing: .sidebarToggle)
+                .toolbar {
+                    if sidebar.columns == .detailOnly { SidebarButton(room: sidebar, hidden: true) }
+                }
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    /// A pane's title (`navigationTitle`) at the start of its bar, in the size of a section's
+    /// title: the page under it starts with what it's for, and the system's own title there is
+    /// the largest words on the screen. `on`: false leaves the bar as it is (an iPhone). `inset`:
+    /// how far the page's own words start past the bar's first item, so the title starts where
+    /// they do. Applied before `bringsSidebarBack`: the bar's items stand in order from the
+    /// outermost `toolbar`, and the sidebar's button is first.
+    func paneTitle(_ title: String, on: Bool = true, inset: CGFloat = 0) -> some View {
+        modifier(PaneTitle(title: title, on: on, inset: inset))
+    }
+}
+
+private struct PaneTitle: ViewModifier {
+    var title: String
+    var on: Bool
+    var inset: CGFloat
+    @Environment(\.sidebar) private var sidebar
+
+    func body(content: Content) -> some View {
+        // Beside the sidebar's button it stands as the bar puts it.
+        let first = sidebar?.columns != .detailOnly
+        content
+            .toolbar(removing: on ? .title : nil)
+            .toolbar {
+                if on {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Text(title)
+                            .font(.ui(.title3))
+                            .fontWeight(.semibold)
+                            .foregroundStyle(Trek.foreground)
+                            .lineLimit(1)
+                            .fixedSize()
+                            .barText()
+                            .padding(.leading, first ? inset : 0)
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                    .plainInBar()
+                }
+            }
     }
 }
 
@@ -158,8 +248,11 @@ struct PickedGround: View {
 
     var body: some View {
         if picked {
-            RoundedRectangle(cornerRadius: Trek.corner(12), style: .continuous)
+            // Over art the tint stands on the look's ground: a lighter row would take the grey
+            // words on it under their contrast.
+            RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous)
                 .fill(Trek.foreground.opacity(0.08))
+                .background(Trek.underCard, in: RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 2)
                 .accessibilityHidden(true)

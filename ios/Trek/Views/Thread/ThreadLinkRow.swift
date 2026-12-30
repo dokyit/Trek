@@ -56,14 +56,15 @@ struct ThreadLinkRow: View {
             }
             Spacer(minLength: 4)
             if opens {
-                Image(systemName: "chevron.right").font(.ui(.caption).weight(.semibold)).foregroundStyle(Trek.muted)
+                Image(systemName: "chevron.right").font(.ui(.footnote).weight(.semibold)).foregroundStyle(Trek.muted)
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(Trek.foreground.opacity(0.04), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Trek.border, lineWidth: 0.75))
-        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Trek.foreground.opacity(0.04), in: RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous))
+        .background(Trek.underCard, in: RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous).strokeBorder(Trek.border, lineWidth: 0.75))
+        .contentShape(RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([link.link.label, title, state?.label].compactMap { $0 }.joined(separator: ", "))
     }
@@ -74,7 +75,7 @@ struct ThreadLinkRow: View {
             Image(symbol: link.link.symbol)
             Text(link.link.label).fixedSize()
             Text(title).fontWeight(.medium).foregroundStyle(Trek.foreground.opacity(0.85)).lineLimit(1)
-            if opens { Image(systemName: "chevron.right").font(.ui(.caption2).weight(.semibold)) }
+            if opens { Image(systemName: "chevron.right").font(.ui(.footnote).weight(.semibold)) }
         }
         .font(.ui(.footnote))
         .foregroundStyle(Trek.muted)

@@ -97,7 +97,7 @@ struct TurnActions: View {
         Group {
             if let at {
                 Text(When.hour(at))
-                    .font(.ui(.caption).monospacedDigit())
+                    .font(.ui(.footnote).monospacedDigit())
                     .foregroundStyle(Trek.muted.opacity(0.85))
                     .accessibilityLabel("Answered at \(When.clock(at))")
             } else if latest {
@@ -116,19 +116,35 @@ struct TurnActions: View {
     private var finished: some View {
         HStack(spacing: 0) {
             if at != nil || secs != nil {
-                Text([at.map { When.clock($0) }, secs.map { When.duration($0) }].compactMap { $0 }.joined(separator: " · "))
-                    .font(.ui(.caption).monospacedDigit())
-                    .foregroundStyle(Trek.muted.opacity(0.85))
-                    // On a line of its own at the accessibility sizes, where an older turn's date can need two.
-                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityLabel("Finished\(at.map { " at \(When.clock($0))" } ?? "")\(secs.map { ", worked for \(When.duration($0))" } ?? "")")
+                let words = [at.map { When.clock($0) }, secs.map { When.duration($0) }].compactMap { $0 }
+                Group {
+                    if typeSize.isAccessibilitySize || words.count < 2 {
+                        // On a line of its own at the accessibility sizes, where an older turn's date can need two.
+                        stamp(words.joined(separator: " · "))
+                    } else {
+                        // Whole words or none: beside the buttons of a narrow phone, an older
+                        // turn's date and how long it took don't both fit, and then when is all it says.
+                        ViewThatFits(in: .horizontal) {
+                            stamp(words.joined(separator: " · "))
+                            stamp(words[0])
+                        }
+                    }
+                }
+                .accessibilityLabel("Finished\(at.map { " at \(When.clock($0))" } ?? "")\(secs.map { ", worked for \(When.duration($0))" } ?? "")")
             }
             if let verified {
                 VerifiedBadge(verification: verified, compact: latest)
                     .padding(.leading, 8)
             }
         }
+    }
+
+    private func stamp(_ words: String) -> some View {
+        Text(words)
+            .font(.ui(.footnote).monospacedDigit())
+            .foregroundStyle(Trek.muted.opacity(0.85))
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     /// Retry stays out under the latest turn; the rest, and all of an earlier turn's, are in the menu.
@@ -186,7 +202,7 @@ struct MessageActions: View {
             // In a bot's chat: when it was sent, and no more (`menu` is on the message itself).
             if let at {
                 Text(When.hour(at))
-                    .font(.ui(.caption).monospacedDigit())
+                    .font(.ui(.footnote).monospacedDigit())
                     .foregroundStyle(Trek.muted.opacity(0.85))
                     .padding(.trailing, 6)
                     .accessibilityLabel("Sent at \(When.clock(at))")
@@ -200,7 +216,7 @@ struct MessageActions: View {
         BesideOrOver(overAlignment: .trailing, spacing: 0) {
             if let at {
                 Text(When.clock(at))
-                    .font(.ui(.caption).monospacedDigit())
+                    .font(.ui(.footnote).monospacedDigit())
                     .foregroundStyle(Trek.muted.opacity(0.85))
                     .padding(.trailing, 4)
                     .accessibilityLabel("Sent at \(When.clock(at))")
@@ -288,7 +304,7 @@ struct BotDayLine: View {
 
     var body: some View {
         Text(words)
-            .font(.ui(.caption))
+            .font(.ui(.footnote))
             .foregroundStyle(Trek.muted)
             .frame(maxWidth: .infinity)
             .padding(.top, 12)

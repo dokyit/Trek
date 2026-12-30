@@ -507,8 +507,14 @@ pub fn receive(dir: &Path, id: &str, way: Way, bundle: &Path, work: &Work) -> Re
 
 /// Check `work` (received already) out in `wt`, a new worktree of `project`'s on a new branch,
 /// with its uncommitted files uncommitted, and `copy` the ignored files a new worktree gets from
-/// the project. What was made is taken away again if it can't be finished.
-pub fn check_out(project: &Path, wt: &Worktree, work: &Work, copy: &[String]) -> Result<()> {
+/// the project. What was made is taken away again if it can't be finished. Returns what of `copy`
+/// was left out ([`worktree::Copied::left_out`]).
+pub fn check_out(
+    project: &Path,
+    wt: &Worktree,
+    work: &Work,
+    copy: &[String],
+) -> Result<Vec<String>> {
     if !valid_commit(&work.head) || !valid_commit(&work.files) {
         bail!("not a move's work");
     }
@@ -546,8 +552,7 @@ pub fn check_out(project: &Path, wt: &Worktree, work: &Work, copy: &[String]) ->
         let _ = main.run(None, &["update-ref", "-d", &branch, &work.head], None);
         return Err(e);
     }
-    worktree::copy_files(project, &wt.path, copy);
-    Ok(())
+    Ok(worktree::copy_files(project, &wt.path, copy).left_out)
 }
 
 /// Put `work`'s uncommitted files in a new worktree that has its last commit checked out.

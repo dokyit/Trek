@@ -477,7 +477,7 @@ impl Render for FamilyPage {
                                 .text_ellipsis()
                                 .whitespace_nowrap()
                                 .overflow_hidden()
-                                .child(entry.about),
+                                .child(entry.about().shown().into_owned()),
                         )
                 });
                 let ticks: Vec<_> = ticks.collect();

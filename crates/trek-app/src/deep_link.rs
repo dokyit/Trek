@@ -8,19 +8,17 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use gpui_kit::{App, PromptLevel};
+use gpui_kit::{App, PromptButton, PromptLevel};
 
 use crate::workspace::{self, Route, Workspace, WorkspaceEvent};
+use trek_i18n::t;
 
 /// Any web page can open a `trek://` link. A file in one of the user's projects (or the IDE's
 /// folder) opens straight away; anything else asks first, as opening it runs git there and may
 /// start a language server, which a folder's own config can turn into running its code.
 pub fn open(url: &str, cx: &mut App) {
     let Some(link) = parse(url) else {
-        return refuse(
-            "That trek:// link doesn't name anything Trek can open.".into(),
-            cx,
-        );
+        return refuse(t!("link-names-nothing"), cx);
     };
     open_link(link, cx);
 }
@@ -70,9 +68,9 @@ fn open_link(link: Link, cx: &mut App) {
     // Relative to what? Trek's own working folder isn't anything the user meant.
     if !link.path().is_absolute() {
         return refuse(
-            format!(
-                "That link names {}, not a full path, so Trek can't tell which file it means.",
-                link.path().display()
+            t!(
+                "link-not-whole-path",
+                path = link.path().display().to_string()
             ),
             cx,
         );
@@ -93,27 +91,24 @@ fn open_link(link: Link, cx: &mut App) {
     };
     let (title, detail) = if matches!(link, Link::Folder(_)) {
         (
-            "Open a folder from another application?",
-            format!(
-                "{}\n\nThis isn't in one of your projects. Adding it lets Trek read the folder with git and open files and links there without asking again. It may start a language server. Only add folders you trust.",
-                link.path().display()
-            ),
+            t!("link-folder-title"),
+            t!("link-folder-note", path = link.path().display().to_string()),
         )
     } else {
         (
-            "Open a file from a link?",
-            format!(
-                "{}\n\nThis isn't in one of your projects. Opening it reads the folder with git and may start a language server there. Only open files from folders you trust.",
-                link.path().display()
-            ),
+            t!("link-file-title"),
+            t!("link-file-note", path = link.path().display().to_string()),
         )
     };
     let answer = main.update(cx, |_, window, cx| {
         window.prompt(
             PromptLevel::Warning,
-            title,
+            &title,
             Some(&detail),
-            &["Open", "Cancel"],
+            &[
+                PromptButton::new(t!("settings-open")),
+                PromptButton::cancel(t!("connections-cancel")),
+            ],
             cx,
         )
     });
@@ -132,13 +127,13 @@ fn open_link(link: Link, cx: &mut App) {
 fn follow_if_there(link: Link, cx: &mut App) {
     if matches!(link, Link::Folder(_)) && !link.path().is_dir() {
         return refuse(
-            format!("There's no folder at {} any more.", link.path().display()),
+            t!("link-folder-gone", path = link.path().display().to_string()),
             cx,
         );
     }
     if !link.path().exists() {
         return refuse(
-            format!("There's no file at {} any more.", link.path().display()),
+            t!("link-file-gone", path = link.path().display().to_string()),
             cx,
         );
     }

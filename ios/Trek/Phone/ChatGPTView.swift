@@ -43,7 +43,7 @@ struct ChatGPTView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle("ChatGPT")
         .navigationBarTitleDisplayMode(.inline)
         .modifier(AccountRename(asked: $renaming) { id, label in
@@ -249,7 +249,7 @@ struct ChatGPTPlanRow: View {
         .font(.ui(compact ? .footnote : .subheadline))
         .foregroundStyle(limited ? Trek.foreground : Trek.muted)
         .padding(compact && limited ? 10 : 0)
-        .background { if compact && limited { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Trek.foreground.opacity(0.06)) } }
+        .background { if compact && limited { RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous).fill(Trek.foreground.opacity(0.06)) } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chatgpt-plan")
     }
@@ -264,7 +264,7 @@ private struct ChatGPTWelcome: View {
             VStack(spacing: 16) {
                 AgentGlyph(key: "openai", size: 56).padding(.top, 28)
                 Text("You're using your ChatGPT plan")
-                    .font(.ui(.title2).weight(.semibold)).multilineTextAlignment(.center)
+                    .font(.ui(.title3).weight(.semibold)).multilineTextAlignment(.center)
                     .accessibilityAddTraits(.isHeader)
                 Text("ChatGPT threads on this \(ThisDevice.noun) use the usage included in your plan or credits. You can see it, and give Trek a limit, in ChatGPT's settings.")
                     .font(.ui(.body)).foregroundStyle(Trek.muted).multilineTextAlignment(.center)

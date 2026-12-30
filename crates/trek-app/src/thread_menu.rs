@@ -780,8 +780,12 @@ fn build(
         .iter()
         .filter(|m| !closed && on.as_deref() != Some(m.id()))
         .map(|m| {
-            let carries =
-                whole && (here.machines).serves(m.id(), trek_remote::protocol::feature::CARRY);
+            // (One that has to be paired again first says so in the sheet.)
+            let carries = whole
+                && (here
+                    .machines
+                    .serves(m.id(), trek_remote::protocol::feature::CARRY)
+                    || m.pair_again().is_some());
             let (id, name) = (m.id().to_string(), m.entry.name.clone());
             (id, name, m.reachable(), carries)
         })

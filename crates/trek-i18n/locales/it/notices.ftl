@@ -10,6 +10,14 @@ notice-stopped-waiting = Trek non aspetta più la connessione. Invia un messaggi
 notice-recap = { $agent } non può riportare la sua sessione a questo punto, quindi il tuo prossimo messaggio avvia una nuova sessione con un riepilogo della conversazione fin qui.
 notice-worktree-left = Ora il thread lavora nella cartella del progetto. L’agente vi avvia una nuova sessione. Questa trascrizione resta.
 notice-worktree-removed = Il suo worktree è stato rimosso. Ora il thread lavora nella cartella del progetto, in una nuova sessione dell’agente.
+notice-worktree-left-out = { $files }{ $more ->
+    [0] {""}
+    [one] {" "}e un altro
+   *[other] {" "}e altri { $more }
+} { $count ->
+    [one] non è stato copiato nel worktree: porta fuori dal progetto o è un link a una cartella.
+   *[other] non sono stati copiati nel worktree: portano fuori dal progetto o sono link a una cartella.
+}
 notice-ci-still-failing = La CI fallisce ancora dopo { $tries } tentativi. Trek non invierà più da solo gli errori all’agente.
 notice-machine-too-old = Per farlo da qui, su { $machine } serve Trek { $version } o successivo.
 error-agent-stopped = L’agente si è fermato in modo imprevisto.
@@ -179,6 +187,7 @@ notice-restarted = Trek ha riavviato { $agent } per continuare.
 notice-asked-to-carry-on = Trek gli ha chiesto di continuare.
 error-gave-up = Trek ha riprovato più volte, poi si è fermato. Invia un messaggio per riprovare.
 error-disk-full = Il disco è pieno, quindi l’agente non ha potuto avviare i suoi tool. Libera un po’ di spazio, poi invia di nuovo.
+error-too-many-files = Trek ha troppi file aperti, quindi l’agente non ha potuto avviarsi. Ferma qualche agente, o esci da Trek e riaprilo, poi invia di nuovo.
 error-provider-refused = Il provider ha rifiutato la richiesta: { $message }
 error-provider-refused-status = Il provider ha rifiutato la richiesta ({ $status }): { $message }
 error-other-model = Scegli un altro modello per questo thread, oppure accedi all’agente con un account che lo include.
@@ -217,7 +226,16 @@ notice-remote-servers-left-out = { $agent } non può connettersi a server MCP re
 }.
 notice-lost-session = { $agent } non ha potuto riaprire questa conversazione, quindi continua in una nuova sessione senza il contesto precedente.
 notice-lost-session-recap = { $agent } non ha potuto riaprire questa conversazione, quindi continua in una nuova sessione con un suo riepilogo.
+notice-project-config-off = La configurazione di Claude Code di questo progetto (hook, server, skill o impostazioni) resta disattivata finché non la consenti: in Trek sul computer in cui si trova, sopra il composer o in Impostazioni › Progetto. Il CLAUDE.md di questa cartella viene comunque letto.
+notice-project-config-changed = La configurazione di Claude Code di questo progetto è cambiata. Quella nuova resta fuori da questo thread finché non la consenti.
+notice-project-config-unchecked = Trek non può controllare per intero la configurazione di Claude Code di questo progetto (hook, server, skill o impostazioni), quindi resta tutta disattivata. Il CLAUDE.md di questa cartella viene comunque letto.
+notice-project-config-changed-unchecked = La configurazione di Claude Code di questo progetto è cambiata e Trek non può controllarla per intero. Resta tutta fuori da questo thread.
+notice-project-local-off = Le novità nelle impostazioni locali di Claude Code di questo progetto restano disattivate finché non le consenti: in Trek sul computer in cui si trova, sopra il composer o in Impostazioni › Progetto. Il resto della configurazione è attivo.
+notice-project-local-changed = Le impostazioni locali di Claude Code di questo progetto sono cambiate. Le novità restano fuori da questo thread finché non le consenti.
+notice-project-local-unchecked = Trek non può controllare per intero le impostazioni locali di Claude Code di questo progetto, quindi ciò che non può controllare resta disattivato. Il resto della configurazione è attivo.
+notice-project-local-changed-unchecked = Le impostazioni locali di Claude Code di questo progetto sono cambiate e Trek non può controllarle per intero. Ciò che non può controllare resta fuori da questo thread.
 notice-claude-not-cut-back = Claude Code non ha potuto riportare la sessione a quel punto, quindi continua in una nuova sessione con un riepilogo di questa conversazione.
+notice-codex-reads-anywhere = Qui Codex non può essere limitato ai file del progetto, quindi i suoi comandi possono leggerne altri senza chiedere. Una versione più recente di Codex potrebbe evitarlo.
 notice-codex-not-cut-back = Codex non ha potuto riportare il suo thread a quel punto, quindi continua in un nuovo thread con un riepilogo di questa conversazione.
 notice-image-left-out = Immagine esclusa: { $why }
 error-image-type = tipo di immagine .{ $type } non supportato ({ $path })
@@ -238,6 +256,12 @@ error-output-limit = L’agente ha raggiunto il limite di output.
 error-request-limit = L’agente ha raggiunto il limite di richieste per questo turno.
 error-empty-turn = { $agent } ha chiuso il turno senza rispondere. Controlla di aver effettuato l’accesso a { $agent } e che risponda se eseguito in un terminale.
 error-empty-turn-opencode = { $agent } ha chiuso il turno senza rispondere. Controlla di aver effettuato l’accesso al suo provider: `{ $command }` in un terminale dovrebbe rispondere.
+error-empty-turn-free = { $agent } ha chiuso il turno senza rispondere. { $model } è un modello gratuito: può essere sovraccarico, raggiungere un limite o essere ritirato.
+error-free-limit = Hai raggiunto il limite di utilizzo gratuito di OpenCode.
+error-free-limit-wait = Hai raggiunto il limite di utilizzo gratuito di OpenCode. Indica di riprovare tra { $minutes } min.
+error-free-model-gone = OpenCode non offre più { $model }, quindi il tuo messaggio non è stato inviato. Trek non usa un altro modello se non lo scegli tu.
+error-no-model-to-start-on = Al momento OpenCode non ha nessuno dei modelli con cui Trek inizia da sé, quindi il tuo messaggio non è stato inviato. Scegli un modello per questo thread, poi invialo di nuovo.
+error-free-model-refused = OpenCode non è passato a { $model } ({ $why }), quindi il tuo messaggio non è stato inviato. Trek non usa un altro modello se non lo scegli tu.
 notice-sent-again = Trek ha inviato di nuovo il tuo messaggio: { $agent } lo ha annullato insieme al passaggio in corso e potrebbe averlo già visto una volta.
 notice-message-not-taken = Un messaggio inviato durante il turno non è stato accettato: { $why }
 notice-and = { $first } e { $last }
@@ -364,3 +388,13 @@ error-endpoint-moved = { $name } reindirizza questo indirizzo a { $place }. L’
 error-endpoint-moved-elsewhere = un’altra destinazione
 error-endpoint-not-a-reply = { $name } ha risposto, ma non con una risposta della chat (inizia con «{ $start }»). L’indirizzo è l’URL di base dell’API? Di solito finisce con /v1.
 error-endpoint-empty-reply = { $name } ha risposto, ma non con una risposta della chat (era vuota). L’indirizzo è l’URL di base dell’API? Di solito finisce con /v1.
+
+# Sending a thread, or a test, to the phone as a notification.
+push-turn-on-first = Prima attiva le notifiche sul telefono: il thread arriva come una notifica, che lo apre quando la tocchi.
+push-thread-sent = Inviato al telefono. Tocca la notifica per aprire lì il thread.
+push-thread-not-sent = Impossibile inviarlo al telefono
+push-test-sent = Inviato. Dovrebbe arrivare sul telefono a momenti.
+push-test-not-sent = Impossibile inviarlo
+# $failed is `push-thread-not-sent` or `push-test-not-sent`.
+push-failed-why = { $failed }: { $error }
+push-failed-no-phone = { $failed }: nessun telefono riceve ancora le notifiche

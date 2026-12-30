@@ -179,7 +179,7 @@ struct SettingsHeader: View {
 struct SettingsLineLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 5) {
-            configuration.icon.font(.ui(.caption).weight(.semibold))
+            configuration.icon.font(.ui(.footnote).weight(.semibold))
             configuration.title
         }
     }
@@ -311,7 +311,7 @@ struct StorageView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle("Storage")
         .navigationBarTitleDisplayMode(.inline)
         .task { usage = await PhoneStorage.measure() }
@@ -342,7 +342,7 @@ struct PushSettingsView: View {
             PhoneNotificationsSection(machine: link)
         }
         .scrollContentBackground(.hidden)
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle("Notifications")
         .navigationSubtitle(model.links.count > 1 ? link.name : "")
         .navigationBarTitleDisplayMode(.inline)

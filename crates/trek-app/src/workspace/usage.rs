@@ -652,7 +652,7 @@ impl Workspace {
 
     /// Read `agent`'s account, commands and models, and its usage if `with_usage`. Without it,
     /// once a run unless `force` is set.
-    fn read_status(
+    pub(super) fn read_status(
         &mut self,
         agent: AgentId,
         with_usage: bool,
@@ -697,14 +697,27 @@ impl Workspace {
         }
         let folder = self.current_cwd().unwrap_or_else(trek_core::paths::home);
         let asked = self.now();
+        let turn = self.setup_turn(&folder);
         let rx = fetch(&agent, &folder, with_usage);
         let task = cx.spawn(async move |this, cx| {
-            let res = rx
+            let mut res = rx
                 .recv()
                 .await
                 .unwrap_or_else(|_| Err("the read was dropped".into()));
             let _ = this.update(cx, |this, cx| {
-                this.status_read(agent, folder, with_usage, res, asked, cx)
+                // Its commands are from before the folder's setup changed: what's known since
+                // stays, or is asked for.
+                let old = agent == AgentId::ClaudeCode && this.setup_turn(&folder) != turn;
+                let key = (agent.key(), folder.clone());
+                let known = this.agent_commands.get(&key).cloned();
+                let ask = old && known.is_none();
+                if let Some(st) = res.as_mut().ok().filter(|_| old) {
+                    st.commands = known.unwrap_or_default();
+                }
+                this.status_read(agent, folder, with_usage, res, asked, cx);
+                if ask && this.agent_commands.remove(&key).is_some() {
+                    this.fetch_claude_commands(key.1, cx);
+                }
             });
         });
         self.keep(task);

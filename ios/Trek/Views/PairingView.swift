@@ -94,7 +94,7 @@ struct PairingView: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .contentCard(radius: 24)
+        .contentCard(radius: .panel)
         .padding(.horizontal, 24)
     }
 
@@ -133,7 +133,7 @@ struct PairingProgress: View {
                     .buttonStyle(.content)
             }
             .padding(24)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20))
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Trek.corner(.panel)))
         }
     }
 }
@@ -206,7 +206,7 @@ struct ManualPairForm: View {
                 Image(symbol: TrekSymbol.supervised).font(.ui(.footnote)).foregroundStyle(Trek.muted)
             }
             Text(fingerprintHint)
-                .font(.ui(.caption))
+                .font(.ui(.footnote))
                 .foregroundStyle(fingerprintInvalid ? Trek.failed : Trek.muted)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button {
@@ -228,7 +228,7 @@ struct ManualPairForm: View {
             .padding(.top, 4)
         }
         .padding(16)
-        .contentCard(radius: 22)
+        .contentCard(radius: .panel)
         .alert("Unencrypted connection", isPresented: $confirmPlain) {
             Button("Connect without encryption", role: .destructive) { pairTyped(.plain) }
             Button("Cancel", role: .cancel) {}
@@ -276,7 +276,7 @@ struct PairingConfirmSheet: View {
                 .padding(.top, 30)
             VStack(spacing: 6) {
                 Text("Pair with \(macName)?")
-                    .font(.ui(.title2).weight(.semibold))
+                    .font(.ui(.title3).weight(.semibold))
                     .multilineTextAlignment(.center)
                 Text(link.address)
                     .font(.code(.subheadline))
@@ -298,7 +298,7 @@ struct PairingConfirmSheet: View {
                 }
                 .padding(14)
                 .frame(maxWidth: .infinity)
-                .background(Trek.foreground.opacity(0.05), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(Trek.foreground.opacity(0.05), in: RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous))
             } else {
                 VStack(alignment: .leading, spacing: 6) {
                     Label("Unencrypted connection", symbol: TrekSymbol.fullAccess)
@@ -311,8 +311,8 @@ struct PairingConfirmSheet: View {
                 }
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Trek.foreground.opacity(0.05), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Trek.foreground.opacity(0.25), lineWidth: 1))
+                .background(Trek.foreground.opacity(0.05), in: RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous).strokeBorder(Trek.foreground.opacity(0.25), lineWidth: 1))
             }
 
             VStack(spacing: 10) {
@@ -351,7 +351,7 @@ struct PairingConfirmSheet: View {
         .frame(maxHeight: .infinity, alignment: .top)
         .presentationDetents([.height(height)])
         .presentationDragIndicator(.visible)
-        .presentationBackground(Trek.background)
+        .presentationBackground { PageGround() }
     }
 }
 
@@ -416,10 +416,12 @@ struct ScannerSheet: View {
                     Button { dismiss() } label: { Image(systemName: "xmark") }
                         .accessibilityLabel("Close")
                 }
+                .plainInBar()
                 if typing, cameraAvailable {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Scan") { withAnimation(.snappy) { typing = false } }
                     }
+                    .plainInBar()
                 }
             }
         }
@@ -445,7 +447,7 @@ struct ScannerSheet: View {
                     .font(.ui(.footnote).weight(.medium))
                     .multilineTextAlignment(.center)
                     .padding(12)
-                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous))
                     .transition(.opacity)
             }
             Button("Enter address and code") { withAnimation(.snappy) { typing = true } }

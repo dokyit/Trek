@@ -46,7 +46,7 @@ struct MessageNotes: View {
                         .labelStyle(NoteLabelStyle())
                 }
             }
-            .font(.ui(.caption))
+            .font(.ui(.footnote))
             .foregroundStyle(Trek.muted)
             .frame(maxWidth: .infinity, alignment: .trailing)
             .padding(.leading, 48)

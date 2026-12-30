@@ -170,6 +170,9 @@ enum Launch {
     /// With `-TrekTab bots`, for a picture: `page` brings up the page of the bot whose chat
     /// opens (`-TrekBot`, or the one bot), `new` opens New bot.
     static var botShows: String? { UserDefaults.standard.string(forKey: "TrekBotShows") }
+    /// With `-TrekTab basecamp`, for a picture: `quiet` leaves out what needs the user, `idle`
+    /// what's to review and what's at work as well.
+    static var basecampShows: String? { UserDefaults.standard.string(forKey: "TrekBasecampShows") }
     /// With `-TrekBotShows new`: the kind whose form opens (`-TrekBotKind flaky`).
     static var botKind: String? { UserDefaults.standard.string(forKey: "TrekBotKind") }
     /// With `-TrekSheet side`: what's asked in the side chat, as if `/side <this>` had been sent.
@@ -492,8 +495,16 @@ struct MainView: View {
                 tabs
             }
         }
-        .sheet(isPresented: $showNew, onDismiss: { model.newThreadProject = nil }) {
-            // Out of the pill over the tab bar, where there is one.
+        // An iPad starts a thread in the pane beside its list (`ThreadsView.split`), not a sheet;
+        // the sheet is the iPhone's, and the paywall's on both.
+        .sheet(isPresented: Binding(get: { showNew && !(sizeClass == .regular && model.allows(.newThreads)) }, set: { showNew = $0 }),
+               onDismiss: {
+                   // Closed by Plus arriving on an iPad too (the pane takes over): asked for no longer.
+                   if sizeClass == .regular { showNew = false }
+                   // Asked for again while it was closing: that request keeps its project.
+                   if !showNew { model.newThreadProject = nil }
+               }) {
+            // Out of the round button over the tab bar, where there is one.
             let project = model.newThreadProject
             NewThreadSheet(project: project, on: project.flatMap(model.link(for:))) { open($0) }.grows(from: .newThread, in: growing)
         }
@@ -558,12 +569,16 @@ struct MainView: View {
         TabView(selection: $tab.timed("tab switch")) {
             Tab("Threads", image: TrekSymbol.threads, value: MainTab.threads) {
                 ThreadsView(path: $path, showNew: $showNew, pendingOpen: $pendingOpen)
+                    .environment(\.underNewThreadButton, true)
+                    .overlay { newThreadButton(on: .threads) }
             }
             .badge(model.needsYouCount)
             // A computer's dashboard: there with one paired (or the demo's).
             if model.links.contains(where: { !$0.isPhone }) {
                 Tab("Basecamp", image: TrekSymbol.basecamp, value: MainTab.basecamp) {
                     BasecampView(path: $basecampPath, showNew: $showNew)
+                        .environment(\.underNewThreadButton, true)
+                        .overlay { newThreadButton(on: .basecamp) }
                 }
             }
             Tab("Notes", image: TrekSymbol.notes, value: MainTab.notes) {
@@ -576,14 +591,29 @@ struct MainView: View {
                 SearchView(path: $searchPath)
             }
         }
-        .tabBarMinimizeBehavior(.onScrollDown)
-        // The accessory stays on every tab. Shown on Threads alone, it left the bar to shrink to
-        // its tabs on the others, and the bar resizing under the moving selection sent the
-        // selection through Search on its way from Threads to Settings.
-        .modifier(NewThreadAccessoryModifier(enabled: !inside && canStartThreads) {
-            NewThreadAccessory(working: model.workingCount, needsYou: model.needsYouCount) { showNew = true }
-                .growsSheet(.newThread, in: growing)
-        })
+        // The bar stays whole while a list scrolls: folded, it would leave the round button
+        // standing over nothing.
+        .tabBarMinimizeBehavior(.never)
+    }
+
+    /// The round "New thread" button at the foot of `place`'s list, over the tab bar: at the list
+    /// itself only (`atRoot`).
+    private func newThreadButton(on place: MainTab) -> some View {
+        Group {
+            if tab == place, atRoot, canStartThreads {
+                NewThreadButton { showNew = true }
+                    .growsSheet(.newThread, in: growing)
+                    .padding(.trailing, 16)
+                    .padding(.bottom, NewThreadButton.foot)
+                    .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+        // The tab's count is read as the value of whatever stands first in its tab: of this, not of the button.
+        .accessibilityElement(children: .contain)
+        // It keeps its place when a keyboard comes up, under it.
+        .ignoresSafeArea(.keyboard)
+        .animation(.easeOut(duration: 0.18), value: atRoot)
     }
 
     /// What a place other than Threads shows beside an iPad's sidebar.
@@ -594,12 +624,13 @@ struct MainView: View {
         case .notes: NotesView(path: $notesPath, stacked: true)
         case .settings: SettingsView()
         case .search: SearchView(path: $searchPath)
-        case .bots: NavigationStack { IntegrationPlace(kind: .bots) }
+        case .bots: BotsPane()
         case .study: NavigationStack {
             StudyPlace { tid in
                 tab = .threads
                 path = [tid]
             }
+            .bringsSidebarBack()
         }
         case .threads: EmptyView()
         }
@@ -607,18 +638,13 @@ struct MainView: View {
 }
 
 extension MainView {
-    /// In a thread or a note (the tab bar hides there, and the pill with it).
-    fileprivate var inside: Bool {
-        // A bot's chat and New bot aren't in any of these paths (Bots opens under Basecamp, in
-        // Settings or as a place of its own), and have a foot of their own as a thread does.
-        if !model.botFoots.isEmpty, tab != .threads { return true }
-        return switch tab {
-        case .threads: !path.isEmpty
-        case .basecamp: basecampPath.contains { if case .thread = $0 { true } else { false } }
-        case .notes: !notesPath.isEmpty
-        // A thread opened from a result: without this the pill stayed under its composer.
-        case .search: !searchPath.isEmpty
-        case .settings, .bots, .study: false
+    /// At the root of the Threads or Basecamp tab, where the round "New thread" button stands. A
+    /// thread, a note or a pushed page has a foot of its own (a message box, a form's button).
+    fileprivate var atRoot: Bool {
+        switch tab {
+        case .threads: path.isEmpty
+        case .basecamp: basecampPath.isEmpty
+        case .notes, .settings, .search, .bots, .study: false
         }
     }
 
@@ -644,119 +670,46 @@ extension MainView {
     }
 }
 
-/// Shows the accessory on the Threads list only (iOS 26.1+); on 26.0 it stays on everywhere.
-/// Compact width only: regular width (an iPad) has no tab bar, and the sidebar's compose button.
-struct NewThreadAccessoryModifier<Accessory: View>: ViewModifier {
-    var enabled: Bool
-    @ViewBuilder var accessory: () -> Accessory
-
-    func body(content: Content) -> some View {
-        if #available(iOS 26.1, *) {
-            content.tabViewBottomAccessory(isEnabled: enabled, content: accessory)
-        } else {
-            content.tabViewBottomAccessory(content: accessory)
-        }
-    }
-}
-
-/// The glass pill above the tab bar: start a new thread, how many agents are at work, and a hand
-/// for the threads waiting on you that takes you to them.
-struct NewThreadAccessory: View {
-    var working: Int
-    var needsYou: Int
+/// An iPhone's way to a new thread: one round button over the foot of a list, where the thumb is.
+/// The one round control Trek has; every other takes the theme's corner.
+struct NewThreadButton: View {
     var action: () -> Void
-    @Environment(AppModel.self) private var model
-    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
-    /// More than one waits: which to open.
-    @State private var choosing: [ThreadSummary] = []
+    static let size: CGFloat = 52
+    /// Between it and the tab bar.
+    static let foot: CGFloat = 12
+    /// What a list under it leaves free at its end, so its last row scrolls out from under it.
+    static var room: CGFloat { size + foot + 8 }
+    /// How far the page's ground reaches around it before it has faded out.
+    static let halo: CGFloat = 18
 
     var body: some View {
-        HStack(spacing: 10) {
-            Button(action: action) {
-                HStack(spacing: 10) {
-                    Image(symbol: TrekSymbol.newThread)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Trek.foreground)
-                    Text("New thread")
-                        .font(.ui(.body).weight(.medium))
-                        .foregroundStyle(Trek.foreground)
-                        // On one line beside "Can't reach …", which is the one to be cut short.
-                        .fixedSize()
-                    Spacer(minLength: 8)
-                }
-                .frame(maxHeight: .infinity)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("New thread")
-            if placement != .inline {
-                if needsYou > 0 {
-                    Button(action: openWaiting) {
-                        Label("\(needsYou)", symbol: TrekSymbol.needsYou)
-                            .font(.ui(.footnote).weight(.semibold))
-                            .contentTransition(.numericText(value: Double(needsYou)))
-                            .foregroundStyle(Trek.needsYou)
-                            .labelStyle(.titleAndIcon)
-                            .padding(.horizontal, 8)
-                            .frame(maxHeight: .infinity)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(needsYou) waiting on you")
-                    .accessibilityHint(needsYou == 1 ? "Opens it" : "Lists them")
-                }
-                if !away.isEmpty {
-                    // Every tab has this pill, so it's where a machine that can't be reached is said:
-                    // beacons for work the phone can no longer see would claim more than it knows.
-                    HStack(spacing: 6) {
-                        Image(symbol: away.allSatisfy(\.notLetIn) ? TrekSymbol.alert : "wifi.exclamationmark").foregroundStyle(Trek.caution)
-                        Text(Self.away(away)).font(.ui(.footnote).weight(.medium)).foregroundStyle(Trek.muted).lineLimit(1)
-                    }
-                    .accessibilityElement(children: .combine)
-                } else if working > 0 {
-                    HStack(spacing: 6) {
-                        BeaconDot(color: Trek.working, pulses: true, size: 6)
-                        Text("\(working) working").font(.ui(.footnote).weight(.medium)).foregroundStyle(Trek.muted)
-                            .contentTransition(.numericText(value: Double(working)))
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-            }
+        Button(action: action) {
+            Image(symbol: TrekSymbol.newThread)
+                .font(.system(size: 19, weight: .medium))
+                .foregroundStyle(Trek.foreground)
+                .frame(width: Self.size, height: Self.size)
+                // The theme's own surface with a hairline, not glass: rows pass under it unseen.
+                .background(Trek.surface, in: Circle())
+                .overlay(Circle().strokeBorder(Trek.border, lineWidth: 0.75))
+                .contentShape(Circle())
         }
-        .padding(.leading, 18)
-        .padding(.trailing, 14)
-        .barText()
-        // The lists' fades hang from this edge, the bars expanded or folded (`BottomBars`).
-        .reportsBottomBarsTop()
-        .confirmationDialog("Waiting on you", isPresented: Binding(get: { !choosing.isEmpty }, set: { if !$0 { choosing = [] } }),
-                            titleVisibility: .visible) {
-            ForEach(choosing.prefix(8)) { t in
-                Button("\(t.title) · \(Self.why(t))") { model.openRequest = t.id }
-            }
+        .buttonStyle(.pressRound)
+        // The page's own ground around it, fading out: a row's last words fade as they near it,
+        // where its edge cut them at full strength, and it doesn't merge with a card of its colour.
+        .background {
+            let reach = Self.size / 2 + Self.halo
+            PageGround()
+                .frame(width: reach * 2, height: reach * 2)
+                .mask {
+                    RadialGradient(stops: [.init(color: .black, location: 0),
+                                           .init(color: .black, location: (Self.size / 2 + 2) / reach),
+                                           .init(color: .clear, location: 1)],
+                                   center: .center, startRadius: 0, endRadius: reach)
+                }
+                .allowsHitTesting(false)
         }
-    }
-
-    /// "Can't reach Alex's Mac", "Not let in yet" by one that answers, or how many machines can't be
-    /// reached.
-    static func away(_ links: [HostLink]) -> String {
-        if links.count == 1, links[0].notLetIn { return "Not let in yet" }
-        return links.count == 1 ? "Can't reach \(MachineTag.short(links[0].name))" : "\(links.count) machines offline"
-    }
-
-    private var away: [HostLink] { model.unreachable }
-
-    /// One thread waiting: open it. More: say which.
-    private func openWaiting() {
-        let waiting = model.waitingOnYou
-        if waiting.count == 1, let t = waiting.first {
-            model.openRequest = t.id
-        } else {
-            choosing = waiting
-        }
-    }
-
-    /// "Approval", "Failed"…: what it waits on, as its row says.
-    private static func why(_ t: ThreadSummary) -> String {
-        StatusLook.of(t)?.label ?? "Needs you"
+        .accessibilityLabel("New thread")
+        // It doesn't grow with the text: held, it shows large.
+        .accessibilityShowsLargeContentViewer { Label("New thread", symbol: TrekSymbol.newThread) }
     }
 }

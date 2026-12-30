@@ -17,6 +17,7 @@ use crate::keychain::{self, Lookup, copy};
 use crate::secrets::audit;
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
+use trek_i18n::{Said, said};
 
 const DAY_MS: i64 = 86_400_000;
 
@@ -27,8 +28,9 @@ pub const LEDGER_ACCOUNT: &str = "audit:payment-spend";
 /// The Keychain's name for when the newest limits were set (their `made`).
 pub const NEWEST_ACCOUNT: &str = "audit:payment-limits";
 
-const NO_KEY: &str =
-    "Trek couldn't read its key in the Keychain, so it can't keep limits safe from edits.";
+fn no_key() -> Said {
+    said!("link-limits-no-key")
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Limits {
@@ -67,11 +69,11 @@ pub fn make(
     per_purchase: i64,
     per_day: i64,
     per_30_days: i64,
-) -> Result<Limits, String> {
+) -> Result<Limits, Said> {
     let newest = match copy::read_again(NEWEST_ACCOUNT) {
         Lookup::Found(t) => t.trim().parse().unwrap_or(0),
         Lookup::Missing => 0,
-        Lookup::Locked => return Err(NO_KEY.into()),
+        Lookup::Locked => return Err(no_key()),
     };
     let l = make_after(
         crate::secrets::grants::key().as_ref(),
@@ -81,7 +83,7 @@ pub fn make(
         per_day,
         per_30_days,
     )?;
-    keychain::write(NEWEST_ACCOUNT, &l.made.to_string()).map_err(|_| NO_KEY.to_string())?;
+    keychain::write(NEWEST_ACCOUNT, &l.made.to_string()).map_err(|_| no_key())?;
     Ok(l)
 }
 
@@ -91,7 +93,7 @@ pub fn make_with(
     per_purchase: i64,
     per_day: i64,
     per_30_days: i64,
-) -> Result<Limits, String> {
+) -> Result<Limits, Said> {
     make_after(key, 0, currency, per_purchase, per_day, per_30_days)
 }
 
@@ -104,20 +106,18 @@ fn make_after(
     per_purchase: i64,
     per_day: i64,
     per_30_days: i64,
-) -> Result<Limits, String> {
+) -> Result<Limits, Said> {
     let currency = currency.trim().to_ascii_uppercase();
     if currency.len() != 3 || !currency.chars().all(|c| c.is_ascii_alphabetic()) {
         return Err("Pick the currency the limits are in.".into());
     }
     if per_purchase <= 0 || per_day <= 0 || per_30_days <= 0 {
-        return Err("Each limit needs an amount above zero.".into());
+        return Err(said!("link-limits-zero"));
     }
     if per_purchase > per_day || per_day > per_30_days {
-        return Err(
-            "A purchase's limit can't be more than a day's, nor a day's more than 30 days'.".into(),
-        );
+        return Err(said!("link-limits-order"));
     }
-    let key = key.ok_or(NO_KEY)?;
+    let key = key.ok_or_else(no_key)?;
     let mut l = Limits {
         currency,
         per_purchase,

@@ -180,7 +180,14 @@ impl Clipboard {
         self.self_mime.clone()
     }
 
-    pub fn send(&self, _mime_type: String, fd: OwnedFd) {
+    pub fn send(&self, mime_type: String, fd: OwnedFd) {
+        // Trek: a picture is handed over as one.
+        if let Some([ClipboardEntry::Image(image)]) = self.contents.as_ref().map(|c| c.entries())
+            && image.format.mime_type() == mime_type
+        {
+            self.send_bytes(fd, image.bytes.clone());
+            return;
+        }
         if let Some(text) = self.contents.as_ref().and_then(|contents| contents.text()) {
             self.send_bytes(fd, text.as_bytes().to_owned());
         }

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Above the composer: the follow-ups the Mac holds for this thread, after the running turn or
+/// In the message box: the follow-ups the Mac holds for this thread, after the running turn or
 /// for its usage limit's reset. Each can be sent now, changed in place, or taken back to the
 /// composer; one another thread's agent sent says whose it is, and isn't theirs to change.
 struct QueuedStrip: View {
@@ -25,7 +25,7 @@ struct QueuedStrip: View {
             }
         }
         .padding(.vertical, 4)
-        .glassPanel()
+        .notice()
         .sheet(item: $editing) { e in
             // What it quotes stays ahead of the words.
             let (quotes, words) = Quote.split(e.message.text)
@@ -57,7 +57,7 @@ struct QueuedStrip: View {
                     .foregroundStyle(Trek.foreground.opacity(0.9))
                     .lineLimit(1)
                 Text(Self.caption(q))
-                    .font(.ui(.caption))
+                    .font(.ui(.footnote))
                     .foregroundStyle(Trek.muted)
                     .lineLimit(1)
             }
@@ -76,14 +76,13 @@ struct QueuedStrip: View {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Trek.muted)
-                    .frame(width: 36, height: 36)
+                    .frame(width: ControlLook.touch, height: ControlLook.touch)
                     .contentShape(Rectangle())
             }
             .accessibilityLabel("Queued message actions")
         }
+        // The menu's 44 is the row's height and its end.
         .padding(.leading, 12)
-        .padding(.trailing, 4)
-        .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
     }
 
@@ -109,7 +108,7 @@ struct QueuedStrip: View {
     }
 }
 
-/// Above the composer: what was sent into the running turn and waits there to be read. Each says
+/// Rows at the message box's top: what was sent into the running turn and waits there to be read. Each says
 /// what it waits on, with Send now; once it's been read it says so, and goes.
 struct SteersStrip: View {
     var threadID: String
@@ -133,7 +132,7 @@ struct SteersStrip: View {
         .scrollBounceBehavior(.basedOnSize)
         .frame(maxHeight: Self.tallest)
         .fixedSize(horizontal: false, vertical: true)
-        .glassPanel()
+        .notice()
     }
 
     private func line(_ s: Steer) -> some View {
@@ -148,7 +147,7 @@ struct SteersStrip: View {
                     .foregroundStyle(Trek.foreground.opacity(0.9))
                     .lineLimit(1)
                 Text(s.says)
-                    .font(.ui(.caption))
+                    .font(.ui(.footnote))
                     .foregroundStyle(Trek.muted)
                     .lineLimit(2)
             }
@@ -204,6 +203,7 @@ private struct EditQueued: View {
                     ToolbarItem(placement: .cancellationAction) {
                         Button(role: .cancel) { dismiss() }
                     }
+                    .plainInBar()
                     ToolbarItem(placement: .confirmationAction) {
                         Button(role: .confirm) {
                             save(text)
@@ -211,6 +211,7 @@ private struct EditQueued: View {
                         }
                         .disabled(!quotes && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
+                    .plainInBar()
                 }
                 .onAppear { focused = true }
         }

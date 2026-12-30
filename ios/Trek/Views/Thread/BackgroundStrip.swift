@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Above the composer, as the Mac's strip (`background_strip.rs`): what the agent left running in
+/// In the message box, as the Mac's strip (`background_strip.rs`): what the agent left running in
 /// the background, whether a turn runs or not. One row, a row per task once opened: a spinner,
 /// the command, "Running" and for how long, the last line it printed, and Stop. Tapping a row
 /// opens the end of its output. It goes when the task does.
@@ -30,7 +30,7 @@ struct BackgroundStrip: View {
                 }
             }
         }
-        .glassPanel()
+        .notice()
         .animation(.glass(motion), value: expanded)
         .onChange(of: tasks.count) { _, n in if n < 2 { expanded = false } }
         .sheet(item: $open) { o in
@@ -41,6 +41,7 @@ struct BackgroundStrip: View {
                             Button { open = nil } label: { Image(systemName: "checkmark") }
                                 .accessibilityLabel("Done")
                         }
+                        .plainInBar()
                     }
             }
             .presentationDetents([.medium, .large])
@@ -86,7 +87,7 @@ struct BackgroundStrip: View {
                                 Text(line).font(.code(.caption2)).lineLimit(1).truncationMode(.tail).layoutPriority(-1)
                             }
                         }
-                        .font(.ui(.caption))
+                        .font(.ui(.footnote))
                         .foregroundStyle(Trek.muted)
                         .lineLimit(1)
                     }
@@ -105,11 +106,10 @@ struct BackgroundStrip: View {
                         if !expanded { Text("+\(more)").monospacedDigit() }
                         Image(systemName: expanded ? "chevron.down" : "chevron.up").font(.system(size: 10, weight: .semibold))
                     }
-                    .font(.ui(.caption).weight(.medium))
+                    .font(.ui(.footnote).weight(.medium))
                     .foregroundStyle(Trek.muted)
-                    .padding(.horizontal, 8)
-                    .frame(height: 26)
-                    .background(Trek.foreground.opacity(0.06), in: Capsule())
+                    // Words and a chevron, no ground: a finger's 44.
+                    .frame(minWidth: ControlLook.touch, minHeight: ControlLook.touch)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -121,8 +121,8 @@ struct BackgroundStrip: View {
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(stopping ? Trek.muted.opacity(0.5) : Trek.foreground.opacity(0.75))
                         .frame(width: 28, height: 28)
-                        .background(Trek.foreground.opacity(0.06), in: Circle())
-                        .frame(width: 36, height: 36)
+                        .background(Trek.foreground.opacity(0.06), in: ControlLook.shape(height: 28))
+                        .frame(width: ControlLook.touch, height: ControlLook.touch)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -131,7 +131,7 @@ struct BackgroundStrip: View {
             }
         }
         .padding(.leading, 12)
-        .padding(.trailing, stops ? 6 : 12)
+        .padding(.trailing, stops ? 2 : 12)
         .frame(minHeight: 48)
     }
 }

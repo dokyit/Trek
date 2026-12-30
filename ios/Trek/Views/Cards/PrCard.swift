@@ -69,17 +69,17 @@ struct PrCard: View {
             HStack(spacing: 10) {
                 RingSpinner(size: 14)
                 Text(card.step.isEmpty ? "Opening the pull request" : card.step)
-                    .font(.ui(size: 14, relativeTo: .subheadline))
+                    .font(.ui(size: 15, relativeTo: .subheadline))
                     .foregroundStyle(Trek.muted)
                     .contentTransition(.opacity)
             }
             .padding(.horizontal, 14)
             .padding(.top, 12)
             .padding(.bottom, 13)
-        } else if showsChecks {
+        } else if card.showsChecks {
             CardDivider()
             VStack(spacing: 0) {
-                CardSectionLabel(head: "CHECKS (\(card.checks.count))", state: checksState)
+                CardSectionLabel(head: "Checks (\(card.checksCounted))", state: card.checksState)
                 ForEach(card.checks, id: \.name) { c in
                     CardJobRow(state: c.state, label: c.name)
                 }
@@ -88,12 +88,12 @@ struct PrCard: View {
         } else if !card.history.isEmpty {
             CardDivider()
             VStack(spacing: 0) {
-                CardSectionLabel(head: "COMMITS (\(card.commits ?? card.history.count))", state: nil)
+                CardSectionLabel(head: "Commits (\(card.commits ?? card.history.count))", state: nil)
                 ForEach(card.history.prefix(3), id: \.oid) { c in commitRow(c) }
                 let more = (card.commits ?? card.history.count) - min(3, card.history.count)
                 if more > 0 {
                     Text("\(more) earlier")
-                        .font(.ui(size: 12, relativeTo: .caption))
+                        .font(.ui(size: 13, relativeTo: .footnote))
                         .foregroundStyle(Trek.muted)
                         .padding(.leading, 39)
                         .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
@@ -103,26 +103,13 @@ struct PrCard: View {
         }
     }
 
-    /// Checks while they're the news: some still running, or one failed; once all have passed
-    /// they're said in a line under Ready to merge, and the commits show instead.
-    private var showsChecks: Bool {
-        !card.checks.isEmpty && (card.phase == .checking || card.phase == .open)
-            && card.checks.contains { $0.state != .pass }
-    }
-
-    private var checksState: String {
-        let failed = card.checks.filter { $0.state == .fail }.count
-        if failed > 0 { return "\(failed) failed" }
-        return "\(card.checks.filter { $0.state == .pass }.count) of \(card.checks.count) passed"
-    }
-
     private func commitRow(_ c: CardCommit) -> some View {
         HStack(alignment: typeSize.isAccessibilitySize ? .top : .center, spacing: 13) {
             Circle().fill(card.phase == .merged ? CardHue.purple.mark : CardHue.blue.mark).frame(width: 8, height: 8)
                 .padding(.top, typeSize.isAccessibilitySize ? 14 : 0)
             BesideOrOver(spacing: typeSize.isAccessibilitySize ? 2 : 13) {
             Text(c.title)
-                .font(.ui(size: 14, relativeTo: .subheadline))
+                .font(.ui(size: 15, relativeTo: .subheadline))
                 .foregroundStyle(Trek.foreground)
                 .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -131,7 +118,7 @@ struct PrCard: View {
                     Text(c.oid.prefix(6)).font(.code(size: 12, relativeTo: .caption))
                     if let at = c.committedMs, at > 0 {
                         Text("· " + RemoteCard.ago(at, now: now).replacingOccurrences(of: " ago", with: "").replacingOccurrences(of: "just now", with: "now"))
-                            .font(.ui(size: 12, relativeTo: .caption))
+                            .font(.ui(size: 13, relativeTo: .footnote))
                     }
                 }
                 .foregroundStyle(Trek.muted)
@@ -160,7 +147,7 @@ struct PrCard: View {
                     ForEach(card.conflicts.prefix(4), id: \.self) { ConflictChip(path: $0, resolved: false) }
                     let more = card.resolved.count + card.conflicts.count - min(4, card.resolved.count) - min(4, card.conflicts.count)
                     if more > 0 {
-                        Text("+\(more) more").font(.ui(size: 12, relativeTo: .caption)).foregroundStyle(Trek.muted).frame(minHeight: 26)
+                        Text("+\(more) more").font(.ui(size: 13, relativeTo: .footnote)).foregroundStyle(Trek.muted).frame(minHeight: 26)
                     }
                 }
                 .padding(.leading, 39)

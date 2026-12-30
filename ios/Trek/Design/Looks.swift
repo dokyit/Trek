@@ -528,7 +528,7 @@ final class LookStore {
     func refresh() {
         let (look, art) = Self.resolve(theme: themeSetting, art: artSetting, mac: mac,
                                        placement: defaults.string(forKey: AppearanceKey.placement),
-                                       dim: defaults.object(forKey: AppearanceKey.dim) as? Double, picks: picksAllowed)
+                                       dim: defaults.object(forKey: AppearanceKey.dim) == nil ? nil : defaults.double(forKey: AppearanceKey.dim), picks: picksAllowed)
         if look != self.look {
             self.look = look
             colors = LookColors(look)
@@ -583,4 +583,48 @@ nonisolated extension JSONEncoder {
 extension Trek {
     /// A radius the app is designed with, in the look's corners (Console's are near square).
     static func corner(_ r: CGFloat) -> CGFloat { r * CGFloat(LookStore.shared.look.corners) }
+
+    /// The four corners the app is drawn with. Nothing else has a radius of its own, except what
+    /// is computed from a size (a badge, a picture's frame), hairline details under 4 points, and
+    /// what pictures a thing with corners of its own (an app's icon, a page, the round Start
+    /// button's box).
+    nonisolated enum Corner: CGFloat {
+        /// A chip, a tag, a small tile.
+        case small = 6
+        /// A control, a field, a row's ground.
+        case control = 10
+        /// A card.
+        case card = 16
+        /// The message box, a sheet's panel, a large card.
+        case panel = 22
+    }
+
+    /// One of the scale's corners, in the look's corners (Console's are near square).
+    static func corner(_ c: Corner) -> CGFloat { corner(c.rawValue) }
+}
+
+/// A rounded rectangle in one of the scale's corners that stays a soft square: its corner is never
+/// more than 0.4 of its shorter side (as a control's, `ControlLook.shape`). For a tag or a small
+/// tile, which the plain radius turns into a pill or a circle in a round look.
+nonisolated struct SoftCorners: InsettableShape {
+    private let radius: CGFloat
+    private var inset: CGFloat = 0
+
+    @MainActor init(_ corner: Trek.Corner) { radius = Trek.corner(corner) }
+
+    /// A radius for a shape of this size: never more than 0.4 of its shorter side.
+    static func capped(_ radius: CGFloat, in size: CGSize) -> CGFloat {
+        max(0, min(radius, min(size.width, size.height) * 0.4))
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let r = rect.insetBy(dx: inset, dy: inset)
+        return Path(roundedRect: r, cornerRadius: Self.capped(radius, in: r.size), style: .continuous)
+    }
+
+    func inset(by amount: CGFloat) -> SoftCorners {
+        var s = self
+        s.inset += amount
+        return s
+    }
 }

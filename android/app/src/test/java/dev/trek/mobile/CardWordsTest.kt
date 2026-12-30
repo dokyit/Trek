@@ -3,6 +3,7 @@ package dev.trek.mobile
 import dev.trek.mobile.model.CardWords
 import dev.trek.mobile.model.busy
 import dev.trek.mobile.model.channelLabel
+import dev.trek.mobile.model.checksCounted
 import dev.trek.mobile.model.checksState
 import dev.trek.mobile.model.chipParts
 import dev.trek.mobile.model.chipUntil
@@ -217,6 +218,19 @@ class CardWordsTest {
         assertEquals("It merges on GitHub and deletes feat/x.", c.mergeMessage)
         assertEquals("Merge the pull request into main?", pr(CardPhase.READY, null).mergeQuestion)
         assertEquals("It merges on GitHub and deletes the branch.", pr(CardPhase.READY).mergeMessage)
+    }
+
+    /** The same count as the computer's card: skipped checks aren't in it, cancelled ones are. */
+    @Test fun skippedChecksArentCounted() {
+        val c = pr(CardPhase.CHECKING).copy(checks = listOf(
+            CardCheck("a", CheckState.PASS), CardCheck("b", CheckState.RUNNING), CardCheck("c", CheckState.QUEUED),
+            CardCheck("d", CheckState.SKIPPED), CardCheck("e", CheckState.SKIPPED, cancelled = true),
+        ))
+        assertFalse(c.copy(checks = listOf(c.checks[0], c.checks[3])).showsChecks)
+        assertTrue(c.copy(checks = listOf(c.checks[0], c.checks[4])).showsChecks)
+        assertEquals(4, c.checksCounted)
+        assertEquals("1 of 4 passed", c.checksState)
+        assertFalse(c.copy(checks = listOf(CardCheck("d", CheckState.SKIPPED))).showsChecks)
     }
 
     @Test fun checksShowWhileTheyreTheNews() {

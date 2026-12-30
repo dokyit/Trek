@@ -16,6 +16,7 @@ use gpui_kit::base::TextSelection;
 use gpui_kit::component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use trek_i18n::t;
 
 /// A pane's header: what's in it, the way to close it, and which has the focus.
 const HEADER: f32 = 30.;
@@ -331,7 +332,7 @@ impl TrekWindow {
                         .flex_none()
                         .text_size(to_rems(text::META))
                         .text_color(theme.muted_foreground)
-                        .child("Widen the window to see both"),
+                        .child(t!("window-split-narrow")),
                 )
             })
             .when(!alone, |el| {
@@ -353,7 +354,7 @@ impl TrekWindow {
                         Pane::Right => "split-close-right",
                     },
                     IconName::Close,
-                    "Close pane (⌘W)", // icon_button( localizes
+                    t!("window-split-close-tip"), // icon_button( localizes
                 )
                 .xsmall()
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -371,6 +372,7 @@ impl TrekWindow {
         width: Option<f32>,
         focused: bool,
         alone: bool,
+        above: Option<AnyElement>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -382,7 +384,12 @@ impl TrekWindow {
                 self.thread_view.clone(),
                 self.working_bar.clone(),
                 self.background_strip.clone(),
-                Composer::element(&self.composer, &mut self.composer_changed, cx),
+                Composer::element_under(
+                    &self.composer,
+                    &self.background_strip,
+                    &mut self.composer_changed,
+                    cx,
+                ),
             ),
             Pane::Right => {
                 let p = self.beside_pane(window, cx);
@@ -392,7 +399,8 @@ impl TrekWindow {
                     p.background_strip.clone(),
                 );
                 let composer_entity = p.composer.clone();
-                let composer = Composer::element(&composer_entity, &mut p.composer_changed, cx);
+                let composer =
+                    Composer::element_under(&composer_entity, &strip, &mut p.composer_changed, cx);
                 (view, bar, strip, composer)
             }
         };
@@ -418,6 +426,7 @@ impl TrekWindow {
             .child(div().flex_1().min_h_0().child(view.cached(fill())))
             .child(crate::working_bar::cached(&bar, tail, cx))
             .child(crate::background_strip::cached(&strip, cx))
+            .children(above)
             .child(composer)
             .into_any_element()
     }
@@ -479,6 +488,7 @@ impl TrekWindow {
     pub(super) fn split_view(
         &mut self,
         room: f32,
+        mut above: Option<AnyElement>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -487,7 +497,7 @@ impl TrekWindow {
         };
         if !crate::workspace::split::fits(room) {
             let id = split.thread(split.focus).to_string();
-            return self.pane_view(split.focus, &id, None, true, true, window, cx);
+            return self.pane_view(split.focus, &id, None, true, true, above, window, cx);
         }
         let ratio = self.split_drag.map_or(split.ratio, |d| d.ratio);
         let width = left_width(ratio, room);
@@ -497,6 +507,7 @@ impl TrekWindow {
             Some(width),
             split.focus == Pane::Left,
             false,
+            above.take_if(|_| split.focus == Pane::Left),
             window,
             cx,
         );
@@ -506,6 +517,7 @@ impl TrekWindow {
             None,
             split.focus == Pane::Right,
             false,
+            above,
             window,
             cx,
         );
@@ -557,7 +569,7 @@ impl TrekWindow {
             return vec![];
         }
         let theme = cx.theme().clone();
-        let zone = |id: &'static str, label: &'static str| {
+        let zone = |id: &'static str, label: String| {
             let tint = theme.foreground;
             let group = SharedString::from(id);
             div()
@@ -599,7 +611,7 @@ impl TrekWindow {
             .filter(|_| crate::workspace::split::fits(panes))
         {
             None => vec![
-                zone("split-drop", "Open beside")
+                zone("split-drop", t!("thread-open-beside"))
                     .right_0()
                     .w(px((room / 2.).max(0.)))
                     .on_drop(cx.listener(|this, d: &DraggedThread, _, cx| {
@@ -611,7 +623,7 @@ impl TrekWindow {
             Some(split) => {
                 let width = left_width(split.ratio, panes);
                 vec![
-                    zone("split-drop-left", "Open here")
+                    zone("split-drop-left", t!("window-split-here"))
                         .left_0()
                         .w(px(width))
                         .on_drop(cx.listener(|this, d: &DraggedThread, _, cx| {
@@ -619,7 +631,7 @@ impl TrekWindow {
                                 .update(cx, |ws, cx| ws.open_in_pane(Pane::Left, &d.id, cx))
                         }))
                         .into_any_element(),
-                    zone("split-drop-right", "Open here")
+                    zone("split-drop-right", t!("window-split-here"))
                         .left(px(width + DIVIDER))
                         .right_0()
                         .on_drop(cx.listener(|this, d: &DraggedThread, _, cx| {
@@ -645,7 +657,7 @@ impl TrekWindow {
         } else {
             self.workspace.update(cx, |_, cx| {
                 cx.emit(WorkspaceEvent::Toast {
-                    message: "Open a thread first, then another beside it".into(),
+                    message: t!("window-split-no-thread"),
                     undo: None,
                 })
             });

@@ -141,7 +141,7 @@ struct BotTalk: View {
         }
         .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)
-        .background(Trek.background)
+        .background(PageGround())
         .overlay {
             if !feed.loaded {
                 waiting
@@ -236,14 +236,14 @@ struct BotTalk: View {
                     Text(with.map { "with \($0)" } ?? "Chats")
                     Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
                 }
-                .font(.ui(.caption))
+                .font(.ui(.footnote))
                 .foregroundStyle(Trek.muted)
                 .frame(minHeight: 28)
                 .contentShape(Rectangle())
             }
             .accessibilityLabel(with.map { "Chat with \($0). Other chats" } ?? "Chats")
         } else if let with {
-            Text("with \(with)").font(.ui(.caption)).foregroundStyle(Trek.muted)
+            Text("with \(with)").font(.ui(.footnote)).foregroundStyle(Trek.muted)
         }
     }
 
@@ -269,7 +269,7 @@ struct BotTalkRowView: View {
         switch row {
         case .day(let words, _):
             Text(words)
-                .font(.ui(.caption))
+                .font(.ui(.footnote))
                 .foregroundStyle(Trek.muted)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 24)
@@ -288,7 +288,7 @@ struct BotTalkRowView: View {
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Didn't go: \(entry.text). \(entry.why)")
                 Label("Didn't go · \(entry.why)", symbol: TrekSymbol.alert)
-                    .font(.ui(.caption))
+                    .font(.ui(.footnote))
                     .foregroundStyle(Trek.failed)
                     .multilineTextAlignment(.trailing)
                     .padding(.trailing, 6)
@@ -314,7 +314,7 @@ struct BotTalkRowView: View {
         case .person:
             VStack(alignment: .leading, spacing: 4) {
                 if let name = message.name, !name.isEmpty {
-                    Text(name).font(.ui(.caption).weight(.medium)).foregroundStyle(Trek.muted).padding(.leading, 15)
+                    Text(name).font(.ui(.footnote).weight(.medium)).foregroundStyle(Trek.muted).padding(.leading, 15)
                 }
                 HStack(spacing: 0) {
                     bubble(message.text, files: message.files ?? [], cut: message.cut == true)
@@ -349,7 +349,7 @@ struct BotTalkRowView: View {
     }
 
     private func bubble(_ text: String, files: [String], cut: Bool) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Trek.corner(18), style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous)
         return words(text, files: files, cut: cut)
             .padding(.horizontal, 15)
             .padding(.vertical, 11)
@@ -379,13 +379,13 @@ struct BotTalkRowView: View {
             }
             if cut {
                 Text("Cut short here. The whole message is \(place.map { "on \($0)" } ?? "where it was sent").")
-                    .font(.ui(.caption))
+                    .font(.ui(.footnote))
                     .foregroundStyle(Trek.muted)
             }
         }
     }
 
     private func stamp(_ words: String) -> some View {
-        Text(words).font(.ui(.caption)).foregroundStyle(Trek.muted)
+        Text(words).font(.ui(.footnote)).foregroundStyle(Trek.muted)
     }
 }

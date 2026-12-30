@@ -352,7 +352,7 @@ pub fn checklist_here(ws: &Workspace) -> Vec<Item> {
 }
 
 /// A card's surface: the composer card's fill and hairline, flat on the page.
-fn surface(cx: &App) -> Div {
+pub(crate) fn surface(cx: &App) -> Div {
     v_flex()
         .w_full()
         .rounded(px(crate::fluent::surface(crate::scale::radius::CARD)))
@@ -362,7 +362,7 @@ fn surface(cx: &App) -> Div {
 }
 
 /// The leading mark of a card: an icon on a soft square.
-fn mark(icon: Icon, cx: &App) -> AnyElement {
+pub(crate) fn mark(icon: Icon, cx: &App) -> AnyElement {
     div()
         .flex_none()
         .size(px(28.))

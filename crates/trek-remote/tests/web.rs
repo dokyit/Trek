@@ -417,7 +417,7 @@ async fn a_push_key_that_isnt_one_leaves_the_web_remote_listening_without_notifi
     let (_conn, mut page) = open(&handle, &pinned, Some(ORIGIN), "/trek").await.unwrap();
     say(
         &mut page,
-        json!({"type":"pair","id":"1","protocol":1,"code":"K7Q2-9XMV","device_id":"web-1","device_name":"Pixel 9","platform":"web"}),
+        json!({"type":"pair","id":"1","protocol":1,"code":"K7Q2-9XMV","device_id":"web-1","device_name":"Pixel 9","platform":"macos"}),
     )
     .await;
     let paired = hear(&mut page).await;
@@ -429,6 +429,10 @@ async fn a_push_key_that_isnt_one_leaves_the_web_remote_listening_without_notifi
             .is_some_and(|f| f.iter().any(|f| f == "web_push")),
         "{paired}"
     );
+    // Over this link it's the web remote, whatever it says it runs on.
+    let devices = handle.devices();
+    assert_eq!(devices[0].platform.as_deref(), Some("web"));
+    assert!(devices[0].is_phone());
     handle.shutdown();
 }
 

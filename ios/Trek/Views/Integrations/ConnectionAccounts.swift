@@ -222,7 +222,7 @@ struct ConnectionAccountView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle(account?.title ?? "Account")
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Remove \(account?.title ?? "this account")?", isPresented: $removing, titleVisibility: .visible) {
@@ -408,7 +408,7 @@ struct CatalogGroupView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle(entry.name)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { if picked.isEmpty { picked = Set(apps.map(\.id)) } }
@@ -459,7 +459,7 @@ struct GroupSetUpView: View {
             if let entry = catalog?.entries.first(where: { $0.group == group }) {
                 CatalogEntryView(link: link, entry: entry, added: added)
             } else {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).background(Trek.grouped)
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).background(PageGround(color: Trek.grouped))
             }
         }
         .task { model.loadCatalog(on: link) { catalog = $0 } }

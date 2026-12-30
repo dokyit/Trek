@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.4.83"
+version = "0.4.84"
 edition = "2024"
 license = "Apache-2.0"
 authors = ["Toby Dokyi"]
@@ -222,9 +222,9 @@ vt100 = { path = "vendor/vt100" }
 # as it was. See "Trek:" in vendor/minidumper/src/ipc/server.rs.
 minidumper = { path = "vendor/minidumper" }
 # And to accesskit_unix, accesskit_atspi_common and atspi-common, which carry the window's elements to
-# Linux's screen readers: moved from zbus 5 to 6.9 (RUSTSEC-2026-0724). No release of theirs is on
-# zbus 6 yet (AccessKit/accesskit #881, odilia-app/atspi #391): drop the three once one is that GPUI can
-# take. accesskit_unix declares the three interfaces it calls itself, in place of atspi-proxies. See
+# Linux's screen readers: moved from zbus 5 to 6 (RUSTSEC-2026-0724), now 6.11.1 (RUSTSEC-2026-0740).
+# No release of theirs is on zbus 6 yet (AccessKit/accesskit #881, odilia-app/atspi #391): drop the three once
+# GPUI can take one. accesskit_unix declares its three interfaces in place of atspi-proxies. See
 # "Trek:" in vendor/accesskit_unix/src/{util.rs,atspi/bus.rs,atspi/proxies.rs}.
 # And in accesskit_atspi_common a part of the window that went and came back is told as there again.
 # Upstream leaves it told as gone, and Orca kept silent about it: the message box once another view had

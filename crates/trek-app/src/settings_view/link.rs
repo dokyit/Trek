@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use trek_core::payments::link::{self, Session};
 use trek_core::payments::{self, limits, region};
 use trek_core::permission_rules::{PermissionRule, RuleAction, RuleKind};
-use trek_i18n::t;
+use trek_i18n::{Said, said, t};
 
 /// The ask rules Trek adds while Link is connected (decision 4), so an agent that runs the CLI
 /// on its own still meets a card.
@@ -109,7 +109,7 @@ pub(crate) struct LinkRow {
     /// The download's progress line, while it runs.
     pub(crate) installing: Option<String>,
     pub(crate) sign_in: Option<SignIn>,
-    pub(crate) error: Option<String>,
+    pub(crate) error: Option<Said>,
 }
 
 /// Whether the row shows: US or Canada, or a session already kept; and only where the Browser
@@ -266,7 +266,7 @@ impl SettingsView {
         }
         self.link.error = None;
         self.link.installing = Some(t!("link-downloading"));
-        let (tx, rx) = async_channel::unbounded::<Result<Option<String>, String>>();
+        let (tx, rx) = async_channel::unbounded::<Result<Option<String>, Said>>();
         trek_core::runtime().spawn(async move {
             let progress_tx = tx.clone();
             let done = link::install(&move |p| {
@@ -314,7 +314,7 @@ impl SettingsView {
             phrase: None,
             cancel: cancel.clone(),
         });
-        let (tx, rx) = async_channel::unbounded::<Result<Option<link::Phrase>, String>>();
+        let (tx, rx) = async_channel::unbounded::<Result<Option<link::Phrase>, Said>>();
         trek_core::runtime().spawn_blocking(move || {
             if link::session() == Session::Locked {
                 link::forget_session();
@@ -668,7 +668,7 @@ impl LinkSheet {
             read(&self.per_month),
         );
         let (Some(a), Some(b), Some(c)) = (a, b, c) else {
-            return self.limits_made(Err(t!("link-limits-missing")), cx);
+            return self.limits_made(Err(said!("link-limits-missing")), cx);
         };
         if std::mem::replace(&mut self.saving, true) {
             return;
@@ -686,7 +686,7 @@ impl LinkSheet {
         cx.notify();
     }
 
-    fn limits_made(&mut self, made: Result<limits::Limits, String>, cx: &mut Context<Self>) {
+    fn limits_made(&mut self, made: Result<limits::Limits, Said>, cx: &mut Context<Self>) {
         match made {
             Ok(l) => {
                 self.workspace.update(cx, |ws, cx| {
@@ -753,7 +753,7 @@ impl Render for LinkSheet {
         let probe = settings.link.probe.value.clone();
         let installing = settings.link.installing.clone();
         let phrase = settings.link.sign_in.as_ref().map(|s| s.phrase.clone());
-        let error = settings.link.error.clone();
+        let error = settings.link.error.as_ref().map(|e| e.shown().into_owned());
         let limits = self.workspace.read(cx).link_limits();
         let (tone, words, detail, _) = status(probe.as_ref(), &settings.link, limits.as_ref());
         let muted = cx.theme().muted_foreground;

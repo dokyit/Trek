@@ -10,7 +10,7 @@ struct AppearanceView: View {
             AppearanceSection()
         }
         .scrollContentBackground(.hidden)
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle("Appearance")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -442,9 +442,9 @@ private struct PieceTile: View {
                     .interpolation(.medium)
                     .scaledToFill()
                     .frame(width: 52, height: 104)
-                    .clipShape(RoundedRectangle(cornerRadius: Trek.corner(9), style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: max(Trek.corner(.control) - 3, 0), style: .continuous))
                     .padding(3)
-                    .overlay(RoundedRectangle(cornerRadius: Trek.corner(11), style: .continuous)
+                    .overlay(RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous)
                         .strokeBorder(selected ? Trek.foreground : .clear, lineWidth: 2))
                     .overlay(alignment: .topTrailing) { if locked { PlusMark().padding(6) } }
                 Text(piece.name)
@@ -503,8 +503,8 @@ private struct ThemeCard: View {
             VStack(spacing: 8) {
                 preview
                     .frame(height: 70)
-                    .clipShape(RoundedRectangle(cornerRadius: Trek.corner(12), style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: Trek.corner(12), style: .continuous)
+                    .clipShape(RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous)
                         .strokeBorder(selected ? Trek.foreground : Trek.border, lineWidth: selected ? 2 : 0.75))
                 HStack(spacing: 4) {
                     if selected { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)) }

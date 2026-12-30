@@ -32,6 +32,7 @@ use trek_core::store::{Item, ToolStatus};
 use trek_i18n::{Said, said, t};
 
 pub(crate) mod cancelled;
+pub(crate) mod checks;
 
 /// `Item::Tool` ids of this form are PR/release cards; the key after it is unique in the thread.
 pub const ROW: &str = "trek-pr:";
@@ -271,7 +272,10 @@ impl Card {
             Kind::Pr => match (self.resolving, self.phase, self.conflicts.len()) {
                 (true, ..) => t!("pr-resolving"),
                 (false, Phase::Conflicted, n) => t!("pr-conflicts", count = n),
-                (false, Phase::Open, _) if !failing(self).is_empty() => {
+                (false, Phase::Checking, _) if checks_left(self) > 0 => {
+                    t!("pr-checks-left", count = checks_left(self))
+                }
+                (false, Phase::Open | Phase::Checking, _) if !failing(self).is_empty() => {
                     t!("pr-checks-failing", count = failing(self).len())
                 }
                 (false, Phase::Open, _) if checks_cancelled(self) => t!("pr-checks-cancelled"),
@@ -311,6 +315,20 @@ pub fn failing(card: &Card) -> Vec<String> {
         .filter(|c| c.state == CheckState::Fail)
         .map(|c| c.name.clone())
         .collect()
+}
+
+/// How many of `card`'s checks aren't over yet.
+fn checks_left(card: &Card) -> usize {
+    checks::Tally::of(&card.checks).left()
+}
+
+/// "1 of 38 checks failing", of those that count.
+fn failing_of(card: &Card, count: usize) -> Said {
+    said!(
+        "pr-checks-failing-of",
+        failing = failing(card).len(),
+        count = count
+    )
 }
 
 /// How many of `card`'s checks were cancelled.
@@ -382,16 +400,16 @@ fn step_line(card: &Card) -> Said {
     if let Some(why) = step.strip_prefix(said!("pr-rerun-failed", why = "").as_str()) {
         return said!("pr-rerun-failed", why = line(why));
     }
-    let failing = said!(
-        "pr-checks-failing-of",
-        failing = failing(card).len(),
-        count = card.checks.len()
-    );
-    for what in [said!("pr-merge-failed"), failing] {
-        let why = step.strip_prefix(what.as_str());
-        if let Some(why) = why.and_then(|rest| rest.strip_prefix(": ")) {
-            return what.and(": ", line(why));
-        }
+    let reason = |prefix: &Said| step.strip_prefix(prefix.as_str())?.strip_prefix(": ");
+    let merge = said!("pr-merge-failed");
+    if let Some(why) = reason(&merge) {
+        return merge.and(": ", line(why));
+    }
+    // Recognise older cards that included skipped checks, but show today's total.
+    let counted = checks::Tally::of(&card.checks).total();
+    let current = failing_of(card, counted);
+    if let Some(why) = reason(&current).or_else(|| reason(&failing_of(card, card.checks.len()))) {
+        return current.and(": ", line(why));
     }
     line(step)
 }
@@ -405,6 +423,9 @@ fn was_cancelled(card: &Card) -> bool {
 /// grey, for work under way).
 fn chip_hue(card: &Card, cx: &App) -> Option<Hue> {
     let h = hues(cx);
+    if card.kind == Kind::Pr && card.phase == Phase::Checking && !failing(card).is_empty() {
+        return Some(h.red);
+    }
     if chip_busy(card) {
         return None;
     }
@@ -724,7 +745,15 @@ pub fn status_chip(card: &Card, opacity: f32, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let hue = chip_hue(card, cx);
     let (what, state) = card.chip_parts();
-    let mark = if chip_busy(card) {
+    let tip = checks::tip(card);
+    let mark = if card.kind == Kind::Pr && card.phase == Phase::Checking && hue.is_some() {
+        div()
+            .size(px(9.))
+            .rounded_full()
+            .border_2()
+            .border_color(hues(cx).red.mark)
+            .into_any_element()
+    } else if chip_busy(card) {
         ring_spinner(12., theme.muted_foreground, cx)
     } else if card.phase == Phase::Merged {
         Icon::new(crate::assets::Lucide::GitMerge)
@@ -747,8 +776,19 @@ pub fn status_chip(card: &Card, opacity: f32, cx: &App) -> AnyElement {
         .child(
             div()
                 .text_color(hue.map_or(theme.muted_foreground, |h| h.text))
-                .child(state),
+                // "#596 · 9 left": two numbers side by side need something between them.
+                .child(
+                    if card.kind == Kind::Pr
+                        && card.phase == Phase::Checking
+                        && checks_left(card) > 0
+                    {
+                        format!("· {state}")
+                    } else {
+                        state
+                    },
+                ),
         )
+        .when_some(tip, |el, tip| el.tip(tip))
         .into_any_element()
 }
 
@@ -3211,13 +3251,11 @@ fn pr_from_view(card: &Card, view: PrView, run_cancelled: cancelled::RunCancelle
                 card.base
             ),
         },
-        Phase::Open if !failing.is_empty() => said!(
-            "pr-checks-failing-of",
-            failing = failing.len(),
-            count = card.checks.len()
-        )
-        .and(": ", failing.join(", "))
-        .into(),
+        Phase::Open if !failing.is_empty() => {
+            failing_of(&card, checks::Tally::of(&card.checks).total())
+                .and(": ", failing.join(", "))
+                .into()
+        }
         Phase::Open if cancelled > 0 => {
             said!("pr-checks-cancelled-count", count = cancelled).into()
         }
@@ -3474,6 +3512,8 @@ pub struct Actions {
     pub notes: Option<Rc<dyn Fn(&mut Window, &mut App)>>,
     /// Failing checks offered to the thread's agent (`workspace::pr_checks`).
     pub send_failure: Option<Rc<dyn Fn(&mut Window, &mut App)>>,
+    /// The list of checks, folded or not (`None`: it can't be unfolded here).
+    pub(crate) checks: Option<checks::Fold>,
 }
 
 type Act = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -3643,9 +3683,10 @@ pub fn card(ix: usize, card: &Card, actions: Actions, clock: f32, cx: &App) -> A
     let hue = hues(cx);
     let motion = crate::motion::enabled(cx);
     let head = header(ix, card, &actions, &hue, &ink, cx);
-    let graph = graph(card, clock, motion, cx);
+    let graph = graph(ix, card, actions.checks.as_ref(), clock, motion, cx);
+    let checks = checks::section(ix, card, actions.checks.as_ref(), &ink, cx);
     let footer = footer(ix, card, &actions, &hue, &ink, cx);
-    let tail = footer.is_none();
+    let tail = footer.is_none() && checks.is_none();
     let frame = v_flex()
         .id(("pr-card", ix))
         .test_support()
@@ -3660,6 +3701,7 @@ pub fn card(ix: usize, card: &Card, actions: Actions, clock: f32, cx: &App) -> A
         .overflow_hidden()
         .child(head)
         .child(graph)
+        .children(checks)
         .children(footer)
         .when(tail, |el| el.child(div().h(px(7.))));
     if motion {
@@ -4449,12 +4491,25 @@ fn pr_scene(card: &Card, w: f32, draw: f32, hue: &Hues, ink: &Ink) -> Scene {
             if fluent::WINDOWS {
                 p.push(pending);
             }
+            if checks_left(card) > 0 {
+                p.push(Prim::Dot {
+                    at: end,
+                    r: 8.5,
+                    color: ink.surface,
+                });
+            }
             p.push(Prim::Spinner {
                 at: end,
                 r: 8.5,
-                color: ink.dot,
+                color: if checks_left(card) > 0 {
+                    hue.blue.mark
+                } else {
+                    ink.dot
+                },
             });
-            p.push(white_pill(&t!("pr-checking")));
+            if checks_left(card) == 0 {
+                p.push(white_pill(&t!("pr-checking")));
+            }
             live = true;
         }
         Phase::Conflicted => {
@@ -4485,7 +4540,9 @@ fn pr_scene(card: &Card, w: f32, draw: f32, hue: &Hues, ink: &Ink) -> Scene {
                 color: hue.green.mark,
                 glyph: Some(Glyph::Check),
             });
-            p.push(verdict_pill(&t!("pr-ready"), hue.green));
+            if card.checks.is_empty() {
+                p.push(verdict_pill(&t!("pr-ready"), hue.green));
+            }
         }
         Phase::Merged => {
             p.push(Prim::Dot {
@@ -5032,11 +5089,20 @@ fn graph_height(card: &Card) -> f32 {
 }
 
 /// The graph band: feathered, with the scene painted over it.
-fn graph(card: &Card, clock: f32, motion: bool, cx: &App) -> AnyElement {
+fn graph(
+    ix: usize,
+    card: &Card,
+    fold: Option<&checks::Fold>,
+    clock: f32,
+    motion: bool,
+    cx: &App,
+) -> AnyElement {
     let theme = cx.theme();
     let ink = ink(cx);
     let hue = hues(cx);
-    let height = graph_height(card);
+    let tracks = checks::Tracks::new(card, fold);
+    let overlay = tracks.overlay(ix, card, fold, &hue, &ink, cx);
+    let height = graph_height(card).max(tracks.height);
     let draw = phase_progress(card, motion, 420.);
     let mono = theme.mono_font_family.clone();
     let sans = theme.font_family.clone();
@@ -5046,7 +5112,13 @@ fn graph(card: &Card, clock: f32, motion: bool, cx: &App) -> AnyElement {
         move |bounds, _, window, cx| {
             let w = bounds.size.width.as_f32();
             let scene = match painted.kind {
-                Kind::Pr => pr_scene(&painted, w, draw, &hue, &ink),
+                Kind::Pr => {
+                    let mut scene = pr_scene(&painted, w, draw, &hue, &ink);
+                    let mut rails = tracks.draw(&painted, w, &hue, &ink, cx.theme().mode.is_dark());
+                    rails.append(&mut scene.prims);
+                    scene.prims = rails;
+                    scene
+                }
                 Kind::Release | Kind::Run => {
                     let measure = |s: &str| {
                         window
@@ -5124,6 +5196,7 @@ fn graph(card: &Card, clock: f32, motion: bool, cx: &App) -> AnyElement {
         .h(px(height))
         .child(band)
         .child(scene)
+        .children(overlay)
         .into_any_element()
 }
 
@@ -5352,6 +5425,11 @@ fn footer(
     let mut chips: Vec<AnyElement> = vec![];
     let mut buttons: Vec<AnyElement> = vec![];
 
+    let finished = actions.checks.as_ref().filter(|_| {
+        card.kind == Kind::Pr
+            && matches!(card.phase, Phase::Ready | Phase::Merging | Phase::Merged)
+            && checks::Tally::of(&card.checks).total() > 0
+    });
     let (tile, title, sub): (AnyElement, String, Option<AnyElement>) = match card.kind {
         Kind::Pr => match card.phase {
             Phase::Conflicted => {
@@ -5402,7 +5480,11 @@ fn footer(
                 (
                     lead(Icon::new(IconName::Check), hue.green),
                     t!("pr-ready"),
-                    sub_text(ready_detail(card)),
+                    sub_text(if finished.is_some() {
+                        t!("pr-no-conflicts")
+                    } else {
+                        ready_detail(card)
+                    }),
                 )
             }
             Phase::Merged => {
@@ -5613,6 +5695,11 @@ fn footer(
                                                 .text_size(px(text::BODY))
                                                 .line_height(px(17.))
                                                 .text_color(ink.muted)
+                                                .when_some(finished, |row, fold| {
+                                                    row.gap(px(6.)).child(checks::finished(
+                                                        ix, card, fold, ink, cx,
+                                                    ))
+                                                })
                                                 .child(sub),
                                         )
                                     }),
@@ -5665,9 +5752,9 @@ fn ready_detail(card: &Card) -> String {
         .map(|c| c.name.as_str())
         .collect();
     match names.len() {
-        0 => t!("pr-no-conflicts"),
         1..=3 => t!("pr-no-conflicts-passed", checks = and_list(&names)),
-        n => t!("pr-no-conflicts-all-passed", count = n),
+        // The checks section above already gives the count.
+        _ => t!("pr-no-conflicts"),
     }
 }
 
@@ -6075,6 +6162,88 @@ fn spin_arc(at: Point<Pixels>, radius: f32, clock: f32, color: Hsla, window: &mu
     }
 }
 
+/// The checks of [`demo`]'s `checks-…` states: a workspace's CI on three systems, some of it in
+/// parts, 40 in all with the two that were skipped.
+#[cfg(any(test, feature = "shots"))]
+fn demo_checks(state: &str) -> Vec<Check> {
+    use CheckState::{Fail, Pass, Queued, Running, Skipped};
+    let check = |name: &str, state| Check {
+        name: name.into(),
+        state,
+        ..Default::default()
+    };
+    if state == "checks-five" {
+        return vec![
+            check("Build (macOS)", Pass),
+            check("Test (Windows)", Running),
+            check("Lint (Linux)", Pass),
+            check("iPhone app", Running),
+            check("Release", Queued),
+        ];
+    }
+    if state == "checks-one" {
+        return vec![check("test", Running)];
+    }
+    let mut all: Vec<Check> = [
+        "Plan",
+        "Clippy",
+        "Clippy (Linux)",
+        "Clippy (Windows)",
+        "Check (Linux, Arm)",
+        "Doc tests (Linux)",
+        "Scripts (Linux)",
+        "Scripts (Windows)",
+        "Scripts (macOS)",
+        "Test (Linux)",
+        "Test (Linux, app 1/4)",
+        "Test (Linux, app 2/4)",
+        "Test (Linux, app 3/4)",
+        "Test (Linux, app 4/4)",
+        "Test (Windows)",
+        "Test (Windows, app 1/9)",
+        "Test (Windows, app 2/9)",
+        "Test (Windows, app 3/9)",
+        "Test (Windows, app 4/9)",
+        "Test (Windows, app 5/9)",
+        "Test (Windows, app 6/9)",
+        "Test (Windows, app 7/9)",
+        "Test (Windows, app 8/9)",
+        "Test (Windows, app 9/9)",
+        "Test (macOS)",
+        "Live plan",
+        "Review",
+    ]
+    .into_iter()
+    .map(|n| check(n, Pass))
+    .collect();
+    let (running, queued) = match state {
+        "checks-passed" => (Pass, Pass),
+        "checks-waiting" => (Queued, Queued),
+        _ => (Running, Queued),
+    };
+    all.extend(
+        [
+            "Test (macOS, app 1/3)",
+            "Test (macOS, app 2/3)",
+            "Test (macOS, app 3/3)",
+            "Live (Linux)",
+            "Live (Windows)",
+            "Live (macOS)",
+            "iPhone app (build, tests)",
+        ]
+        .map(|n| check(n, running)),
+    );
+    all.extend(["Packages (Linux)", "CI result"].map(|n| check(n, queued)));
+    all.extend(["Android (tests, debug build)", "Dependency audit"].map(|n| check(n, Skipped)));
+    all.extend(["Format", "Spelling"].map(|n| check(n, Pass)));
+    if state == "checks-failed"
+        && let Some(c) = all.iter_mut().find(|c| c.name == "Clippy (Windows)")
+    {
+        c.state = Fail;
+    }
+    all
+}
+
 /// A card in `state` with made-up contents, for design review (`shots`' `pr-demo`).
 /// Nothing here is fetched: it's drawn as given.
 #[cfg(any(test, feature = "shots"))]
@@ -6167,6 +6336,22 @@ pub fn demo(state: &str) -> Card {
             checks,
             ..base
         },
+        "checks-running" | "checks-failed" | "checks-passed" | "checks-one" | "checks-five"
+        | "checks-waiting" => {
+            let checks = demo_checks(state);
+            let pending = checks.iter().filter(|c| c.state.pending()).count();
+            Card {
+                number: Some(596),
+                url: Some("https://github.com/dokyit/Trek/pull/596".into()),
+                phase: match pending {
+                    0 => Phase::Ready,
+                    _ => Phase::Checking,
+                },
+                step: format!("Watching {pending} checks"),
+                checks,
+                ..base
+            }
+        }
         "conflicted" => Card {
             phase: Phase::Conflicted,
             step: "2 conflicts with main".into(),
@@ -7265,6 +7450,17 @@ mod tests {
         let c = pr_from_view(&card, view("MERGEABLE", &red));
         assert_eq!(c.phase, Phase::Open, "{c:?}");
         assert_eq!(c.step, "1 of 3 checks failing: test");
+        let mut saved = c.clone();
+        saved
+            .checks
+            .iter_mut()
+            .find(|c| c.name == "lint")
+            .unwrap()
+            .state = CheckState::Skipped;
+        assert_eq!(
+            super::step_line(&saved).as_str(),
+            "1 of 2 checks failing: test"
+        );
         // All green is ready; still running is still checking; red outranks nothing but a conflict.
         let green = format!(
             "[{}, {}]",

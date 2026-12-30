@@ -10,6 +10,7 @@ mod bring;
 mod chat;
 mod chrome;
 mod draw;
+mod export;
 mod first;
 mod hand_over;
 mod label;
@@ -18,6 +19,7 @@ mod moment;
 pub mod pane;
 mod part;
 mod pics;
+mod real;
 mod say;
 mod style;
 pub(crate) mod why;
@@ -25,6 +27,8 @@ mod work;
 pub(crate) use work::is_waiting;
 
 pub use bring::{Page, page_file};
+#[cfg(feature = "shots")]
+pub use export::As;
 pub use say::floats;
 
 use crate::composer::Composer;
@@ -36,16 +40,33 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
 use trek_core::designs::walk::{self, Dir, Walk};
 use trek_core::designs::{self, Board, Frame, Kept};
+use trek_i18n::{Said, said, t};
 
-actions!(designs, [NextScreen, PreviousScreen]);
+actions!(
+    designs,
+    [NextScreen, PreviousScreen, ExportScreens, CopyPage]
+);
 
 /// Tab is the board's while it has the keyboard: a key press alone would never reach it, as the
 /// window binds Tab too.
 pub fn key_bindings() -> Vec<KeyBinding> {
     vec![
         KeyBinding::new("tab", NextScreen, Some("Designs")),
+        // Trek's own elsewhere (a thread is settled, its folder copied): here they're the board's.
+        KeyBinding::new("secondary-e", ExportScreens, Some("Designs")),
+        KeyBinding::new("secondary-shift-c", CopyPage, Some("Designs")),
         KeyBinding::new("shift-tab", PreviousScreen, Some("Designs")),
     ]
+}
+
+/// What `e` says: Trek's own words as they are, anything else's in its own.
+fn said_by(e: &anyhow::Error) -> Said {
+    (e.downcast_ref::<Said>().cloned()).unwrap_or_else(|| e.to_string().into())
+}
+
+/// Whether `name` is still the one Trek gave, `said`, in whichever language it was in then.
+fn is_called(name: &str, said: &Said) -> bool {
+    said.everywhere().any(|given| given == name)
 }
 
 /// How long the view takes to get where it's going.
@@ -257,6 +278,8 @@ enum MenuOf {
     Zoom,
     Boards,
     Archived,
+    /// What the picked screens, or the whole board, are to become.
+    Export,
 }
 
 /// A key this soon after words were sent, or after another such, was meant for the box.
@@ -291,7 +314,7 @@ pub struct DesignsView {
     /// The board on screen; none before the page is first shown, or when it can't be read.
     kept: Option<Kept>,
     /// Why there's no board, in words.
-    trouble: Option<SharedString>,
+    trouble: Option<Said>,
     /// The picked frames, the one with the keyboard last.
     picked: Vec<String>,
     walk: Option<Walk>,
@@ -326,6 +349,8 @@ pub struct DesignsView {
     input: Entity<InputState>,
     menu: Option<(MenuOf, usize)>,
     menu_scroll: ScrollHandle,
+    /// What's exported is the whole board, not what's picked.
+    export_all: bool,
     /// The menu's row is to be scrolled into sight: the arrows went there, not the wheel.
     menu_sees: bool,
     /// The boards there are, read when their menu opens.
@@ -376,6 +401,10 @@ pub struct DesignsView {
     greets: bool,
     /// The choice of agent and model is to open at the box.
     picks_model: bool,
+    /// Where what hangs under the picked frame was drawn last, in the window.
+    hung: Option<Bounds<Pixels>>,
+    /// Trek has just asked which site a request is about: the answer goes in the box.
+    asks_which: bool,
     /// The board was empty when it was last drawn, and what of its beginnings has the keyboard.
     blank: bool,
     starter: Option<usize>,
@@ -383,7 +412,7 @@ pub struct DesignsView {
     /// What's picked is about to be handed over to be built.
     building: Option<hand_over::Building>,
     /// Something of a board couldn't be saved, and nobody has been told.
-    unsaid: Option<String>,
+    unsaid: Option<Said>,
     /// When words were last sent from the message box, or typed on after that (`typed_on`).
     went: Option<Instant>,
     built_in: Option<std::path::PathBuf>,
@@ -478,6 +507,7 @@ impl DesignsView {
             input,
             menu: None,
             menu_scroll: ScrollHandle::new(),
+            export_all: false,
             menu_sees: false,
             boards: vec![],
             sheet: false,
@@ -505,6 +535,8 @@ impl DesignsView {
             before_chat: None,
             greets: false,
             picks_model: false,
+            asks_which: false,
+            hung: None,
             blank: false,
             starter: None,
             chat_back: None,
@@ -583,14 +615,18 @@ impl DesignsView {
                 && dir.join(last.trim()).join("board.json").exists()
             {
                 self.tell(
-                    format!("The board “{}” couldn’t be opened: {why}", last.trim()),
+                    t!(
+                        "designs-not-opened-named",
+                        board = last.trim(),
+                        why = said_by(&why).shown()
+                    ),
                     cx,
                 );
             }
             let at = at.unwrap_or(0);
             match (at < boards.len()).then(|| boards.swap_remove(at)) {
                 Some(kept) => self.show(kept, cx),
-                None => self.new_board(first::UNNAMED, cx),
+                None => self.new_board(&first::unnamed().shown(), cx),
             }
         }
         // Drawn once more as it leaves, it stays let go of.
@@ -604,7 +640,7 @@ impl DesignsView {
         match designs::create_in(&designs::designs_dir(), name) {
             Ok(kept) => self.show(kept, cx),
             Err(why) => {
-                self.trouble = Some(format!("Trek couldn’t make a board: {why}").into());
+                self.trouble = Some(said!("designs-not-made", why = said_by(&why)));
                 cx.notify();
             }
         }
@@ -617,14 +653,14 @@ impl DesignsView {
         }
         match designs::open(dir) {
             Ok(kept) => self.show(kept, cx),
-            Err(why) => self.tell(format!("That board couldn’t be opened: {why}"), cx),
+            Err(why) => self.tell(t!("designs-not-opened", why = said_by(&why).shown()), cx),
         }
     }
 
     pub fn show(&mut self, kept: Kept, cx: &mut Context<Self>) {
         if let Err(why) = self.flush() {
             // Left now, what was done to it would be lost.
-            return self.tell(format!("This board couldn’t be saved: {why}"), cx);
+            return self.tell(t!("designs-not-saved", why = said_by(&why).shown()), cx);
         }
         if let Some(name) = kept.dir.file_name() {
             let last = designs::designs_dir().join("last");
@@ -637,8 +673,22 @@ impl DesignsView {
         self.picked = (walk::reading(&kept.board.frames).into_iter())
             .take(1)
             .collect();
-        self.said = format!("{}, {} screens", kept.board.name, kept.board.frames.len()).into();
+        self.said = t!(
+            "designs-board-screens",
+            board = &kept.board.name,
+            count = kept.board.frames.len()
+        )
+        .into();
         self.chat = trek_core::designs::chat::Chat::open(&kept.dir);
+        // A page that waits for a yes is what one comes back for.
+        let waits = self.chat.notes.iter().rev().find_map(|n| {
+            let wrong = n.left.as_ref()?.wrong.as_ref()?;
+            let on = n.frames.iter().find(|id| kept.board.frame(id).is_some());
+            on.filter(|_| wrong.fault.waits()).cloned()
+        });
+        if let Some(id) = waits {
+            self.picked = vec![id];
+        }
         self.chat_at = None;
         self.kept = Some(kept);
         self.show_chat(cx);
@@ -699,7 +749,7 @@ impl DesignsView {
         self.run_open(cx);
         self.drop_jobs(cx);
         if let Some(words) = self.unsaid.take() {
-            self.tell(words, cx);
+            self.tell(words.shown().into_owned(), cx);
         }
         cx.notify();
     }
@@ -729,9 +779,12 @@ impl DesignsView {
         } else {
             (&mut self.redo, &mut self.undo)
         };
-        let word = if back { "undo" } else { "redo" };
         let Some(was) = from.pop() else {
-            return self.say(format!("Nothing to {word}."), cx);
+            let words = match back {
+                true => t!("designs-nothing-to-undo"),
+                false => t!("designs-nothing-to-redo"),
+            };
+            return self.say(words, cx);
         };
         // A change that's still being made: going back to before it stops it.
         let asked = (was.key.as_deref().filter(|_| back)).and_then(work::asked_by);
@@ -767,7 +820,11 @@ impl DesignsView {
         self.read_pictures(cx);
         self.save(cx);
         self.follow(cx);
-        self.say(if back { "Undone." } else { "Done again." }, cx);
+        let words = match back {
+            true => t!("designs-undone"),
+            false => t!("designs-redone"),
+        };
+        self.say(words, cx);
     }
 
     fn save(&mut self, cx: &mut Context<Self>) {
@@ -792,7 +849,7 @@ impl DesignsView {
                     let _ = this.update(cx, |this, cx| {
                         this.dirty = true;
                         this.saving = None;
-                        this.tell(format!("This board couldn’t be saved: {why}"), cx);
+                        this.tell(t!("designs-not-saved", why = said_by(&why).shown()), cx);
                     });
                     return;
                 }
@@ -1303,13 +1360,13 @@ impl DesignsView {
         let n = order.iter().position(|id| *id == f.id).unwrap_or(0) + 1;
         let kind = draw::kind_name(&f.kind);
         let stands = self.status(f).map(|s| format!(", {}", s.words()));
-        let how = format!(
-            "{}{}, {}, {} by {}",
-            f.name,
-            stands.unwrap_or_default(),
-            kind.to_lowercase(),
-            f.w.round(),
-            f.h.round(),
+        let how = t!(
+            "designs-spoken",
+            screen = &f.name,
+            stands = stands.unwrap_or_default(),
+            kind = kind.to_lowercase(),
+            width = f.w.round().to_string(),
+            height = f.h.round().to_string()
         );
         (how, (n, order.len()))
     }
@@ -1319,7 +1376,8 @@ impl DesignsView {
         match self.under(cx) {
             Some(moment::Under::Left { why, ways }) => {
                 let does = ways.first().map(|way| label::said(*way).2);
-                let does = does.map(|does| format!(" Return: {does}."));
+                let does =
+                    does.map(|does| format!(" {}", t!("designs-spoken-return", action = &*does)));
                 format!(" {why}{}", does.unwrap_or_default())
             }
             Some(moment::Under::Choosing { idea, .. }) if !idea.is_empty() => format!(" {idea}"),
@@ -1332,7 +1390,8 @@ impl DesignsView {
     pub(super) fn spoken_here(&self, cx: &App) -> Option<(String, String, (usize, usize))> {
         let (how, (n, of)) = self.spoken(self.at()?);
         let under = self.spoken_under(cx);
-        let all = format!("{how}, {n} of {of}.{under}");
+        let all = t!("designs-spoken-place", screen = &how, n = n, all = of);
+        let all = format!("{all}.{under}");
         Some((all, format!("{how}.{under}"), (n, of)))
     }
 
@@ -1358,13 +1417,13 @@ impl DesignsView {
             return;
         }
         let Some((to, walk)) = walk::step(self.frames(), &from, dir, self.walk.clone()) else {
-            let way = match dir {
-                Dir::Left => "to the left",
-                Dir::Right => "to the right",
-                Dir::Up => "above",
-                Dir::Down => "below",
+            let words = match dir {
+                Dir::Left => t!("designs-none-left"),
+                Dir::Right => t!("designs-none-right"),
+                Dir::Up => t!("designs-none-above"),
+                Dir::Down => t!("designs-none-below"),
             };
-            return self.say(format!("Nothing {way}."), cx);
+            return self.say(words, cx);
         };
         self.looked(cx);
         self.walk = Some(walk);
@@ -1486,8 +1545,8 @@ impl DesignsView {
             .partition::<Vec<Frame>, _>(|f| picked.contains(&f.id));
         kept.board.frames = stay;
         let words = match out.as_slice() {
-            [one] => format!("{} archived.", one.name),
-            many => format!("{} screens archived.", many.len()),
+            [one] => t!("designs-archived-one", screen = &one.name),
+            many => t!("designs-archived", count = many.len()),
         };
         kept.board.archived.extend(out);
         self.picked.extend(next);
@@ -1536,17 +1595,17 @@ impl DesignsView {
         } else {
             self.follow(cx);
         }
-        self.say(format!("{name} is on the board."), cx);
+        self.say(t!("designs-on-board", screen = name), cx);
     }
 
     // ───────────────────────────── asking for words ─────────────────────────────
 
     fn ask(&mut self, what: Asking, window: &mut Window, cx: &mut Context<Self>) {
         let (value, hint) = match what {
-            Asking::Find => (String::new(), "Find a screen"),
-            Asking::NameBoard => (self.board_name().to_string(), "Name this board"),
+            Asking::Find => (String::new(), t!("designs-find")),
+            Asking::NameBoard => (self.board_name().to_string(), t!("designs-name-board")),
             Asking::NameFrame => match self.at() {
-                Some(f) => (f.name.clone(), "Name this screen"),
+                Some(f) => (f.name.clone(), t!("designs-name-screen")),
                 None => return,
             },
         };
@@ -1890,6 +1949,10 @@ impl DesignsView {
             return true;
         }
         if self.choosing.is_some() {
+            if command && k.key == "c" && !m.shift {
+                self.copy(export::Copied::Picture, cx);
+                return true;
+            }
             return self.choosing_key(ev, window, cx);
         }
         if self.building.is_some() && dir.is_none() {
@@ -1915,6 +1978,7 @@ impl DesignsView {
         }
         if command {
             match (k.key.as_str(), m.shift) {
+                ("c", false) => self.copy(export::Copied::Picture, cx),
                 ("f", false) => self.ask(Asking::Find, window, cx),
                 ("z", back) => self.undo(!back, cx),
                 ("y", false) if !crate::keys::is_mac() => self.undo(false, cx),
@@ -1968,6 +2032,7 @@ impl DesignsView {
         }
         match k.key.as_str() {
             "enter" if self.takes_wait() => self.look(cx),
+            "y" if self.rest_waits() && !ev.is_held => self.again(None, cx),
             "enter" if self.left_waits() && !ev.is_held => self.left_return(window, cx),
             "enter" if self.why_ended().is_some() => {
                 if !ev.is_held {
@@ -2085,6 +2150,7 @@ pub fn filled(n: usize, folder: &std::path::Path) -> anyhow::Result<Kept> {
             width: w as f32 / 2.,
             part: false,
             style: None,
+            real: None,
         };
         read.push(bring::page_frame(page)?);
     }

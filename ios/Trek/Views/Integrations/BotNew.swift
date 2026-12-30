@@ -45,7 +45,7 @@ struct NewBotView: View {
             .readableWidth()
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(Trek.background)
+        .background(PageGround())
         .navigationTitle(kind.map { $0.isOwn ? "New bot" : $0.role.title } ?? "New bot")
         .navigationBarTitleDisplayMode(.inline)
         // While the computer is asked: a refusal would find the words gone.
@@ -53,10 +53,8 @@ struct NewBotView: View {
         // The form has the screen, as a thread has: nothing of the tabs lies over its button.
         .toolbarVisibility(sizeClass == .regular ? .automatic : .hidden, for: .tabBar)
         .onAppear {
-            model.botFoots.insert("new")
             if role == nil, let first = kind?.role ?? list.roles.first { pick(first) }
         }
-        .onDisappear { model.botFoots.remove("new") }
     }
 
     // MARK: Who it is
@@ -71,7 +69,7 @@ struct NewBotView: View {
             }
             VStack(spacing: 6) {
                 TextField("Name", text: $hire.name)
-                    .font(.ui(.title2).weight(.bold))
+                    .font(.ui(.title3).weight(.bold))
                     .multilineTextAlignment(.center)
                     .submitLabel(.done)
                 TextField("What it’s for, in a few words", text: $hire.role, axis: .vertical)
@@ -95,7 +93,7 @@ struct NewBotView: View {
                 .id(pal)
                 .accessibilityHidden(true)
         } else {
-            BotAvatar(hash: role.flatMap { list.pal($0.pal) }, pal: role?.pal, name: name, link: link, size: 96)
+            BotAvatar(hash: role.flatMap { list.pal($0.pal) }, pal: role?.pal, link: link, size: 96)
                 .id(role?.pal)
         }
     }
@@ -133,9 +131,9 @@ struct NewBotView: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity, minHeight: 64, maxHeight: .infinity, alignment: .topLeading)
-            .background(Trek.surface, in: RoundedRectangle(cornerRadius: Trek.corner(14), style: .continuous))
+            .background(Trek.surface, in: RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: Trek.corner(14), style: .continuous)
+                RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous)
                     .strokeBorder(picked ? Trek.foreground : Trek.border, lineWidth: picked ? 1.5 : 0.5)
             }
             .contentShape(Rectangle())

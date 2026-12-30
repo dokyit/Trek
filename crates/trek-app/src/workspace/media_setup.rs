@@ -5,6 +5,7 @@
 
 use super::{Workspace, WorkspaceEvent};
 use trek_core::media_tools::{self, Progress, Tool};
+use trek_i18n::t;
 
 /// Downloading one of the video watcher's tools, while there's something to show about it.
 #[derive(Debug, Clone, PartialEq)]
@@ -27,11 +28,10 @@ impl MediaSetup {
     /// The line the Settings row shows while it's downloading ("Downloading ffmpeg · 42%").
     pub fn label(&self) -> Option<String> {
         match self {
-            MediaSetup::Downloading { tool, progress } => Some(
-                progress
-                    .as_ref()
-                    .map_or_else(|| format!("Starting {}…", tool.name()), |p| p.label(*tool)),
-            ),
+            MediaSetup::Downloading { tool, progress } => Some(match progress {
+                Some(p) => p.label(*tool).shown().into_owned(),
+                None => t!("media-starting", tool = tool.name()),
+            }),
             MediaSetup::Failed { .. } => None,
         }
     }
@@ -97,7 +97,7 @@ impl Workspace {
                             this.media_setup = None;
                             this.media_revision += 1;
                             cx.emit(WorkspaceEvent::Toast {
-                                message: format!("{} is installed for Trek", tool.name()),
+                                message: t!("media-installed", tool = tool.name()),
                                 undo: None,
                             });
                         }

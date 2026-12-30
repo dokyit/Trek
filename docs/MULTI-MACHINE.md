@@ -44,7 +44,7 @@ advertised on Wi-Fi with only an `id` in the TXT record.
    turn is over and sub-agents are out. Like any card it shows its provider's logo, and its pill
    the logo of each provider its sub-agents run on and how many there are (the tooltip names
    provider, model and each sub-agent). What's live on B (at work, or waiting on the user) is in
-   A's Active section as "trek on T-Book"; B's own group holds its quiet threads. A settled row
+   A's Active section as "trek on Studio"; B's own group holds its quiet threads. A settled row
    with work still out stays listed. Approvals, questions, plan reviews,
    Stop, model and effort changes go through the protocol's `answer`, `interrupt` and `set_prefs`.
    A keeps nothing in its store: B owns the thread; A holds what the snapshot and subscription gave it
@@ -89,18 +89,18 @@ A (`machines.json`, the last 500 a machine), so its transcript shows A's own fil
 from A's copy, a picture shows.
 
 The composer sends them when send is pressed and holds the draft meanwhile: a bar fills along each
-tile, a line says how far ("Sending 2 files to T-Book · 1.2 MB of 2.6 MB") with Cancel. A failure
+tile, a line says how far ("Sending 2 files to Studio · 1.2 MB of 2.6 MB") with Cancel. A failure
 (B refused it, the connection dropped, a file changed while it went), Cancel, taking a file off or
 moving to another thread stops them and leaves the draft and its attachments as they were, the
 failure said in a toast. Still refused, with why: a file over 2 GB, and a B on a Trek before
-0.4.61, which doesn't list `machine_files` ("T-Book needs Trek 0.4.61 or later to receive
+0.4.61, which doesn't list `machine_files` ("Studio needs Trek 0.4.61 or later to receive
 files"; pictures alone still go to it inline, as before). A folder goes as a zip since 0.4.68
 (below).
 
 ## Everything from here (0.4.68)
 
 Until 0.4.67 a thread on B could be followed, sent to, stopped and answered from A, and anything
-else said "Do that in Trek on T-Book". B already did those things for a phone; A never asked.
+else said "Do that in Trek on Studio". B already did those things for a phone; A never asked.
 Now A asks, B does the work on its own thread, and A shows what B answers:
 
 - **Rewind, undo, retry, edit and send again, fork** go as `turn_action`. The confirmation lists
@@ -142,12 +142,12 @@ into A's composer.
 B's Trek that nothing arriving over a network may change: a paired device that could would make
 pairing equal to full control of B), can't add B's permission rules unless B allows it, and B
 still checks every request against its own access level and rules. A says what it is ("Locked on
-T-Book. Only T-Book can unlock it…") and offers the most that can be chosen from here (Auto).
+Studio. Only Studio can unlock it…") and offers the most that can be chosen from here (Auto).
 
 **Mixed versions.** Everything above but the secret uses requests B has served since 0.4.8, so a
 0.4.68 A does them with a 0.4.67 B. The secret needs B on 0.4.68: until then B's notice stays,
-with "T-Book needs Trek 0.4.68 or later to take it from here." A request B doesn't know at all is
-answered `bad_request` "Unknown message type", which A words as "T-Book needs a newer Trek to …
+with "Studio needs Trek 0.4.68 or later to take it from here." A request B doesn't know at all is
+answered `bad_request` "Unknown message type", which A words as "Studio needs a newer Trek to …
 from here", never "do it there". A 0.4.67 A paired with a 0.4.68 B ignores the row's `secret`. A server's
 question needs both on 0.4.82: with an older A, B's notice says to answer it there.
 
@@ -163,12 +163,16 @@ used to be offered and change nothing).
 ## Protocol additions (v1, additive)
 
 - `machine_info` → `{name, platform, trek_version, home}`: so A can name B and default the folder.
+  A phone gets it with an empty `home`.
 - `clone_project {url, folder, name}` → `ack {project_id}` after `git clone`, with
   `clone_progress {folder, line}` events while it runs and `error {code: clone_failed, detail}` on
   failure. Refuses a folder that exists and is not empty.
 - `put_files {project_id, files: [{path, bytes_b64, mode}]}` → `ack`: writes under the project
   folder only (no `..`, no absolute paths, no symlink targets), total under the 8 MiB frame limit;
   A sends several messages for more.
+- `welcome.features` has `pair_again` when A says it's a computer and paired before devices said
+  what they are (before Trek 0.4.21, and not connected since): B serves it as a phone. Both say so
+  in Settings › Phone & Machines, and what to do: pair again, which replaces the old pairing.
 - Bonjour TXT gains `name`. `welcome.features` gains `machines` so an old B is recognised.
 
 ## Rust client (`crates/trek-remote/src/client.rs`)

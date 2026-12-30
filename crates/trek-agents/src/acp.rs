@@ -111,12 +111,30 @@ fn launch_spec(agent: &AgentId) -> Result<(PathBuf, Vec<String>, String)> {
 fn launch_env(agent: &AgentId, cwd: &Path, no_project: bool) -> Vec<(String, String)> {
     match agent {
         AgentId::OpenCode => crate::opencode::launch_env(cwd, no_project),
+        // It runs what the person set up for other agents too. Its own hooks have no switch.
+        // (Under either of its ids: a thread on the old one runs on the same program.)
+        agent if no_project && grok_build::is(agent) => ["CLAUDE", "CODEX", "CURSOR"]
+            .map(|of| (format!("GROK_{of}_HOOKS_ENABLED"), "false".to_string()))
+            .into(),
         // An added agent's own variables, secrets from the Keychain.
         AgentId::Acp(id) => trek_core::catalog::added_agent(id)
             .map(|a| a.launch_env())
             .unwrap_or_default(),
         _ => vec![],
     }
+}
+
+/// Droid's settings for a session that runs no hooks of the person's (`ignore_project_config`), in
+/// a file, as it only takes one by its path.
+fn droid_without_hooks() -> Option<[String; 2]> {
+    const NAME: &str = "droid-no-hooks.json";
+    let of = trek_core::paths::data_dir();
+    let file = of.join(NAME);
+    if let Err(why) = trek_core::designs::put(&of, NAME, br#"{ "hooksDisabled": true }"#) {
+        tracing::warn!("droid: its hooks can't be turned off for a board: {why}");
+        return None;
+    }
+    Some(["--settings".into(), file.display().to_string()])
 }
 
 struct Agent {
@@ -147,6 +165,9 @@ impl Agent {
     ) -> Result<Agent> {
         let (mut bin, mut args, name) = launch_spec(agent)?;
         args.extend(extra.iter().cloned());
+        if no_project && *agent == AgentId::Droid {
+            args.extend(droid_without_hooks().into_iter().flatten());
+        }
         let mut stand_in = false;
         if *agent == AgentId::OpenCode
             && let Some(id) = resume
@@ -2454,7 +2475,7 @@ pub async fn acp_probe_fresh(id: &str) -> Result<AcpInfo> {
 /// `acp_probe` with the agent run in `home` and its answer kept in `cache`.
 async fn probe_at(agent_id: &AgentId, home: &Path, cache: &Path) -> Result<AcpInfo> {
     let agent_id = agent_id.clone();
-    let (bin, _, _) = launch_spec(&agent_id)?;
+    let (bin, _, name) = launch_spec(&agent_id)?;
     if let Some(info) = ProbeCache::load(cache, &agent_id, &bin).filter(|i| !i.needs_auth) {
         return Ok(info);
     }
@@ -2523,11 +2544,13 @@ async fn probe_at(agent_id: &AgentId, home: &Path, cache: &Path) -> Result<AcpIn
     };
     // Room for each step's own limit (initialize 30s, session/new 30s), so a slow cold start
     // fails at a step rather than partway through one.
-    let probed = tokio::time::timeout(Duration::from_secs(90), probe).await;
+    let wait = Duration::from_secs(90);
+    let probed = tokio::time::timeout(wait, probe).await;
     if let Some(session) = opened {
         discard_session(&agent_id, &session, &home).await;
     }
-    let info = probed.map_err(|_| anyhow!("{} didn't respond in 90s", agent_id.key()))??;
+    let info = probed
+        .map_err(|_| said!("registry-no-answer", agent = name, seconds = wait.as_secs()))??;
     ProbeCache::store(cache, &agent_id, &bin, &info);
     Ok(info)
 }
@@ -2623,7 +2646,7 @@ pub async fn acp_authenticate(id: &str, method_id: Option<&str>) -> Result<AcpIn
     if let Some(session) = opened {
         discard_session(&agent_id, &session, &home).await;
     }
-    let info = run.map_err(|_| anyhow!("{id} authentication timed out"))??;
+    let info = run.map_err(|_| said!("usage-timed-out"))??;
     let cache = ProbeCache::dir();
     ProbeCache::store(&cache, &agent_id, &bin, &info);
     Ok(info)
@@ -5417,6 +5440,25 @@ mod tests {
             "1".to_string(),
         );
         assert!(env.contains(&off), "{env:?}");
+    }
+
+    /// Grok Build runs the hooks the person set up for other agents, but for a board: under the id
+    /// it has, and under the one threads from before Cursor was renamed hold.
+    #[test]
+    fn grok_build_leaves_hooks_out_for_a_board_under_either_id() {
+        let hooks = |id: &str, board: bool| {
+            let env = launch_env(&AgentId::Acp(id.into()), Path::new("/"), board);
+            let off = |of: &str| {
+                let name = format!("GROK_{of}_HOOKS_ENABLED");
+                env.iter().any(|(k, v)| *k == name && v == "false")
+            };
+            ["CLAUDE", "CODEX", "CURSOR"].map(off)
+        };
+        for id in [grok_build::ID, grok_build::OLD_ID] {
+            assert_eq!(hooks(id, true), [true; 3], "{id}");
+            assert_eq!(hooks(id, false), [false; 3], "{id}");
+        }
+        assert_eq!(hooks("another-agent", true), [false; 3]);
     }
 
     #[test]

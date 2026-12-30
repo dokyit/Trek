@@ -713,7 +713,7 @@ impl Sidebar {
         let ws = self.workspace.read(cx);
         let q = self.project_search.read(cx).value().to_lowercase();
         let current = ws.project_filter.clone();
-        let projects: Vec<(String, String, Option<String>, std::path::PathBuf)> = ws
+        let projects: Vec<(String, String, String, std::path::PathBuf)> = ws
             .workspace_projects()
             .into_iter()
             .filter(|p| {
@@ -723,14 +723,7 @@ impl Sidebar {
                         .as_deref()
                         .is_some_and(|r| r.to_lowercase().contains(&q))
             })
-            .map(|p| {
-                (
-                    p.id.clone(),
-                    p.name.clone(),
-                    p.remote.clone(),
-                    p.path.clone(),
-                )
-            })
+            .map(|p| (p.id.clone(), p.name.clone(), p.label(), p.path.clone()))
             .collect();
         fn pick(
             id: Option<String>,
@@ -790,8 +783,13 @@ impl Sidebar {
                     .id("pf-list")
                     .max_h(px(320.))
                     .overflow_y_scroll()
-                    .children(projects.into_iter().map(|(id, name, remote, path)| {
-                        let label = remote.clone().unwrap_or_else(|| name.clone());
+                    .children(projects.into_iter().map(|(id, name, label, path)| {
+                        // The repo after the name is quieter than it.
+                        let repo = label
+                            .strip_prefix(name.as_str())
+                            .is_some_and(|rest| rest.starts_with("  ·  "))
+                            .then(|| (name.len()..label.len(), theme.muted_foreground.into()));
+                        let label = StyledText::new(label).with_highlights(repo);
                         let (ws, sidebar, gear_id) =
                             (self.workspace.clone(), cx.weak_entity(), id.clone());
                         ui::menu_row(

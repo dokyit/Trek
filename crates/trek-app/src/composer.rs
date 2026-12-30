@@ -116,6 +116,8 @@ pub struct Composer {
     chip_dismissed: Option<(String, crate::pr_card::Phase)>,
     /// When the chip took its current state, for its fade in (row, phase, then).
     chip_since: Option<(String, crate::pr_card::Phase, std::time::Instant)>,
+    /// How tall the strip of background tasks right above is (`Composer::element_under`).
+    strip_above: f32,
     /// Create PR was clicked and the turn it started is still going.
     creating_pr: bool,
     /// Models to consult with the next message, and how (see `trek_core::orchestrate`).
@@ -555,6 +557,7 @@ impl Composer {
             _chip_expiry: None,
             chip_dismissed: None,
             chip_since: None,
+            strip_above: 0.,
             creating_pr: false,
             consult: Consult {
                 implement: true,
@@ -1663,8 +1666,11 @@ impl Composer {
             let ws = self.workspace.read(cx);
             let id = thread.clone();
             // An approval, question or plan card sits right above the composer (the thread's
-            // live footer); the row would lie over its buttons, so it waits for the answer.
-            if ws.live.get(&id).is_some_and(|l| !l.permissions.is_empty()) {
+            // live footer), as does the one about a project's own setup; the row would lie over
+            // its buttons, so it waits for the answer.
+            if ws.live.get(&id).is_some_and(|l| !l.permissions.is_empty())
+                || ws.setup_card_over(&self.scope)
+            {
                 return None;
             }
             let keyed = ws.pr_chip_keyed(&id);
@@ -1825,7 +1831,7 @@ impl Composer {
                 .bottom_full()
                 .right_0()
                 .pb(px(8.))
-                .when(checks_bar_up, |el| el.mb(px(37.))) // scale: ok, over the bar of checks
+                .mb(px(self.strip_above))
                 .gap(px(6.))
                 .items_center()
                 .children(muse_chip)
@@ -2494,6 +2500,8 @@ impl Composer {
     /// The composer as a window lays it out: cached at its last height on frames where it didn't
     /// change (the working animation's frames, chiefly), laid out from its content when it did.
     /// `changed` is the window's flag, set when the composer notifies and cleared here.
+    ///
+    /// Under a strip of background tasks it's [`Composer::element_under`].
     pub fn element(composer: &Entity<Composer>, changed: &mut bool, cx: &App) -> AnyElement {
         let height = composer.read(cx).height();
         if std::mem::take(changed) || height <= px(0.) {
@@ -2503,6 +2511,23 @@ impl Composer {
             .clone()
             .cached(StyleRefinement::default().w_full().flex_none().h(height))
             .into_any_element()
+    }
+
+    /// [`Composer::element`] right under `strip`. The chips float up from the composer's card, out
+    /// of the layout, to just where the strip is laid out: they're told how tall it is, and stand
+    /// above it.
+    pub fn element_under(
+        composer: &Entity<Composer>,
+        strip: &Entity<crate::background_strip::BackgroundStrip>,
+        changed: &mut bool,
+        cx: &mut App,
+    ) -> AnyElement {
+        let height = strip.read(cx).height();
+        if composer.read(cx).strip_above != height {
+            composer.update(cx, |composer, _| composer.strip_above = height);
+            *changed = true;
+        }
+        Self::element(composer, changed, cx)
     }
 
     pub fn focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -3843,6 +3868,8 @@ impl Composer {
         } else {
             Vec::new()
         };
+        // A board's box: what a design can start from, and nothing that's for work in a project.
+        let on_board = self.on_board.is_some();
         let theme = cx.theme().clone();
         let restate = self.restate;
         let paper_on = self.workspace.read(cx).settings.tools.paper;
@@ -3876,7 +3903,40 @@ impl Composer {
                 // beside it (`photos::menu`).
                 let sources = crate::photos::menu();
                 let photos_beside = sources.contains(&Source::Photos);
+                if on_board {
+                    use crate::assets::Lucide;
+                    menu = menu.label(t!("designs-plus-board"));
+                    for (label, id, icon, browser) in [
+                        (
+                            t!("designs-bring-browser"),
+                            "plus-from-browser",
+                            Lucide::AppWindow,
+                            true,
+                        ),
+                        (
+                            t!("designs-bring-files"),
+                            "plus-from-files",
+                            Lucide::ImagePlus,
+                            false,
+                        ),
+                    ] {
+                        let me = me.clone();
+                        menu = menu.item(named(label, id).icon(icon).on_click(move |_, _, cx| {
+                            me.update(cx, |_, cx| {
+                                cx.emit(match browser {
+                                    true => BoardEvent::FromBrowser,
+                                    false => BoardEvent::PickFiles,
+                                })
+                            })
+                        }));
+                    }
+                    menu = menu.separator().label(t!("designs-plus-words"));
+                }
                 for &source in sources {
+                    // The agent of a design reads nothing outside its own folder.
+                    if on_board && source == Source::Folders {
+                        continue;
+                    }
                     use crate::assets::Lucide;
                     let me = a.clone();
                     let (label, icon) = match source {
@@ -3885,6 +3945,8 @@ impl Composer {
                             (t!("composer-attach-files"), Lucide::Paperclip)
                         }
                         Source::Files => (t!("composer-attach-photos-files"), Lucide::Image),
+                        // A design is drawn from pictures: its agent can't watch a video.
+                        Source::Photos if on_board => (t!("designs-plus-photos"), Lucide::Image),
                         Source::Photos => (t!("composer-attach-photos-videos"), Lucide::Image),
                         Source::Folders => (t!("composer-attach-folder"), Lucide::FolderOpen),
                     };
@@ -3897,6 +3959,9 @@ impl Composer {
                             })
                         },
                     ));
+                }
+                if on_board {
+                    return menu;
                 }
                 // What this platform's tool can take, and on Linux this session's: Snipping Tool
                 // and a desktop's portal have the window, area and screen choice in a picker of
@@ -4745,10 +4810,9 @@ impl Composer {
     // ---------- project + clone ----------
 
     fn project_label(&self, cx: &App) -> String {
-        (self.workspace.read(cx).draft_project_in(&self.scope))
-            .as_ref()
-            .and_then(|p| p.file_name())
-            .map(|n| n.to_string_lossy().to_string())
+        let ws = self.workspace.read(cx);
+        ws.draft_project_in(&self.scope)
+            .map(|p| ws.project_name(&p))
             .unwrap_or_else(|| t!("sidebar-no-project").into())
     }
 
@@ -4761,15 +4825,7 @@ impl Composer {
         let projects: Vec<(String, std::path::PathBuf)> = ws
             .workspace_projects()
             .into_iter()
-            .map(|p| {
-                (
-                    p.remote
-                        .clone()
-                        .map(|r| format!("{}  ·  {r}", p.name))
-                        .unwrap_or_else(|| p.name.clone()),
-                    p.path.clone(),
-                )
-            })
+            .map(|p| (p.label(), p.path.clone()))
             .collect();
         let ws_entity = self.workspace.clone();
         let composer = cx.entity();

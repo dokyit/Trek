@@ -38,12 +38,12 @@ struct MachinePicker: View {
 
 extension View {
     /// The dashboard's surface, as the Mac draws its panels: the muted fill, a hairline edge.
-    func card(radius: CGFloat = 16, padding: CGFloat = 16) -> some View {
+    func card(radius: Trek.Corner = .card, padding: CGFloat = 16) -> some View {
         self
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Trek.surface, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Trek.border, lineWidth: 0.75))
+            .background(Trek.surface, in: RoundedRectangle(cornerRadius: Trek.corner(radius), style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Trek.corner(radius), style: .continuous).strokeBorder(Trek.border, lineWidth: 0.75))
     }
 }
 

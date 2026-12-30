@@ -18,6 +18,7 @@
 //! - `designs point`, `designs part <words>`: point at the parts of the picked page; change the
 //!   one that's pointed at.
 //! - `designs build <folder> <words>`: the picked screens, handed over to be built there.
+//! - `designs export web|picture|pdf picked|board <folder>`: what ⌘E makes, written there.
 //! - `designs rest`: wait until nothing moves and every picture is as sharp as it gets.
 //! - `designs chat <file.json>`: the board's chat, as the file has it
 //! - `designs expect at <name>|frames <n>|part <name>|jobs <n>|zoom <n>-<n>`
@@ -274,6 +275,20 @@ pub async fn designs(ws: &Entity<Workspace>, arg: &str, cx: &mut AsyncApp) -> an
                 view.update(cx, |view, cx| view.build(folder, prefs, more, cx))
             });
             Ok(())
+        }
+        "export" => {
+            use crate::designs::As;
+            let mut words = rest_of.splitn(3, ' ');
+            let as_ = match words.next() {
+                Some("web") => As::Web,
+                Some("picture") => As::Picture,
+                Some("pdf") => As::Pdf,
+                _ => anyhow::bail!("designs export web|picture|pdf picked|board <folder>"),
+            };
+            let whole = words.next() == Some("board");
+            let to = PathBuf::from(words.next().unwrap_or_default());
+            anyhow::ensure!(to.is_dir(), "designs export: no folder {}", to.display());
+            cx.update(|cx| view.update(cx, |view, cx| view.export_there(as_, whole, to, cx)))
         }
         "chat" => {
             let file = PathBuf::from(rest_of);

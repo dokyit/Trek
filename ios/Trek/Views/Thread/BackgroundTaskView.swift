@@ -20,10 +20,10 @@ struct BackgroundTaskRow: View {
             }
             Spacer(minLength: 6)
             if task.stopping == true {
-                Text("Stopping…").font(.ui(.caption)).foregroundStyle(Trek.muted)
+                Text("Stopping…").font(.ui(.footnote)).foregroundStyle(Trek.muted)
             } else if let since = task.since {
                 Text(When.duration(max(0, Int(now.timeIntervalSince1970 - Double(since) / 1000))))
-                    .font(.ui(.caption).monospacedDigit())
+                    .font(.ui(.footnote).monospacedDigit())
                     .foregroundStyle(Trek.muted)
             }
         }
@@ -73,7 +73,7 @@ struct BackgroundTaskView: View {
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(12)
-                            .background(Trek.foreground.opacity(0.045), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .background(Trek.foreground.opacity(0.045), in: RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous))
                     }
                     Text(note).font(.ui(.footnote)).foregroundStyle(Trek.muted)
                     Color.clear.frame(height: 1).id("end")
@@ -82,7 +82,7 @@ struct BackgroundTaskView: View {
             }
             .onChange(of: output) { proxy.scrollTo("end", anchor: .bottom) }
         }
-        .background(Trek.background)
+        .background(PageGround())
         .navigationTitle(task?.kind.label ?? "Background")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -92,6 +92,7 @@ struct BackgroundTaskView: View {
                         .labelStyle(.titleAndIcon)
                         .disabled(task.stopping == true)
                 }
+                .plainInBar()
             }
         }
         .confirmationDialog("Stop this task?", isPresented: $confirmingStop, titleVisibility: .visible) {

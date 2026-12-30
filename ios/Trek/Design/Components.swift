@@ -187,7 +187,7 @@ struct StatusPill: View {
 struct DiffStat: View {
     var additions: Int
     var deletions: Int
-    var font: Font = .ui(.caption).monospacedDigit()
+    var font: Font = .ui(.footnote).monospacedDigit()
 
     var body: some View {
         HStack(spacing: 4) {
@@ -283,10 +283,15 @@ struct RidgeBackdrop: View {
     /// A column's own ground, which beside an iPad's sidebar is the window's one ground
     /// (`SharedGround`), so the art doesn't start again at the columns' edge.
     var yields = false
+    /// A screen with little written on it: art that fills it is drawn as it is (`QuietGround`),
+    /// and its words stand on `overArt()`.
+    var quiet = false
     @Environment(\.sharedBackdrop) private var shared
 
     var body: some View {
-        if yields, shared {
+        if quiet, ArtBackdrop.fills(surface) {
+            QuietGround(surface: surface)
+        } else if yields, shared {
             SharedGround(sidebar: surface == .threadList)
         } else {
             ground
@@ -412,7 +417,8 @@ struct ToastView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 11)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Trek.corner(.panel), style: .continuous))
+        .groundsGlass(RoundedRectangle(cornerRadius: Trek.corner(.panel), style: .continuous))
         .padding(.horizontal, 24)
     }
 }

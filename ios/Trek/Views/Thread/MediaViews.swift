@@ -216,7 +216,7 @@ struct AnswerImage: View {
         }
         .buttonStyle(.plain)
         .disabled(loaded == nil)
-        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous))
         // Once it's here: there's nothing to keep of a placeholder.
         .pictureMenu(loaded == nil ? nil : source)
         .pictureAccessibility(picture.label, long: long, opens: loaded != nil)
@@ -252,7 +252,8 @@ struct MediaPlaceholder: View {
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity)
         .frame(height: height)
-        .background(Trek.foreground.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(Trek.foreground.opacity(0.05), in: RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous))
+        .background(Trek.underCard, in: RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous))
     }
 }
 
@@ -271,13 +272,13 @@ struct AnswerVideo: View {
                     Image(systemName: "play.circle.fill").font(.system(size: 26)).foregroundStyle(Trek.foreground.opacity(0.85))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(link.label).font(.ui(.subheadline).weight(.medium)).foregroundStyle(Trek.foreground).lineLimit(1)
-                        Text(web.host() ?? "Video").font(.ui(.caption)).foregroundStyle(Trek.muted).lineLimit(1)
+                        Text(web.host() ?? "Video").font(.ui(.footnote)).foregroundStyle(Trek.muted).lineLimit(1)
                     }
                     Spacer(minLength: 0)
                 }
                 .padding(12)
-                .background(Trek.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Trek.border, lineWidth: 0.5))
+                .background(Trek.surface, in: RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous).strokeBorder(Trek.border, lineWidth: 0.5))
             }
             .buttonStyle(.plain)
             .accessibilityHint("Plays it")
@@ -326,7 +327,7 @@ struct WatchedVideoView: View {
             }
             Text(watch.frames.count == 1 ? "The frame the agent saw" : watch.frames.isEmpty
                  ? "No frames: the video had no picture, or they were cleared" : "The \(watch.frames.count) frames the agent saw")
-                .font(.ui(.caption))
+                .font(.ui(.footnote))
                 .foregroundStyle(Trek.muted)
             if !watch.frames.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -385,8 +386,8 @@ private struct FrameThumb: View {
             }
         }
         .frame(width: image.map { min(160, max(36, height * $0.size.width / max(1, $0.size.height))) } ?? height * 16 / 9, height: height)
-        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Trek.border, lineWidth: 0.5))
+        .clipShape(RoundedRectangle(cornerRadius: Trek.corner(.small), style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Trek.corner(.small), style: .continuous).strokeBorder(Trek.border, lineWidth: 0.5))
         .task(id: source) {
             let got = await source.load(model, maxPx: WatchedVideoView.framePx)
             image = got

@@ -694,3 +694,72 @@ usage-grok-not-opened = Grok Build's dashboard didn't open
 
 # Cursor was renamed Grok Build. The older of its two programs, listed beside the new one.
 agent-grok-build-old = Grok Build (old Cursor app)
+
+agent-not-installed = { $name } didn't install. The terminal shows why.
+agent-installed = { $name } is installed.
+agent-signed-in = Signed in to { $agent }
+agent-sign-in-failed = Couldn't sign in to { $agent }: { $why }
+agent-no-answer = it didn't answer
+## Keys, as the provider finds them
+
+key-refused-toast = { $name } says this key isn't valid. It's saved; paste another to replace it.
+key-needs-workspace-toast = This Anthropic key is for an organization. Paste its workspace ID (wrkspc_…) under the key in Settings › Models. The key itself is fine.
+key-works = Works
+key-works-models = Works · { $count ->
+    [one] 1 model
+   *[other] { $count } models
+}
+key-refused = { $name } says it isn't valid
+key-needs-workspace = Needs a workspace ID. The key is valid.
+key-unchecked = Saved, not checked
+## Trek's data and settings
+
+save-failed-full = Trek couldn't save your work: the disk is full. Free some space and Trek saves again as you go.
+save-failed-read-only = Trek couldn't save your work: it can't write to its data folder ({ $folder }). Check that the folder is yours and not read-only.
+save-failed = Trek couldn't save your work: { $why }. Until it can, what changes now may be gone after a restart.
+launch-newer-data = This data folder was last used by a newer Trek. Threads it saved may show only in part here, and rewinding or editing them is off until you update.
+launch-another-trek = Another Trek is using this data folder. Settings and bots changed in this one aren't saved, and your bots run in the other.
+launch-settings-unreadable = settings.toml couldn't be read ({ $why }). Trek is using its defaults and won't save changes until the file is fixed or removed and Trek restarted.
+launch-settings-dropped = Some settings couldn't be read and use their defaults for now: { $settings }{ $more ->
+    [0] {""}
+   *[other] {" "}and { $more } more
+}. They're kept in the file unless you change them.
+launch-settings-copy = A copy is at { $path }.
+background-not-used = Couldn't use that image: { $error }
+background-use = Use as Background
+## Projects
+
+project-not-renamed = Couldn't rename: { $error }
+project-removed = Removed { $project } from Trek
+open-folder = Open Folder
+open-project = Open Project
+project-not-opened = Couldn't open folder: { $error }
+import-in-sidebar = “{ $title }” is in the sidebar
+import-not-shown = Couldn't show it: { $error }
+secret-saved-confirm = let an agent fill your password for { $account } on { $site }
+## A secret allowed for longer than once, as Settings and a bot's page list it
+
+grant-for-bot = { $pattern } for { $bot }
+grant-in-project = { $pattern } in { $project }
+grant-bot-removed = a bot that was removed
+grant-project-gone = a project
+grant-in-file = in a file
+grant-only-command = only to run: { $command }
+split-no-room = Not enough room for two threads. Widen the window, hide the sidebar or close the tools panel.
+## The modes of a chat in the editor
+
+ide-mode-agent = Agent
+ide-mode-ask = Ask
+ide-mode-agent-note = Reads, edits and runs commands to get it done.
+ide-mode-plan-note = Plans first, and waits for your go-ahead before changing anything.
+ide-mode-ask-note = Answers questions about the code. Changes nothing.
+ide-inline-asks = This file's inline edit chat is in Ask mode, which changes nothing. Switch it to Agent to edit.
+agent-sign-in-done = Signed in to { $agent }.
+agent-sign-in-done-terminal = Signed in to { $agent }. You can close the terminal.
+media-starting = Starting { $tool }…
+media-downloading = Downloading { $tool } · { $percent }%
+media-downloading-size = Downloading { $tool } · { $size } MB
+media-finishing = Setting up { $tool }…
+media-installed = { $tool } is installed for Trek
+node-installed = Node.js is installed for Trek's agents
+update-error-no-mcp = trek-mcp isn't beside Trek

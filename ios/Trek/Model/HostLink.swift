@@ -104,6 +104,11 @@ final class HostLink: Identifiable, Equatable {
     /// Whether it serves `feature` (`AppModel.serves(_:on:)` is the same by qualified id).
     func serves(_ feature: MacFeature) -> Bool { features.contains(feature.rawValue) }
 
+    /// The rows its Basecamp lists as waiting, with `range` picked (`Basecamp.waiting`).
+    func waiting(_ range: BasecampRange) -> [ReviewRow] {
+        Basecamp.waiting(in: basecamp, range: range, together: serves(.basecampV2))
+    }
+
     /// Its bots are shown as chats. Otherwise the Bots page as it was, and no `bot_chat`,
     /// `bot_send`, `bot_seen` or `bot_page` is ever asked of it.
     var botChats: Bool { serves(.bots) && serves(.botChats) }

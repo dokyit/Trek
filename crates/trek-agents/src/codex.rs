@@ -1,6 +1,7 @@
 //! Codex via `codex app-server` (JSON-RPC over stdio, newline-delimited, no `jsonrpc` field).
 //! Uses the user's own Codex login (ChatGPT plan or API key).
 
+use crate::codex_reads::Reads;
 use crate::rules::Ruling;
 use crate::{
     AgentEvent, BatchHandOff, Billing, Command, Decision, GroupChild, Prompt, Question,
@@ -681,6 +682,13 @@ fn bot_config(servers: Value, own: &[String]) -> Value {
     json!({ "mcp_servers": map, "features": { "apps": false, "plugins": false } })
 }
 
+/// The person's hooks don't run, nor the program told of each turn's end. Codex 0.180 has the
+/// switch; an earlier one takes no notice of it.
+fn no_hooks(config: &mut Value) {
+    config["features"]["hooks"] = json!(false);
+    config["notify"] = json!([]);
+}
+
 /// `mcp_servers` for Codex's config: the shared shape for stdio servers, `url` and
 /// `http_headers` for remote ones, with a tool timeout where a server needs longer than Codex's
 /// default minute.
@@ -976,6 +984,9 @@ struct Session {
     model: Option<String>,
     effort: Effort,
     hand_holding: HandHolding,
+    /// The profile that holds commands to the project's files at Supervised (`codex_reads`), once
+    /// Codex has taken it.
+    reads: Option<String>,
     fast: Option<String>,
     /// Trek's plan mode: turns run in Codex's Plan collaboration mode.
     plan: bool,
@@ -1083,6 +1094,7 @@ impl Session {
                 .or(config.model.clone()),
             effort: config.effort,
             hand_holding: config.hand_holding,
+            reads: None,
             watching: watches(config.hand_holding, &config.rules()),
             asked: HashSet::new(),
             read_only: config.read_only,
@@ -1181,6 +1193,13 @@ impl Session {
         json!({ "id": self.next_id, "method": method, "params": params })
     }
 
+    /// What the user is told when a Supervised thread's commands can read any file without asking:
+    /// this Codex doesn't take the profile that would hold them to the project's.
+    fn reads_anywhere(&self) -> Option<AgentEvent> {
+        (self.reads.is_none() && !self.windows)
+            .then(|| AgentEvent::Notice(said!("notice-codex-reads-anywhere")))
+    }
+
     fn turn_start(&mut self, input: Value) -> Value {
         let rules = self.rules();
         let (approval, reviewer) = policy_under(self.hand_holding, &rules);
@@ -1190,14 +1209,17 @@ impl Session {
             "input": input,
             "approvalPolicy": approval,
             "approvalsReviewer": reviewer,
-            // Planning only reads, whatever the level.
-            "sandboxPolicy": if self.plan {
-                json!({ "type": "readOnly" })
-            } else {
-                sandbox_policy(self.hand_holding)
-            },
             "serviceTier": self.fast.clone().unwrap_or_else(|| "default".into()),
         });
+        match &self.reads {
+            // Only the project's files are read without asking, planning or not.
+            Some(profile) if self.hand_holding == HandHolding::Supervised => {
+                p["permissions"] = json!(profile)
+            }
+            // Planning only reads, whatever the level.
+            _ if self.plan => p["sandboxPolicy"] = json!({ "type": "readOnly" }),
+            _ => p["sandboxPolicy"] = sandbox_policy(self.hand_holding),
+        }
         if let Some(e) = effort_str(self.effort) {
             p["effort"] = json!(e);
         }
@@ -1360,7 +1382,12 @@ impl Session {
                 Turn::Starting => self.interrupt = true,
                 Turn::Idle => {}
             },
-            Command::SetHandHolding(h) => self.hand_holding = h,
+            Command::SetHandHolding(h) => {
+                let was = std::mem::replace(&mut self.hand_holding, h);
+                if h == HandHolding::Supervised && was != h {
+                    out.events.extend(self.reads_anywhere());
+                }
+            }
             Command::SetModel { model, effort } => {
                 self.model = Some(model);
                 self.effort = effort;
@@ -2625,72 +2652,41 @@ pub async fn run(
     if let Some(mode) = config.bot.as_ref().and_then(search_mode) {
         params["config"]["web_search"] = json!(mode);
     }
-    let mut lost = false;
-    // The thread couldn't be cut back or forked where asked: a new one, with the recap.
-    let mut cut_off = false;
-    let resumed = match opening(&config, &params) {
-        Some((method, p)) => {
-            let id = rpc.request(method, p).await?;
-            match startup_response(&mut lines, id, &mut backlog, method).await {
-                Ok(r) if method == "thread/resume" && config.resume_at.is_some() => {
-                    let (thread, at) = (
-                        r["thread"]["id"].as_str().unwrap_or_default().to_string(),
-                        config.resume_at.clone().unwrap_or_default(),
-                    );
-                    match cut_back(&mut rpc, &mut lines, &mut backlog, &thread, &at).await {
-                        Ok(()) => Some(r),
-                        Err(e) if e.downcast_ref::<ResponseTimeout>().is_some() => {
-                            stop(child, rpc).await;
-                            return Err(e);
-                        }
-                        Err(e) => {
-                            tracing::warn!(
-                                "codex couldn't cut thread {thread} back to turn {at}, starting a new one: {e:#}"
-                            );
-                            cut_off = true;
-                            None
-                        }
-                    }
-                }
-                Ok(r) => Some(r),
-                Err(e) if e.downcast_ref::<ResponseTimeout>().is_some() => {
-                    stop(child, rpc).await;
-                    return Err(e);
-                }
-                // Codex no longer has the thread (its rollout was deleted): carry on in a new one.
-                Err(e) if e.to_string().contains("no rollout found") => {
-                    tracing::warn!("codex resume failed, starting a new thread: {e:#}");
-                    lost = true;
-                    None
-                }
-                Err(e) if method == "thread/fork" || config.resume_at.is_some() => {
-                    tracing::warn!("codex fork failed, starting a new thread: {e:#}");
-                    cut_off = true;
-                    None
-                }
-                Err(e) => return Err(e),
-            }
+    if config.ignore_project_config {
+        no_hooks(&mut params["config"]);
+    }
+    // A Codex that won't start with the profile starts without it, as it's then told and as
+    // `reads_anywhere` tells the user.
+    let mut reads = Reads::new(&config, &crate::claude::message_id());
+    let opened = loop {
+        let mut p = params.clone();
+        if let Some(reads) = &reads {
+            reads.choose(&mut p);
         }
-        None => None,
-    };
-    let opened = match resumed {
-        Some(r) => r,
-        None => {
-            let id = rpc.request("thread/start", params).await?;
-            match startup_response(&mut lines, id, &mut backlog, "thread/start").await {
-                Ok(r) => r,
-                Err(e) => {
-                    stop(child, rpc).await;
-                    return Err(e);
-                }
+        match open(&config, p, &mut rpc, &mut lines, &mut backlog).await {
+            Ok(opened) if reads.as_ref().is_some_and(|r| !r.taken(&opened.0)) => {
+                tracing::warn!("codex: this version doesn't take a permission profile");
+                reads = None;
+                break opened;
+            }
+            Ok(opened) => break opened,
+            Err(e) if reads.is_some() && e.downcast_ref::<ResponseTimeout>().is_none() => {
+                tracing::warn!("codex didn't start with its permission profile: {e:#}");
+                reads = None;
+            }
+            Err(e) => {
+                stop(child, rpc).await;
+                return Err(e);
             }
         }
     };
+    let (opened, lost, cut_off) = opened;
     let thread_id = opened["thread"]["id"]
         .as_str()
         .context("no thread id")?
         .to_string();
     let mut s = Session::new(thread_id.clone(), &config, &opened, rpc.next_id);
+    s.reads = reads.map(|r| r.id);
     s.calls.insert(account_req, Call::Account);
     events
         .send(AgentEvent::Started {
@@ -2698,6 +2694,11 @@ pub async fn run(
             model: s.model.clone(),
         })
         .await?;
+    if s.hand_holding == HandHolding::Supervised
+        && let Some(told) = s.reads_anywhere()
+    {
+        events.send(told).await?;
+    }
     if (lost || cut_off) && config.recap.is_some() {
         s.recap = config.recap.clone();
         events
@@ -2747,6 +2748,68 @@ pub async fn run(
     }
     stop(child, rpc).await;
     Ok(())
+}
+
+/// Open the session's thread with `params`: the one it goes on from, else a new one. With it,
+/// whether the one it was to go on from is gone, and whether it couldn't be cut back or forked
+/// where asked.
+async fn open(
+    config: &SessionConfig,
+    params: Value,
+    rpc: &mut Rpc,
+    lines: &mut RpcLines,
+    backlog: &mut Vec<Value>,
+) -> Result<(Value, bool, bool)> {
+    let mut lost = false;
+    // The thread couldn't be cut back or forked where asked: a new one, with the recap.
+    let mut cut_off = false;
+    let resumed = match opening(config, &params) {
+        Some((method, p)) => {
+            let id = rpc.request(method, p).await?;
+            match startup_response(lines, id, backlog, method).await {
+                Ok(r) if method == "thread/resume" && config.resume_at.is_some() => {
+                    let (thread, at) = (
+                        r["thread"]["id"].as_str().unwrap_or_default().to_string(),
+                        config.resume_at.clone().unwrap_or_default(),
+                    );
+                    match cut_back(rpc, lines, backlog, &thread, &at).await {
+                        Ok(()) => Some(r),
+                        Err(e) if e.downcast_ref::<ResponseTimeout>().is_some() => return Err(e),
+                        Err(e) => {
+                            tracing::warn!(
+                                "codex couldn't cut thread {thread} back to turn {at}, starting a new one: {e:#}"
+                            );
+                            cut_off = true;
+                            None
+                        }
+                    }
+                }
+                Ok(r) => Some(r),
+                Err(e) if e.downcast_ref::<ResponseTimeout>().is_some() => return Err(e),
+                // Codex no longer has the thread (its rollout was deleted): carry on in a new one.
+                Err(e) if e.to_string().contains("no rollout found") => {
+                    tracing::warn!("codex resume failed, starting a new thread: {e:#}");
+                    lost = true;
+                    None
+                }
+                Err(e) if method == "thread/fork" || config.resume_at.is_some() => {
+                    tracing::warn!("codex fork failed, starting a new thread: {e:#}");
+                    cut_off = true;
+                    None
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        None => None,
+    };
+    let opened = match resumed {
+        Some(r) => r,
+        None => {
+            let id = rpc.request("thread/start", params).await?;
+            startup_response(lines, id, backlog, "thread/start").await?
+        }
+    };
+    Ok((opened, lost, cut_off))
 }
 
 /// The request that opens an existing thread: a fork (through `resume_at` when given), or a
@@ -3024,6 +3087,21 @@ mod tests {
         assert!(
             out["fs"].get("tool_timeout_sec").is_none(),
             "others keep Codex's default"
+        );
+    }
+
+    #[test]
+    fn a_boards_session_runs_no_hooks_of_the_persons() {
+        // Beside what a thread's config has anyway, or where it has none.
+        let mut config = json!({ "mcp_servers": { "trek": {} }, "features": { "apps": false } });
+        no_hooks(&mut config);
+        assert_eq!(config["features"], json!({ "apps": false, "hooks": false }));
+        assert!(config["mcp_servers"]["trek"].is_object());
+        let mut none = json!({ "cwd": "/p" });
+        no_hooks(&mut none["config"]);
+        assert_eq!(
+            none["config"],
+            json!({ "features": { "hooks": false }, "notify": [] })
         );
     }
 
@@ -3489,6 +3567,30 @@ mod tests {
         assert_eq!(p["approvalPolicy"], "on-request");
         // Not in Plan mode, never was: no collaboration mode is sent.
         assert!(p.get("collaborationMode").is_none());
+    }
+
+    #[test]
+    fn a_supervised_turn_reads_by_the_projects_profile() {
+        let mut s = session("t", false);
+        s.hand_holding = HandHolding::Supervised;
+        s.reads = Some("trek-1".into());
+        let start = s.turn_start(json!([]));
+        assert_eq!(start["params"]["permissions"], "trek-1");
+        assert!(start["params"].get("sandboxPolicy").is_none(), "never both");
+        // Above it, the level's own sandbox.
+        s.hand_holding = HandHolding::AutoAcceptEdits;
+        let start = s.turn_start(json!([]));
+        assert_eq!(
+            start["params"]["sandboxPolicy"],
+            json!({"type":"workspaceWrite"})
+        );
+        assert!(start["params"].get("permissions").is_none());
+        // Codex didn't take the profile: the level's sandbox at Supervised too.
+        s.hand_holding = HandHolding::Supervised;
+        s.reads = None;
+        let start = s.turn_start(json!([]));
+        assert!(start["params"].get("sandboxPolicy").is_some());
+        assert!(start["params"].get("permissions").is_none());
     }
 
     #[test]

@@ -193,9 +193,6 @@ final class AppModel {
     @ObservationIgnored var botChatFeeds: [String: BotChatFeed] = [:]
     /// Each computer's list of bots, by the computer's id (`botsFeed(on:)`).
     @ObservationIgnored var botsFeeds: [String: BotsFeed] = [:]
-    /// The Bots screens on show that have a foot of their own (a chat's composer, New bot's
-    /// button), wherever Bots was opened: the tabs' New thread pill stays out from under them.
-    var botFoots: Set<String> = []
     /// Messages on their way from each thread's composer: until the Mac has answered, an empty
     /// composer doesn't drop the kept draft (the app may be ended before the answer comes). Watched:
     /// a row's pencil waits for them too (`leftUnsent`).
@@ -1053,13 +1050,6 @@ final class AppModel {
         return "\(link.name) isn't connected."
     }
 
-    /// The machines this iPhone is paired with and can't reach right now (live pairings only:
-    /// the demo's sample machine is always there).
-    var unreachable: [HostLink] {
-        mode == .live || Launch.demoOffline != nil || Launch.demoConnection != nil
-            ? links.filter { $0.connection != .connected && $0.connection != .idle } : []
-    }
-
     /// Failures of an action become a toast; `ok` runs on success.
     func act(_ message: ClientMessage, on link: HostLink? = nil, ok: ((ServerMessage) -> Void)? = nil) {
         request(message, on: link) { [weak self] reply in
@@ -1813,7 +1803,20 @@ extension ThreadSummary {
     /// settled yet. A settled failure is history, as on the Mac (whose row still says "Failed"):
     /// counted, it raised a hand on the tab bar that no row under "Needs you" answered for. Only a
     /// failure can be settled with `needs`: a thread that asks for something is in the inbox.
-    var waitsOnYou: Bool { section != .settled && (needs != nil || runState == .needsYou || runState == .failed) }
+    /// Not one paused at its usage limit: the Mac's badge and its "Needs you" leave it out (it
+    /// asks nothing yet, and goes on or is resumed), and its Basecamp lists it for review. Counted
+    /// here, the sidebar said one more than Basecamp's page.
+    var waitsOnYou: Bool { section != .settled && ((needs != nil && !pausedAtLimit) || runState == .needsYou || runState == .failed) }
+
+    /// Paused at its usage limit, which is all it says of itself: its row says "Paused", among
+    /// the threads that wait on nobody.
+    var pausedAtLimit: Bool { needs?.kind == .limit }
+}
+
+extension AppModel {
+    /// The threads that wait for the user, on every computer and on this device. Which, not how
+    /// many: one answered as another asks leaves the count as it was.
+    var waitingThreads: [String] { threads.filter { $0.waitsOnYou && $0.section != .snoozed }.map(\.id) }
 }
 
 // MARK: Pairing storage

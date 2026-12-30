@@ -256,8 +256,8 @@ The rest are gaps. Each has a note in the ledger on what would close it.
   - `phone-app-install`: the iPhone app is built with Xcode.
 - **Partial on the Mac:**
   - `signed-builds`: builds are signed, not notarized.
-  - (`timeline-thoughts` was here: Windows' own timeline for a turn's tool calls. The owner chose
-    the Mac's design for every platform on 2026-11-26, and the feature is now `tool-activity`.)
+  - (`timeline-thoughts` was here: Windows' own timeline for a turn's tool calls. Every
+    platform now has the Mac's design, and the feature is `tool-activity`.)
 
 ## Keeping it this way
 
