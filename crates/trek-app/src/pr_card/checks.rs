@@ -6,7 +6,7 @@
 //! (`RemoteCard.checksCounted`).
 
 use super::{Card, Check, CheckState, Hues, Ink, Kind, Phase, ring_spinner};
-use crate::scale::text;
+use crate::scale::{space, text};
 use crate::ui::KeyboardReachable as _;
 use gpui_kit::component::{Icon, IconName, Sizable as _, StyledExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -540,7 +540,7 @@ impl Tracks {
                         .right(px(94.))
                         .top(px(y - 10.))
                         .h(px(20.))
-                        .gap(px(7.))
+                        .gap(px(space::M))
                         .text_size(px(text::BODY))
                         .text_color(match group {
                             Group::Failed => hue.red.text,
@@ -613,8 +613,8 @@ pub(super) fn section(
     let expanded = if more { f.passed } else { f.open };
     Some(
         h_flex()
-            .px(px(25.))
-            .pb(px(10.))
+            .px(px(space::XXL))
+            .pb(px(space::L))
             .justify_between()
             .flex_wrap()
             .gap(px(6.))
@@ -625,7 +625,7 @@ pub(super) fn section(
                     .aria_label(count.clone())
                     .aria_expanded(expanded)
                     .cursor_pointer()
-                    .gap(px(5.))
+                    .gap(px(space::S))
                     .text_size(px(text::BODY))
                     .text_color(ink.muted)
                     .hover(move |el| el.text_color(fg))
