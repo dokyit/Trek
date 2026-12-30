@@ -2561,10 +2561,11 @@ impl Sidebar {
         let labels: Vec<Option<String>> = rows.iter().map(|r| ws.usage_row_label(r)).collect();
         // The card keeps to the window, with every account's windows to show.
         let many = rows.iter().any(|r| r.account.is_some());
-        let bar = |id: String, pct: f32, pace: Option<f32>, cx: &App| {
-            let color = if pct >= 90. {
+        // Both the fill and the even-pace mark show what remains, like the label.
+        let bar = |id: String, left: f32, pace: Option<f32>, cx: &App| {
+            let color = if left <= 10. {
                 palette::red(cx)
-            } else if pct >= 70. {
+            } else if left <= 30. {
                 palette::caution(cx)
             } else {
                 cx.theme().foreground.opacity(0.85)
@@ -2579,11 +2580,11 @@ impl Sidebar {
                         .h_full()
                         .rounded_full()
                         .bg(color)
-                        .w(relative((pct / 100.).clamp(0.0, 1.0))),
+                        .w(relative(left / 100.)),
                 )
                 .when_some(pace, |el, pace| {
                     el.relative()
-                        .child(crate::limit_bar::pace_mark(id, pace, cx))
+                        .child(crate::limit_bar::pace_mark(id, 1. - pace, cx))
                 })
         };
         let muted = |text: String| {
@@ -2707,7 +2708,7 @@ impl Sidebar {
                                     .child(div().flex_none().w(px(104.)).truncate().child(name))
                                     .child(div().flex_1().min_w_0().child(bar(
                                         format!("pace-{row_id}-{}", l.label),
-                                        l.percent,
+                                        left,
                                         pace,
                                         cx,
                                     )))
@@ -2734,18 +2735,10 @@ impl Sidebar {
                                         .child(div().flex_1().child(name))
                                         .child(div().text_color(theme.muted_foreground).child(t!(
                                             "usage-left",
-                                            left = format!(
-                                                "{:.0}",
-                                                (100. - l.percent).clamp(0., 100.)
-                                            )
+                                            left = format!("{:.0}", left)
                                         ))),
                                 )
-                                .child(bar(
-                                    format!("pace-{row_id}-{}", l.label),
-                                    l.percent,
-                                    pace,
-                                    cx,
-                                ))
+                                .child(bar(format!("pace-{row_id}-{}", l.label), left, pace, cx))
                                 .when(!resets.is_empty(), |el| {
                                     el.child(muted(t!("usage-resets", resets = resets)))
                                 })
