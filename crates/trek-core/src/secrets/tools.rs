@@ -11,6 +11,7 @@ use crate::payments::link::{Checked, pinned};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
+use trek_i18n::{Said, said};
 
 /// One platform's download.
 #[derive(Debug, PartialEq, Eq)]
@@ -288,17 +289,16 @@ pub(super) fn still_whole(path: &Path) -> bool {
 
 /// Download `provider`'s CLI into Trek's folder. Never from a test process. Blocking, off the
 /// main thread.
-pub fn install(provider: Provider) -> Result<(), String> {
+pub fn install(provider: Provider) -> Result<(), Said> {
     if crate::paths::isolated() {
         return Err("Nothing is downloaded from a test process.".into());
     }
-    let (tool, _) = here(provider)
-        .ok_or_else(|| format!("{} has no download for this computer.", provider.name()))?;
-    install_into(provider, &dir(tool))
+    let (tool, pin) =
+        here(provider).ok_or_else(|| said!("managers-err-no-download", name = provider.name()))?;
+    install_into(provider, tool, pin, &dir(tool))
 }
 
-fn install_into(provider: Provider, into: &Path) -> Result<(), String> {
-    let (tool, pin) = here(provider).ok_or("There's no download for this computer.")?;
+fn install_into(provider: Provider, tool: &Tool, pin: &Pin, into: &Path) -> Result<(), Said> {
     std::fs::create_dir_all(into).map_err(|e| e.to_string())?;
     let staging = into.join(format!(".download-{}", uuid::Uuid::new_v4().simple()));
     std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
@@ -309,7 +309,7 @@ fn install_into(provider: Provider, into: &Path) -> Result<(), String> {
     result
 }
 
-async fn download(tool: &Tool, pin: &Pin, to: &Path) -> Result<(), String> {
+async fn download(tool: &Tool, pin: &Pin, to: &Path) -> Result<(), Said> {
     use sha2::Digest as _;
     use tokio::io::AsyncWriteExt as _;
     let name = tool.provider.name();
@@ -323,39 +323,34 @@ async fn download(tool: &Tool, pin: &Pin, to: &Path) -> Result<(), String> {
         .get(format!("{}/{}", tool.release, pin.archive))
         .send()
         .await
-        .map_err(|_| {
-            format!("Couldn't reach GitHub to download {name}'s CLI. Check your connection, then try again.")
-        })?
+        .map_err(|_| said!("managers-err-unreachable", name = name))?
         .error_for_status()
-        .map_err(|e| format!("The download isn't there ({e})."))?;
+        .map_err(|e| said!("download-missing", error = e.to_string()))?;
     let mut out = tokio::fs::File::create(to)
         .await
         .map_err(|e| e.to_string())?;
     let (mut hasher, mut done) = (sha2::Sha256::new(), 0u64);
-    while let Some(chunk) = resp
-        .chunk()
-        .await
-        .map_err(|_| "The download was cut off.".to_string())?
-    {
+    while let Some(chunk) = resp.chunk().await.map_err(|_| said!("download-cut-off"))? {
         done += chunk.len() as u64;
         if done > pin.size {
-            return Err(format!("The download is larger than {name}'s."));
+            return Err(said!("download-larger-than-its", name = name));
         }
         hasher.update(&chunk);
         out.write_all(&chunk).await.map_err(|e| e.to_string())?;
     }
     out.flush().await.map_err(|e| e.to_string())?;
     if hex::encode(hasher.finalize()) != pin.sha256 {
-        return Err(format!(
-            "The download isn't the {name} CLI {} Trek expects (its checksum differs), so Trek didn't keep it.",
-            tool.version
+        return Err(said!(
+            "managers-err-checksum",
+            name = name,
+            version = tool.version
         ));
     }
     Ok(())
 }
 
 /// Take the program alone out of the archive in `staging` and put it in `into`.
-fn unpack(provider: Provider, pin: &Pin, staging: &Path, into: &Path) -> Result<(), String> {
+fn unpack(provider: Provider, pin: &Pin, staging: &Path, into: &Path) -> Result<(), Said> {
     let (archive, files) = (staging.join(pin.archive), staging.join("files"));
     std::fs::create_dir_all(&files).map_err(|e| e.to_string())?;
     if pin.archive.ends_with(".zip") {
@@ -373,8 +368,8 @@ fn unpack(provider: Provider, pin: &Pin, staging: &Path, into: &Path) -> Result<
             .map_err(|e| e.to_string())?;
     }
     pinned(&program, pin.program_sha256, &Mutex::new(None))
-        .map_err(|_| format!("The download has another {name} in it than Trek expects."))?;
-    std::fs::rename(&program, into.join(&name)).map_err(|e| e.to_string())
+        .map_err(|_| said!("managers-err-other-program", program = &name))?;
+    std::fs::rename(&program, into.join(&name)).map_err(|e| e.to_string().into())
 }
 
 #[cfg(test)]
@@ -413,7 +408,8 @@ mod tests {
     fn the_real_downloads_install_and_run() {
         let dir = std::env::temp_dir().join(format!("trek-tools-{}", uuid::Uuid::new_v4()));
         for tool in &TOOLS {
-            install_into(tool.provider, &dir).unwrap();
+            let (tool, pin) = here(tool.provider).unwrap();
+            install_into(tool.provider, tool, pin, &dir).unwrap();
             let out = crate::procs::command(dir.join(file_name(tool.provider)))
                 .arg("--version")
                 .env("HOME", &dir)

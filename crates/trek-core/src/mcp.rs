@@ -5,16 +5,17 @@
 
 use crate::settings::{McpEnvVar, McpHeader, McpServerConfig, is_mcp_url};
 use serde_json::{Map, Value};
+use trek_i18n::{Said, said};
 
 /// Read what the user typed or pasted into the add row as one or more servers. `name` is the
 /// name field: it names a single server, and may be left empty when the text names its
 /// servers (a JSON map, a `claude mcp add` line) or a name can be told from the command or URL.
-pub fn read_servers(name: &str, text: &str) -> Result<Vec<McpServerConfig>, String> {
+pub fn read_servers(name: &str, text: &str) -> Result<Vec<McpServerConfig>, Said> {
     let name = name.trim();
     // A line copied from a terminal prompt.
     let text = text.trim().trim_start_matches("$ ").trim();
     if text.is_empty() {
-        return Err("Type a command or a URL, or paste a server's JSON config.".into());
+        return Err(said!("mcp-read-empty"));
     }
     // JSON starts with `{`, or with `"` for a piece cut from inside `mcpServers`. A quote that
     // opens a command line (`"/Applications/My App/server" --flag`) isn't JSON: read it as one.
@@ -38,8 +39,7 @@ pub fn read_servers(name: &str, text: &str) -> Result<Vec<McpServerConfig>, Stri
             ["codex", "mcp", "add", ..] => vec![codex_add(&words[3..])?],
             _ => vec![(
                 None,
-                McpServerConfig::parse("-", text)
-                    .ok_or("Type a command or a URL, or paste a server's JSON config.")?,
+                McpServerConfig::parse("-", text).ok_or_else(|| said!("mcp-read-empty"))?,
             )],
         }
     };
@@ -52,7 +52,7 @@ pub fn read_servers(name: &str, text: &str) -> Result<Vec<McpServerConfig>, Stri
             server.name = match (single && !name.is_empty(), given) {
                 (true, _) => name.to_string(),
                 (false, Some(n)) if !n.trim().is_empty() => n.trim().to_string(),
-                _ => suggest_name(&server).ok_or("Give the server a name.")?,
+                _ => suggest_name(&server).ok_or_else(|| said!("mcp-read-name"))?,
             };
             Ok(server)
         })
@@ -63,17 +63,17 @@ pub fn read_servers(name: &str, text: &str) -> Result<Vec<McpServerConfig>, Stri
 /// next character. A backslash that starts a word before a space is a line continuation (a
 /// multi-line command pasted into one line). On Windows a backslash is a path separator and
 /// stays in the word (`node C:\srv\index.js`).
-pub fn split_words(line: &str) -> Result<Vec<String>, String> {
+pub fn split_words(line: &str) -> Result<Vec<String>, Said> {
     split_words_with(line, !cfg!(windows))
 }
 
 /// `split_words` as a POSIX shell reads the line, on any platform.
-pub fn split_posix_words(line: &str) -> Result<Vec<String>, String> {
+pub fn split_posix_words(line: &str) -> Result<Vec<String>, Said> {
     split_words_with(line, true)
 }
 
 /// `split_words`, with backslashes as escapes (`posix`) or as ordinary characters.
-fn split_words_with(line: &str, posix: bool) -> Result<Vec<String>, String> {
+fn split_words_with(line: &str, posix: bool) -> Result<Vec<String>, Said> {
     let mut words = vec![];
     let mut word: Option<String> = None;
     let mut chars = line.chars().peekable();
@@ -95,7 +95,7 @@ fn split_words_with(line: &str, posix: bool) -> Result<Vec<String>, String> {
                     match chars.next() {
                         Some('\'') => break,
                         Some(c) => w.push(c),
-                        None => return Err("A quote isn't closed.".into()),
+                        None => return Err(said!("mcp-read-quote")),
                     }
                 }
             }
@@ -113,7 +113,7 @@ fn split_words_with(line: &str, posix: bool) -> Result<Vec<String>, String> {
                             w.push(chars.next().unwrap_or_default())
                         }
                         Some(c) => w.push(c),
-                        None => return Err("A quote isn't closed.".into()),
+                        None => return Err(said!("mcp-read-quote")),
                     }
                 }
             }
@@ -247,20 +247,20 @@ pub fn placeholders(server: &McpServerConfig) -> Vec<String> {
 
 type Named = Vec<(Option<String>, McpServerConfig)>;
 
-fn json_text(text: &str) -> Result<Value, String> {
+fn json_text(text: &str) -> Result<Value, Said> {
     serde_json::from_str::<Value>(text)
         .or_else(|e| {
             // A piece cut from inside `mcpServers`: `"github": {…}`, maybe with its comma.
             let piece = text.trim_end().trim_end_matches(',');
             serde_json::from_str::<Value>(&format!("{{{piece}}}")).map_err(|_| e)
         })
-        .map_err(|e| format!("That JSON doesn't read: {e}."))
+        .map_err(|e| said!("mcp-read-json", error = e.to_string()))
 }
 
 /// The servers in a JSON config, whichever app's shape it has.
-fn from_json(value: &Value) -> Result<Named, String> {
+fn from_json(value: &Value) -> Result<Named, Said> {
     let Some(obj) = value.as_object() else {
-        return Err("That JSON isn't an MCP server config.".into());
+        return Err(said!("mcp-read-not-config"));
     };
     // The map of servers under the key an app keeps it in.
     let map = ["mcpServers", "servers", "context_servers", "mcp_servers"]
@@ -283,21 +283,21 @@ fn from_json(value: &Value) -> Result<Named, String> {
     if !obj.is_empty() && obj.values().all(|v| v.as_object().is_some_and(is_server)) {
         return servers_of(obj);
     }
-    Err("That JSON has no MCP servers in it: no command or url.".into())
+    Err(said!("mcp-read-no-servers"))
 }
 
-fn servers_of(map: &Map<String, Value>) -> Result<Named, String> {
+fn servers_of(map: &Map<String, Value>) -> Result<Named, Said> {
     let named: Named = map
         .iter()
         .map(|(name, v)| {
             let obj = v
                 .as_object()
-                .ok_or_else(|| format!("{name} isn't a server config."))?;
+                .ok_or_else(|| said!("mcp-read-not-server", name = name))?;
             Ok((Some(name.clone()), server_from_json(name, obj)?))
         })
-        .collect::<Result<_, String>>()?;
+        .collect::<Result<_, Said>>()?;
     if named.is_empty() {
-        return Err("That config lists no servers.".into());
+        return Err(said!("mcp-read-none-listed"));
     }
     Ok(named)
 }
@@ -327,8 +327,11 @@ fn pairs(v: Option<&Value>) -> Vec<(String, String)> {
         .unwrap_or_default()
 }
 
-fn server_from_json(name: &str, obj: &Map<String, Value>) -> Result<McpServerConfig, String> {
-    let label = if name.is_empty() { "The server" } else { name };
+fn server_from_json(name: &str, obj: &Map<String, Value>) -> Result<McpServerConfig, Said> {
+    let label = || match name {
+        "" => said!("mcp-read-the-server"),
+        name => name.into(),
+    };
     let enabled = obj.get("disabled") != Some(&Value::Bool(true))
         && obj.get("enabled") != Some(&Value::Bool(false));
     let url = ["url", "serverUrl", "httpUrl"]
@@ -336,7 +339,7 @@ fn server_from_json(name: &str, obj: &Map<String, Value>) -> Result<McpServerCon
         .find_map(|k| obj.get(*k).and_then(Value::as_str));
     if let Some(url) = url {
         if !is_mcp_url(url) {
-            return Err(format!("{label}'s url isn't an http(s) address."));
+            return Err(said!("mcp-read-url", server = label()));
         }
         let headers = pairs(obj.get("headers"))
             .into_iter()
@@ -360,7 +363,7 @@ fn server_from_json(name: &str, obj: &Map<String, Value>) -> Result<McpServerCon
     let command = command
         .map(str::trim)
         .filter(|c| !c.is_empty())
-        .ok_or_else(|| format!("{label} has no command or url."))?;
+        .ok_or_else(|| said!("mcp-read-no-command", server = label()))?;
     let mut args: Vec<String> = obj
         .get("args")
         .and_then(Value::as_array)
@@ -390,7 +393,7 @@ fn server_from_json(name: &str, obj: &Map<String, Value>) -> Result<McpServerCon
 
 /// `claude mcp add [options] <name> <commandOrUrl> [args…]`, or with `-- <command> [args…]`.
 /// `--env` and `--header` each take one or more values.
-fn claude_add(words: &[String]) -> Result<(Option<String>, McpServerConfig), String> {
+fn claude_add(words: &[String]) -> Result<(Option<String>, McpServerConfig), Said> {
     let mut transport = None;
     let (mut env, mut headers, mut rest) = (vec![], vec![], None);
     let mut positional: Vec<String> = vec![];
@@ -445,7 +448,7 @@ fn claude_add(words: &[String]) -> Result<(Option<String>, McpServerConfig), Str
     let mut positional = positional.into_iter();
     let name = positional
         .next()
-        .ok_or("That claude mcp add line has no server name.")?;
+        .ok_or_else(|| said!("mcp-read-line-no-name", line = "claude mcp add"))?;
     let mut run: Vec<String> = rest.unwrap_or_default();
     if run.is_empty() {
         run = positional.collect();
@@ -453,7 +456,7 @@ fn claude_add(words: &[String]) -> Result<(Option<String>, McpServerConfig), Str
     let mut run = run.into_iter();
     let target = run
         .next()
-        .ok_or_else(|| format!("That claude mcp add line gives {name} no command or URL."))?;
+        .ok_or_else(|| said!("mcp-read-claude-no-command", name = &name))?;
     let remote = matches!(transport.as_deref(), Some("http" | "sse")) || is_mcp_url(&target);
     let server = if remote {
         let headers = headers
@@ -483,7 +486,7 @@ fn claude_add(words: &[String]) -> Result<(Option<String>, McpServerConfig), Str
 }
 
 /// `claude mcp add-json [-s scope] <name> '<json>'`.
-fn claude_add_json(words: &[String]) -> Result<Named, String> {
+fn claude_add_json(words: &[String]) -> Result<Named, Said> {
     let mut plain = vec![];
     let mut i = 0;
     while i < words.len() {
@@ -495,7 +498,7 @@ fn claude_add_json(words: &[String]) -> Result<Named, String> {
         i += 1;
     }
     let [name, json] = plain[..] else {
-        return Err("That claude mcp add-json line needs a name and the JSON.".into());
+        return Err(said!("mcp-read-add-json"));
     };
     let mut servers = from_json(&json_text(json)?)?;
     if let [(given, _)] = &mut servers[..] {
@@ -505,7 +508,7 @@ fn claude_add_json(words: &[String]) -> Result<Named, String> {
 }
 
 /// `codex mcp add <name> [--env K=V]… -- <command> [args…]`, or `codex mcp add <name> --url <url>`.
-fn codex_add(words: &[String]) -> Result<(Option<String>, McpServerConfig), String> {
+fn codex_add(words: &[String]) -> Result<(Option<String>, McpServerConfig), Said> {
     let (mut name, mut url, mut env, mut run) = (None, None, vec![], vec![]);
     let mut i = 0;
     while i < words.len() {
@@ -543,14 +546,14 @@ fn codex_add(words: &[String]) -> Result<(Option<String>, McpServerConfig), Stri
             _ => run.push(w.to_string()),
         }
     }
-    let name = name.ok_or("That codex mcp add line has no server name.")?;
+    let name = name.ok_or_else(|| said!("mcp-read-line-no-name", line = "codex mcp add"))?;
     if let Some(url) = url {
         return Ok((Some(name.clone()), McpServerConfig::http(name, url, vec![])));
     }
     let mut run = run.into_iter();
     let command = run
         .next()
-        .ok_or_else(|| format!("That codex mcp add line gives {name} no command."))?;
+        .ok_or_else(|| said!("mcp-read-codex-no-command", name = &name))?;
     Ok((
         Some(name.clone()),
         McpServerConfig {
@@ -580,7 +583,7 @@ mod tests {
     #[test]
     fn command_lines_split_as_a_shell_would() {
         // The POSIX reading, which `split_words` uses everywhere but Windows.
-        fn split(line: &str) -> Result<Vec<String>, String> {
+        fn split(line: &str) -> Result<Vec<String>, Said> {
             split_words_with(line, true)
         }
         assert_eq!(

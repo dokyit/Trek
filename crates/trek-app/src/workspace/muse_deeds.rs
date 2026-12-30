@@ -3298,7 +3298,7 @@ impl Workspace {
                 if let Some((a, _)) = missing.filter(|_| moved) {
                     return Err(format!(
                         "Give “{}” as well, as a reference: the key {title} has now isn't sent on to what's changed.",
-                        a.label
+                        a.label()
                     ));
                 }
                 let card = at.and("\n", filled_lines(entry, &filled));
@@ -3379,7 +3379,7 @@ impl Workspace {
             return Err(format!(
                 "{} needs “{}”{}.",
                 entry.name,
-                a.label,
+                a.label(),
                 if a.secret {
                     ", as a reference such as op://vault/item/field"
                 } else {
@@ -3403,7 +3403,7 @@ impl Workspace {
         };
         Ok(Deed {
             card: lines(&[
-                sentence(entry.about).into(),
+                entry.about(),
                 at,
                 filled_lines(entry, &filled),
                 said!("bot-muse-card-next-session"),
@@ -3430,9 +3430,10 @@ impl Workspace {
         let mut out = vec![Value::Nothing; entry.asks.len()];
         for (name, Given(value)) in given {
             let at = (entry.asks.iter())
-                .position(|a| a.label.trim().eq_ignore_ascii_case(name.trim()))
+                .position(|a| a.label().trim().eq_ignore_ascii_case(name.trim()))
                 .ok_or_else(|| {
-                    let all: Vec<&str> = entry.asks.iter().map(|a| a.label).collect();
+                    let all: Vec<String> =
+                        entry.asks.iter().map(|a| a.label().to_string()).collect();
                     match all.is_empty() {
                         true => format!("{} needs nothing filled in.", entry.name),
                         false => format!("{} asks for: {}.", entry.name, all.join("; ")),
@@ -3452,21 +3453,22 @@ impl Workspace {
                     }
                     Value::Key(r)
                 }
-                (true, None) => return Err(send_a_reference(ask.label)),
+                (true, None) => return Err(send_a_reference(&ask.label())),
                 (false, Some(_)) => {
-                    return Err(format!("“{}” isn't a key: give it as it is.", ask.label));
+                    return Err(format!("“{}” isn't a key: give it as it is.", ask.label()));
                 }
                 (false, None) if control::scrubbed(value) != *value => {
-                    return Err(send_a_reference(ask.label));
+                    return Err(send_a_reference(&ask.label()));
                 }
                 // Its other lines would pass for Trek's on the card.
                 (false, None) if value.trim().contains(['\n', '\r']) => {
-                    return Err(format!("“{}” is one line.", ask.label));
+                    return Err(format!("“{}” is one line.", ask.label()));
                 }
                 (false, None) if ask.names_program() => {
                     return Err(format!(
                         "“{}” is a program on the user's computer, which only they say: {} is added in Trek, Settings, Connections.",
-                        ask.label, entry.name
+                        ask.label(),
+                        entry.name
                     ));
                 }
                 // It's put after a command's own words: another flag would change what runs.
@@ -3474,7 +3476,7 @@ impl Workspace {
                     if matches!(ask.goes, mcp_catalog::Goes::Arg(_))
                         && value.trim_start().starts_with('-') =>
                 {
-                    return Err(format!("“{}” can't begin with a dash.", ask.label));
+                    return Err(format!("“{}” can't begin with a dash.", ask.label()));
                 }
                 (false, None) => Value::Plain(value.clone()),
             };
@@ -4195,10 +4197,10 @@ fn filled_lines(entry: &mcp_catalog::Entry, values: &[Value]) -> trek_i18n::Said
     let mut all: Vec<trek_i18n::Said> = filled()
         .filter_map(|(a, v)| match v {
             Value::Nothing => None,
-            Value::Plain(text) => Some(format!("{}: {text}", a.label).into()),
+            Value::Plain(text) => Some(a.label().and(": ", text.as_str())),
             Value::Key(r) => Some(said!(
                 "bot-muse-card-key-read",
-                field = a.label,
+                field = a.label(),
                 reference = &r.text
             )),
         })

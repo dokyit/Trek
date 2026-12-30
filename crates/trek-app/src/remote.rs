@@ -32,7 +32,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use trek_core::store::{Item, Section, Thread, ToolStatus, now_ms};
 use trek_core::{AgentId, RunState};
-use trek_i18n::Said;
+use trek_i18n::{Said, t};
 use trek_remote as tr;
 
 mod agent_sign_in;
@@ -142,8 +142,9 @@ pub struct Remote {
 impl Remote {
     /// What to install so a phone finds this computer again by itself, where that's missing.
     #[cfg(target_os = "linux")]
-    pub fn finds_note(&self) -> Option<&'static str> {
-        self.advert.as_ref()?.needs()
+    pub fn finds_note(&self) -> Option<String> {
+        let unheard = self.advert.as_ref()?.unheard();
+        unheard.then(|| t!("mobile-no-avahi"))
     }
 
     /// Take the paired devices from the server again.
@@ -1112,7 +1113,7 @@ impl Workspace {
                     Err(e) if ws.settings.mobile.enabled => {
                         let message = format!("{e:#}");
                         if ws.remote_error.as_deref() != Some(message.as_str()) {
-                            cx.emit(WorkspaceEvent::Failure { message: format!("Couldn't start the phone server: {message}. Trying again.") });
+                            cx.emit(WorkspaceEvent::Failure { message: t!("mobile-start-failed", error = &message) });
                         }
                         ws.remote_error = Some(message);
                         ws.remote_retry = Some(cx.spawn(async move |this, cx| {
@@ -1335,7 +1336,7 @@ impl Workspace {
         }
         if let Err(e) = tr::DeviceRegistry::revoke_saved(devices_file(), device_id) {
             cx.emit(WorkspaceEvent::Failure {
-                message: format!("Couldn't unpair it: {e}."),
+                message: t!("mobile-unpair-failed", error = e.to_string()),
             });
         }
         if let Some(seals) = self.seals() {
@@ -1365,7 +1366,7 @@ impl Workspace {
                     devices.admit(device_id);
                 }
                 Err(e) => cx.emit(WorkspaceEvent::Failure {
-                    message: format!("Couldn't save the phone: {e}."),
+                    message: t!("mobile-phone-not-saved", error = e.to_string()),
                 }),
             }
         }

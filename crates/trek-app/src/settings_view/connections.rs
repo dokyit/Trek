@@ -135,11 +135,13 @@ pub(crate) enum Tone {
 }
 
 /// The prompts Paper's sheet offers for a first try (Paper's own).
-pub(super) const PAPER_PROMPTS: [&str; 3] = [
-    "Create a basic Hello World frame in Paper",
-    "Create 3 color tokens and make a swatch in Paper",
-    "Design a pricing card in Paper, then show me the frame",
-];
+fn paper_prompts() -> [String; 3] {
+    [
+        t!("connect-paper-prompt-frame"),
+        t!("connect-paper-prompt-tokens"),
+        t!("connect-paper-prompt-card"),
+    ]
+}
 
 /// Paper's status line: its state in a word or two, then what's known of it. `replaced`: a
 /// server of the user's own is on by Paper's name, and sessions get that one.
@@ -807,7 +809,8 @@ impl SettingsView {
                     })
                 })
         };
-        let prompts = PAPER_PROMPTS.iter().enumerate().map(|(n, prompt)| {
+        let prompts = paper_prompts().into_iter().enumerate().map(|(n, prompt)| {
+            let copied = prompt.clone();
             let workspace = workspace.clone();
             let view = view.clone();
             h_flex()
@@ -823,7 +826,7 @@ impl SettingsView {
                         .flex_1()
                         .min_w_0()
                         .text_size(px(text::BODY))
-                        .child(*prompt),
+                        .child(prompt.clone()),
                 )
                 .child(
                     ui::icon_button(
@@ -832,7 +835,7 @@ impl SettingsView {
                         t!("connections-copy"),
                     )
                     .on_click(move |_, _, cx| {
-                        cx.write_to_clipboard(ClipboardItem::new_string(prompt.to_string()))
+                        cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()))
                     }),
                 )
                 .child(
@@ -846,7 +849,7 @@ impl SettingsView {
                             window.close_dialog(cx);
                             workspace.update(cx, |ws, cx| {
                                 ws.new_thread(cx);
-                                cx.emit(WorkspaceEvent::InsertIntoComposer(prompt.to_string()));
+                                cx.emit(WorkspaceEvent::InsertIntoComposer(prompt.clone()));
                             });
                         }),
                 )

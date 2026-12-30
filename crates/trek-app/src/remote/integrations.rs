@@ -870,10 +870,10 @@ impl Workspace {
             .map(|e| tr::CatalogEntry {
                 id: e.id.to_string(),
                 name: e.name.to_string(),
-                about: e.about.to_string(),
+                about: e.about().to_string(),
                 category: category_key(e.category),
                 url: e.url.to_string(),
-                note: e.note.map(str::to_string),
+                note: e.note().map(|n| n.to_string()),
                 docs: e.docs.to_string(),
                 access: match e.access {
                     Access::SignIn => tr::CatalogAccess::SignIn,
@@ -904,7 +904,7 @@ impl Workspace {
                     .asks
                     .iter()
                     .map(|a| tr::CatalogAsk {
-                        label: a.label.to_string(),
+                        label: a.label().to_string(),
                         hint: a.hint.to_string(),
                         secret: a.secret,
                         optional: a.optional,
@@ -1020,7 +1020,7 @@ impl Workspace {
                     .find(|(i, a)| !a.optional && values.get(*i).is_none_or(String::is_empty))
                     .map(|(_, a)| a)
                 {
-                    return Err(bad(format!("Fill in {} first.", ask.label)));
+                    return Err(bad(format!("Fill in {} first.", ask.label())));
                 }
                 if values.iter().any(|v| !v.is_empty()) {
                     let phone = phone.take();

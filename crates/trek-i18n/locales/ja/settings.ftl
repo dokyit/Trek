@@ -63,7 +63,7 @@ settings-blurb-privacy = Trekが開発者と共有するもの（許可した場
 ## 一般
 
 settings-general-language = 言語
-settings-general-language-note = Trekのメニューと設定の言語です。エージェントは、あなたが書いた言語で返答します。
+settings-general-language-note = Trekの表示言語です。エージェントは、あなたが書いた言語で返答します。
 settings-general-language-system = システムと同じ
 settings-general-language-system-is = システムと同じ（{ $language }）
 

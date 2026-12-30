@@ -13,6 +13,7 @@ use super::{Provider, Reference};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
+use trek_i18n::{Said, said};
 use zeroize::Zeroizing;
 
 /// The Keychain's name for the tokens.
@@ -32,7 +33,7 @@ pub enum Doppler {
     NoToken,
     TokenLocked,
     /// Each token's config (`backend/dev`), or "a service account", and whether Doppler took it.
-    Tokens(Vec<(String, Result<(), String>)>),
+    Tokens(Vec<(Said, Result<(), Said>)>),
 }
 
 fn parse(kept: &str) -> Tokens {
@@ -43,7 +44,7 @@ fn parse(kept: &str) -> Tokens {
         .collect()
 }
 
-fn write(tokens: &Tokens) -> Result<(), String> {
+fn write(tokens: &Tokens) -> Result<(), Said> {
     if tokens.is_empty() {
         let _ = crate::keychain::delete(ACCOUNT);
         return Ok(());
@@ -53,7 +54,7 @@ fn write(tokens: &Tokens) -> Result<(), String> {
         .map(|(k, v)| (k.as_str(), v.as_str()))
         .collect();
     let kept = Zeroizing::new(serde_json::to_string(&plain).map_err(|e| e.to_string())?);
-    crate::keychain::write(ACCOUNT, &kept).map_err(|e| e.to_string())
+    crate::keychain::write(ACCOUNT, &kept).map_err(|e| Said::of(&*e))
 }
 
 fn run(
@@ -61,7 +62,7 @@ fn run(
     token: &str,
     args: &[&str],
     timeout: Duration,
-) -> Result<Zeroizing<String>, String> {
+) -> Result<Zeroizing<String>, Said> {
     super::remember_value("DOPPLER_TOKEN", token);
     let alone = Alone::new("doppler")?;
     let mut args = args.to_vec();
@@ -79,21 +80,23 @@ fn run(
             timeout,
         )
         .map_err(|e| {
-            let e = e.trim_start_matches("Doppler Error: ");
+            let its = e.trim_start_matches("Doppler Error: ");
             // With `--json` the error is JSON too.
-            serde_json::from_str::<serde_json::Value>(e)
-                .ok()
-                .and_then(|v| v["error"].as_str().map(str::to_string))
-                .unwrap_or_else(|| e.to_string())
+            let json = serde_json::from_str::<serde_json::Value>(its).ok();
+            match json.as_ref().and_then(|v| v["error"].as_str()) {
+                Some(error) => error.into(),
+                None if its.len() < e.len() => its.into(),
+                None => e,
+            }
         })
 }
 
 /// How a token's config is named to the user.
-pub fn shown(config: &str) -> String {
+pub fn shown(config: &str) -> Said {
     if config == ANY {
-        "a service account".into()
+        said!("managers-service-account")
     } else {
-        config.to_string()
+        config.into()
     }
 }
 
@@ -125,7 +128,7 @@ pub fn status() -> Doppler {
             .map(|(config, check)| {
                 let said = check
                     .join()
-                    .unwrap_or_else(|_| Err("Trek couldn't check it.".into()));
+                    .unwrap_or_else(|_| Err(said!("managers-err-unchecked")));
                 (shown(config), said)
             })
             .collect()
@@ -135,25 +138,24 @@ pub fn status() -> Doppler {
 
 /// Keep a service token, after Doppler takes it, under the project and config it's for: which
 /// Doppler tells. Returns them.
-pub fn save(token: &str) -> Result<String, String> {
+pub fn save(token: &str) -> Result<Said, Said> {
     let token = token.trim();
     let plain = token
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
     match token {
-        "" => return Err("Paste a service token (dp.st.…).".into()),
+        "" => return Err(said!("managers-err-doppler-token")),
         t if t.starts_with("dp.pt.") || t.starts_with("dp.ct.") => {
-            return Err("That's your own token: it reaches every project you can. Make a service token for the one config agents may use (the config's Access tab).".into());
+            return Err(said!("managers-err-doppler-own"));
         }
         t if !plain || !(t.starts_with("dp.st.") || t.starts_with("dp.sa.")) => {
-            return Err(
-                "A service token starts with dp.st., and a service account's with dp.sa.".into(),
-            );
+            return Err(said!("managers-err-doppler-other"));
         }
         _ => {}
     }
-    let doppler = program(Provider::Doppler).ok_or("Doppler's CLI isn't installed.")?;
-    let refused = |e: String| format!("Doppler didn't take it: {e}");
+    let doppler =
+        program(Provider::Doppler).ok_or_else(|| said!("managers-err-no-cli", name = "Doppler"))?;
+    let refused = |e: Said| said!("managers-err-not-taken", name = "Doppler", why = e);
     run(&doppler, token, &["me", "--json"], STATUS_TIMEOUT).map_err(refused)?;
     let config = if token.starts_with("dp.sa.") {
         ANY.to_string()
@@ -171,7 +173,7 @@ pub fn save(token: &str) -> Result<String, String> {
             STATUS_TIMEOUT,
         )
         .map_err(refused)?;
-        config_of(&out).ok_or("Doppler didn't say which project and config it's for.")?
+        config_of(&out).ok_or_else(|| said!("managers-err-doppler-unclear"))?
     };
     let mut tokens = match crate::keychain::read(ACCOUNT) {
         crate::keychain::Lookup::Found(t) => parse(&Zeroizing::new(t)),
@@ -179,9 +181,7 @@ pub fn save(token: &str) -> Result<String, String> {
         _ => Tokens::new(),
     };
     if tokens.len() >= MOST && !tokens.contains_key(&config) {
-        return Err(format!(
-            "Trek keeps tokens for at most {MOST} configs: remove one first."
-        ));
+        return Err(said!("managers-err-doppler-most", most = MOST));
     }
     tokens.insert(config.clone(), Zeroizing::new(token.to_string()));
     write(&tokens)?;

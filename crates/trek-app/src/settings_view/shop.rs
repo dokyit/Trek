@@ -12,7 +12,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use trek_core::payments::shop;
 use trek_core::permission_rules::{PermissionRule, RuleAction, RuleKind};
-use trek_i18n::t;
+use trek_i18n::{Said, t};
 
 /// The ask rules Trek adds while Shop is on: Shop's own CLI can pay, so an agent that runs it
 /// meets a card.
@@ -21,13 +21,17 @@ pub const ASK_RULES: [&str; 2] = ["shop checkout complete*", "shop spend-request
 /// The row's status: whether Shop answers.
 pub(crate) fn status(
     on: bool,
-    answers: Option<&Result<(), String>>,
+    answers: Option<&Result<(), Said>>,
 ) -> (Tone, String, Option<String>) {
     match answers {
         _ if !on => (Tone::Quiet, t!("settings-off"), None),
         None => (Tone::Quiet, t!("connections-checking"), None),
         Some(Ok(())) => (Tone::Good, t!("shop-ready"), Some(t!("shop-ready-note"))),
-        Some(Err(why)) => (Tone::Bad, t!("shop-unreachable"), Some(why.clone())),
+        Some(Err(why)) => (
+            Tone::Bad,
+            t!("shop-unreachable"),
+            Some(why.shown().into_owned()),
+        ),
     }
 }
 
@@ -62,7 +66,7 @@ pub fn set(ws: &mut Workspace, on: bool, cx: &mut Context<Workspace>) {
 }
 
 /// What the row reads: whether Shop answers.
-pub(crate) type ShopProbe = Probe<Result<(), String>>;
+pub(crate) type ShopProbe = Probe<Result<(), Said>>;
 
 impl SettingsView {
     fn probe_shop(&mut self, cx: &mut Context<Self>) {
@@ -153,7 +157,7 @@ mod tests {
             (words.as_str(), detail.as_deref()),
             ("Ready", Some("No sign-in needed"))
         );
-        let down = Err("Can't reach Shop (HTTP 503).".to_string());
+        let down = Err("Can't reach Shop (HTTP 503).".into());
         assert_eq!(status(true, Some(&down)).1, "Can't reach Shop");
     }
 }

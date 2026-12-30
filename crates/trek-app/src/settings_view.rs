@@ -2339,7 +2339,9 @@ impl SettingsView {
         };
         let mut servers = match trek_core::mcp::read_servers(&name, &text) {
             Ok(servers) => servers,
-            Err(e) => return crate::toast::push(window, SharedString::from(e), cx),
+            Err(e) => {
+                return crate::toast::push(window, SharedString::from(e.shown().into_owned()), cx);
+            }
         };
         let header = self
             .mcp_header_name
