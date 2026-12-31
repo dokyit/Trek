@@ -859,6 +859,7 @@ fn spec_actions() {
 
     client_round_trip(r#"{"type":"interrupt","id":"14","thread_id":"01J…"}"#);
     client_round_trip(r#"{"type":"mark_seen","thread_id":"01J…"}"#);
+    client_round_trip(r#"{"type":"typing","thread_id":"01J…"}"#);
     let ping = client_round_trip(r#"{"type":"ping","id":"15"}"#);
     assert_eq!(ping.msg, ClientMessage::Ping);
     let ping: ClientEnvelope =

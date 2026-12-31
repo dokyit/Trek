@@ -2527,6 +2527,36 @@ impl Workspace {
         .detach();
     }
 
+    /// A message for a machine's thread is being typed: the machine starts its agent now, where it
+    /// knows how to. That it couldn't be told is no news to the user.
+    pub(crate) fn machine_typing(&mut self, id: &str, cx: &mut Context<Self>) {
+        if !self.machines.serves(id, tr::feature::TYPING) {
+            return;
+        }
+        let Some((host, tid)) = split_id(id) else {
+            return;
+        };
+        let Some(client) = self.machines.get(host).and_then(|m| m.client.clone()) else {
+            return;
+        };
+        let thread_id = tid.to_string();
+        let now = cx.background_executor().now();
+        let live = self.live.entry(id.to_string()).or_default();
+        let told = (live.told_typing)
+            .is_some_and(|at| now.saturating_duration_since(at) < crate::workspace::TELL_TYPING);
+        if told || live.turn_started.is_some() {
+            return;
+        }
+        live.told_typing = Some(now);
+        cx.background_executor()
+            .spawn(async move {
+                let _ = client
+                    .request(tr::ClientMessage::Typing { thread_id })
+                    .await;
+            })
+            .detach();
+    }
+
     /// A message to a machine's thread (the composer of a thread on another machine).
     pub fn machine_send(
         &mut self,

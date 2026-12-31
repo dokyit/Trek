@@ -11,8 +11,8 @@ use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 use trek_app::settings_view::shown;
-use trek_app::workspace::SettingsSection;
 use trek_app::workspace::custom_endpoints::EndpointStatus;
+use trek_app::workspace::{Route, SettingsSection};
 use trek_core::{AgentId, RunState};
 use trek_i18n::{said, t};
 
@@ -363,5 +363,90 @@ fn an_endpoint_and_its_form_follow_a_change_of_language() {
         trek.update(cx, |ws, cx| ws.remove_custom_endpoint(&id, cx).detach());
         trek.wait(cx, "it to go", |ws| ws.custom_endpoints().is_empty())
             .await;
+    });
+}
+
+/// Typing the first message of a chat starts its session, in the folder the thread then has. The
+/// server hears nothing until the message goes, and a chat never sent leaves no folder.
+#[test]
+fn a_chats_session_and_folder_are_ready_before_its_message_goes() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    run(async |cx| {
+        let (port, seen) = stand_in();
+        let trek = open(cx);
+        let id = trek
+            .update(cx, |ws, cx| {
+                ws.add_custom_endpoint("Stand-in", &format!("127.0.0.1:{port}"), "", "", cx)
+            })
+            .unwrap();
+        status_is(&trek, cx, &id, EndpointStatus::Works(2)).await;
+        trek.update(cx, |ws, cx| {
+            ws.draft_prefs.agent = AgentId::Direct(id.clone());
+            ws.draft_prefs.model = Some("m1".into());
+            ws.navigate(Route::Draft { project: None }, cx)
+        });
+        trek.render(cx);
+        let folder = |trek: &Trek, cx: &gpui_kit::TestAppContext| {
+            trek.read(cx, |ws, _| {
+                ws.warm.as_ref().map(|(key, _, _)| key.1.clone())
+            })
+        };
+
+        trek.type_text(cx, "hi");
+        trek.wait(cx, "a session to start", |ws| ws.warm.is_some())
+            .await;
+        let unsent = folder(&trek, cx).unwrap();
+        assert!(unsent.join(".git").exists(), "{unsent:?}");
+        // Left for longer than a session is kept: it goes, and so does the folder.
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(95));
+        trek.update(cx, |ws, cx| {
+            ws.reap_idle_sessions(cx.background_executor().now())
+        });
+        assert!(folder(&trek, cx).is_none() && !unsent.exists());
+
+        trek.type_text(cx, " there");
+        trek.wait(cx, "a session to start again", |ws| ws.warm.is_some())
+            .await;
+        let ready = folder(&trek, cx).unwrap();
+        let asked = |what: &str| {
+            let seen = seen.lock().unwrap();
+            seen.iter()
+                .filter(|(line, _)| line.starts_with(what))
+                .count()
+        };
+        assert_eq!(
+            (asked("POST"), asked("HEAD")),
+            (0, 0),
+            "nothing before Send"
+        );
+        trek.press(cx, "enter");
+        let thread = trek.thread_id(cx);
+        trek.wait_done(cx, &thread, RunState::Idle).await;
+        assert_eq!(
+            trek.read(cx, |ws, _| ws.thread(&thread).unwrap().cwd.clone()),
+            Some(ready)
+        );
+        assert!(
+            trek.answers(cx, &thread)
+                .contains("Hello from the stand-in.")
+        );
+        assert_eq!(asked("POST /v1/chat/completions"), 1);
+
+        // A key saved while a message is typed: what was started without it goes.
+        trek.update(cx, |ws, cx| ws.navigate(Route::Draft { project: None }, cx));
+        trek.render(cx);
+        trek.type_text(cx, "more");
+        trek.wait(cx, "a session for the next chat", |ws| ws.warm.is_some())
+            .await;
+        let key = format!("test-{}", uuid::Uuid::new_v4().simple());
+        trek.update(cx, |ws, cx| ws.save_custom_key(&id, &key, cx));
+        trek.wait(cx, "it to go with the new key", |ws| ws.warm.is_none())
+            .await;
+        trek.update(cx, |ws, cx| ws.remove_custom_endpoint(&id, cx).detach());
+        trek.wait(cx, "the endpoint to go", |ws| {
+            ws.custom_endpoints().is_empty()
+        })
+        .await;
     });
 }

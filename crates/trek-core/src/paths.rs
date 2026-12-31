@@ -324,6 +324,29 @@ pub fn new_chat_dir() -> std::io::Result<PathBuf> {
     Ok(dir)
 }
 
+/// Take away a folder [`new_chat_dir`] made that no thread got: only one with nothing in it but
+/// the empty repository it was made with.
+pub fn remove_unused_chat_dir(dir: &std::path::Path) {
+    let only = |dir: &std::path::Path, names: &[&str]| {
+        std::fs::read_dir(dir).is_ok_and(|mut all| {
+            all.all(|e| e.is_ok_and(|e| names.iter().any(|n| e.file_name() == *n)))
+        })
+    };
+    let untouched = is_chat_dir(dir)
+        && dir != chats_dir()
+        && only(dir, &[".git"])
+        // Nothing was ever added or committed: `git init` leaves these two folders, empty. (No
+        // repository at all, where there's no git.)
+        && (!dir.join(".git").exists()
+            || (only(&dir.join(".git/objects"), &["info", "pack"])
+                && only(&dir.join(".git/objects/info"), &[])
+                && only(&dir.join(".git/objects/pack"), &[])
+                && !dir.join(".git/index").exists()));
+    if untouched {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
 /// `path` is (in) a folder for a thread without a project.
 pub fn is_chat_dir(path: &std::path::Path) -> bool {
     path.starts_with(chats_dir())
@@ -527,6 +550,41 @@ fn move_to_trash(path: &std::path::Path) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_a_chat_folder_nothing_was_put_in_is_taken_away() {
+        let unused = super::new_chat_dir().unwrap();
+        super::remove_unused_chat_dir(&unused);
+        assert!(!unused.exists());
+
+        // As where there's no git, or part of it went already.
+        let bare = super::new_chat_dir().unwrap();
+        std::fs::remove_dir_all(bare.join(".git")).unwrap();
+        super::remove_unused_chat_dir(&bare);
+        assert!(!bare.exists());
+
+        // Something added, then its file deleted: git still has it.
+        let added = super::new_chat_dir().unwrap();
+        std::fs::write(added.join("a.txt"), "mine").unwrap();
+        crate::worktree::git(&added, &["add", "."]).unwrap();
+        std::fs::remove_file(added.join("a.txt")).unwrap();
+        super::remove_unused_chat_dir(&added);
+        assert!(added.exists());
+        std::fs::remove_dir_all(&added).unwrap();
+
+        let used = super::new_chat_dir().unwrap();
+        std::fs::write(used.join("notes.txt"), "mine").unwrap();
+        super::remove_unused_chat_dir(&used);
+        assert!(used.join("notes.txt").exists());
+        std::fs::remove_dir_all(&used).unwrap();
+
+        // Not one of Trek's: left, empty or not.
+        let other = std::env::temp_dir().join(format!("trek-not-a-chat-{}", std::process::id()));
+        std::fs::create_dir_all(&other).unwrap();
+        super::remove_unused_chat_dir(&other);
+        assert!(other.exists());
+        let _ = std::fs::remove_dir_all(&other);
+    }
+
     /// `~/Developer` for whoever has one, as before; nobody gets one made for them.
     #[test]
     fn a_clone_goes_where_the_last_one_did_or_where_the_users_projects_are() {
