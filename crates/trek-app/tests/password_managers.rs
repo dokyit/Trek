@@ -22,7 +22,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 use trek_agents::Decision;
 use trek_app::ipc::{Call, Reply};
-use trek_app::workspace::{Route, SettingsPage};
+use trek_app::workspace::{Mode, Route, SettingsPage};
 use trek_core::secrets::audit;
 use trek_core::secrets::grants::Length;
 use trek_core::{HandHolding, RunState};
@@ -768,12 +768,28 @@ fn bitwardens_login_makes_way_for_the_terminal_and_the_sheet_comes_back() {
         let sheet_up = |trek: &Trek, cx: &mut TestAppContext| {
             trek.window(cx, |window, cx| window.has_active_dialog(cx))
         };
-        // Each round: whether the login takes, whether the user goes elsewhere meanwhile, and
-        // whether the sheet is back.
-        for (n, (takes, leaves, back)) in [
-            (false, false, false),
-            (true, true, false),
-            (true, false, true),
+        // Long enough for the stand-in to have answered.
+        let stays_away = |trek: &Trek, cx: &mut TestAppContext, n: usize| {
+            let until = std::time::Instant::now() + Duration::from_secs(2);
+            while std::time::Instant::now() < until {
+                cx.run_until_parked();
+                assert!(!sheet_up(trek, cx), "round {n}: the sheet came back");
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        };
+        #[derive(PartialEq)]
+        enum Goes {
+            Nowhere,
+            ToBasecamp,
+            ToTheEditor,
+        }
+        // Each round: whether the login takes, where the user goes meanwhile, and whether the
+        // sheet is back.
+        for (n, (takes, goes, back)) in [
+            (false, Goes::Nowhere, false),
+            (true, Goes::ToBasecamp, false),
+            (true, Goes::ToTheEditor, false),
+            (true, Goes::Nowhere, true),
         ]
         .into_iter()
         .enumerate()
@@ -797,11 +813,18 @@ fn bitwardens_login_makes_way_for_the_terminal_and_the_sheet_comes_back() {
             );
             assert!(trek.read(cx, |ws, _| !matches!(ws.route, Route::Settings(_))));
 
+            if back {
+                // An earlier login, left at its prompt, ends without having logged in.
+                trek.update(cx, |ws, cx| ws.setup_finished("bw login", "", cx));
+                stays_away(&trek, cx, n);
+            }
             if takes {
                 std::fs::write(&logged_in, "").unwrap();
             }
-            if leaves {
-                trek.update(cx, |ws, cx| ws.navigate(Route::Basecamp, cx));
+            match goes {
+                Goes::Nowhere => {}
+                Goes::ToBasecamp => trek.update(cx, |ws, cx| ws.navigate(Route::Basecamp, cx)),
+                Goes::ToTheEditor => trek.update(cx, |ws, cx| ws.set_mode(Mode::Editor, cx)),
             }
             trek.update(cx, |ws, cx| ws.setup_finished("bw login", "", cx));
             if back {
@@ -814,13 +837,7 @@ fn bitwardens_login_makes_way_for_the_terminal_and_the_sheet_comes_back() {
                 })
                 .await;
             } else {
-                // Long enough for the stand-in to have answered.
-                let until = std::time::Instant::now() + Duration::from_secs(2);
-                while std::time::Instant::now() < until {
-                    cx.run_until_parked();
-                    assert!(!sheet_up(&trek, cx), "round {n}: the sheet came back");
-                    std::thread::sleep(Duration::from_millis(50));
-                }
+                stays_away(&trek, cx, n);
             }
         }
     });

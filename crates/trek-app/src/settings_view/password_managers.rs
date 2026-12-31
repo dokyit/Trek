@@ -671,12 +671,9 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if command != BITWARDEN_LOGIN {
+        if command != BITWARDEN_LOGIN || self.managers.login.is_none() {
             return;
         }
-        let Some(login) = self.managers.login.take() else {
-            return;
-        };
         let (tx, rx) = async_channel::bounded(1);
         trek_core::runtime().spawn_blocking(move || {
             let _ = tx.send_blocking(providers::bitwarden());
@@ -686,7 +683,13 @@ impl SettingsView {
                 return;
             };
             let _ = this.update_in(cx, |this, window, cx| {
-                if login.beside.as_ref() != Some(&this.workspace.read(cx).route)
+                // Only now: one that ended without logging in may have another behind it.
+                let Some(login) = this.managers.login.take() else {
+                    return;
+                };
+                let ws = this.workspace.read(cx);
+                if ws.ide()
+                    || login.beside.as_ref() != Some(&ws.route)
                     || window.has_active_dialog(cx)
                 {
                     return;
