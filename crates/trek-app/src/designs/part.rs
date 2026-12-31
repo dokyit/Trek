@@ -707,7 +707,7 @@ pub(super) async fn drive(
         words = work::part_back(&why, shown);
         sent = std::time::Instant::now();
         this.update(cx, |this, cx| {
-            (this.workspace).update(cx, |ws, cx| ws.send_own(&thread, words.clone(), vec![], cx))
+            (this.workspace).update(cx, |ws, cx| ws.send_to(&thread, words.clone(), vec![], cx))
         })
         .map_err(gone)?;
     }

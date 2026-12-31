@@ -573,7 +573,7 @@ impl DesignsView {
             cx.spawn(async move |_, cx| {
                 let words = lent.await;
                 workspace.update(cx, |ws, cx| {
-                    ws.send_as(&thread, words, with, Some(FollowUp::Steer), cx)
+                    ws.send_own(&thread, words, with, Some(FollowUp::Steer), cx)
                 })
             })
             .detach();

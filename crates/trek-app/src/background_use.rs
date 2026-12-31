@@ -21,7 +21,7 @@ use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -161,8 +161,9 @@ pub struct BackgroundUse {
     /// The user brought the picture up by hand; with `tools.background_pip` off, the agent's next
     /// step leaves it be. Until they put it away, or the sessions end.
     asked: bool,
-    /// Threads the user took the computer back from (Stop), until they write there again.
-    stopped: HashSet<String>,
+    /// Threads the user took the computer back from (Stop), and when (`queue::stamp`), until they
+    /// write there again.
+    stopped: HashMap<String, i64>,
     window: Option<AnyWindowHandle>,
     /// It's about to open (`open`).
     opening: bool,
@@ -181,7 +182,7 @@ impl BackgroundUse {
             tucked: false,
             folded: false,
             asked: false,
-            stopped: HashSet::new(),
+            stopped: HashMap::new(),
             window: None,
             opening: false,
             origin: None,
@@ -214,7 +215,7 @@ impl BackgroundUse {
             return;
         };
         // The end of a step that was under way at Stop.
-        if self.stopped.contains(thread) {
+        if self.stopped.contains_key(thread) {
             return;
         }
         // A new window starts with no pointer on it.
@@ -457,19 +458,22 @@ impl BackgroundUse {
             };
             let before = b.sessions.len();
             b.sessions.retain(|s| s.thread != thread);
-            b.stopped.insert(thread);
+            b.stopped.insert(thread, trek_core::queue::stamp());
             b.settle(before, cx);
         });
     }
 
     /// Whether the user has taken the computer back from `thread`.
     pub fn stopped(&self, thread: &str) -> bool {
-        self.stopped.contains(thread)
+        self.stopped.contains_key(thread)
     }
 
-    /// The user wrote to `thread`: its agent may use the computer again.
-    pub fn hand_back(&mut self, thread: &str) {
-        self.stopped.remove(thread);
+    /// `thread`'s agent has what the user wrote at `at`: it may use the computer again, unless
+    /// they took it back after writing that (it waited in the queue).
+    pub fn hand_back(&mut self, thread: &str, at: i64) {
+        if self.stopped.get(thread).is_some_and(|taken| at > *taken) {
+            self.stopped.remove(thread);
+        }
     }
 
     /// Open the session's thread in Trek.

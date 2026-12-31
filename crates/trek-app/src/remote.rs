@@ -2307,7 +2307,7 @@ impl Workspace {
                     (feedback.filter(|f| !f.trim().is_empty()), thread)
                     && let Ok(commands::Phone::Send(text)) = self.phone_command(&t, &feedback)
                 {
-                    self.send_to(&id, text, vec![], cx);
+                    self.send_own(&id, text, vec![], None, cx);
                 }
             }
             _ => {

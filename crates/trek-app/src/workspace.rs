@@ -1813,7 +1813,6 @@ impl LiveThread {
             .filter(|t| t.done.is_none() && !out.contains(&t.id))
         {
             t.done = Some(ok);
-            t.stopped |= self.stopped;
             t.ended = Some(Instant::now());
             t.closed_with_turn = true;
         }
@@ -2584,8 +2583,6 @@ pub struct Workspace {
     /// The message being sent is the user's own by another way than typing it in a composer: a
     /// retry, an edit, a word to a bot or a board (`send_own`).
     own_words: bool,
-    /// The one being sent is Trek's doing, whoever's name it goes in.
-    unasked: bool,
     /// The message being sent is from a phone, for `deliver` to take: it may show no row for one
     /// that waits (`steers`).
     pub(crate) from_phone: bool,
@@ -3361,7 +3358,6 @@ impl Workspace {
         let mut this = Self {
             typed_reply: false,
             own_words: false,
-            unasked: false,
             from_phone: false,
             muse_asks: false,
             quiet_prompt: None,
@@ -7090,20 +7086,24 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let own = std::mem::take(&mut self.own_words) || self.typed_reply || self.from_phone;
-        self.unasked = !own;
-        self.deliver(id, Queued::new(text, images), follow, true, cx);
+        let message = Queued {
+            said: own.then(trek_core::queue::stamp),
+            ..Queued::new(text, images)
+        };
+        self.deliver(id, message, follow, true, cx);
     }
 
-    /// `send_to` for the user's own words, or something they pressed that says the same.
+    /// `send_as` for the user's own words, or something they pressed that says the same.
     pub fn send_own(
         &mut self,
         id: &str,
         text: String,
         images: Vec<PathBuf>,
+        follow: Option<FollowUp>,
         cx: &mut Context<Self>,
     ) {
         self.own_words = true;
-        self.send_to(id, text, images, cx);
+        self.send_as(id, text, images, follow, cx);
     }
 
     /// `send_as` for a message that may be another agent's (`Queued::from`). `along`: if it starts
@@ -7122,12 +7122,12 @@ impl Workspace {
             images,
             from,
             mixed,
+            said: by_hand,
             row: _,
         } = message;
         // The user's own typing, not a message Trek or another agent is sending (`send_typed`).
         let typed = std::mem::take(&mut self.typed_reply);
         let from_phone = std::mem::take(&mut self.from_phone);
-        let unasked = std::mem::take(&mut self.unasked);
         // A retry: the agent gets it, and the transcript gets nothing new.
         let quiet = std::mem::take(&mut self.quiet_prompt);
         // What agents were given in secret stays out of every message, whoever sends it (an
@@ -7197,6 +7197,7 @@ impl Workspace {
                 images,
                 from,
                 mixed,
+                said: by_hand,
                 row: None,
             };
             self.queue_push(&id, held, cx);
@@ -7231,8 +7232,8 @@ impl Workspace {
                 _ => None,
             });
         if let Some((request_id, questions)) = question {
-            if from.is_none() && !unasked {
-                self.background_use.update(cx, |b, _| b.hand_back(&id));
+            if let Some(at) = by_hand {
+                self.background_use.update(cx, |b, _| b.hand_back(&id, at));
             }
             let picks = self
                 .live
@@ -7286,6 +7287,7 @@ impl Workspace {
             images,
             from,
             mixed,
+            said: by_hand,
             row: None,
         };
         let message = match running {
@@ -7319,8 +7321,8 @@ impl Workspace {
             && trek_core::bots::muse_control::said_by_muse(&text).is_none();
         // The user carries on with the agent, which may use the computer again: from now, not
         // while what they wrote waited for the turn before to end.
-        if by_user && !unasked && quiet.is_none() {
-            self.background_use.update(cx, |b, _| b.hand_back(&id));
+        if let Some(at) = by_hand.filter(|_| by_user) {
+            self.background_use.update(cx, |b, _| b.hand_back(&id, at));
         }
         let resume = self.resume_point(&id);
         // Where the session stands isn't known yet (an imported thread, or one an older Trek
@@ -10731,6 +10733,13 @@ impl Workspace {
             let _ = tx.try_send(Command::Interrupt);
         }
         live.stop_asked = live.turn_started;
+        // The sub-agents the turn itself waits on end with it.
+        let out: Vec<String> = (live.background_agents())
+            .filter_map(|b| b.task.call.clone())
+            .collect();
+        for t in &mut live.tasks {
+            t.stopped |= t.done.is_none() && !out.contains(&t.id);
+        }
         // Marked at work with no turn open (an answer the agent hasn't started on): there's no
         // turn whose end would say it's over, so it's over now.
         let no_turn = live.turn_started.is_none() && live.permissions.is_empty() && !live.preparing;
@@ -11444,7 +11453,7 @@ impl Workspace {
         }
         // Asked for now, by hand: no waiting for a usage limit's reset.
         self.end_pause(id, false, cx);
-        self.send_own(id, text, images, cx);
+        self.send_own(id, text, images, None, cx);
     }
 
     /// Send an edited message in place of message `item`: the conversation is taken back to just
@@ -11465,7 +11474,7 @@ impl Workspace {
             return false;
         }
         self.end_pause(id, false, cx);
-        self.send_own(id, text, images, cx);
+        self.send_own(id, text, images, None, cx);
         true
     }
 

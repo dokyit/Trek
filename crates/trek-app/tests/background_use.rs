@@ -261,8 +261,27 @@ fn the_picture_s_stop_takes_the_computer_back_and_the_thread_works_on() {
         // So does what they say by another way than a composer (a bot's chat, a retry).
         cx.update(|cx| trek_app::background_use::BackgroundUse::stop_current(&b, cx));
         assert!(stopped(&trek, cx));
-        trek.update(cx, |ws, cx| ws.send_own(&id, "go on".into(), vec![], cx));
+        trek.update(cx, |ws, cx| {
+            ws.send_own(&id, "go on".into(), vec![], None, cx)
+        });
         assert!(!stopped(&trek, cx));
+        // What waits in the queue from before Stop doesn't lift it once it goes; what's queued
+        // after does.
+        report(&trek, cx, &id, step("click", "Clicking", Some((20., 30.))));
+        cx.update(|cx| trek_app::background_use::BackgroundUse::stop_current(&b, cx));
+        assert!(stopped(&trek, cx));
+        for lifts in [false, true] {
+            if lifts {
+                trek.update(cx, |ws, cx| {
+                    let later = Some(FollowUp::Queue);
+                    ws.send_typed_to(&id, "and use it".into(), vec![], later, cx)
+                });
+                assert!(stopped(&trek, cx), "not while it waits");
+            }
+            trek.update(cx, |ws, cx| ws.queue_send_now(&id, 0, cx))
+                .unwrap();
+            assert_eq!(stopped(&trek, cx), !lifts);
+        }
         trek.update(cx, |ws, cx| ws.interrupt(&id, cx));
     });
 }
