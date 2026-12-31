@@ -1469,6 +1469,7 @@ pub async fn run(
             Command::Shutdown => break,
             // No turn is running and nothing is pending between turns.
             Command::Interrupt
+            | Command::Warm
             | Command::MakeWay
             | Command::ReadNow
             | Command::Respond { .. }
@@ -2307,6 +2308,7 @@ impl Session {
             }
             Ok(Command::Interrupt) => return Err(Stop::Interrupted),
             Ok(Command::MakeWay) => self.make_way = true,
+            Ok(Command::Warm) => {}
             Ok(Command::ReadNow) => self.read_now = true,
             Ok(Command::SetHandHolding(h)) => self.hand_holding = h,
             Ok(Command::SetModes { plan, .. }) => self.plan = plan,

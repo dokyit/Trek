@@ -755,6 +755,10 @@ pub enum Command {
     /// their words, as a `Prompt`. Trek's own loop waits for those before it goes on; a CLI has
     /// its own way to take them.
     Replying,
+    /// The user is typing the next message, with no turn running: what it will need and has gone
+    /// cold is made ready (Trek's own loop: `direct::head_start`). It carries nothing of theirs.
+    /// A vendor's agent is ready as long as its process is up.
+    Warm,
     SetHandHolding(HandHolding),
     SetModel {
         model: String,

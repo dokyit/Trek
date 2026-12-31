@@ -19,7 +19,7 @@
 //! one, so no key is read. A real agent answers on the login of whoever runs this: a few one-word
 //! turns a round.
 use std::time::{Duration, Instant};
-use trek_agents::{AgentEvent, Command, SessionConfig, SessionHandle, start};
+use trek_agents::{AgentEvent, Command, SessionConfig, SessionHandle, direct_harness};
 use trek_core::{AgentId, Effort, HandHolding};
 
 fn now_ms() -> f64 {
@@ -65,6 +65,32 @@ async fn ask(h: &SessionHandle, text: &str) -> (f64, Option<u128>, Option<u128>,
         }
     }
     (at, sign, word, failed)
+}
+
+/// `trek_agents::start`, but a stand-in on this computer is connected to early, as the hosted
+/// provider it stands for is.
+fn start(config: SessionConfig, stand_in: bool) -> SessionHandle {
+    if !stand_in {
+        return trek_agents::start(config);
+    }
+    let (commands, cmd_rx) = async_channel::unbounded();
+    let (ev_tx, events) = async_channel::unbounded();
+    let options = direct_harness::DirectOptions {
+        connect_early: Some(true),
+        ..Default::default()
+    };
+    trek_core::runtime().spawn(async move {
+        if let Err(e) = direct_harness::run_with(config, options, cmd_rx, ev_tx.clone()).await {
+            eprintln!("{e:#}");
+        }
+        let _ = ev_tx.send(AgentEvent::Exited).await;
+    });
+    SessionHandle {
+        commands,
+        events,
+        log: Default::default(),
+        reopens: Default::default(),
+    }
 }
 
 async fn end(h: SessionHandle) {
@@ -177,13 +203,13 @@ fn main() {
             };
             if wants("cold") {
                 ready();
-                let h = start(config());
+                let h = start(config(), which.starts_with("http"));
                 say("cold", ask(&h, "Reply with just the word: one").await);
                 end(h).await;
             }
             if wants("warm") || wants("next") {
                 ready();
-                let h = start(config());
+                let h = start(config(), which.starts_with("http"));
                 tokio::time::sleep(Duration::from_millis(typing)).await;
                 say("warm", ask(&h, "Reply with just the word: two").await);
                 say("next", ask(&h, "Reply with just the word: three").await);

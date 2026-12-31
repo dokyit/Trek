@@ -1841,7 +1841,7 @@ pub async fn run(
                     }
                     // ACP has no way to leave a step running: the message waits for it, and the
                     // user may have it stopped (`ReadNow`).
-                    Command::MakeWay => {}
+                    Command::MakeWay | Command::Warm => {}
                     Command::ReadNow => {
                         let mut any = false;
                         for p in s.prompts.iter_mut().filter(|p| p.mid_turn) {

@@ -34,6 +34,12 @@ class Handler(BaseHTTPRequestHandler):
         super().setup()
         self.used = False
 
+    def handle(self):
+        try:
+            super().handle()
+        except ConnectionResetError:
+            pass  # A session ended with its connection open.
+
     def log_message(self, *_):
         pass
 
