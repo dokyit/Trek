@@ -2333,6 +2333,17 @@ fn pages_are_put_in_a_group_and_taken_out() {
             cx.read(|cx| view.read(cx).picked_names()),
             ["Home", "Tickets"]
         );
+        // From far out too, as nothing is where it goes.
+        for _ in 0..12 {
+            trek.press(cx, "-");
+        }
+        trek.render(cx);
+        let (name, zoom) = cx.read(|cx| {
+            let view = view.read(cx);
+            (view.group_at("Tickets shop"), view.title_words().1)
+        });
+        let zoom: u32 = zoom.trim_end_matches('%').parse().unwrap();
+        assert!(zoom < 16 && name.is_some(), "at {zoom}%");
         // Asked for and left alone, or with another page picked meanwhile, nothing changes hands.
         trek.press(cx, "secondary-g");
         trek.render(cx);

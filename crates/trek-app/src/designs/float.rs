@@ -267,7 +267,8 @@ impl DesignsView {
                 cx.notify();
             });
         }
-        let size = StyleRefinement::default().w(px(WIDE)).h(px(tall));
+        // Within its line.
+        let size = StyleRefinement::default().w(px(WIDE - 2.)).h(px(tall - 2.));
         Some(
             place
                 .child(

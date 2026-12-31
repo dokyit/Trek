@@ -1522,6 +1522,8 @@ impl Render for WindowTitle {
                                             .text_color(theme.muted_foreground),
                                         t!("designs-boards-tip"),
                                     )
+                                    // Its arrow is by the name, not its box.
+                                    .ml(px(-space::S))
                                     .on_click(cx.listener(
                                         |this, _, window, cx| {
                                             this.designs

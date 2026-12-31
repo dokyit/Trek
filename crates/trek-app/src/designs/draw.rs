@@ -275,8 +275,7 @@ impl DesignsView {
         cx: &mut App,
     ) -> Vec<(String, Bounds<Pixels>)> {
         let mut names = vec![];
-        let room = LABEL_ROOM + GROUP_LINE + OVER_LABEL;
-        if self.open.is_some() || self.choosing.is_some() || ROW_GAP * self.cam.z < room {
+        if self.open.is_some() || self.choosing.is_some() {
             return names;
         }
         let mut font = inks.font.clone();
@@ -303,6 +302,13 @@ impl DesignsView {
                 origin: point(left, top),
                 size: size(line.width(), px(GROUP_LINE)),
             };
+            // Far out there may be no room for it under the pages above, or beside another name.
+            let held = |f: &Frame| {
+                f.id != first.id && self.on_screen(Area::of(f), bounds).intersects(&spot)
+            };
+            if self.frames().iter().any(held) || names.iter().any(|(_, n)| n.intersects(&spot)) {
+                continue;
+            }
             names.push((name, spot));
             let _ = line.paint(
                 spot.origin,
