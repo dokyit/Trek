@@ -401,20 +401,17 @@ fn tildify_with(path: &std::path::Path, sep: &str) -> String {
     }
 }
 
-/// The other computer that looking at `path` would reach: on Windows a share's server
-/// (`\\server\share\…`, `//server/…`, `\\?\UNC\server\…`), or any other `\\?\` or `\\.\` device
-/// path but a drive's (`device`); elsewhere the automounter's `/net/<host>/…`, and on Linux a share
-/// GVFS (the file manager) mounted, `/run/user/<uid>/gvfs/smb-share:server=<host>,…/…` (`host=`
-/// for sftp, dav, ftp and the rest). `None` for a path on this one. Asking whether such a path exists connects to that computer, and on Windows offers
-/// it the user's sign-in (NTLM), so text an agent or a web page wrote mustn't make Trek look.
-pub fn other_machine(path: &std::path::Path) -> Option<String> {
-    other_machine_on(&path.to_string_lossy(), WINDOWS)
-}
-
 /// Paths are read as Windows reads them (shares, device paths) or as Unix does (`/net`).
 const WINDOWS: bool = cfg!(windows);
 
-/// [`other_machine`] for a path written `raw`, as Windows reads it (`windows`) or as Unix does.
+/// The other computer that looking at a path written `raw` would reach, as Windows reads it
+/// (`windows`) or as Unix does: on Windows a share's server (`\\server\share\…`, `//server/…`,
+/// `\\?\UNC\server\…`), or any other `\\?\` or `\\.\` device path but a drive's (`device`); elsewhere the
+/// automounter's `/net/<host>/…`, and on Linux a share GVFS (the file manager) mounted,
+/// `/run/user/<uid>/gvfs/smb-share:server=<host>,…/…` (`host=` for sftp, dav, ftp and the rest).
+/// `None` for a path on this one. Asking whether such a path exists connects to that computer, and
+/// on Windows offers it the user's sign-in (NTLM), so text an agent or a web page wrote mustn't
+/// make Trek look.
 pub fn other_machine_on(raw: &str, windows: bool) -> Option<String> {
     let lower = |s: &str| s.to_ascii_lowercase();
     if !windows {
@@ -480,7 +477,7 @@ fn gvfs_host(raw: &str) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
-/// Whether looking at `path` reaches another computer ([`other_machine`]) that `cwd`, the folder
+/// Whether looking at `path` reaches another computer ([`other_machine_on`]) that `cwd`, the folder
 /// the text naming it belongs to, isn't on already: a project kept on a share still finds its own
 /// files there, while a path an answer names on any other server isn't looked at.
 pub fn reaches_out(path: &std::path::Path, cwd: Option<&std::path::Path>) -> bool {

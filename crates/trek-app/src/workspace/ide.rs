@@ -358,22 +358,12 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Close the AI side bar's tab `ix`. Its chat stays, in the history.
-    pub fn ide_close_chat(&mut self, ix: usize, cx: &mut Context<Self>) {
-        self.close_chat_in(&Scope::Ide, ix, cx)
-    }
-
     /// Close `scope`'s tab `ix`; its thread stays.
     pub fn close_chat_in(&mut self, scope: &Scope, ix: usize, cx: &mut Context<Self>) {
         self.chats_mut(scope).close(ix);
         self.tabs_moved(scope);
         self.chat_came_on_screen(scope, cx);
         cx.notify();
-    }
-
-    /// Close every chat tab but `keep`.
-    pub fn ide_close_other_chats(&mut self, keep: usize, cx: &mut Context<Self>) {
-        self.close_other_chats_in(&Scope::Ide, keep, cx)
     }
 
     /// Close every tab of `scope` but `keep`.

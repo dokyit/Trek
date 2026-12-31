@@ -26,7 +26,7 @@ After a completed mock turn, `control diff` opens that turn’s change view when
 
 ## Code
 
-`crates/trek-app/src/panels/git.rs`, `ide/diff_view.rs`, `diff_review.rs`, `line_breakdown.rs` (with `trek-core/src/file_kind.rs`), `workspace/turn_changes.rs`, `workspace/worktrees.rs`, `workspace/pr_checks.rs`, `composer/checks_bar.rs`, `pr_card.rs`, `crates/trek-app/src/remote/git.rs`.
+`crates/trek-app/src/panels/git.rs`, `ide/diff_view.rs`, `diff_review.rs`, `crates/trek-line-breakdown/src/lib.rs` (with `trek-core/src/file_kind.rs`), `workspace/turn_changes.rs`, `workspace/worktrees.rs`, `workspace/pr_checks.rs`, `composer/checks_bar.rs`, `pr_card.rs`, `crates/trek-app/src/remote/git.rs`.
 
 ## Verify
 

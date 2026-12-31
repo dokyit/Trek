@@ -290,12 +290,8 @@ impl<T: Clone + Send + 'static> Kept<T> {
 
 /// Whether the Mac app `name` (`Zed`, `Visual Studio Code`) is installed where `open -a` finds
 /// one: /Applications, or the user's own ~/Applications (JetBrains Toolbox puts its IDEs there,
-/// and an app dragged in without an administrator's password goes there too).
-pub fn mac_app_installed(name: &str) -> bool {
-    mac_app_installed_in(name, &crate::paths::home(), |p| p.exists())
-}
-
-/// `mac_app_installed` with the home folder and the lookup given, for tests on either platform.
+/// and an app dragged in without an administrator's password goes there too). The home folder and
+/// the lookup are given, for tests on either platform.
 pub fn mac_app_installed_in(name: &str, home: &Path, exists: impl Fn(&Path) -> bool) -> bool {
     mac_bundles(name, home).iter().any(|p| exists(p))
 }

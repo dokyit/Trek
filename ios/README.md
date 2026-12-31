@@ -102,7 +102,7 @@ sh ios/scripts/embed-activity.sh /tmp/trek-ios-dd/Build/Products/Debug-iphonesim
 ## Demo mode
 
 Tap **Explore the demo** on the pairing screen (or launch with `-TrekDemo YES`). `MockHost` plays a
-Mac with 14 realistic threads across five projects and five agents: pending approval, question,
+Mac with realistic threads across five projects and five agents: pending approval, question,
 plan and secret, a failed build, threads that keep working, and replies to whatever you send. It answers the
 same protocol messages a Mac does, so everything in the app works without one. Like a Mac, it
 leaves a thread unread when its turn ends, and the app says it's seen while you're reading it.
