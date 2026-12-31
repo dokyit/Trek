@@ -843,7 +843,7 @@ impl Machines {
     }
 
     /// Where machine thread `id` is, as the sidebar names it out of its machine's group: its
-    /// project there and the machine ("trek on T-Book").
+    /// project there and the machine ("trek on W-Desk").
     pub fn place(&self, id: &str) -> Option<String> {
         let (host, _) = split_id(id)?;
         let m = self.get(host)?;
@@ -1498,7 +1498,7 @@ fn upsert(items: &mut Vec<tr::Item>, item: tr::Item) -> bool {
 
 /// This computer's name, as the machines it pairs with list it among their devices: the one the
 /// iPhone app pairs with too (`remote::computer_name`), so the two never name it apart (Windows'
-/// `COMPUTERNAME` is the upper-case NetBIOS name, "T-BOOK" for the PC called "T-Book").
+/// `COMPUTERNAME` is the upper-case NetBIOS name, "W-DESK" for the PC called "W-Desk").
 pub(crate) fn this_name() -> String {
     crate::remote::computer_name()
 }
@@ -1537,7 +1537,7 @@ pub fn tailnet_route(route: &str) -> bool {
     }
 }
 
-/// A name as Tailscale and Trek may each write it: `T-Book`, `t-book`, `T BOOK` alike.
+/// A name as Tailscale and Trek may each write it: `W-Desk`, `w-desk`, `W DESK` alike.
 fn plain_name(name: &str) -> String {
     name.chars()
         .filter(|c| c.is_alphanumeric())

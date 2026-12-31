@@ -3437,7 +3437,7 @@ impl Render for Sidebar {
             .iter()
             .map(|p| (p.id.clone(), p.path.clone()))
             .collect();
-        // A machine's thread names its project there and the machine ("trek on T-Book").
+        // A machine's thread names its project there and the machine ("trek on W-Desk").
         let places: HashMap<String, String> = ws
             .machines
             .list

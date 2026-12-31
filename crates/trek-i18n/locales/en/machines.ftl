@@ -46,7 +46,7 @@ machine-this-computer = { -os.kind ->
     [windows] This PC
    *[other] This computer
 }
-# Where a thread runs, in the sidebar out of its machine's group: "trek on T-Book".
+# Where a thread runs, in the sidebar out of its machine's group: "trek on W-Desk".
 machine-place = { $project } on { $machine }
 machine-not-connected = { $name } isn't connected.
 machine-offline = { $name } is offline. Try again when it's back.

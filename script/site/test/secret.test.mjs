@@ -62,7 +62,7 @@ test('one answered while the page was away is one line', () => {
 });
 
 test('a refusal names the computer', () => {
-  assert.equal(refusal('Trek on this Mac could not save it', 'T-Book'), 'Trek on T-Book could not save it');
+  assert.equal(refusal('Trek on this Mac could not save it', 'W-Desk'), 'Trek on W-Desk could not save it');
   assert.equal(refusal('Trek on this Mac could not save it', 'Desk $&'), 'Trek on Desk $& could not save it');
 });
 

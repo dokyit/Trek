@@ -22,7 +22,7 @@ struct ThreadsHeaderLayoutTests {
         let model = AppModel()
         var mac = PairedMac.demo
         mac.hostName = "Sam’s MacBook Pro with a long name"
-        let pc = HostLink(paired: .demoPC, backend: MockHost(name: "T-Book", id: "demo-pc", platform: "windows"))
+        let pc = HostLink(paired: .demoPC, backend: MockHost(name: "W-Desk", id: "demo-pc", platform: "windows"))
         pc.connection = .offline("")
         pc.connectionDetail = "This Wi-Fi may not let devices see each other. Tailscale didn't answer either: is it on, on this iPhone and on the Mac?"
         model.links = [HostLink(paired: mac, backend: MockHost()), pc]
