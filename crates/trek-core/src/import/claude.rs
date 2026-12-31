@@ -12,6 +12,7 @@ use super::{
     is_interruption, is_temp_dir, is_title_request, legacy_is_injected, legacy_title_from,
     ms_from_rfc3339, recorded_path, source_title, title_from, unwrap_pasted, user_text,
 };
+use crate::claude_updates::Updates;
 use crate::store::{Item, ResumePoint, ToolStatus};
 use crate::types::{Effort, ThreadSource, TokenUsage};
 use serde_json::Value;
@@ -761,6 +762,9 @@ pub(super) fn load_file(path: &Path) -> anyhow::Result<Vec<Item>> {
     };
     // A message typed mid-turn and shown already, in case it's also written as a user line.
     let mut queued: Option<String> = None;
+    // The message being read, by its id, and what Claude wrote between its tool calls.
+    let mut message = Value::Null;
+    let mut updates = Updates::default();
     for line in super::jsonl_lines(reader) {
         // Background tasks report back as a user line when the agent is idle, or queued into
         // the running turn; either way the task is done.
@@ -783,6 +787,7 @@ pub(super) fn load_file(path: &Path) -> anyhow::Result<Vec<Item>> {
         }
         match v["type"].as_str() {
             Some("user") => {
+                t.said(updates.end());
                 for block in content
                     .as_array()
                     .into_iter()
@@ -858,7 +863,18 @@ pub(super) fn load_file(path: &Path) -> anyhow::Result<Vec<Item>> {
                     t.user(command, at);
                     t.resume_from(point(before));
                 }
+                // A message is written a line a block.
+                if v["message"]["id"] != message {
+                    message = v["message"]["id"].clone();
+                    let model = v["message"]["model"].as_str().unwrap_or_default();
+                    t.said(updates.message(model));
+                }
                 for block in content.as_array().into_iter().flatten() {
+                    match block["type"].as_str() {
+                        Some("text") => t.said(updates.text()),
+                        Some("tool_use") => t.said(updates.call()),
+                        _ => {}
+                    }
                     match block["type"].as_str() {
                         Some("text") => {
                             let text = block["text"].as_str().unwrap_or_default();
@@ -878,7 +894,9 @@ pub(super) fn load_file(path: &Path) -> anyhow::Result<Vec<Item>> {
                         Some("thinking") => {
                             let text = block["thinking"].as_str().unwrap_or_default();
                             // Hidden reasoning is stored as an empty block.
-                            if !text.trim().is_empty() {
+                            if updates.on() {
+                                t.said(updates.thinking(text));
+                            } else if !text.trim().is_empty() {
                                 t.push(Item::Reasoning {
                                     text: text.to_string(),
                                 });
@@ -910,6 +928,7 @@ pub(super) fn load_file(path: &Path) -> anyhow::Result<Vec<Item>> {
             _ => {}
         }
     }
+    t.said(updates.end());
     Ok(t.finish())
 }
 
@@ -1018,6 +1037,38 @@ mod tests {
         // One of the user's that Trek ran and no longer knows does come back.
         let own = session(&dir, "b", REPO, "trek", &chat("Tidy up the notes"));
         assert_eq!(index(&own).skip, None);
+    }
+
+    /// What newer models write between two tool calls is in a `thinking` block, for the user to
+    /// read: a message, as an older model's text there is. Its reasoning stays a thought.
+    #[test]
+    fn text_between_tool_calls_is_a_message_whichever_block_it_came_in() {
+        let dir = Scratch::new();
+        let line = |model: &str, block: Value| {
+            let mut v = assistant(json!([block]), "tool_use", "2026-10-01T10:01:00Z");
+            v["message"]["id"] = json!("msg_1");
+            v["message"]["model"] = json!(model);
+            v
+        };
+        let thinking = |text: &str| json!({ "type": "thinking", "thinking": text });
+        let call = json!({ "type": "tool_use", "id": "t1", "name": "Bash", "input": {} });
+        let items = |model: &str, name: &str| {
+            let lines = [
+                user("draft it", "2026-10-01T10:00:00Z"),
+                line(model, thinking("")),
+                line(model, thinking("I've drafted the reply.\n\n")),
+                line(model, call.clone()),
+            ];
+            load_file(&session(&dir, name, REPO, "cli", &lines)).unwrap()
+        };
+        let new = items("claude-opus-5-6", "new");
+        assert!(
+            matches!(&new[1], Item::Assistant { text } if text == "I've drafted the reply."),
+            "{new:?}"
+        );
+        assert!(matches!(new[2], Item::Tool { .. }), "{new:?}");
+        let old = items("claude-opus-4-8", "old");
+        assert!(matches!(old[1], Item::Reasoning { .. }), "{old:?}");
     }
 
     /// Project folders on either system, scanned wherever Trek runs (a synced home): the folder

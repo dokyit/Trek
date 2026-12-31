@@ -42,6 +42,19 @@ test('a page opens with the heading and first lines its source gives', () => {
   }
 });
 
+test('a link to a section in llms-full.txt names its page and a heading that is there', () => {
+  let anchors = 0;
+  for (const part of read('site/llms-full.txt').split('\n---\n\nURL: https://trekdesktop.com').slice(1)) {
+    const path = part.slice(0, part.indexOf('\n'));
+    for (const [, to, id] of part.matchAll(/\]\(https:\/\/trekdesktop\.com([^)#]*)#([^)]+)\)/g)) {
+      assert.ok(pages.has(to), `${path}: a link to #${id} on "${to}", which is no page`);
+      assert.ok(pages.get(to).includes(`id="${id}"`), `${path}: ${to} has no #${id}`);
+      if (to === path) anchors++;
+    }
+  }
+  assert.ok(anchors > 50, `${anchors} links within a page`);
+});
+
 test('the names, questions and answers in the markup are on the page', () => {
   for (const [path, html] of pages) {
     const words = plain(main(html));

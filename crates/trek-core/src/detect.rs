@@ -43,14 +43,28 @@ const LOGIN_SHELL_TIMEOUT: Duration = Duration::from_secs(4);
 /// commands land too), worked out once.
 pub fn login_path() -> &'static str {
     static PATH: OnceLock<String> = OnceLock::new();
-    PATH.get_or_init(|| {
-        let path = compose_path(base_path().as_deref(), &crate::paths::home());
-        // The tools Trek downloaded (ffmpeg, yt-dlp), then its own Node.js, which stays last.
-        with_last(
-            &with_last(&path, &crate::media_tools::dir()),
-            &crate::node::bin_dir(),
-        )
-    })
+    PATH.get_or_init(|| whole_path(base_path().as_deref()))
+}
+
+/// `login_path` as it would be worked out now, for a terminal: on Windows the registry is read
+/// again, so a program installed since launch (winget puts its folder on the user's Path) runs by
+/// name without restarting Trek. Elsewhere it's `login_path`, asked of the login shell once.
+pub fn login_path_now() -> String {
+    if cfg!(windows) {
+        whole_path(base_path().as_deref())
+    } else {
+        login_path().to_string()
+    }
+}
+
+/// `base` with every folder of `login_path`'s own after it.
+fn whole_path(base: Option<&str>) -> String {
+    let path = compose_path(base, &crate::paths::home());
+    // The tools Trek downloaded (ffmpeg, yt-dlp), then its own Node.js, which stays last.
+    with_last(
+        &with_last(&path, &crate::media_tools::dir()),
+        &crate::node::bin_dir(),
+    )
 }
 
 /// `path` (a PATH string) with `dir` added at the end, unless it's on it already.
@@ -1139,6 +1153,22 @@ mod tests_paths {
         // The folder Trek downloads ffmpeg and yt-dlp into is on it too, before Node's.
         let on = entries(login_path());
         assert!(on.contains(&crate::media_tools::dir()), "{on:?}");
+    }
+
+    /// A folder an installer put on the Path since launch is on a new terminal's, before Trek's
+    /// own Node.js.
+    #[test]
+    fn a_path_worked_out_again_has_what_was_installed_since() {
+        let home = TempDir::new();
+        let (old, new) = (home.path().join("old"), home.path().join("new"));
+        assert!(!entries(&whole_path(Some(&join(&[&old])))).contains(&new));
+        let on = entries(&whole_path(Some(&join(&[&old, &new]))));
+        assert_eq!(on[..2], [old, new]);
+        assert_eq!(on.last(), Some(&crate::node::bin_dir()));
+        assert_eq!(
+            entries(&login_path_now()).last(),
+            Some(&crate::node::bin_dir())
+        );
     }
 
     #[test]

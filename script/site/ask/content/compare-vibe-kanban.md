@@ -1,5 +1,5 @@
 ---
-order: 9
+order: 10
 link: "Trek vs Vibe Kanban"
 who: "Vibe Kanban"
 line: "A local web app with a worktree per workspace. Trek is a desktop app with an inbox."

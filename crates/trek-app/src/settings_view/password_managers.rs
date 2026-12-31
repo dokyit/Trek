@@ -20,7 +20,7 @@ use crate::icons::Mark;
 use crate::scale::{radius, text};
 use crate::time::in_a_sentence;
 use crate::ui::KeyboardReachable as _;
-use crate::workspace::{SettingsSection, Workspace, WorkspaceEvent};
+use crate::workspace::{Route, SettingsSection, Workspace, WorkspaceEvent};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::switch::Switch;
@@ -151,9 +151,30 @@ pub(crate) struct ManagersRow {
     pub(crate) installing: Option<Provider>,
     /// Why the last install didn't go, for its row and sheet.
     pub(crate) install_failed: Option<(Provider, Said)>,
+    /// A login the sheet started in the terminal, until it ends.
+    login: Option<Login>,
+}
+
+/// Bitwarden's own login, run in Trek's terminal.
+const BITWARDEN_LOGIN: &str = "bw login";
+
+/// `BITWARDEN_LOGIN` under way: the screen it left Settings for, once that's shown.
+#[derive(Default)]
+struct Login {
+    beside: Option<Route>,
 }
 
 impl ManagersRow {
+    /// The app shows `route`: the first one outside Settings is where a login's terminal is.
+    pub(super) fn went_to(&mut self, route: &Route) {
+        if let Some(login) = &mut self.login
+            && login.beside.is_none()
+            && !matches!(route, Route::Settings(_))
+        {
+            login.beside = Some(route.clone());
+        }
+    }
+
     /// Leaving the page: the next visit looks at the computer again, with the fold closed.
     pub(super) fn leave(&mut self) {
         self.probe.invalidate();
@@ -627,6 +648,59 @@ impl SettingsView {
         })
         .detach();
         cx.notify();
+    }
+
+    /// `bw login` in Trek's terminal, which Settings and its sheet make way for; the sheet comes
+    /// back once it's done (`manager_login_ended`).
+    fn log_in_to_bitwarden(&mut self, cx: &mut Context<Self>) {
+        self.managers.login = Some(Login::default());
+        self.workspace.update(cx, |_, cx| {
+            cx.emit(WorkspaceEvent::RunInTerminal {
+                command: BITWARDEN_LOGIN.into(),
+                cwd: None,
+            })
+        });
+    }
+
+    /// A command of Trek's ended in a terminal. When it was the login the sheet started, and it
+    /// took, the sheet opens again at its next step. One that didn't take leaves the terminal
+    /// there, which says why, and someone who has gone elsewhere since is left where they are.
+    pub(super) fn manager_login_ended(
+        &mut self,
+        command: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if command != BITWARDEN_LOGIN || self.managers.login.is_none() {
+            return;
+        }
+        let (tx, rx) = async_channel::bounded(1);
+        trek_core::runtime().spawn_blocking(move || {
+            let _ = tx.send_blocking(providers::bitwarden());
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Bitwarden::Locked(_) | Bitwarden::Unlocked(_)) = rx.recv().await else {
+                return;
+            };
+            let _ = this.update_in(cx, |this, window, cx| {
+                // Only now: one that ended without logging in may have another behind it.
+                let Some(login) = this.managers.login.take() else {
+                    return;
+                };
+                let ws = this.workspace.read(cx);
+                if ws.ide()
+                    || login.beside.as_ref() != Some(&ws.route)
+                    || window.has_active_dialog(cx)
+                {
+                    return;
+                }
+                this.workspace.update(cx, |ws, cx| {
+                    ws.open_settings(SettingsSection::PasswordManagers, cx)
+                });
+                this.open_manager_sheet(Provider::Bitwarden, window, cx);
+            });
+        })
+        .detach();
     }
 
     fn manager_row(&mut self, provider: Provider, cx: &mut Context<Self>) -> AnyElement {
@@ -1816,7 +1890,7 @@ impl ManagerSheet {
                 let logged_in =
                     matches!(state, Some(Bitwarden::Locked(_) | Bitwarden::Unlocked(_)));
                 let unlocked = matches!(state, Some(Bitwarden::Unlocked(_)));
-                let workspace = self.workspace.clone();
+                let settings = self.settings.clone();
                 vec![
                     install,
                     SettingsView::step(
@@ -1835,12 +1909,7 @@ impl ManagerSheet {
                                 .outline()
                                 .label(t!("managers-log-in-more"))
                                 .on_click(move |_, _, cx| {
-                                    workspace.update(cx, |_, cx| {
-                                        cx.emit(WorkspaceEvent::RunInTerminal {
-                                            command: "bw login".into(),
-                                            cwd: None,
-                                        })
-                                    })
+                                    settings.update(cx, |s, cx| s.log_in_to_bitwarden(cx))
                                 })
                                 .into_any_element()
                         }),

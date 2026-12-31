@@ -35,6 +35,7 @@ use trek_core::orchestrate as orch;
 use trek_core::secrets::grants::Length;
 use trek_core::store::{Item, ToolStatus};
 
+mod moved;
 mod permission_cards;
 mod said;
 mod selection;
@@ -520,11 +521,9 @@ pub struct ThreadView {
     scroller: Entity<MessageScrollerState>,
     current: Option<String>,
     revision: u64,
-    count: usize,
-    /// The item the first row showed when the rows were last counted: rows that have come in
-    /// front of it since (the earlier part of a long thread on another machine, read in pages)
-    /// are added to the scroller at the front, so what's on screen stays where it is.
-    first_item: Option<String>,
+    /// The rows the scroller was last told of (`moved::row_id`): what has come or gone since,
+    /// wherever it did, is put to it as that, so what's on screen stays where it is.
+    row_ids: Vec<u64>,
     /// The thread's transcript was let go while it was out of sight (`idle_transcripts`) and is
     /// being read again: what it was left with here waits for it.
     coming_back: bool,
@@ -714,8 +713,7 @@ struct Stashed {
     layouts: Option<LayoutHold>,
     expanded: HashSet<String>,
     expanded_gen: u64,
-    count: usize,
-    first_item: Option<String>,
+    row_ids: Vec<u64>,
     replaced: u64,
     revision: u64,
     end: Option<usize>,
@@ -959,8 +957,7 @@ impl ThreadView {
             scroller,
             current: None,
             revision: 0,
-            count: 0,
-            first_item: None,
+            row_ids: vec![],
             coming_back: false,
             replaced: 0,
             md: Documents::new(MD_BUDGET, MD_CAP),
@@ -1039,8 +1036,7 @@ impl ThreadView {
                 layouts: Some(LayoutHold::take()),
                 expanded: std::mem::take(&mut self.expanded),
                 expanded_gen: self.expanded_gen,
-                count: self.count,
-                first_item: self.first_item.take(),
+                row_ids: std::mem::take(&mut self.row_ids),
                 replaced: self.replaced,
                 revision: self.revision,
                 end: self.end,
@@ -1103,8 +1099,7 @@ impl ThreadView {
         self.md = s.md;
         self.expanded = s.expanded;
         self.expanded_gen = s.expanded_gen;
-        self.count = s.count;
-        self.first_item = s.first_item;
+        self.row_ids = s.row_ids;
         self.replaced = s.replaced;
         self.revision = s.revision;
         self.end = s.end;
@@ -1155,7 +1150,7 @@ impl ThreadView {
         let live = id.as_ref().and_then(|id| ws.live.get(id));
         let revision = live.map_or(0, |l| l.revision);
         let coming_back = !switched
-            && self.count > 0
+            && !self.row_ids.is_empty()
             && live.is_some_and(|l| l.loading && !l.loaded)
             && !id.as_deref().is_some_and(crate::machines::is_remote);
         let replaced = live.map_or(0, |l| l.replaced);
@@ -1278,7 +1273,7 @@ impl ThreadView {
         );
         if fonts != self.fonts {
             self.fonts = fonts;
-            let count = self.count;
+            let count = self.row_ids.len();
             if count > 0 {
                 self.scroller
                     .update(cx, |s, cx| _ = s.remeasure_items(0..count, cx));
@@ -1295,7 +1290,7 @@ impl ThreadView {
             drop(self.md.clear());
             self.expanded.clear();
             self.expanded_gen += 1;
-            self.count = 0;
+            self.row_ids.clear();
             self.revision = 0;
             self.flash = None;
             self.scroller.update(cx, |s, cx| s.reset(0, cx));
@@ -1410,49 +1405,33 @@ impl ThreadView {
             }
         }
         let new_count = self.rows(cx).rows.len();
-        let old = self.count;
+        let old = self.row_ids.len();
         if quiet && new_count == old {
             return;
         }
-        // How many rows came in front of the one that was first: a transcript only grows there
-        // when the earlier part of a thread on another machine is read in.
-        let (first_item, front) = {
-            let rows = self.rows(cx);
-            let ws = self.workspace.read(cx);
-            let live = self.current.as_ref().and_then(|id| ws.live.get(id));
-            let first = live
-                .zip(rows.rows.first())
-                .and_then(|(l, r)| l.items.id_at(r.item()))
-                .map(str::to_string);
-            let front = match (&self.first_item, live) {
-                (Some(was), Some(l)) if !switched && first.as_ref() != Some(was) => l
-                    .items
-                    .position(was)
-                    .and_then(|ix| rows.row_of(ix))
-                    .unwrap_or(0),
-                _ => 0,
-            };
-            (first, front.min(new_count.saturating_sub(old)))
+        let row_ids = self.ids_of_rows(cx);
+        let was = std::mem::replace(&mut self.row_ids, row_ids);
+        let changes = match switched {
+            true => vec![],
+            false => moved::changes(&was, &self.row_ids),
         };
-        self.first_item = first_item;
-        self.count = new_count;
         self.scroller.update(cx, |s, cx| {
             if switched {
                 s.reset(new_count, cx);
                 s.scroll_to_end(cx);
-            } else if new_count < old {
-                // Rows went from the end (a rewind, a group folded away): the rest stay where
-                // they are on screen. Starting the list over would jump a reader up in the
-                // history to its end, and have the next answer drag them along with it.
-                if !s.splice(new_count..old, 0, cx) {
+            }
+            // Last to first, so the places of those before stay as they were. A row that took
+            // another's place is that row changed: the list keeps its place on it.
+            for (was, now) in changes.into_iter().rev() {
+                let same = was.len().min(now.len());
+                if was.len() != now.len()
+                    && !s.splice(was.start + same..was.end, now.len() - same, cx)
+                {
                     s.reset(new_count, cx);
+                    break;
                 }
-            } else if new_count > old {
-                if front > 0 {
-                    let _ = s.prepend(front, cx);
-                }
-                if new_count - old > front {
-                    let _ = s.append(new_count - old - front, cx);
+                if same > 0 {
+                    let _ = s.remeasure_items(was.start..was.start + same, cx);
                 }
             }
             // Streaming only ever changes the tail; remeasure the last couple of rows (a few
@@ -1472,6 +1451,27 @@ impl ThreadView {
         }
         self.reveal(cx);
         cx.notify();
+    }
+
+    /// The rows as they are now, for the scroller (`row_ids`).
+    fn ids_of_rows(&self, cx: &App) -> Vec<u64> {
+        let rows = self.rows(cx);
+        let ws = self.workspace.read(cx);
+        let items = self
+            .current
+            .as_ref()
+            .and_then(|id| ws.live.get(id))
+            .map(|l| &l.items);
+        rows.rows
+            .iter()
+            .map(|row| {
+                let part = match row {
+                    Row::User { part, .. } | Row::Assistant { part, .. } => *part,
+                    _ => 0,
+                };
+                moved::row_id(items.and_then(|i| i.id_at(row.item())), part)
+            })
+            .collect()
     }
 
     /// Which open pull requests are in sight now, for the workspace to keep up with GitHub
