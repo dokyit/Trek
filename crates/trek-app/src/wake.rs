@@ -3,7 +3,7 @@
 //! never changed), sending the packet, and staying awake once the network woke it.
 
 use std::net::Ipv4Addr;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 use trek_i18n::{Said, said};
 use trek_remote as tr;
 use trek_remote::WakeCan;
@@ -541,47 +541,95 @@ fn linux_setup(wakeup: Option<&str>, wired: bool) -> Setup {
 /// Notices that the computer slept, asked every moment while it's awake. A Mac the network woke may
 /// never say it woke (its screen stays off), nor may a PC with Modern Standby.
 ///
-/// On macOS and Linux `Instant` stands still in sleep, so the clock on the wall gets ahead of it.
-/// On Windows it counts sleep too, and the clock that doesn't (`QueryUnbiasedInterruptTime`) goes on
-/// through much of a Modern Standby. But nothing asks while Windows has desktop apps stopped, in
-/// either kind of sleep: there a long time since last asked is the sleep. A standby through which
-/// Trek went on running is none.
+/// macOS and Linux count how long they've been asleep since they started, so a sleep of a second is
+/// seen, and a clock that's set isn't taken for one. On Windows `Instant` counts sleep too, and the
+/// clock that doesn't (`QueryUnbiasedInterruptTime`) goes on through much of a Modern Standby. But
+/// nothing asks while Windows has desktop apps stopped, in either kind of sleep: there a long time
+/// since last asked is the sleep. A standby through which Trek went on running is none.
 #[derive(Debug, Default)]
-pub struct Naps(Option<(SystemTime, Instant)>);
+pub struct Naps(Option<Seen>);
 
-/// A shorter sleep than this isn't noticed.
+#[derive(Debug, Clone, Copy)]
+struct Seen {
+    at: Instant,
+    /// How long the system has slept since it started (`None`: it doesn't say).
+    asleep: Option<Duration>,
+}
+
+/// Where only the time since last asked tells: a shorter sleep than this isn't noticed.
 const NAP: Duration = Duration::from_secs(20);
+
+/// Where the system counts its sleep: less than this is the two clocks not read at once.
+const BLINK: Duration = Duration::from_millis(100);
 
 /// `Instant` goes on while the computer sleeps.
 pub const INSTANT_COUNTS_SLEEP: bool = cfg!(windows);
 
+/// How long this computer has slept since it started.
+#[cfg(unix)]
+fn asleep_so_far() -> Option<Duration> {
+    #[cfg(target_os = "macos")]
+    const CLOCKS: (libc::clockid_t, libc::clockid_t) =
+        (libc::CLOCK_MONOTONIC_RAW, libc::CLOCK_UPTIME_RAW);
+    #[cfg(not(target_os = "macos"))]
+    const CLOCKS: (libc::clockid_t, libc::clockid_t) =
+        (libc::CLOCK_BOOTTIME, libc::CLOCK_MONOTONIC);
+    let read = |clock| {
+        let mut t = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        // SAFETY: `t` is a timespec the call fills.
+        let ok = unsafe { libc::clock_gettime(clock, &mut t) } == 0;
+        ok.then(|| Duration::new(t.tv_sec as u64, t.tv_nsec as u32))
+    };
+    // Again when something came between the reads (a busy computer, the sleep itself).
+    for _ in 0..5 {
+        let (before, all, after) = (read(CLOCKS.1)?, read(CLOCKS.0)?, read(CLOCKS.1)?);
+        if after.saturating_sub(before) < BLINK / 4 {
+            return Some(all.saturating_sub(before));
+        }
+    }
+    None
+}
+
+#[cfg(not(unix))]
+fn asleep_so_far() -> Option<Duration> {
+    None
+}
+
 impl Naps {
     /// Whether it slept since last asked.
     pub fn slept(&mut self) -> bool {
-        self.slept_by(SystemTime::now(), Instant::now(), INSTANT_COUNTS_SLEEP)
+        let asleep = asleep_so_far();
+        if asleep.is_none() && !INSTANT_COUNTS_SLEEP {
+            // It couldn't be told: next time.
+            return false;
+        }
+        self.slept_by(Instant::now(), asleep)
     }
 
     /// Last asked before a sleep of `gap` that ends now.
     #[cfg(test)]
     pub fn stopped_for(gap: Duration) -> Self {
-        let up = Instant::now();
-        let up = match INSTANT_COUNTS_SLEEP {
-            true => up.checked_sub(gap).expect("up for longer than that"),
-            false => up,
-        };
-        Self(Some((SystemTime::now() - gap, up)))
+        let now = Instant::now();
+        Self(Some(match INSTANT_COUNTS_SLEEP {
+            true => Seen {
+                at: now.checked_sub(gap).expect("up for longer than that"),
+                asleep: None,
+            },
+            false => Seen {
+                at: now,
+                asleep: asleep_so_far().and_then(|all| all.checked_sub(gap)),
+            },
+        }))
     }
 
-    /// `counts_sleep`: as `INSTANT_COUNTS_SLEEP`.
-    fn slept_by(&mut self, wall: SystemTime, up: Instant, counts_sleep: bool) -> bool {
-        let before = self.0.replace((wall, up));
-        before.is_some_and(|(wall0, up0)| {
-            let up = up.duration_since(up0);
-            let asleep = match counts_sleep {
-                true => up,
-                false => (wall.duration_since(wall0).unwrap_or_default()).saturating_sub(up),
-            };
-            asleep > NAP
+    fn slept_by(&mut self, at: Instant, asleep: Option<Duration>) -> bool {
+        let before = self.0.replace(Seen { at, asleep });
+        before.is_some_and(|before| match (before.asleep, asleep) {
+            (Some(before), Some(now)) => now.saturating_sub(before) > BLINK,
+            _ => at.duration_since(before.at) > NAP,
         })
     }
 }
@@ -708,30 +756,43 @@ mod tests {
     }
 
     #[test]
-    fn a_nap_is_the_wall_clock_getting_ahead() {
-        let (wall, up) = (SystemTime::now(), Instant::now());
-        let secs = Duration::from_secs;
+    fn a_nap_of_any_length_is_seen_where_the_system_counts_them() {
+        let up = Instant::now();
+        let ms = Duration::from_millis;
         let mut naps = Naps::default();
-        let mut slept = |w, u| naps.slept_by(wall + secs(w), up + secs(u), false);
-        assert!(!slept(0, 0), "nothing to compare with");
-        assert!(!slept(60, 60), "awake");
-        assert!(slept(3660, 61));
-        assert!(!slept(3661, 62), "said once");
-        assert!(!slept(0, 63), "a clock set back");
+        let mut slept = |at, asleep| naps.slept_by(up + ms(at), Some(ms(asleep)));
+        assert!(!slept(0, 5_000), "nothing to compare with");
+        assert!(
+            !slept(60_000, 5_000),
+            "awake for a minute between two looks"
+        );
+        assert!(slept(60_250, 9_000), "four seconds");
+        assert!(!slept(60_500, 9_000), "said once");
+        assert!(slept(60_750, 10_000), "one");
+        assert!(!slept(61_000, 10_020), "the clocks read a moment apart");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn this_computer_says_how_long_it_slept() {
+        let before = asleep_so_far().expect("a count");
+        let mut naps = Naps::default();
+        assert!(!naps.slept());
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!naps.slept(), "a thread asleep isn't the computer");
+        assert!(asleep_so_far().unwrap().saturating_sub(before) < BLINK);
     }
 
     #[test]
     fn on_windows_a_nap_is_a_long_time_since_last_asked() {
-        let (wall, up) = (SystemTime::now(), Instant::now());
+        let up = Instant::now();
         let secs = Duration::from_secs;
         let mut naps = Naps::default();
-        // `up` counts the sleep, as Windows' does: the two clocks never part.
-        let mut slept = |w, u| naps.slept_by(wall + secs(w), up + secs(u), true);
-        assert!(!slept(0, 0), "nothing to compare with");
-        assert!(!slept(1, 1), "awake");
-        assert!(slept(140, 140), "a short standby");
-        assert!(!slept(141, 141), "said once");
-        assert!(!slept(9000, 142), "a clock set forward");
+        let mut slept = |at| naps.slept_by(up + secs(at), None);
+        assert!(!slept(0), "nothing to compare with");
+        assert!(!slept(1), "awake");
+        assert!(slept(140), "a short standby");
+        assert!(!slept(141), "said once");
     }
 
     /// The real system's answer, on whatever runs this: every adapter it lists reads whole.

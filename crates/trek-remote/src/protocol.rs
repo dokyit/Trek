@@ -376,6 +376,9 @@ pub enum ClientMessage {
     WakePeers(WakePeersRequest),
     /// Wake one of them (feature `wake`).
     Wake(WakeRequest),
+    /// Somebody at the device woke this computer just now: it stays up for them (feature `wake`;
+    /// [`ClientMessage::is_use`]).
+    InUse,
     // A thread carried here from another of the user's computers, and back (`carry.rs`; feature
     // `carry`).
     /// Which of these commits a project has (answered with `carry_ready`).
@@ -527,6 +530,7 @@ impl ClientMessage {
             Self::WakeInfo => "wake_info",
             Self::WakePeers(_) => "wake_peers",
             Self::Wake(_) => "wake",
+            Self::InUse => "in_use",
             Self::CarryAsk(_) => "carry_ask",
             Self::CarryTake(_) => "carry_take",
             Self::CarryState(_) => "carry_state",

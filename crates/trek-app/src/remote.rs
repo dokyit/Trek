@@ -3807,8 +3807,12 @@ impl Workspace {
         let Some(remote) = self.remote.as_mut() else {
             return;
         };
+        if let tr::ServerNotice::InUse { device_id } = &notice {
+            return self.device_uses(device_id, cx);
+        }
         remote.read_devices();
         match notice {
+            tr::ServerNotice::InUse { .. } => {}
             tr::ServerNotice::Paired { name, .. } => {
                 remote.offer = None;
                 cx.emit(WorkspaceEvent::Toast {

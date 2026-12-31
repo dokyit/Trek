@@ -548,6 +548,14 @@ impl Client {
         }
     }
 
+    /// Tell the machine that somebody woke it from here, so that it stays up (feature `wake`).
+    pub async fn in_use(&self) -> Result<(), ClientError> {
+        match self.request(ClientMessage::InUse).await? {
+            ServerMessage::Ack { .. } => Ok(()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
     /// Ask the machine about a bot's schedule (feature `schedules`). Any error but
     /// [`ClientError::Server`] leaves open what it did: ask again.
     pub async fn schedule(&self, what: ScheduleWhat) -> Result<ScheduleReply, ClientError> {

@@ -11,6 +11,8 @@ use std::net::Ipv4Addr;
 
 use serde::{Deserialize, Serialize};
 
+use super::ClientMessage;
+
 /// The most computers one `wake_peers` introduces, and the most routes tried for each.
 pub const MAX_WAKE_PEERS: usize = 16;
 pub const MAX_WAKE_ROUTES: usize = 8;
@@ -104,4 +106,56 @@ pub struct WakeRequest {
     /// As in [`WakePeersRequest`].
     #[serde(skip)]
     pub from: String,
+}
+
+impl ClientMessage {
+    /// Whether this is somebody at the device (or an agent of theirs) using the computer, which is
+    /// what a computer the network woke stays up for. A connection alone isn't, nor what a device
+    /// asks by itself: pings, what it reads on connecting, the threads it had open followed again.
+    ///
+    /// A list of what is, so that a message added later keeps no computer up until it's put here.
+    /// `phone`: a phone's app follows a thread only while it's in front of somebody.
+    pub fn is_use(&self, phone: bool) -> bool {
+        match self {
+            Self::Subscribe { after_seq, .. } => phone || after_seq.is_none(),
+            Self::InUse
+            | Self::Send(_)
+            | Self::NewThread(_)
+            | Self::Answer(_)
+            | Self::Interrupt { .. }
+            | Self::TurnAction(_)
+            | Self::ThreadAction(_)
+            | Self::QueueAction(_)
+            | Self::CardAction(_)
+            | Self::SetPrefs(_)
+            | Self::StopBackground { .. }
+            | Self::SideChat(_)
+            | Self::SubAgentAction(_)
+            | Self::AlwaysAllow(_)
+            | Self::AgentThread(_)
+            | Self::AgentSend(_)
+            | Self::GitCommit(_)
+            | Self::GitPush(_)
+            | Self::GitSwitch(_)
+            | Self::WorktreeMerge { .. }
+            | Self::WorktreeRemove(_)
+            | Self::CloneProject(_)
+            | Self::PutFiles(_)
+            | Self::CarryTake(_)
+            | Self::Search(_)
+            | Self::CreateNote { .. }
+            | Self::SaveNote(_)
+            | Self::DeleteNote { .. }
+            | Self::SetSettings(_)
+            | Self::RuleAction(_)
+            | Self::BotAction(_)
+            | Self::BotAdd(_)
+            | Self::BotHire(_)
+            | Self::BotEdit(_)
+            | Self::BotSend(_)
+            | Self::ConnectionAction(_)
+            | Self::PhoneSignIn(_) => true,
+            _ => false,
+        }
+    }
 }

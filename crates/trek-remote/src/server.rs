@@ -226,6 +226,8 @@ pub enum ServerNotice {
     Connected { device_id: String },
     /// A paired device disconnected.
     Disconnected { device_id: String },
+    /// Somebody is using this computer from a paired device ([`ClientMessage::is_use`]).
+    InUse { device_id: String },
     /// A paired device asked for notifications (`on`) or stopped them (`web_push`).
     PushChanged { device_id: String, on: bool },
 }
@@ -2333,6 +2335,16 @@ impl Session {
                 vec![error(re, ErrorCode::BadRequest, "Already authenticated")]
             }
             ClientMessage::Ping => vec![ServerEnvelope::reply(re, ServerMessage::Pong)],
+            // Said already, as the message came in (`session_loop`).
+            ClientMessage::InUse => vec![ServerEnvelope::reply(
+                re,
+                ServerMessage::Ack {
+                    thread_id: None,
+                    open: None,
+                    text: None,
+                    project_id: None,
+                },
+            )],
             ClientMessage::Subscribe {
                 thread_id,
                 after_seq,
@@ -2738,6 +2750,9 @@ async fn session_loop<H: RemoteHost>(
                         }
                         (re, Ok(msg)) => {
                             tracing::trace!(device_id, kind = msg.kind(), "request");
+                            if msg.is_use(session.phone) {
+                                inner.notice(ServerNotice::InUse { device_id: device_id.clone() });
+                            }
                             session.on_request(re, from_device(msg, &device_id), &jobs, watchers, &inner.backs)
                         }
                         (re, Err(bad)) => vec![error(re, ErrorCode::BadRequest, bad.message)],

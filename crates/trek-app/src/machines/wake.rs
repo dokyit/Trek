@@ -289,7 +289,7 @@ impl Workspace {
         };
         m.wake.away = None;
         m.wake.slept_at = None;
-        m.wake.waking = None;
+        let woken = m.wake.waking.take().is_some();
         m.wake.failed = None;
         self.introduce_machines(cx);
         let Some(m) = self.machines.get(host) else {
@@ -304,6 +304,10 @@ impl Workspace {
         };
         let host = host.to_string();
         cx.spawn(async move |this, cx| {
+            // First: woken by a packet, it goes back to sleep within seconds.
+            if woken && let Err(e) = client.in_use().await {
+                tracing::info!("machine {host}: in_use: {e}");
+            }
             let info = client.wake_info().await;
             let _ = this.update(cx, |ws, cx| match info {
                 Ok(info) => {

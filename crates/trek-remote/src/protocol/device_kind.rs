@@ -16,6 +16,8 @@ pub const PHONES: &[&str] = &[
     "pair",
     "hello",
     "ping",
+    // Somebody woke the computer from the phone.
+    "in_use",
     // Threads.
     "subscribe",
     "unsubscribe",

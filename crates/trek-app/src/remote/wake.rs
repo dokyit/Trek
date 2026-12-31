@@ -2,7 +2,7 @@
 //! a phone asks: how this one can be woken (`wake_info`), the computers a paired device introduces
 //! (`wake_peers`, each met once on the local network and kept in `mobile/wake.json`), and the
 //! packet sent for one of them (`wake`). And what the network waking this one asks of it: to stay up
-//! while a device it woke for is connected.
+//! while somebody uses it from a device.
 
 use crate::wake;
 use crate::workspace::Workspace;
@@ -18,7 +18,7 @@ use trek_remote::wake::{Here, Met};
 const JUST_SENT: Duration = Duration::from_secs(10);
 /// How many wakes a device may ask for in a minute.
 const A_MINUTE: usize = 6;
-/// How long this computer stays up for a device after it woke, whether or not a turn runs.
+/// How long this computer stays up after it was last used from a device, whether or not a turn runs.
 const STAY: Duration = Duration::from_secs(120);
 
 /// A computer met: how to wake it, for the device that introduced it.
@@ -41,9 +41,12 @@ pub struct WakeHost {
     /// When each device last asked.
     asked: HashMap<String, Vec<Instant>>,
     naps: wake::Naps,
-    /// The devices that connected since this computer last slept: a connection from before may be
-    /// dead without anyone having noticed.
+    /// The devices connected. One from before a sleep may be gone without anyone having noticed.
     here: HashSet<String>,
+    /// When each was last used by somebody (`trek_remote::ClientMessage::is_use`), since this
+    /// computer last slept.
+    used: HashMap<String, Instant>,
+    /// It slept and woke, and hasn't gone unused for long since.
     woke: Option<Instant>,
     staying: bool,
     #[cfg(target_os = "macos")]
@@ -165,31 +168,22 @@ impl WakeHost {
         Ok(Some((card.name, card.adapters)))
     }
 
-    /// Whether to stay up now: it woke a moment ago, or a turn has run since then, and a
-    /// device is connected. True when the answer changed.
+    /// Whether to stay up now: it slept, and since then somebody used it from a device that's
+    /// connected, a moment ago or with a turn that still runs. True when the answer changed.
     fn stay(&mut self, slept: bool, running: bool, now: Instant) -> bool {
         if slept {
             self.woke = Some(now);
-            self.here.clear();
+            self.used.clear();
         }
-        let connected = !self.here.is_empty();
-        let fresh = self.just_woke(now);
-        if !fresh && !(connected && running) {
+        let lately = |at: &Instant| now.duration_since(*at) < STAY;
+        let going = self.used.values().any(lately) || (running && !self.used.is_empty());
+        if !going && !self.woke.as_ref().is_some_and(lately) {
             self.woke = None;
+            self.used.clear();
         }
-        let staying = self.woke.is_some() && connected;
+        let connected = self.used.keys().any(|id| self.here.contains(id));
+        let staying = self.woke.is_some() && going && connected;
         std::mem::replace(&mut self.staying, staying) != staying
-    }
-
-    /// The system says it woke. Whether that's news: it may say so well after the wake was noticed,
-    /// when a device may be connected already. With `standby` (Windows) it also says so as a Modern
-    /// Standby begins, or after one that never stopped Trek: only what `naps` saw counts there.
-    fn told_awake(&mut self, standby: bool, now: Instant) -> bool {
-        self.naps.slept() || (!standby && !self.just_woke(now))
-    }
-
-    fn just_woke(&self, now: Instant) -> bool {
-        (self.woke).is_some_and(|at| now.duration_since(at) < STAY)
     }
 
     /// Device `id` connected, or left.
@@ -200,7 +194,13 @@ impl WakeHost {
         };
     }
 
-    /// Up for a device that's connected, after the computer slept.
+    /// Somebody used this computer from device `id`: it's connected, whenever it did that.
+    fn uses(&mut self, id: &str, now: Instant) {
+        self.here.insert(id.to_string());
+        self.used.insert(id.to_string(), now);
+    }
+
+    /// Up for somebody who uses it from a device, after the computer slept.
     pub fn staying(&self) -> bool {
         self.staying
     }
@@ -317,18 +317,27 @@ impl Workspace {
         .detach();
     }
 
-    /// The system says it woke (macOS stays silent when it wakes with the screen off, and Windows
-    /// may in Modern Standby, which `naps` notices).
+    /// The system says it woke. That's no news by itself: it also says so well after the wake was
+    /// noticed, and as a Modern Standby begins (Windows). What `naps` sees counts.
     pub fn system_woke(&mut self, cx: &mut Context<Self>) {
-        let news = (self.remote.as_mut())
-            .is_some_and(|r| (r.wake).told_awake(wake::INSTANT_COUNTS_SLEEP, Instant::now()));
-        self.stay_for_devices(news, cx);
+        self.wake_tick(cx);
     }
 
     /// Every tick while the server runs.
     pub(super) fn wake_tick(&mut self, cx: &mut Context<Self>) {
         let slept = (self.remote.as_mut()).is_some_and(|r| r.wake.naps.slept());
         self.stay_for_devices(slept, cx);
+    }
+
+    /// Somebody is using this computer from device `id`. Acted on at once, not at the next tick: a
+    /// Mac that a packet woke goes back to sleep within ten seconds.
+    pub(super) fn device_uses(&mut self, id: &str, cx: &mut Context<Self>) {
+        // The sleep before it first, or it would be taken for something from before.
+        self.wake_tick(cx);
+        if let Some(remote) = self.remote.as_mut() {
+            remote.wake.uses(id, Instant::now());
+        }
+        self.stay_for_devices(false, cx);
     }
 
     fn stay_for_devices(&mut self, slept: bool, cx: &mut Context<Self>) {
@@ -353,7 +362,7 @@ impl Workspace {
         }
     }
 
-    /// Up for a device that's connected, after this computer slept (`system::sync` holds idle
+    /// Up for somebody who uses it from a device, after this computer slept (`system::sync` holds idle
     /// sleep off).
     pub fn stays_for_devices(&self) -> bool {
         self.remote.as_ref().is_some_and(|r| r.wake.staying())
@@ -450,50 +459,53 @@ mod tests {
     }
 
     #[test]
-    fn it_stays_up_for_a_device_after_waking_and_through_its_turn() {
+    fn it_stays_up_while_somebody_uses_it_after_a_sleep() {
         let mut h = WakeHost::default();
         let t = Instant::now();
         let at = |s| t + Duration::from_secs(s);
         h.device("a", true);
+        h.uses("a", at(0));
         assert!(!h.stay(false, true, at(0)), "never slept");
-        assert!(!h.stay(true, false, at(1)), "a connection from before");
-        h.device("a", true);
-        assert!(h.stay(false, false, at(5)) && h.staying());
-        assert!(!h.stay(false, true, at(200)) && h.staying(), "a turn");
-        assert!(h.stay(false, false, at(300)) && !h.staying());
-        assert!(!h.stay(false, true, at(301)), "a later turn is its own");
-        h.stay(true, false, at(400));
-        h.device("a", true);
-        assert!(h.stay(false, false, at(405)) && h.staying());
+        // The connection survives the sleep.
+        assert!(!h.stay(true, true, at(1)), "it was used before that");
+        assert!(!h.stay(false, true, at(2)), "connected, no more");
+        h.uses("a", at(3));
+        assert!(h.stay(false, false, at(3)) && h.staying());
+        h.uses("a", at(100));
+        assert!(!h.stay(false, false, at(200)) && h.staying(), "used again");
+        assert!(!h.stay(false, true, at(400)) && h.staying(), "a turn");
+        assert!(h.stay(false, false, at(401)) && !h.staying());
+        h.uses("a", at(500));
+        assert!(!h.stay(false, true, at(500)), "it's up by itself");
+        // The next nap, however short.
+        h.stay(true, false, at(600));
+        h.uses("a", at(601));
+        assert!(h.stay(false, false, at(601)) && h.staying());
         h.device("a", false);
-        assert!(h.stay(false, false, at(410)) && !h.staying(), "it left");
+        assert!(h.stay(false, true, at(602)) && !h.staying(), "it left");
+        h.device("a", true);
+        assert!(h.stay(false, true, at(603)) && h.staying(), "for a moment");
     }
 
     #[test]
-    fn the_system_saying_late_that_it_woke_doesnt_forget_who_connected() {
+    fn a_device_that_connects_and_does_nothing_keeps_nothing_up() {
         let mut h = WakeHost::default();
         let t = Instant::now();
-        let at = |s| t + Duration::from_secs(s);
-        assert!(h.told_awake(false, at(0)), "nobody had noticed");
-        h.stay(true, false, at(0));
+        h.stay(true, true, t);
         h.device("a", true);
-        let news = h.told_awake(false, at(9));
-        assert!(!news, "it's the wake noticed before");
-        assert!(h.stay(news, false, at(9)) && h.staying());
-        assert!(h.told_awake(false, at(500)), "another wake");
+        assert!(!h.stay(false, true, t + Duration::from_secs(1)) && !h.staying());
     }
 
     #[test]
-    fn windows_saying_it_woke_isnt_a_wake_when_trek_never_stopped() {
+    fn a_sleep_ends_what_was_held_before_it() {
         let mut h = WakeHost::default();
         let t = Instant::now();
-        h.device("a", true);
-        assert!(!h.told_awake(true, t), "the screen went off, no more");
-        assert!(!h.stay(false, true, t) && !h.staying());
-        assert!(h.here.contains("a"), "it's connected as it was");
-        // Stopped for two minutes: a wake, and said once.
-        h.naps = wake::Naps::stopped_for(Duration::from_secs(120));
-        assert!(h.told_awake(true, t));
-        assert!(!h.told_awake(true, t));
+        h.stay(true, false, t);
+        h.uses("a", t);
+        assert!(h.stay(false, false, t) && h.staying());
+        assert!(
+            h.stay(true, false, t) && !h.staying(),
+            "somebody chose Sleep"
+        );
     }
 }
