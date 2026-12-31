@@ -912,7 +912,11 @@ enum Call {
     /// `thread/backgroundTerminals/terminate` for the command run by item `0`.
     Terminate(String),
     /// `thread/backgroundTerminals/list`: which terminals the commands left running are in.
-    Terminals,
+    Terminals {
+        missing: HashSet<String>,
+        cursors: HashSet<String>,
+        retry: bool,
+    },
     /// `turn/steer` (or with `stop`, `turn/interrupt`) into the turn of a sub-agent's own thread.
     SubAgent {
         stop: bool,
@@ -1063,6 +1067,8 @@ struct Session {
     /// Commands that outlived the turn that started them (Codex's background terminals), in the
     /// order they were left running.
     background: Vec<String>,
+    /// One delayed retry if a newly approved terminal wasn't visible yet.
+    retry_terminals: Option<tokio::time::Instant>,
     /// Codex's own ids for the terminals commands run in, by item id: what stopping one takes.
     processes: HashMap<String, String>,
     /// Windows (a field so both platforms' behaviour is tested on either).
@@ -1134,6 +1140,7 @@ impl Session {
             turn_tokens: vec![],
             commands: HashMap::new(),
             background: vec![],
+            retry_terminals: None,
             processes: HashMap::new(),
             windows: cfg!(windows),
             sandbox_told: false,
@@ -1592,18 +1599,50 @@ impl Session {
             (Call::Terminate(id), None) if v["result"]["terminated"] == true => {
                 self.command_ended(&id, out)
             }
-            (Call::Terminals, None) => {
+            (
+                Call::Terminals {
+                    mut missing,
+                    mut cursors,
+                    retry,
+                },
+                None,
+            ) => {
+                // Only resolve items this request was for. A newer answer or completion wins.
+                missing
+                    .retain(|id| self.background.contains(id) && !self.processes.contains_key(id));
                 let mut found = false;
                 for t in v["result"]["data"].as_array().into_iter().flatten() {
-                    if let (Some(id), Some(process)) =
-                        (t["itemId"].as_str(), t["processId"].as_str())
-                        && self.background.iter().any(|b| b == id)
+                    if let (Some(id), Some(process)) = (
+                        t["itemId"].as_str(),
+                        t["processId"].as_str().filter(|s| !s.is_empty()),
+                    ) && missing.remove(id)
                     {
-                        found |= (self.processes).insert(id.into(), process.into()).is_none();
+                        self.processes.insert(id.into(), process.into());
+                        found = true;
                     }
                 }
                 if found {
                     out.events.push(self.background_event());
+                }
+                if !missing.is_empty() {
+                    if let Some(cursor) = v["result"]["nextCursor"].as_str()
+                        && !cursor.is_empty()
+                        && cursors.insert(cursor.to_owned())
+                    {
+                        out.send.push(self.request(
+                            "thread/backgroundTerminals/list",
+                            json!({"threadId": self.thread_id, "cursor": cursor}),
+                            Call::Terminals {
+                                missing,
+                                cursors,
+                                retry,
+                            },
+                        ));
+                    } else if retry {
+                        self.retry_terminals.get_or_insert_with(|| {
+                            tokio::time::Instant::now() + std::time::Duration::from_millis(500)
+                        });
+                    }
                 }
             }
             (Call::Terminate(_), None) => out.events.push(AgentEvent::Notice(said!(
@@ -2036,6 +2075,26 @@ impl Session {
         }
     }
 
+    fn find_terminals(&mut self, retry: bool, out: &mut Out) {
+        let missing: HashSet<_> = self
+            .background
+            .iter()
+            .filter(|id| !id.is_empty() && !self.processes.contains_key(*id))
+            .cloned()
+            .collect();
+        if !missing.is_empty() {
+            out.send.push(self.request(
+                "thread/backgroundTerminals/list",
+                json!({"threadId": self.thread_id}),
+                Call::Terminals {
+                    missing,
+                    cursors: HashSet::new(),
+                    retry,
+                },
+            ));
+        }
+    }
+
     fn turn_completed(&mut self, turn: &Value, out: &mut Out) {
         self.turn = Turn::Idle;
         self.interrupt = false;
@@ -2105,14 +2164,7 @@ impl Session {
             self.background.extend(left);
             out.events.push(self.background_event());
             // One Codex asked about first had no terminal yet when it said that it started.
-            if (self.background.iter()).any(|id| !self.processes.contains_key(id)) {
-                let m = self.request(
-                    "thread/backgroundTerminals/list",
-                    json!({ "threadId": self.thread_id }),
-                    Call::Terminals,
-                );
-                out.send.push(m);
-            }
+            self.find_terminals(true, out);
         }
         if !goes_on {
             out.events.push(AgentEvent::TurnComplete { error });
@@ -2752,7 +2804,12 @@ pub async fn run(
                 return Ok(());
             }
         }
+        let retry = s.retry_terminals;
         tokio::select! {
+            _ = async { if let Some(at) = retry { tokio::time::sleep_until(at).await } }, if retry.is_some() => {
+                s.retry_terminals = None;
+                s.find_terminals(false, &mut out);
+            }
             cmd = commands.recv() => {
                 match cmd {
                     Ok(Command::Shutdown) | Err(_) => break,
@@ -5843,6 +5900,55 @@ mod tests {
         let mut s = session("t", false);
         let out = feed(&mut s, &[item("e2", json!("7")), over]);
         assert!(out.send.is_empty(), "{:?}", out.send);
+    }
+
+    #[test]
+    fn terminal_discovery_follows_pages_and_never_replaces_a_known_terminal() {
+        let mut s = session("t", false);
+        s.background = vec!["known".into(), "late".into(), "gone".into()];
+        s.processes.insert("known".into(), "11".into());
+        let mut out = Out::default();
+        s.find_terminals(true, &mut out);
+        let ask = &out.send[0];
+        assert_eq!(ask["params"], json!({"threadId":"t"}));
+        s.command_gone("gone", &mut Out::default());
+        let page = json!({"id":ask["id"],"result":{"data":[
+            {"itemId":"known","processId":"22"},{"itemId":"late","processId":""},
+            {"itemId":"gone","processId":"33"}
+        ],"nextCursor":"more"}});
+        let next = feed(&mut s, &[page]);
+        assert_eq!(
+            next.send[0]["params"],
+            json!({"threadId":"t","cursor":"more"})
+        );
+        assert_eq!(s.processes.len(), 1);
+        assert_eq!(s.processes["known"], "11");
+        let last =
+            json!({"id":next.send[0]["id"],"result":{"data":[{"itemId":"late","processId":"44"}]}});
+        assert!(feed(&mut s, &[last]).send.is_empty());
+        let stop = s.command(Command::StopTask { id: "late".into() });
+        assert_eq!(
+            stop.send[0]["params"],
+            json!({"threadId":"t","processId":"44"})
+        );
+    }
+
+    #[test]
+    fn empty_terminal_lists_get_one_retry_and_no_stop() {
+        let mut s = session("t", false);
+        s.background.push("a".into());
+        for first in [true, false] {
+            let mut out = Out::default();
+            s.find_terminals(first, &mut out);
+            let empty = json!({"id":out.send[0]["id"],"result":{"data":[]}});
+            assert!(feed(&mut s, &[empty]).send.is_empty());
+            assert_eq!(s.retry_terminals.take().is_some(), first);
+            assert!(
+                s.command(Command::StopTask { id: "a".into() })
+                    .send
+                    .is_empty()
+            );
+        }
     }
 
     #[test]
