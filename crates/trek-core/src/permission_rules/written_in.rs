@@ -842,17 +842,37 @@ mod tests {
         }
     }
 
-    /// A long line takes no longer than its length.
+    /// Compare growth on this runner. Eight times the input takes about eight times
+    /// the work in a single pass, but about 64 times with a quadratic scan.
     #[test]
     fn a_long_line_is_read_once_over() {
-        let raw = format!(
-            "for x in a b c d e f g h; do $x; done {}",
-            "'a' for ".repeat(8000)
-        );
-        let began = std::time::Instant::now();
-        lines(&raw);
-        commands(&raw, |name| name == "ls");
-        assert!(began.elapsed() < std::time::Duration::from_secs(5));
+        use std::time::{Duration, Instant};
+
+        let input = |repeats| {
+            format!(
+                "for x in a b c d e f g h; do $x; done {}",
+                "'a' for ".repeat(repeats)
+            )
+        };
+        let short = input(1000);
+        let long = input(8000);
+        let check = |label: &str, read: fn(&str) -> Vec<String>| {
+            let elapsed = |raw: &str| {
+                let start = Instant::now();
+                let result = std::hint::black_box(read(raw));
+                assert!(!result.is_empty(), "{label} returned no readings");
+                start.elapsed()
+            };
+            // Interleave the two sizes and take the best of three to discount scheduling delays.
+            let (mut small, mut large) = (Duration::MAX, Duration::MAX);
+            for _ in 0..3 {
+                small = small.min(elapsed(&short));
+                large = large.min(elapsed(&long));
+            }
+            assert!(large < small * 32, "{label}: {small:?} vs {large:?}");
+        };
+        check("lines", lines);
+        check("commands", |raw| commands(raw, |name| name == "a"));
     }
 
     /// Text that would read as something else once written in, and what the line doesn't say.
