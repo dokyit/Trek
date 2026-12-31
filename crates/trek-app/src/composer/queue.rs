@@ -236,7 +236,7 @@ impl Composer {
         let ws = self.workspace.read(cx);
         let queued: Vec<Row> = (ws.live.get(id)?.queued.iter())
             .map(|q| Row {
-                text: first_line(&q.text, q.images.len()),
+                text: first_line(q.words(), q.images.len()),
                 images: q.images.len(),
                 from: q.from.as_ref().map(|f| f.name.clone()),
             })

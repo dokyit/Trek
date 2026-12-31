@@ -745,11 +745,14 @@ impl Workspace {
             .is_some_and(|d| d.mode == Mode::Advise && d.outcome.is_none())
     }
 
-    /// Sub-agents `caller` started since the user's last message (wake-ups don't count).
+    /// Sub-agents `caller` started since the user's last message (wake-ups and other agents'
+    /// messages don't count).
     fn started_since_asked(&self, caller: &str) -> usize {
         let since = self.live.get(caller).and_then(|l| {
             l.items.iter().rev().find_map(|i| match i {
-                Item::User { text, at, .. } if !orch::is_wake(text) => Some(at.unwrap_or(0)),
+                Item::User { text, at, .. } if super::lineage::is_users(text) => {
+                    Some(at.unwrap_or(0))
+                }
                 _ => None,
             })
         });
@@ -1539,7 +1542,7 @@ impl Workspace {
             if held.is_empty() {
                 self.wakes.remove(&parent);
             }
-            let _ = self.store.drop_report(child);
+            let _ = self.store.drop_report(&parent, child);
         }
     }
 
@@ -1843,7 +1846,7 @@ impl Workspace {
             self.wakes.entry(parent.clone()).or_default().push(report);
             self.gather_wakes(&parent, cx);
         } else {
-            let _ = self.store.drop_report(child);
+            let _ = self.store.drop_report(&parent, child);
             self.parent_may_be_done(&parent, cx);
         }
         cx.notify();
@@ -1926,7 +1929,7 @@ impl Workspace {
                     r
                 }
                 _ => {
-                    let _ = self.store.drop_report(&child);
+                    let _ = self.store.drop_report(&parent, &child);
                     continue;
                 }
             };
@@ -2031,7 +2034,7 @@ impl Workspace {
             }
         }
         if had {
-            let _ = self.store.drop_report(child);
+            let _ = self.store.drop_report(parent, child);
         }
     }
 
@@ -2122,7 +2125,7 @@ impl Workspace {
     pub(super) fn deliver_wakes(&mut self, parent: &str, cx: &mut Context<Self>) {
         if self.thread(parent).is_none_or(|t| t.archived_at.is_some()) {
             for r in self.wakes.remove(parent).unwrap_or_default() {
-                let _ = self.store.drop_report(&r.id);
+                let _ = self.store.drop_report(parent, &r.id);
             }
             return;
         }
@@ -2148,7 +2151,7 @@ impl Workspace {
         }
         let mut reports = self.wakes.remove(parent).unwrap_or_default();
         for r in &reports {
-            let _ = self.store.drop_report(&r.id);
+            let _ = self.store.drop_report(parent, &r.id);
         }
         // What has changed since isn't news: a request answered, a thread picked up again.
         reports.retain(|r| self.still_news(r));
@@ -2280,7 +2283,7 @@ impl Workspace {
     /// `id` won't hear the reports held for it: it was stopped from above, or by the user.
     pub(super) fn forget_wakes(&mut self, id: &str) {
         for r in self.wakes.remove(id).unwrap_or_default() {
-            let _ = self.store.drop_report(&r.id);
+            let _ = self.store.drop_report(id, &r.id);
         }
         self.gathering.remove(id);
     }

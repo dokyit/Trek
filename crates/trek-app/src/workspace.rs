@@ -589,6 +589,8 @@ pub struct LiveThread {
     left_behind: bool,
     /// The running turn was told to stop for an agent's message, which goes as it has.
     stop_first: bool,
+    /// Messages its agent sent to threads it didn't start since the user last wrote here.
+    sent_to_peers: usize,
     /// The turn running is a wake-up Trek sent while `queued` was left over from a turn that
     /// failed or stopped: those were written for that turn and don't follow this one out. They
     /// go back to the composer once the thread is on screen (`hand_back_queued`).
@@ -3002,13 +3004,16 @@ pub struct Workspace {
     parked: HashMap<String, Vec<trek_core::orchestrate::Report>>,
     /// Parents about to be woken: reports that come in meanwhile go in the same message.
     gathering: HashMap<String, Task<()>>,
-    /// Calls waiting on a thread an agent started to finish or need the user (`read_thread` with
-    /// `wait`), by that thread's id.
-    thread_waiters: HashMap<String, Vec<async_channel::Sender<crate::ipc::Reply>>>,
+    /// Calls waiting on a thread to finish or need the user (`read_thread` with `wait`), by that
+    /// thread's id: each with the thread whose agent made it.
+    thread_waiters: HashMap<String, Vec<(String, async_channel::Sender<crate::ipc::Reply>)>>,
     /// Threads an agent started whose current work it waits to hear about (`start_thread` with
     /// `notify`, and each `send_to_thread` since): their turn's end wakes it (`lineage`). With the
     /// state it was last told of short of that, so it isn't told twice. Kept in the store too.
     awaited: HashMap<String, Option<String>>,
+    /// By thread, the threads whose agents wrote there without having started it: each hears how
+    /// the turn that message went to ends. Kept in the store too.
+    awaited_by: HashMap<String, Vec<String>>,
     /// The orchestration key of the pre-warmed draft session (`warm`), until it has a thread.
     warm_ipc: Option<String>,
     /// The thread the main window's draft last became as it was sent: the terminal dock hands
@@ -3556,6 +3561,7 @@ impl Workspace {
             gathering: HashMap::new(),
             thread_waiters: HashMap::new(),
             awaited: HashMap::new(),
+            awaited_by: HashMap::new(),
             warm_ipc: None,
             draft_became: None,
             draft_machine_unfiled: None,
@@ -7057,6 +7063,7 @@ impl Workspace {
             images,
             from,
             mixed,
+            awaited_by,
             row: _,
         } = message;
         // The user's own typing, not a message Trek or another agent is sending (`send_typed`).
@@ -7131,6 +7138,7 @@ impl Workspace {
                 images,
                 from,
                 mixed,
+                awaited_by,
                 row: None,
             };
             self.queue_push(&id, held, cx);
@@ -7217,6 +7225,7 @@ impl Workspace {
             images,
             from,
             mixed,
+            awaited_by,
             row: None,
         };
         let message = match running {
@@ -7239,6 +7248,9 @@ impl Workspace {
         // What the turn is made of, should its agent never get it.
         let mut said: Vec<Queued> = waited.iter().cloned().collect();
         said.push(message.clone());
+        for by in said.iter().flat_map(|q| &q.awaited_by) {
+            self.await_reply(&id, by);
+        }
         let Queued {
             text,
             images,
@@ -7248,6 +7260,7 @@ impl Workspace {
         let by_user = sender.is_none()
             && !trek_core::orchestrate::is_wake(&text)
             && trek_core::bots::muse_control::said_by_muse(&text).is_none();
+        let asked_anew = by_user && quiet.is_none() && !self.goes_on_with(&text);
         let resume = self.resume_point(&id);
         // Where the session stands isn't known yet (an imported thread, or one an older Trek
         // kept): it's read from the agent's files before the message goes, or a rewind to it
@@ -7287,6 +7300,9 @@ impl Workspace {
         let live = self.live.entry(id.clone()).or_default();
         live.drop_after_turn();
         live.warmed();
+        if asked_anew {
+            live.sent_to_peers = 0;
+        }
         // What was sent into the turn before and wasn't read goes ahead of this one.
         if !running
             && live.steers_turn_begins()
@@ -9300,7 +9316,13 @@ impl Workspace {
             if let Some(next) = next {
                 // The thread keeps going with a queued follow-up: not "finished" yet.
                 match next {
-                    Next::Message(message) => self.deliver(id, message, None, false, cx),
+                    Next::Message(message) => {
+                        // Stopped for an agent's message, it owes its answer once that's done.
+                        if continue_queue && recovery.is_none() {
+                            self.answer_before_next(id, cx);
+                        }
+                        self.deliver(id, message, None, false, cx)
+                    }
                     Next::CarryOn(unheard) => self.carry_on(id, unheard, cx),
                 }
             } else {
@@ -11876,7 +11898,7 @@ impl Workspace {
         }
         self.split_lost(id, cx);
         self.forget_interrupted(id);
-        // Its starter could do nothing with news of it.
+        // Whoever waits for it could do nothing with news of it.
         self.stop_awaiting(id);
         if let Some(starter) = &thread.started_by {
             self.heard(starter, id);

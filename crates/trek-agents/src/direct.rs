@@ -512,14 +512,13 @@ fn transcript_tools() -> Vec<Value> {
             "type": "function",
             "function": {
                 "name": "transcript_read",
-                "description": "Read transcript lines by number.",
+                "description": "Read transcript lines by number. Without start, the latest.",
                 "parameters": {
                     "type": "object",
                     "properties": {
                         "start": { "type": "integer" },
                         "end": { "type": "integer" }
-                    },
-                    "required": ["start"]
+                    }
                 }
             }
         }),
@@ -536,7 +535,7 @@ async fn transcript_tool(name: &str, args_json: &str, path: &Path) -> (String, b
             .and_then(|q| trek_core::session_log::search(&path, &q)),
         _ => {
             let n = |k: &str| args[k].as_u64().map(|v| v as usize);
-            trek_core::session_log::read(&path, n("start").unwrap_or(1), n("end"))
+            trek_core::session_log::read(&path, n("start"), n("end"))
         }
     })
     .await
@@ -3627,7 +3626,8 @@ fn tool_display(name: &str, args_json: &str) -> (&'static str, String) {
             match (parsed["start"].as_u64(), parsed["end"].as_u64()) {
                 (Some(a), Some(b)) => format!("lines {a}-{b}"),
                 (Some(a), None) => format!("from line {a}"),
-                _ => args_json.to_string(),
+                (None, Some(b)) => format!("up to line {b}"),
+                (None, None) => "the latest lines".to_string(),
             },
         ),
         _ => ("Tool", args_json.to_string()),

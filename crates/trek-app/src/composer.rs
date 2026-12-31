@@ -2139,7 +2139,7 @@ impl Composer {
             let text = if q.text.trim().is_empty() {
                 t!("composer-images", count = q.images.len())
             } else {
-                q.text.lines().next().unwrap_or_default().to_string()
+                q.words().lines().next().unwrap_or_default().to_string()
             };
             h_flex()
                 .id(("limit-queued", ix))
