@@ -455,6 +455,17 @@ fn command_text(v: &Value) -> String {
     unwrap_shell(v["command"].as_str().unwrap_or_default())
 }
 
+/// What Codex is told of a command it left running, now over: the output is its to collect, from
+/// the session it knows the command by (unnamed for one Codex asked about before it ran).
+fn command_end(item: &Value) -> String {
+    let session = item["processId"].as_str();
+    let session = session.map_or(String::new(), |s| format!(" in session {s}"));
+    let code = item["exitCode"].as_i64();
+    let code = code.map_or("no exit code".into(), |c| format!("exit code {c}"));
+    let command = clip(&command_text(item), 200);
+    format!("The command left running{session} has ended with {code}: {command}")
+}
+
 fn change_paths(item: &Value) -> Vec<String> {
     item["changes"]
         .as_array()
@@ -1063,6 +1074,13 @@ struct Session {
     background: Vec<String>,
     /// Codex's own ids for the terminals commands run in, by item id: what stopping one takes.
     processes: HashMap<String, String>,
+    /// Commands that ended in the step the turn is on, as `wake` tells of them.
+    ended: Vec<String>,
+    /// Those of a step that's over: Codex tells the model of them as its next step begins. With no
+    /// next step they start a turn (`wake`), as Codex never starts one by itself.
+    untold: Vec<String>,
+    /// The last turn ended well, and no Stop came since: a command's end may start another.
+    may_wake: bool,
     /// Windows (a field so both platforms' behaviour is tested on either).
     windows: bool,
     /// The user has been told Codex's Windows sandbox isn't set up.
@@ -1133,6 +1151,9 @@ impl Session {
             commands: HashMap::new(),
             background: vec![],
             processes: HashMap::new(),
+            ended: vec![],
+            untold: vec![],
+            may_wake: false,
             windows: cfg!(windows),
             sandbox_told: false,
         }
@@ -1181,6 +1202,22 @@ impl Session {
             output,
             ok: false,
         });
+    }
+
+    /// Codex is between turns: the commands whose end the model hasn't been told of start one,
+    /// given as a tool's output. The next turn tells of them anyway, so nothing is kept where one
+    /// may not start: after a Stop or a failure, or while a plan waits, which it would answer.
+    fn wake(&mut self, out: &mut Out) {
+        let ended = std::mem::take(&mut self.untold);
+        let plan_waits = self.pending.values().any(|p| matches!(p, Pending::Plan));
+        if ended.is_empty() || !self.may_wake || plan_waits {
+            return;
+        }
+        let mut m = self.turn_start(json!([]));
+        m["params"]["toolOutput"] =
+            json!({ "name": "background_command", "output": ended.join("\n") });
+        out.send.push(m);
+        out.events.push(AgentEvent::TurnBegan);
     }
 
     fn busy(&self) -> bool {
@@ -1240,6 +1277,8 @@ impl Session {
         self.turn_error = None;
         self.proposed = None;
         self.drafting = None;
+        self.ended.clear();
+        self.untold.clear();
         // A plan offered after the last turn is answered by this message instead.
         self.pending.retain(|_, p| !matches!(p, Pending::Plan));
         self.request("turn/start", p, Call::Start)
@@ -1380,7 +1419,7 @@ impl Session {
                     out.send.push(m);
                 }
                 Turn::Starting => self.interrupt = true,
-                Turn::Idle => {}
+                Turn::Idle => self.may_wake = false,
             },
             Command::SetHandHolding(h) => {
                 let was = std::mem::replace(&mut self.hand_holding, h);
@@ -1557,6 +1596,7 @@ impl Session {
             // The turn never started: it ends here, failed (an `Error` alone doesn't end a turn).
             (Call::Start, Some(e)) => {
                 self.turn = Turn::Idle;
+                self.may_wake = false;
                 self.interrupt = false;
                 // Messages sent while the turn was starting were waiting for it: say which didn't go.
                 let unsent: Vec<String> = (self.handed.take().into_iter())
@@ -1918,6 +1958,8 @@ impl Session {
             "thread/tokenUsage/updated" => {
                 let main = self.thread_id.clone();
                 self.count_tokens(&main, p, out);
+                // Reported as each step ends, its tool calls included.
+                self.untold.append(&mut self.ended);
                 context_event(p)
             }
             "turn/diff/updated" => {
@@ -2067,6 +2109,7 @@ impl Session {
             });
         }
         let failed = error.is_some();
+        self.may_wake = !failed;
         // Whatever became of it, the turn is in the thread's history: one to cut back to.
         if let Some(id) = turn["id"].as_str().filter(|id| !id.is_empty()) {
             out.events.push(AgentEvent::Mark(id.to_string()));
@@ -2131,10 +2174,20 @@ impl Session {
                 call: None,
             });
         }
+        self.wake(out);
     }
 
     fn item_started(&mut self, item: &Value, out: &mut Out) {
         let id = item["id"].as_str().unwrap_or_default().to_string();
+        // A step has begun, and the model was told of every command over by then. What it's given
+        // comes as it begins; anything else after a while, when others may have ended.
+        self.untold.clear();
+        if matches!(
+            item["type"].as_str(),
+            Some("userMessage" | "functionCallOutput")
+        ) {
+            self.ended.clear();
+        }
         if item["type"] == "userMessage" {
             for read in take_read(&mut self.steers, &message_text(item)) {
                 out.events.push(AgentEvent::Read(whole_text(&read)));
@@ -2239,6 +2292,7 @@ impl Session {
             .take(120)
             .collect();
         let deny = verdict.action == permission_rules::RuleAction::Deny;
+        self.may_wake &= !deny;
         out.events.push(AgentEvent::Notice(if deny {
             said!("notice-codex-ran-stopped", command = shown, rule = rule)
         } else {
@@ -2290,6 +2344,9 @@ impl Session {
                 }
             }
             Some("commandExecution") => {
+                // Not one the user stopped.
+                let stopping = |c: &Call| matches!(c, Call::Terminate(stopped) if *stopped == id);
+                let tell = self.commands.contains_key(&id) && !self.calls.values().any(stopping);
                 self.command_gone(&id, out);
                 let output = item["aggregatedOutput"]
                     .as_str()
@@ -2307,6 +2364,12 @@ impl Session {
                 {
                     out.events
                         .push(AgentEvent::Notice(said!("notice-codex-sandbox-setup")));
+                }
+                if tell && self.busy() {
+                    self.ended.push(command_end(item));
+                } else if tell {
+                    self.untold.push(command_end(item));
+                    self.wake(out);
                 }
                 return;
             }
@@ -5737,6 +5800,161 @@ mod tests {
         assert!(s.commands.is_empty() && s.background.is_empty());
     }
 
+    /// Command `id` as Codex reports it (0.180.0), in session `id`.
+    fn left_running(method: &str, id: &str, exit: Option<i64>) -> Value {
+        let status = match exit {
+            None => "inProgress",
+            Some(0) => "completed",
+            Some(_) => "failed",
+        };
+        json!({"method":method,"params":{"threadId":"t","turnId":"u","item":{"type":"commandExecution","id":id,"command":format!("build {id}"),"cwd":"/tmp","processId":id,"source":"unifiedExecStartup","status":status,"commandActions":[],"aggregatedOutput":null,"exitCode":exit}}})
+    }
+
+    fn turn_event(method: &str, id: &str, status: &str) -> Value {
+        json!({"method":method,"params":{"threadId":"t","turn":{"id":id,"status":status,"items":[]}}})
+    }
+
+    fn begun(kind: &str) -> Value {
+        json!({"method":"item/started","params":{"threadId":"t","turnId":"u","item":{"type":kind,"id":"i","text":"","content":[]}}})
+    }
+
+    fn step_over() -> Value {
+        json!({"method":"thread/tokenUsage/updated","params":{"threadId":"t","tokenUsage":{}}})
+    }
+
+    /// A session whose turn `u` ended as `status` with commands `a` and `b` left running.
+    fn resting(status: &str) -> Session {
+        let mut s = session("t", false);
+        let lines = [
+            turn_event("turn/started", "u", "inProgress"),
+            left_running("item/started", "a", None),
+            left_running("item/started", "b", None),
+            step_over(),
+            begun("agentMessage"),
+            step_over(),
+            turn_event("turn/completed", "u", status),
+        ];
+        let out = feed(&mut s, &lines);
+        assert!(out.send.is_empty(), "{:?}", out.send);
+        s
+    }
+
+    /// What a turn started for commands that ended says of them.
+    fn woken(out: &Out) -> &str {
+        let [m] = &out.send[..] else {
+            panic!("{:?}", out.send)
+        };
+        assert_eq!(m["method"], "turn/start");
+        assert_eq!(m["params"]["input"], json!([]));
+        assert_eq!(out.events.last(), Some(&AgentEvent::TurnBegan));
+        m["params"]["toolOutput"]["output"].as_str().unwrap()
+    }
+
+    #[test]
+    fn a_command_that_ends_between_turns_starts_one() {
+        let mut s = resting("completed");
+        let out = feed(&mut s, &[left_running("item/completed", "a", Some(3))]);
+        assert_eq!(
+            woken(&out),
+            "The command left running in session a has ended with exit code 3: build a"
+        );
+        let mut unnamed = left_running("item/completed", "a", None);
+        unnamed["params"]["item"]["processId"] = Value::Null;
+        assert_eq!(
+            command_end(&unnamed["params"]["item"]),
+            "The command left running has ended with no exit code: build a"
+        );
+        // Another over before that turn's first step, which tells of it, and a message sent
+        // meanwhile start none of their own.
+        let out = feed(&mut s, &[left_running("item/completed", "b", Some(0))]);
+        assert!(out.send.is_empty(), "{:?}", out.send);
+        assert!(s.command(prompt("and?")).send.is_empty());
+        let out = feed(
+            &mut s,
+            &[
+                turn_event("turn/started", "u2", "inProgress"),
+                begun("functionCallOutput"),
+                begun("agentMessage"),
+                step_over(),
+                turn_event("turn/completed", "u2", "completed"),
+            ],
+        );
+        let sent: Vec<&Value> = out.send.iter().map(|m| &m["method"]).collect();
+        assert_eq!(sent, ["turn/steer"]);
+    }
+
+    #[test]
+    fn a_command_that_ends_in_a_turns_last_step_starts_another() {
+        // Recorded: it ends as the model writes its last message, and is never told.
+        let mut s = session("t", false);
+        let turn = |last: &[Value]| {
+            let mut lines = vec![
+                turn_event("turn/started", "u", "inProgress"),
+                left_running("item/started", "a", None),
+            ];
+            lines.extend_from_slice(last);
+            lines.extend([step_over(), turn_event("turn/completed", "u", "completed")]);
+            lines
+        };
+        let ended = || left_running("item/completed", "a", Some(0));
+        let writing = [step_over(), begun("agentMessage"), ended()];
+        assert!(woken(&feed(&mut s, &turn(&writing))).ends_with("exit code 0: build a"));
+        // Over by the time the step begins, though its first item came after.
+        let mut s = session("t", false);
+        let thinking = [
+            step_over(),
+            ended(),
+            begun("reasoning"),
+            begun("agentMessage"),
+        ];
+        woken(&feed(&mut s, &turn(&thinking)));
+        // One that was waited for, or whose end a later step told of, is known.
+        let mut s = session("t", false);
+        let waited = [ended(), step_over(), begun("agentMessage")];
+        assert!(feed(&mut s, &turn(&waited)).send.is_empty());
+        // A turn that reports no steps leaves it unsaid.
+        let mut s = session("t", false);
+        let mut silent = turn(&[ended(), begun("agentMessage")]);
+        silent.retain(|l| *l != step_over());
+        assert!(feed(&mut s, &silent).send.is_empty());
+    }
+
+    #[test]
+    fn a_commands_end_undoes_no_stop_and_answers_no_plan() {
+        let ended = || left_running("item/completed", "a", Some(0));
+        let quiet = |s: &mut Session| {
+            let out = feed(s, &[ended()]);
+            assert!(out.send.is_empty(), "{:?}", out.send);
+            assert!(!out.events.contains(&AgentEvent::TurnBegan));
+        };
+        quiet(&mut resting("interrupted"));
+        quiet(&mut resting("failed"));
+        let mut s = resting("completed");
+        s.command(Command::Interrupt);
+        quiet(&mut s);
+        let mut s = resting("completed");
+        s.pending.insert("codex-plan-u".into(), Pending::Plan);
+        quiet(&mut s);
+        assert!(s.pending.contains_key("codex-plan-u"));
+        // Stopped by the user, whichever Codex says first.
+        for answer_first in [true, false] {
+            let mut s = resting("completed");
+            let stop = s.command(Command::StopTask { id: "a".into() });
+            let answer = json!({ "id": stop.send[0]["id"], "result": { "terminated": true } });
+            let mut lines = [answer, left_running("item/completed", "a", Some(143))];
+            if !answer_first {
+                lines.reverse();
+            }
+            let out = feed(&mut s, &lines);
+            assert!(out.send.is_empty(), "{:?}", out.send);
+            // The other one still may.
+            woken(&feed(
+                &mut s,
+                &[left_running("item/completed", "b", Some(0))],
+            ));
+        }
+    }
+
     #[test]
     fn a_windows_sandbox_without_its_setup_is_explained_once() {
         // Recorded (Codex 0.162.0, Windows, Auto): every command fails before it starts.
@@ -5985,12 +6203,10 @@ mod live {
     use std::time::Duration;
     use trek_core::{AgentId, Effort, HandHolding};
 
-    #[test]
-    #[ignore = "talks to the real Codex"]
-    fn codex_live_steer_joins_the_running_turn() {
+    fn session() -> crate::SessionHandle {
         let cwd = std::env::temp_dir().join("trek-verify-e2e");
         std::fs::create_dir_all(&cwd).unwrap();
-        let session = start(SessionConfig {
+        start(SessionConfig {
             agent: AgentId::Codex,
             cwd,
             model: Some(
@@ -6020,7 +6236,47 @@ mod live {
             transcript: None,
             bot: None,
             ignore_project_config: false,
+        })
+    }
+
+    #[test]
+    #[ignore = "talks to the real Codex"]
+    fn codex_live_goes_on_when_a_command_it_left_running_ends() {
+        let session = session();
+        let events = trek_core::runtime().block_on(async {
+            let text = "Run `sleep 14; exit 3` with exec_command (yield_time_ms 1000) so that it \
+                stays running in its session, and end your turn at once, without polling it, with \
+                the word: started. I want to know the exit code once it is over.";
+            let prompt = Command::Prompt {
+                text: text.into(),
+                images: vec![],
+            };
+            session.commands.send(prompt).await.unwrap();
+            let mut seen = vec![];
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(90);
+            while let Ok(ev) = tokio::time::timeout_at(deadline, session.events.recv()).await {
+                println!("{ev:?}");
+                seen.push(ev.expect("open"));
+                let over = |e: &&AgentEvent| matches!(e, AgentEvent::TurnComplete { .. });
+                if seen.iter().filter(over).count() == 2 {
+                    break;
+                }
+            }
+            let _ = session.commands.send(Command::Shutdown).await;
+            seen
         });
+        let woke = events.iter().position(|e| *e == AgentEvent::TurnBegan);
+        let after = &events[woke.expect("a turn of its own")..];
+        assert!(
+            (after.iter()).any(|e| matches!(e, AgentEvent::TextDone(t) if t.contains('3'))),
+            "it tells of the failure"
+        );
+    }
+
+    #[test]
+    #[ignore = "talks to the real Codex"]
+    fn codex_live_steer_joins_the_running_turn() {
+        let session = session();
         let events = trek_core::runtime().block_on(async {
             let prompt = |text: &str| Command::Prompt {
                 text: text.into(),

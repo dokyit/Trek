@@ -1024,7 +1024,8 @@ pub enum AgentEvent {
     /// The agent has begun a turn, for a message or by itself: a sub-agent of its own wrote or
     /// reported back, a background command ended, a prompt it had scheduled came due. Its first
     /// output may be a while; what's sent to it from now on goes into this turn. Claude Code says
-    /// so; one that another agent begins by itself is known by its first output.
+    /// so, and Codex's session of the turns it starts for it (`codex::Session::wake`); one that
+    /// another agent begins by itself is known by its first output.
     TurnBegan,
     /// Something the user should know that isn't an error (the transcript shows it as a note).
     Notice(Said),
