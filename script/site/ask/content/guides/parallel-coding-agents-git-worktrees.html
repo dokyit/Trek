@@ -89,7 +89,7 @@ wt run fix-login -i -- claude</code></pre>
 <p><a href="https://cmux.com">cmux</a>, a Mac terminal with notifications for agents, runs them in panes but leaves worktrees to you. <a href="https://cmux.com/docs/custom-commands">Its docs show a custom command</a> you write that runs <code>git worktree add</code> and then starts Codex and Claude Code in it. <a href="/compare/cmux-tmux/">Trek, cmux and tmux compared</a>.</p>
 
 <h2 id="what-a-worktree-is">What a git worktree is</h2>
-<p>A worktree is a second checkout of the same repository, in its own folder and on its own branch. All of them share one <code>.git</code>, so a commit made in one worktree can be merged from any other at once, with no push or fetch.</p>
+<p>A worktree is a second checkout of the same repository, in its own folder. It is usually on its own branch, or on a detached HEAD, which is a commit with no branch. All of them share one <code>.git</code>, so a commit made in one worktree can be merged from any other at once, with no push or fetch.</p>
 <p>Edits, staged changes, untracked files and build output stay in the folder they were made in. Put each agent in its own worktree and one agent’s half-done edits can’t reach the other’s files.</p>
 
 <h2 id="what-breaks">What breaks, and the fix for each</h2>

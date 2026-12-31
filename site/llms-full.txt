@@ -141,7 +141,7 @@ Compare agents, platforms and licences side by side. [See the comparison](https:
 
 Trek is free and [open source](https://github.com/dokyit/Trek). Sign in to each agent as you would in a terminal. You don’t need a Trek account.
 
-macOS, Windows and Linux preview [Other downloads](https://trekdesktop.com#download)
+macOS, Windows and Linux preview [Other downloads](https://trekdesktop.com/#download)
 
 ---
 
@@ -775,7 +775,7 @@ Updated: 2026-12-27
 
 Yes, you can run several Claude Code sessions at once. When they change the same project, give each its own git worktree, so it has a folder and a branch of its own. In Trek, choose New worktree when you start a thread. In a terminal, start each session with `claude --worktree`. They all draw on the same plan limits, so ten sessions use them about ten times as fast as one.
 
-Two ways to do it: [in Trek](https://trekdesktop.com#with-trek), with buttons, or [in a terminal](https://trekdesktop.com#in-a-terminal), with commands.
+Two ways to do it: [in Trek](https://trekdesktop.com/guides/run-multiple-claude-code-sessions/#with-trek), with buttons, or [in a terminal](https://trekdesktop.com/guides/run-multiple-claude-code-sessions/#in-a-terminal), with commands.
 
 ## In Trek
 
@@ -896,7 +896,7 @@ Updated: 2026-12-27
 
 Yes, you can use Claude Code and Codex on one project at the same time. Trek ADE is a desktop app that gives each a thread in one window, with one inbox for both. Or do it by hand, with two terminal panes, one AGENTS.md for both and a git worktree each. We make Trek, so check what we say.
 
-Two ways to do it: [in Trek](https://trekdesktop.com#with-trek), in one window, or [in a terminal](https://trekdesktop.com#in-a-terminal), in two panes.
+Two ways to do it: [in Trek](https://trekdesktop.com/guides/claude-code-and-codex-side-by-side/#with-trek), in one window, or [in a terminal](https://trekdesktop.com/guides/claude-code-and-codex-side-by-side/#in-a-terminal), in two panes.
 
 ## In Trek
 
@@ -1040,7 +1040,7 @@ Updated: 2026-12-27
 
 Yes, Codex can review what Claude Code wrote. In Trek, click Consult in the Claude Code thread, choose a Codex model and ask for a review. In a terminal, run `codex review --uncommitted` in the project folder. Either way Codex reads the changes and lists the problems it finds. It can also check Claude’s plan before any code.
 
-Two ways to do it: [in Trek](https://trekdesktop.com#with-trek), in one thread, or [in a terminal](https://trekdesktop.com#in-a-terminal), with commands.
+Two ways to do it: [in Trek](https://trekdesktop.com/guides/codex-review-claude-code/#with-trek), in one thread, or [in a terminal](https://trekdesktop.com/guides/codex-review-claude-code/#in-a-terminal), with commands.
 
 ## In Trek
 
@@ -1172,7 +1172,7 @@ Updated: 2026-12-27
 
 In Trek, point at the end of the agent’s turn and click Undo this turn. In Claude Code, type `/rewind`, pick the message to go back to and choose Restore code. That puts back files Claude changed with its editing tools, but not files that only a command or a subagent changed. Codex has no undo command, so use Git there, and commit before each task.
 
-Ways to do it: [in Trek](https://trekdesktop.com#with-trek), with a button, [in Claude Code](https://trekdesktop.com#claude-code), or [with Git](https://trekdesktop.com#codex), for Codex and any other agent.
+Ways to do it: [in Trek](https://trekdesktop.com/guides/undo-claude-code-changes/#with-trek), with a button, [in Claude Code](https://trekdesktop.com/guides/undo-claude-code-changes/#claude-code), or [with Git](https://trekdesktop.com/guides/undo-claude-code-changes/#codex), for Codex and any other agent.
 
 ## In Trek
 
@@ -1309,7 +1309,7 @@ Updated: 2026-12-27
 
 Yes, you can stay signed in to two Claude Code accounts at once, such as one for work and one of your own. In Trek, click + on Claude Code’s row in Settings and sign in to the second one. In a terminal, give the second account its own folder with `CLAUDE_CONFIG_DIR`, or `CODEX_HOME` for Codex. Neither login signs the other out.
 
-Two ways to do it: [in Trek](https://trekdesktop.com#with-trek), with buttons, or [in a terminal](https://trekdesktop.com#in-a-terminal), with a folder for each account.
+Two ways to do it: [in Trek](https://trekdesktop.com/guides/two-claude-code-accounts/#with-trek), with buttons, or [in a terminal](https://trekdesktop.com/guides/two-claude-code-accounts/#in-a-terminal), with a folder for each account.
 
 ## In Trek
 
@@ -1433,9 +1433,9 @@ Updated: 2026-12-31
 
 Give each agent its own git worktree, which is a separate folder and branch of the same repo. Then one agent’s half-finished edits are never in the folder where the other runs its tests. In Trek ADE, choose New worktree when you start each thread. In a terminal, run `git worktree add` once for each agent. We make Trek.
 
-A worktree separates files, not everything. Two agents can still clash over a port or a local database, and [each clash has a fix below](https://trekdesktop.com#what-breaks). For one maker’s agent, `claude --worktree` or `codex --worktree` is enough. If each worktree also needs a setup script and its own ports, Emdash Classic and Pane do that on Mac, Windows and Linux, and Conductor on a Mac.
+A worktree separates files, not everything. Two agents can still clash over a port or a local database, and [each clash has a fix below](https://trekdesktop.com/guides/parallel-coding-agents-git-worktrees/#what-breaks). For one maker’s agent, `claude --worktree` or `codex --worktree` is enough. If each worktree also needs a setup script and its own ports, Emdash Classic and Pane do that on Mac, Windows and Linux, and Conductor on a Mac.
 
-Two ways to do it: [in Trek](https://trekdesktop.com#with-trek), with buttons, or [in a terminal](https://trekdesktop.com#in-a-terminal), with commands. Below those are [what breaks, and the fix for each](https://trekdesktop.com#what-breaks), and [the other apps](https://trekdesktop.com#desktop-agent-managers).
+Two ways to do it: [in Trek](https://trekdesktop.com/guides/parallel-coding-agents-git-worktrees/#with-trek), with buttons, or [in a terminal](https://trekdesktop.com/guides/parallel-coding-agents-git-worktrees/#in-a-terminal), with commands. Below those are [what breaks, and the fix for each](https://trekdesktop.com/guides/parallel-coding-agents-git-worktrees/#what-breaks), and [the other apps](https://trekdesktop.com/guides/parallel-coding-agents-git-worktrees/#desktop-agent-managers).
 
 ## In Trek
 
@@ -1504,7 +1504,7 @@ cp .env ../myapp-search/
 cd ../myapp-search && npm ci && codex
 ```
 
-Each agent now edits files and runs tests in its own folder. While one is halfway through a change, the other’s test run doesn’t see it. This works with any agent, because each one only sees a folder. If both start a dev server or use a local database, give each worktree its own, as [the fixes below](https://trekdesktop.com#what-breaks) show.
+Each agent now edits files and runs tests in its own folder. While one is halfway through a change, the other’s test run doesn’t see it. This works with any agent, because each one only sees a folder. If both start a dev server or use a local database, give each worktree its own, as [the fixes below](https://trekdesktop.com/guides/parallel-coding-agents-git-worktrees/#what-breaks) show.
 
 To see your worktrees, and to delete one once its branch is merged:
 
@@ -1605,7 +1605,7 @@ CodeRabbit’s [git-worktree-runner](https://github.com/coderabbitai/git-worktre
 
 ## What a git worktree is
 
-A worktree is a second checkout of the same repository, in its own folder and on its own branch. All of them share one `.git`, so a commit made in one worktree can be merged from any other at once, with no push or fetch.
+A worktree is a second checkout of the same repository, in its own folder. It is usually on its own branch, or on a detached HEAD, which is a commit with no branch. All of them share one `.git`, so a commit made in one worktree can be merged from any other at once, with no push or fetch.
 
 Edits, staged changes, untracked files and build output stay in the folder they were made in. Put each agent in its own worktree and one agent’s half-done edits can’t reach the other’s files.
 
@@ -1786,7 +1786,7 @@ Each runs its maker’s own agent. The Claude desktop app and the ChatGPT deskto
 
 ### Trek
 
-Trek makes a worktree when you pick New worktree for a thread, or for every new thread in a project set to it. It copies `.env` and `.env.local` in, and leaves installs and ports to you. Each thread picks its own agent. [In Trek](https://trekdesktop.com#with-trek), above, has the steps.
+Trek makes a worktree when you pick New worktree for a thread, or for every new thread in a project set to it. It copies `.env` and `.env.local` in, and leaves installs and ports to you. Each thread picks its own agent. [In Trek](https://trekdesktop.com/guides/parallel-coding-agents-git-worktrees/#with-trek), above, has the steps.
 
 ## Which worktree manager to pick for Claude Code and Codex
 
@@ -2019,11 +2019,11 @@ Updated: 2026-12-31
 
 Trek ADE puts the thread that needs you at the top and notifies you on your computer, whichever agent it runs. You open the thread to answer. We make Trek, so check what we say. Pane and Agent Session Manager Desktop let you answer from the list itself, and Orca, Nimbalyst and Paradev mark the sessions that wait. If you use only Claude Code, its agent view lists them in a terminal. Or keep your terminal and have each agent send a notification when it waits.
 
-Ways to do it: [in Trek](https://trekdesktop.com#with-trek), [in a terminal](https://trekdesktop.com#no-new-app), with a notification from each agent, or in [another app that lists what waits](https://trekdesktop.com#desktop-apps).
+Ways to do it: [in Trek](https://trekdesktop.com/guides/coding-agent-waiting-for-approval/#with-trek), [in a terminal](https://trekdesktop.com/guides/coding-agent-waiting-for-approval/#no-new-app), with a notification from each agent, or in [another app that lists what waits](https://trekdesktop.com/guides/coding-agent-waiting-for-approval/#desktop-apps).
 
 ## Pending approvals from more than one computer
 
-Trek and Herdr both do this. In Trek, pair your computers, and a thread that waits on either one shows in the same [Inbox](https://trekdesktop.com/features/inbox/), at the top of the sidebar, with the reason on its row. You can answer it from the computer you’re at. Trek has to be open on both. [Pair a second computer](https://trekdesktop.com/docs/machines/) has the steps.
+Trek and Herdr both do this. In Trek, add your other computer, and its waiting threads show in the same [Inbox](https://trekdesktop.com/features/inbox/) as your own, at the top of the sidebar, with the reason on each row. You can answer them from there. To see both from either side, add each computer to the other. Trek has to be open on both. [Pair a second computer](https://trekdesktop.com/docs/machines/) has the steps.
 
 [Herdr’s sidebar](https://herdr.dev) marks the agents that need you on every machine you add over SSH. You answer in the agent’s own terminal. The other machine needs only Herdr’s background service, not its window.
 
@@ -2057,35 +2057,35 @@ Each fact about another app links to that app’s own pages, checked on 4 Decemb
 
 App | Agents | How it shows waiting sessions | Answer without opening the session | How it knows | Platforms | Licence
 
-[Agent Session Manager Desktop](https://trekdesktop.com#agent-session-manager) | [Claude, Codex, Gemini, Aider, Amazon Q, OpenCode](https://github.com/izll/agent-session-manager-desktop) | A ⏳ count in the header | Yes, with yes, no, Enter or Esc from the header menu | What each pane prints | macOS 15 or later on Apple Silicon, Windows x64, Linux | MIT
+[Agent Session Manager Desktop](https://trekdesktop.com/guides/coding-agent-waiting-for-approval/#agent-session-manager) | [Claude, Codex, Gemini, Aider, Amazon Q, OpenCode](https://github.com/izll/agent-session-manager-desktop) | A ⏳ count in the header | Yes, with yes, no, Enter or Esc from the header menu | What each pane prints | macOS 15 or later on Apple Silicon, Windows x64, Linux | MIT
 
-[Pane](https://trekdesktop.com#pane) | Any terminal agent | [An Approvals view of cards, and a red dot on a blocked pane](https://github.com/greenfield-inc/Pane) | [Yes, a card with the question and a few choices](https://runpane.com/) | Agents ask through its notify MCP tool | [macOS, Windows, Linux](https://runpane.com/) | [AGPL-3.0 with an attribution term](https://github.com/greenfield-inc/Pane/blob/main/LICENSE)
+[Pane](https://trekdesktop.com/guides/coding-agent-waiting-for-approval/#pane) | Any terminal agent | [An Approvals view of cards, and a red dot on a blocked pane](https://github.com/greenfield-inc/Pane) | [Yes, a card with the question and a few choices](https://runpane.com/) | Agents ask through its notify MCP tool | [macOS, Windows, Linux](https://runpane.com/) | [AGPL-3.0 with an attribution term](https://github.com/greenfield-inc/Pane/blob/main/LICENSE)
 
-[Claude Code’s agent view](https://trekdesktop.com#agent-view) | Claude Code | A Needs input group at the top of one list, a count in each session’s footer, an alert | [A question from the peek panel, a permission prompt only by attaching](https://code.claude.com/docs/en/agent-view) | Built in | A terminal on macOS, Windows or Linux | [Proprietary](https://github.com/anthropics/claude-code/blob/main/LICENSE.md)
+[Claude Code’s agent view](https://trekdesktop.com/guides/coding-agent-waiting-for-approval/#agent-view) | Claude Code | A Needs input group at the top of one list, a count in each session’s footer, an alert | [A question from the peek panel, a permission prompt only by attaching](https://code.claude.com/docs/en/agent-view) | Built in | A terminal on macOS, Windows or Linux | [Proprietary](https://github.com/anthropics/claude-code/blob/main/LICENSE.md)
 
-[Nimbalyst](https://trekdesktop.com#nimbalyst) | [Claude and Codex, more in alpha](https://nimbalyst.com/docs/setup-nimbalyst/ai-provider-setup-and-notifications/) | An Awaiting input group and a badge | [Selecting a session opens it](https://nimbalyst.com/docs/session-management/agent-window-and-session-management/) | Not stated | [macOS, Windows, Linux](https://nimbalyst.com/download/) | [MIT](https://github.com/Nimbalyst/nimbalyst)
+[Nimbalyst](https://trekdesktop.com/guides/coding-agent-waiting-for-approval/#nimbalyst) | [Claude and Codex, more in alpha](https://nimbalyst.com/docs/setup-nimbalyst/ai-provider-setup-and-notifications/) | An Awaiting input group and a badge | [Selecting a session opens it](https://nimbalyst.com/docs/session-management/agent-window-and-session-management/) | Not stated | [macOS, Windows, Linux](https://nimbalyst.com/download/) | [MIT](https://github.com/Nimbalyst/nimbalyst)
 
-[Orca](https://trekdesktop.com#orca) | [Any CLI agent, with Claude Code and Codex started with approvals bypassed by default](https://orca.dev/docs/agents/supported) | A question mark on each waiting agent, a Needs You count, and an inbox | [Selecting an entry opens it](https://orca.dev/docs/activity) | [The terminal title and agent hooks](https://orca.dev/docs/model/agents-sessions) | [macOS 13.4 or later, Windows, Linux](https://orca.dev/docs/install) | [MIT](https://github.com/stablyai/orca/blob/main/LICENSE)
+[Orca](https://trekdesktop.com/guides/coding-agent-waiting-for-approval/#orca) | [Any CLI agent, with Claude Code and Codex started with approvals bypassed by default](https://orca.dev/docs/agents/supported) | A question mark on each waiting agent, a Needs You count, and an inbox | [Selecting an entry opens it](https://orca.dev/docs/activity) | [The terminal title and agent hooks](https://orca.dev/docs/model/agents-sessions) | [macOS 13.4 or later, Windows, Linux](https://orca.dev/docs/install) | [MIT](https://github.com/stablyai/orca/blob/main/LICENSE)
 
 [Trek](https://trekdesktop.com/features/inbox/) | Claude Code, Codex, OpenCode, Droid, Grok Build, GitHub Copilot, ACP Registry agents, API and local models | An Inbox above the projects in the sidebar, with the reason in words | No, the row opens the thread, and ⌘⇧I, or Ctrl+Shift+I on Windows and Linux, goes to the next one | From the agent’s own protocol (Claude Code’s stream-json, Codex’s app-server, ACP), or Trek’s own loop for API and local models | macOS 13 or later, Windows 11 x64, Linux (preview) | Apache-2.0
 
-[Warp](https://trekdesktop.com#warp) | [Warp Agent, Claude Code, Codex, OpenCode and more](https://docs.warp.dev/agents/cli-agents/overview/) | A blocked icon on the tab and a notification mailbox | Clicking a notification opens the agent’s tab | [A Warp plugin for Claude Code and OpenCode, a config line for Codex](https://docs.warp.dev/agents/capabilities/agent-notifications/) | [macOS, Windows, Linux](https://docs.warp.dev/getting-started/quickstart/installation-and-setup/) | [AGPL-3.0, UI framework MIT](https://github.com/warpdotdev/warp)
+[Warp](https://trekdesktop.com/guides/coding-agent-waiting-for-approval/#warp) | [Warp Agent, Claude Code, Codex, OpenCode and more](https://docs.warp.dev/agents/cli-agents/overview/) | A blocked icon on the tab and a notification mailbox | Clicking a notification opens the agent’s tab | [A Warp plugin for Claude Code and OpenCode, a config line for Codex](https://docs.warp.dev/agents/capabilities/agent-notifications/) | [macOS, Windows, Linux](https://docs.warp.dev/getting-started/quickstart/installation-and-setup/) | [AGPL-3.0, UI framework MIT](https://github.com/warpdotdev/warp)
 
-[AgentsRoom](https://trekdesktop.com#agentsroom) | [Claude Code, Codex, Grok Build, GitHub Copilot and more](https://agentsroom.dev/) | A red pulsing dot on a blocked agent | Not stated | [It parses the agent’s terminal output](https://agentsroom.dev/features/agent-status-tracking) | macOS, Windows, Linux | [Proprietary](https://agentsroom.dev/terms)
+[AgentsRoom](https://trekdesktop.com/guides/coding-agent-waiting-for-approval/#agentsroom) | [Claude Code, Codex, Grok Build, GitHub Copilot and more](https://agentsroom.dev/) | A red pulsing dot on a blocked agent | Not stated | [It parses the agent’s terminal output](https://agentsroom.dev/features/agent-status-tracking) | macOS, Windows, Linux | [Proprietary](https://agentsroom.dev/terms)
 
-[Claude desktop app](https://trekdesktop.com#claude-desktop) | Claude Code | A notification when a session finishes, and in a Project when a thread needs input | Not stated | Built in | [macOS 13 or later, Windows 10 or later, Linux (beta)](https://support.claude.com/en/articles/10065433-install-claude-desktop) | Proprietary
+[Claude desktop app](https://trekdesktop.com/guides/coding-agent-waiting-for-approval/#claude-desktop) | Claude Code | A notification when a session finishes, and in a Project when a thread needs input | Not stated | Built in | [macOS 13 or later, Windows 10 or later, Linux (beta)](https://support.claude.com/en/articles/10065433-install-claude-desktop) | Proprietary
 
-[cmux](https://trekdesktop.com#cmux) | Any terminal agent | Rings around panes, sidebar badges, a notification panel | Not stated | [Terminal escape sequences, its CLI or agent hooks](https://cmux.com) | [macOS 14 or later](https://cmux.com/docs/getting-started) | [GPL-3.0-or-later](https://github.com/manaflow-ai/cmux/blob/main/LICENSE)
+[cmux](https://trekdesktop.com/guides/coding-agent-waiting-for-approval/#cmux) | Any terminal agent | Rings around panes, sidebar badges, a notification panel | Not stated | [Terminal escape sequences, its CLI or agent hooks](https://cmux.com) | [macOS 14 or later](https://cmux.com/docs/getting-started) | [GPL-3.0-or-later](https://github.com/manaflow-ai/cmux/blob/main/LICENSE)
 
-[CodeAgentSwarm](https://trekdesktop.com#codeagentswarm) | [Claude Code, Codex, Antigravity CLI, OpenCode, Grok Build, GitHub Copilot CLI and six more](https://www.codeagentswarm.com/llms.txt) | [A waiting status on each terminal, and a notification](https://github.com/arturogj92/codeagentswarm-landing/blob/master/content/guides/en/claude-code-dashboard.ts) | Not stated | Not stated | macOS, Windows, Linux | Not stated
+[CodeAgentSwarm](https://trekdesktop.com/guides/coding-agent-waiting-for-approval/#codeagentswarm) | [Claude Code, Codex, Antigravity CLI, OpenCode, Grok Build, GitHub Copilot CLI and six more](https://www.codeagentswarm.com/llms.txt) | [A waiting status on each terminal, and a notification](https://github.com/arturogj92/codeagentswarm-landing/blob/master/content/guides/en/claude-code-dashboard.ts) | Not stated | Not stated | macOS, Windows, Linux | Not stated
 
-[Codex in the ChatGPT desktop app](https://trekdesktop.com#codex-app) | Codex | An Activity view of chats waiting for your response, and permission notifications | Not stated | Built in | [macOS 14 or later](https://help.openai.com/en/articles/9395554-what-are-the-system-requirements-for-the-chatgpt-macos-app), [Windows](https://learn.chatgpt.com/docs/quickstart), [Linux (preview)](https://learn.chatgpt.com/docs/linux/linux-app) | [Not in OpenAI’s open-source list](https://learn.chatgpt.com/docs/open-source)
+[Codex in the ChatGPT desktop app](https://trekdesktop.com/guides/coding-agent-waiting-for-approval/#codex-app) | Codex | An Activity view of chats waiting for your response, and permission notifications | Not stated | Built in | [macOS 14 or later](https://help.openai.com/en/articles/9395554-what-are-the-system-requirements-for-the-chatgpt-macos-app), [Windows](https://learn.chatgpt.com/docs/quickstart), [Linux (preview)](https://learn.chatgpt.com/docs/linux/linux-app) | [Not in OpenAI’s open-source list](https://learn.chatgpt.com/docs/open-source)
 
-[Conductor](https://trekdesktop.com#conductor) | [Claude Code, Codex, Grok Build, OpenCode, Muse Code, Antigravity](https://www.conductor.build/docs/reference/harnesses) | A needs-input state in the sidebar, a macOS notification for tool permission | Not stated | Not stated | [macOS](https://www.conductor.build/docs/installation) | [Proprietary](https://www.conductor.build/terms)
+[Conductor](https://trekdesktop.com/guides/coding-agent-waiting-for-approval/#conductor) | [Claude Code, Codex, Grok Build, OpenCode, Muse Code, Antigravity](https://www.conductor.build/docs/reference/harnesses) | A needs-input state in the sidebar, a macOS notification for tool permission | Not stated | Not stated | [macOS](https://www.conductor.build/docs/installation) | [Proprietary](https://www.conductor.build/terms)
 
-[Paradev (formerly Superset)](https://trekdesktop.com#paradev) | [Claude Code, Codex, OpenCode, Gemini CLI and other CLI agents](https://docs.paradev.com/agent-integration) | A Needs attention column, notifications, a Dock badge | Not stated | [Hooks and command wrappers it installs in each agent’s config](https://docs.paradev.com/agent-status) | [macOS, Linux (experimental), no Windows](https://docs.paradev.com/install) | [MIT](https://paradev.com/blog/paradev-is-now-mit)
+[Paradev (formerly Superset)](https://trekdesktop.com/guides/coding-agent-waiting-for-approval/#paradev) | [Claude Code, Codex, OpenCode, Gemini CLI and other CLI agents](https://docs.paradev.com/agent-integration) | A Needs attention column, notifications, a Dock badge | Not stated | [Hooks and command wrappers it installs in each agent’s config](https://docs.paradev.com/agent-status) | [macOS, Linux (experimental), no Windows](https://docs.paradev.com/install) | [MIT](https://paradev.com/blog/paradev-is-now-mit)
 
-[T3 Code](https://trekdesktop.com#t3-code) | [Claude Code, Codex, Grok Build, OpenCode, ACP agents and more](https://t3.codes/docs) | [A waiting thread’s row in the sidebar says why, such as Approval or Input](https://github.com/pingdotgg/t3code/blob/main/apps/web/src/components/sidebar/SidebarThreadRow.tsx) | Not stated | [It drives each agent’s own harness, such as Claude Code’s Agent SDK or Codex App Server](https://github.com/pingdotgg/t3code/blob/main/apps/server/package.json) | [macOS, Windows, Linux](https://t3.codes/download) | [MIT](https://github.com/pingdotgg/t3code/blob/main/LICENSE)
+[T3 Code](https://trekdesktop.com/guides/coding-agent-waiting-for-approval/#t3-code) | [Claude Code, Codex, Grok Build, OpenCode, ACP agents and more](https://t3.codes/docs) | [A waiting thread’s row in the sidebar says why, such as Approval or Input](https://github.com/pingdotgg/t3code/blob/main/apps/web/src/components/sidebar/SidebarThreadRow.tsx) | Not stated | [It drives each agent’s own harness, such as Claude Code’s Agent SDK or Codex App Server](https://github.com/pingdotgg/t3code/blob/main/apps/server/package.json) | [macOS, Windows, Linux](https://t3.codes/download) | [MIT](https://github.com/pingdotgg/t3code/blob/main/LICENSE)
 
 ### Agent Session Manager Desktop
 
@@ -2418,7 +2418,7 @@ Updated: 2026-12-31
 
 Yes, you can approve a coding agent from your phone while it runs on your computer. With one agent, its maker’s app is enough: the Claude app for Claude Code, the ChatGPT app for Codex or GitHub Mobile for Copilot CLI. For several, Trek ADE notifies you and Trek for iPhone lets you allow or deny each request. We make Trek, so check what we say. Pane, T3 Code and Nimbalyst do this too.
 
-Ways to do it: [in Trek](https://trekdesktop.com#with-trek), for any agent it runs, or in the app of [Claude Code](https://trekdesktop.com#claude-code), [Codex](https://trekdesktop.com#codex) or [GitHub Copilot](https://trekdesktop.com#copilot).
+Ways to do it: [in Trek](https://trekdesktop.com/guides/approve-coding-agent-from-phone/#with-trek), for any agent it runs, or in the app of [Claude Code](https://trekdesktop.com/guides/approve-coding-agent-from-phone/#claude-code), [Codex](https://trekdesktop.com/guides/approve-coding-agent-from-phone/#codex) or [GitHub Copilot](https://trekdesktop.com/guides/approve-coding-agent-from-phone/#copilot).
 
 ## In Trek, from an iPhone or Android
 
@@ -2458,13 +2458,13 @@ The phone connects straight to your computer, with no Trek server between them. 
 
 You run | Answer in | On | You also need
 
-[Claude Code](https://trekdesktop.com#claude-code) | The Claude app | iPhone, Android, a browser | A paid Claude plan
+[Claude Code](https://trekdesktop.com/guides/approve-coding-agent-from-phone/#claude-code) | The Claude app | iPhone, Android, a browser | A paid Claude plan
 
-[Codex](https://trekdesktop.com#codex) | The ChatGPT app | iPhone, Android | The ChatGPT desktop app, on a Mac or Windows
+[Codex](https://trekdesktop.com/guides/approve-coding-agent-from-phone/#codex) | The ChatGPT app | iPhone, Android | The ChatGPT desktop app, on a Mac or Windows
 
-[GitHub Copilot CLI](https://trekdesktop.com#copilot) | GitHub Mobile | A phone with GitHub Mobile, a browser | If your employer provides Copilot, a policy that allows this
+[GitHub Copilot CLI](https://trekdesktop.com/guides/approve-coding-agent-from-phone/#copilot) | GitHub Mobile | A phone with GitHub Mobile, a browser | If your employer provides Copilot, a policy that allows this
 
-[Several agents](https://trekdesktop.com#several-agents) | Trek, Pane, T3 Code, Paseo, Paradev or Nimbalyst | iPhone. Android for all but Nimbalyst, with Trek in a browser | That app on your computer
+[Several agents](https://trekdesktop.com/guides/approve-coding-agent-from-phone/#several-agents) | Trek, Pane, T3 Code, Paseo, Paradev or Nimbalyst | iPhone. Android for all but Nimbalyst, with Trek in a browser | That app on your computer
 
 In all of these the agent can stay on your own computer. Keep that awake and online. The facts come from each maker’s own pages, read on 16 December 2026.
 
@@ -2520,7 +2520,7 @@ With two or three agents from different makers, you would be checking two or thr
 
 - [Paradev](https://docs.paradev.com/mobile) marks an agent that needs your permission and lets you answer it, on iPhone and Android. Its phone apps need the paid Pro plan.
 
-- [Trek](https://trekdesktop.com#with-trek) has an iPhone and iPad app, and works in an Android phone’s browser. It needs no account.
+- [Trek](https://trekdesktop.com/guides/approve-coding-agent-from-phone/#with-trek) has an iPhone and iPad app, and works in an Android phone’s browser. It needs no account.
 
 Check what an app does with prompts before you count on it. [Orca starts agents with their prompts bypassed](https://orca.dev/docs/agents/supported) unless you change a setting, so there may be nothing to approve. [Conductor’s iPhone app](https://www.conductor.build/changelog/0.103.0-antigravity-in-conductor) answers questions and plans. The pages we read don’t say whether it can approve a command.
 
@@ -2601,7 +2601,7 @@ Updated: 2026-12-27
 
 Trek shows a banner, plays a sound, or both, when Claude Code finishes or waits for you, and can tell your phone too. You choose in its Settings, with no hook to write. In a terminal, add a Notification hook to Claude Code’s settings. The hook runs any command, so it can show a banner, play a sound or send a push to your phone. Codex has a setting of its own for this.
 
-Two ways to do it: [in Trek](https://trekdesktop.com#with-trek), with a setting, or [in a terminal](https://trekdesktop.com#in-a-terminal), with a hook.
+Two ways to do it: [in Trek](https://trekdesktop.com/guides/claude-code-phone-notifications/#with-trek), with a setting, or [in a terminal](https://trekdesktop.com/guides/claude-code-phone-notifications/#in-a-terminal), with a hook.
 
 ## In Trek
 
@@ -2768,7 +2768,7 @@ Updated: 2026-12-27
 
 Yes, your agent can open the page it changed and check it, once it has a browser. In Trek every agent already has one, beside the chat, with nothing to install. In a terminal, add one with a command, such as `claude mcp add playwright npx @playwright/mcp@latest`. Then tell the agent to look before it says it’s done. The Claude and ChatGPT desktop apps have browsers too.
 
-Ways to do it: [in Trek](https://trekdesktop.com#with-trek), [in a terminal](https://trekdesktop.com#in-a-terminal), with a server you add to the agent, or in [the Claude and ChatGPT apps](https://trekdesktop.com#desktop-app-browsers).
+Ways to do it: [in Trek](https://trekdesktop.com/guides/agent-checks-its-change-in-a-browser/#with-trek), [in a terminal](https://trekdesktop.com/guides/agent-checks-its-change-in-a-browser/#in-a-terminal), with a server you add to the agent, or in [the Claude and ChatGPT apps](https://trekdesktop.com/guides/agent-checks-its-change-in-a-browser/#desktop-app-browsers).
 
 ## In Trek
 
@@ -2899,7 +2899,7 @@ Updated: 2026-12-27
 
 Trek ADE runs Claude Code and Codex side by side on Windows 11 and, as a preview, on Linux (Ubuntu 22.04, Debian 12, Fedora 36 or later). Each thread can have its own git worktree. You can also run both in a plain terminal, or in another app. We make Trek, so check what we say.
 
-Two ways to do it: [in Trek](https://trekdesktop.com#with-trek), in one window, or [in a terminal](https://trekdesktop.com#by-hand), in two panes.
+Two ways to do it: [in Trek](https://trekdesktop.com/guides/run-claude-code-and-codex-on-windows-and-linux/#with-trek), in one window, or [in a terminal](https://trekdesktop.com/guides/run-claude-code-and-codex-on-windows-and-linux/#by-hand), in two panes.
 
 ## In Trek
 
@@ -3010,7 +3010,7 @@ App | Windows | Linux | Agents inside WSL
 
 [T3 Code](https://t3.codes/download) | Windows 10 and 11 | AppImage, .deb | [Yes](https://t3.codes/docs/install)
 
-[Trek](https://trekdesktop.com#with-trek) | Windows 11 | AppImage, .deb (preview) | No
+[Trek](https://trekdesktop.com/guides/run-claude-code-and-codex-on-windows-and-linux/#with-trek) | Windows 11 | AppImage, .deb (preview) | No
 
 Conductor [isn’t available for Windows or Linux yet](https://www.conductor.build/docs/installation). Paradev has [an experimental Linux build](https://docs.paradev.com/install) and none for Windows. [Conductor alternatives](https://trekdesktop.com/guides/conductor-alternatives/) compares licences, worktrees and phone apps too.
 
@@ -3085,7 +3085,7 @@ Updated: 2026-12-27
 
 Claude Code works on Windows without WSL. It runs on Windows 10 version 1809 or later and on Windows 11. Install it with one command in PowerShell. If you would rather not use a terminal, Anthropic’s Claude desktop app has Claude Code built in.
 
-Ways to do it: [in Trek](https://trekdesktop.com#with-trek), [in Anthropic’s Claude app](https://trekdesktop.com#the-claude-desktop-app), or [in a terminal](https://trekdesktop.com#in-a-terminal).
+Ways to do it: [in Trek](https://trekdesktop.com/guides/claude-code-desktop-app-windows/#with-trek), [in Anthropic’s Claude app](https://trekdesktop.com/guides/claude-code-desktop-app-windows/#the-claude-desktop-app), or [in a terminal](https://trekdesktop.com/guides/claude-code-desktop-app-windows/#in-a-terminal).
 
 ## In Trek
 
@@ -3205,7 +3205,7 @@ These run Claude Code next to Codex and other agents.
 
 - [T3 Code](https://t3.codes/docs/install) can run its agents inside WSL.
 
-- Trek, which we make, is [above](https://trekdesktop.com#with-trek).
+- Trek, which we make, is [above](https://trekdesktop.com/guides/claude-code-desktop-app-windows/#with-trek).
 
 [Our ranking](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/) scores most of these on seven criteria. [T3 Code alternatives](https://trekdesktop.com/guides/t3-code-alternatives/) says which app suits which need.
 
@@ -3276,7 +3276,7 @@ Updated: 2026-12-27
 
 Claude Code installs with one command on Ubuntu, Debian, Fedora, Arch and others. Anthropic’s Claude desktop app is an official beta for Ubuntu 22.04 or later and Debian 12 or later. Claude Cowork is part of that app. There is no official desktop package for Fedora, RHEL or Arch, where Anthropic says to use Claude Code in the terminal.
 
-Ways to do it: [in Trek](https://trekdesktop.com#with-trek), a window on any distribution, [in a terminal](https://trekdesktop.com#in-a-terminal), or in [Anthropic’s Claude app](https://trekdesktop.com#ubuntu-claude-desktop) on Ubuntu and Debian.
+Ways to do it: [in Trek](https://trekdesktop.com/guides/claude-code-desktop-app-linux/#with-trek), a window on any distribution, [in a terminal](https://trekdesktop.com/guides/claude-code-desktop-app-linux/#in-a-terminal), or in [Anthropic’s Claude app](https://trekdesktop.com/guides/claude-code-desktop-app-linux/#ubuntu-claude-desktop) on Ubuntu and Debian.
 
 ## In Trek
 
@@ -3399,7 +3399,7 @@ The first time, dnf asks you to confirm Anthropic’s key. Compare its fingerpri
 
 Update it later with `sudo dnf upgrade claude-code`.
 
-The Claude desktop app has no official RPM. Fedora Magazine describes [a community script that installs Anthropic’s .deb on Fedora](https://fedoramagazine.org/installing-the-official-claude-desktop-linux-beta-on-fedora-linux/). The article is by the script’s author, who tested it on Fedora 44. Anthropic doesn’t make or support it, so problems go to the script’s author. The other way to get a window is [an app that runs Claude Code for you](https://trekdesktop.com#a-window-on-fedora-or-arch).
+The Claude desktop app has no official RPM. Fedora Magazine describes [a community script that installs Anthropic’s .deb on Fedora](https://fedoramagazine.org/installing-the-official-claude-desktop-linux-beta-on-fedora-linux/). The article is by the script’s author, who tested it on Fedora 44. Anthropic doesn’t make or support it, so problems go to the script’s author. The other way to get a window is [an app that runs Claude Code for you](https://trekdesktop.com/guides/claude-code-desktop-app-linux/#a-window-on-fedora-or-arch).
 
 ## Arch
 
@@ -6499,37 +6499,37 @@ Five were left out. [Claude Squad is a terminal app that manages several agents 
 
 App | Agents | Platforms | Isolation | Waiting on you | Review | Cost and licence | Account | Total
 
-[Orca](https://trekdesktop.com#orca) | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 14
+[Orca](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#orca) | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 14
 
-[Emdash Classic](https://trekdesktop.com#emdash) | 2 | 2 | 2 | 1 | 2 | 2 | 2 | 13
+[Emdash Classic](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#emdash) | 2 | 2 | 2 | 1 | 2 | 2 | 2 | 13
 
-[Pane](https://trekdesktop.com#pane) | 2 | 2 | 2 | 2 | 1 | 2 | 2 | 13
+[Pane](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#pane) | 2 | 2 | 2 | 2 | 1 | 2 | 2 | 13
 
-[T3 Code](https://trekdesktop.com#t3-code) | 2 | 2 | 2 | 1 | 2 | 2 | 2 | 13
+[T3 Code](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#t3-code) | 2 | 2 | 2 | 1 | 2 | 2 | 2 | 13
 
-[Trek](https://trekdesktop.com#trek) | 2 | 2 | 1 | 2 | 2 | 2 | 2 | 13
+[Trek](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#trek) | 2 | 2 | 1 | 2 | 2 | 2 | 2 | 13
 
-[AgentsRoom](https://trekdesktop.com#agentsroom) | 2 | 2 | 2 | 1 | 2 | 1 | 2 | 12
+[AgentsRoom](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#agentsroom) | 2 | 2 | 2 | 1 | 2 | 1 | 2 | 12
 
-[Vibe Kanban](https://trekdesktop.com#vibe-kanban) | 2 | 2 | 2 | 1 | 1 | 2 | 2 | 12
+[Vibe Kanban](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#vibe-kanban) | 2 | 2 | 2 | 1 | 1 | 2 | 2 | 12
 
-[Herdr](https://trekdesktop.com#herdr) | 2 | 2 | 1 | 1 | 1 | 2 | 2 | 11
+[Herdr](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#herdr) | 2 | 2 | 1 | 1 | 1 | 2 | 2 | 11
 
-[Nimbalyst](https://trekdesktop.com#nimbalyst) | 2 | 2 | 1 | 1 | 1 | 2 | 2 | 11
+[Nimbalyst](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#nimbalyst) | 2 | 2 | 1 | 1 | 1 | 2 | 2 | 11
 
-[Paradev (formerly Superset)](https://trekdesktop.com#paradev) | 2 | 1 | 2 | 1 | 2 | 2 | 1 | 11
+[Paradev (formerly Superset)](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#paradev) | 2 | 1 | 2 | 1 | 2 | 2 | 1 | 11
 
-[Parallel Code](https://trekdesktop.com#parallel-code) | 2 | 1 | 2 | 1 | 1 | 2 | 2 | 11
+[Parallel Code](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#parallel-code) | 2 | 1 | 2 | 1 | 1 | 2 | 2 | 11
 
-[Warp](https://trekdesktop.com#warp) | 2 | 2 | 0 | 1 | 2 | 2 | 2 | 11
+[Warp](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#warp) | 2 | 2 | 0 | 1 | 2 | 2 | 2 | 11
 
-[cmux](https://trekdesktop.com#cmux) | 2 | 0 | 1 | 1 | 1 | 2 | 2 | 9
+[cmux](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#cmux) | 2 | 0 | 1 | 1 | 1 | 2 | 2 | 9
 
-[Codex in the ChatGPT app](https://trekdesktop.com#codex) | 1 | 2 | 1 | 1 | 2 | 1 | 1 | 9
+[Codex in the ChatGPT app](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#codex) | 1 | 2 | 1 | 1 | 2 | 1 | 1 | 9
 
-[Conductor](https://trekdesktop.com#conductor) | 2 | 0 | 2 | 1 | 2 | 1 | 1 | 9
+[Conductor](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#conductor) | 2 | 0 | 2 | 1 | 2 | 1 | 1 | 9
 
-[Claude desktop app and agent view](https://trekdesktop.com#claude) | 0 | 2 | 1 | 2 | 2 | 0 | 1 | 8
+[Claude desktop app and agent view](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#claude) | 0 | 2 | 1 | 2 | 2 | 0 | 1 | 8
 
 Each score is explained below, with links to the app’s own pages.
 
@@ -6667,25 +6667,25 @@ Best if you only use Claude.
 
 ## Which one to pick
 
-- If you only use Claude, [Claude’s desktop app and agent view](https://trekdesktop.com#claude).
+- If you only use Claude, [Claude’s desktop app and agent view](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#claude).
 
-- If you only use Codex, [Codex in the ChatGPT app](https://trekdesktop.com#codex).
+- If you only use Codex, [Codex in the ChatGPT app](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#codex).
 
-- On Windows, every app above except Conductor, cmux, Paradev and Parallel Code. [Pane](https://trekdesktop.com#pane) also has an ARM64 build and opens repositories inside WSL.
+- On Windows, every app above except Conductor, cmux, Paradev and Parallel Code. [Pane](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#pane) also has an ARM64 build and opens repositories inside WSL.
 
-- For worktree setup with ports, [Emdash Classic](https://trekdesktop.com#emdash), [Pane](https://trekdesktop.com#pane), [Parallel Code](https://trekdesktop.com#parallel-code), or [Conductor](https://trekdesktop.com#conductor) on a Mac. Each runs a setup script, copies ignored files and gives a task a block of ports.
+- For worktree setup with ports, [Emdash Classic](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#emdash), [Pane](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#pane), [Parallel Code](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#parallel-code), or [Conductor](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#conductor) on a Mac. Each runs a setup script, copies ignored files and gives a task a block of ports.
 
-- Terminal-first, [cmux](https://trekdesktop.com#cmux) on a Mac, [Warp](https://trekdesktop.com#warp) on any system, [Pane](https://trekdesktop.com#pane), or [Herdr](https://trekdesktop.com#herdr), whose agents keep running when you quit it.
+- Terminal-first, [cmux](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#cmux) on a Mac, [Warp](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#warp) on any system, [Pane](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#pane), or [Herdr](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#herdr), whose agents keep running when you quit it.
 
-- For cloud runs that keep going without your computer, [Codex](https://trekdesktop.com#codex), [Claude’s cloud sessions](https://code.claude.com/docs/en/desktop#run-long-running-tasks-in-the-cloud) or [Paradev’s cloud workspaces, on every paid plan](https://docs.paradev.com/cloud-workspaces). [Orca runs a VM per workspace on your own cloud account](https://orca.dev/docs/ways-to-run). For Conductor’s cloud, see [its section](https://trekdesktop.com#conductor).
+- For cloud runs that keep going without your computer, [Codex](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#codex), [Claude’s cloud sessions](https://code.claude.com/docs/en/desktop#run-long-running-tasks-in-the-cloud) or [Paradev’s cloud workspaces, on every paid plan](https://docs.paradev.com/cloud-workspaces). [Orca runs a VM per workspace on your own cloud account](https://orca.dev/docs/ways-to-run). For Conductor’s cloud, see [its section](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#conductor).
 
-- For the most agents, [Orca](https://trekdesktop.com#orca), whose list has 41, [Emdash Classic](https://trekdesktop.com#emdash), with 35, or [AgentsRoom](https://trekdesktop.com#agentsroom), with 26.
+- For the most agents, [Orca](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#orca), whose list has 41, [Emdash Classic](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#emdash), with 35, or [AgentsRoom](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#agentsroom), with 26.
 
-- For undo of a whole turn, [Orca](https://trekdesktop.com#orca) when it has a snapshot, [cmux NEXT](https://trekdesktop.com#cmux) in its chats, [AgentsRoom](https://trekdesktop.com#agentsroom), [T3 Code](https://trekdesktop.com#t3-code) in worktree threads, [Trek](https://trekdesktop.com#trek), [Claude Code’s /rewind in the CLI](https://code.claude.com/docs/en/checkpointing), or [Conductor, whose checkpoints revert a chat to an earlier turn](https://www.conductor.build/changelog/0.19.0-checkpoints).
+- For undo of a whole turn, [Orca](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#orca) when it has a snapshot, [cmux NEXT](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#cmux) in its chats, [AgentsRoom](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#agentsroom), [T3 Code](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#t3-code) in worktree threads, [Trek](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#trek), [Claude Code’s /rewind in the CLI](https://code.claude.com/docs/en/checkpointing), or [Conductor, whose checkpoints revert a chat to an earlier turn](https://www.conductor.build/changelog/0.19.0-checkpoints).
 
-- For planning in documents and mockups, [Nimbalyst](https://trekdesktop.com#nimbalyst).
+- For planning in documents and mockups, [Nimbalyst](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#nimbalyst).
 
-- For one view across projects of what waits on you, and why, [Orca](https://trekdesktop.com#orca), [Pane](https://trekdesktop.com#pane), [Trek](https://trekdesktop.com#trek) or [Claude’s agent view](https://trekdesktop.com#claude).
+- For one view across projects of what waits on you, and why, [Orca](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#orca), [Pane](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#pane), [Trek](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#trek) or [Claude’s agent view](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/#claude).
 
 ## The manual way
 
@@ -7046,21 +7046,21 @@ T3 Code is free and [MIT-licensed](https://github.com/pingdotgg/t3code). If you 
 
 What you want | Look at | Runs on
 
-A cloud machine for each task | [Orca](https://trekdesktop.com#orca), or [Conductor](https://trekdesktop.com#conductor) on a Mac | macOS, Windows, Linux
+A cloud machine for each task | [Orca](https://trekdesktop.com/guides/t3-code-alternatives/#orca), or [Conductor](https://trekdesktop.com/guides/t3-code-alternatives/#conductor) on a Mac | macOS, Windows, Linux
 
-Each agent in its real terminal | [Pane](https://trekdesktop.com#pane) | macOS, Windows, Linux
+Each agent in its real terminal | [Pane](https://trekdesktop.com/guides/t3-code-alternatives/#pane) | macOS, Windows, Linux
 
-To talk with your agents | [Paseo](https://trekdesktop.com#paseo) | macOS, Windows, Linux
+To talk with your agents | [Paseo](https://trekdesktop.com/guides/t3-code-alternatives/#paseo) | macOS, Windows, Linux
 
-Local models beside your agents | [Trek](https://trekdesktop.com#trek) | macOS, Windows, Linux (preview)
+Local models beside your agents | [Trek](https://trekdesktop.com/guides/t3-code-alternatives/#trek) | macOS, Windows, Linux (preview)
 
-Teammates in the same workspace | [Conductor](https://trekdesktop.com#conductor) | macOS
+Teammates in the same workspace | [Conductor](https://trekdesktop.com/guides/t3-code-alternatives/#conductor) | macOS
 
-Claude and nothing else | [Claude’s desktop app](https://trekdesktop.com#one-agent) | macOS, Windows, Linux (beta)
+Claude and nothing else | [Claude’s desktop app](https://trekdesktop.com/guides/t3-code-alternatives/#one-agent) | macOS, Windows, Linux (beta)
 
-Codex and nothing else | [The ChatGPT desktop app](https://trekdesktop.com#one-agent) | macOS, Windows, Linux (preview)
+Codex and nothing else | [The ChatGPT desktop app](https://trekdesktop.com/guides/t3-code-alternatives/#one-agent) | macOS, Windows, Linux (preview)
 
-To stay in a terminal | [cmux or Claude Squad](https://trekdesktop.com#terminal) | macOS for cmux, any terminal with tmux for Claude Squad
+To stay in a terminal | [cmux or Claude Squad](https://trekdesktop.com/guides/t3-code-alternatives/#terminal) | macOS for cmux, any terminal with tmux for Claude Squad
 
 The facts here come from each maker’s own pages, read on 14 December 2026, and again on 31 December for T3 Code. Nothing is scored on this page. For scores, see [our ranking of 16 apps](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/) on seven stated criteria. Paseo isn’t in it.
 
@@ -7255,15 +7255,15 @@ If you left Herdr some time ago, look again before you switch. [A desktop app no
 
 Why you’d leave | Look at | Runs on | Licence
 
-You want a different terminal that stays on | [Rex](https://trekdesktop.com#rex) | [macOS, iPhone and iPad. Windows app in beta. Linux as a server only](https://www.superlogical.com/rex/download) | [Free, not open source](https://www.superlogical.com/terms)
+You want a different terminal that stays on | [Rex](https://trekdesktop.com/guides/herdr-alternatives/#rex) | [macOS, iPhone and iPad. Windows app in beta. Linux as a server only](https://www.superlogical.com/rex/download) | [Free, not open source](https://www.superlogical.com/terms)
 
-You want a Mac terminal with a browser in it | [cmux](https://trekdesktop.com#cmux) | [macOS 14 or later](https://cmux.com/docs/getting-started) | [GPL-3.0-or-later, server parts BUSL-1.1](https://github.com/manaflow-ai/cmux/blob/main/LICENSE)
+You want a Mac terminal with a browser in it | [cmux](https://trekdesktop.com/guides/herdr-alternatives/#cmux) | [macOS 14 or later](https://cmux.com/docs/getting-started) | [GPL-3.0-or-later, server parts BUSL-1.1](https://github.com/manaflow-ai/cmux/blob/main/LICENSE)
 
-You want a worktree for every task, and review | [Orca](https://trekdesktop.com#orca) | [macOS, Windows, Linux](https://orca.dev/download) | [MIT](https://github.com/stablyai/orca/blob/main/LICENSE)
+You want a worktree for every task, and review | [Orca](https://trekdesktop.com/guides/herdr-alternatives/#orca) | [macOS, Windows, Linux](https://orca.dev/download) | [MIT](https://github.com/stablyai/orca/blob/main/LICENSE)
 
-You want chats, but still a server that stays on | [Paseo](https://trekdesktop.com#paseo) or [T3 Code](https://trekdesktop.com#t3-code) | macOS, Windows, Linux ([Paseo](https://paseo.sh/download), [T3 Code](https://t3.codes/download)) | [Apache-2.0](https://github.com/getpaseo/paseo/blob/main/LICENSE), [MIT](https://github.com/pingdotgg/t3code)
+You want chats, but still a server that stays on | [Paseo](https://trekdesktop.com/guides/herdr-alternatives/#paseo) or [T3 Code](https://trekdesktop.com/guides/herdr-alternatives/#t3-code) | macOS, Windows, Linux ([Paseo](https://paseo.sh/download), [T3 Code](https://t3.codes/download)) | [Apache-2.0](https://github.com/getpaseo/paseo/blob/main/LICENSE), [MIT](https://github.com/pingdotgg/t3code)
 
-You want to see why an agent is waiting, and undo a turn | [Trek](https://trekdesktop.com#trek) | macOS, Windows 11, Linux (preview) | [Apache-2.0](https://github.com/dokyit/Trek)
+You want to see why an agent is waiting, and undo a turn | [Trek](https://trekdesktop.com/guides/herdr-alternatives/#trek) | macOS, Windows 11, Linux (preview) | [Apache-2.0](https://github.com/dokyit/Trek)
 
 The facts come from each maker’s own pages, read on 31 December 2026. Nothing is scored on this page. [Our ranking of 16 apps](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/) scores Herdr, Orca, cmux, T3 Code and Trek on seven stated criteria.
 
@@ -7428,7 +7428,7 @@ App | Runs on | Licence | Worktree per task
 
 [T3 Code](https://trekdesktop.com/compare/t3-code/) | [macOS, Windows, Linux](https://t3.codes/docs/install) | MIT | [When you choose](https://t3.codes/docs)
 
-[Trek](https://trekdesktop.com#trek) | macOS, Windows 11, Linux (preview) | [Apache-2.0](https://github.com/dokyit/Trek) | [When you choose](https://trekdesktop.com/features/worktrees/)
+[Trek](https://trekdesktop.com/guides/conductor-alternatives/#trek) | macOS, Windows 11, Linux (preview) | [Apache-2.0](https://github.com/dokyit/Trek) | [When you choose](https://trekdesktop.com/features/worktrees/)
 
 The facts on this page come from each maker’s own pages, checked on 24 December 2026, and again on 31 December for T3 Code. Nothing is scored here. [Our ranking of 16 apps](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/) has scores on seven stated criteria, though Paseo isn’t in it.
 
@@ -7440,7 +7440,7 @@ The facts on this page come from each maker’s own pages, checked on 24 Decembe
 
 - Your code lives in WSL. [Orca](https://orca.dev/docs/wsl-hosts), Pane and [T3 Code](https://t3.codes/docs/install) run agents inside it. Trek doesn’t.
 
-- Agents on a server. [T3 Code](https://trekdesktop.com#t3-code) and [Paseo](https://trekdesktop.com#paseo) keep them on a machine that is always on, and you follow them from anywhere.
+- Agents on a server. [T3 Code](https://trekdesktop.com/guides/conductor-alternatives/#t3-code) and [Paseo](https://trekdesktop.com/guides/conductor-alternatives/#paseo) keep them on a machine that is always on, and you follow them from anywhere.
 
 - Any agent with a command line. Orca and Pane run whatever works in a terminal.
 
@@ -7480,21 +7480,21 @@ Every app here but Emdash Classic lets you follow your agents from a phone. What
 
 App | iPhone | Android | Away from home
 
-[Conductor](https://trekdesktop.com#who-should-stay) | [App Store, iOS 26](https://apps.apple.com/us/app/conductor-build/id6791228564) | None listed | With a Conductor account on both
+[Conductor](https://trekdesktop.com/guides/conductor-alternatives/#who-should-stay) | [App Store, iOS 26](https://apps.apple.com/us/app/conductor-build/id6791228564) | None listed | With a Conductor account on both
 
-[Nimbalyst](https://trekdesktop.com#paradev-and-nimbalyst) | [App Store](https://nimbalyst.com/docs/mobile/mobile-app/) | None listed | With a sign-in on both
+[Nimbalyst](https://trekdesktop.com/guides/conductor-alternatives/#paradev-and-nimbalyst) | [App Store](https://nimbalyst.com/docs/mobile/mobile-app/) | None listed | With a sign-in on both
 
-[Orca](https://trekdesktop.com#orca) | [App Store, in beta](https://orca.dev/docs/mobile) | Google Play or an APK, in beta | Through its relay with a sign-in, or Tailscale
+[Orca](https://trekdesktop.com/guides/conductor-alternatives/#orca) | [App Store, in beta](https://orca.dev/docs/mobile) | Google Play or an APK, in beta | Through its relay with a sign-in, or Tailscale
 
-[Pane](https://trekdesktop.com#pane) | [App Store, or TestFlight in the EU](https://runpane.com/docs/phone) | An APK you install yourself | Yes, with no account or Tailscale
+[Pane](https://trekdesktop.com/guides/conductor-alternatives/#pane) | [App Store, or TestFlight in the EU](https://runpane.com/docs/phone) | An APK you install yourself | Yes, with no account or Tailscale
 
-[Paradev](https://trekdesktop.com#paradev-and-nimbalyst) | [App Store, iOS 26, on the Pro plan](https://docs.paradev.com/mobile) | Google Play, on the Pro plan | With a Paradev account on both
+[Paradev](https://trekdesktop.com/guides/conductor-alternatives/#paradev-and-nimbalyst) | [App Store, iOS 26, on the Pro plan](https://docs.paradev.com/mobile) | Google Play, on the Pro plan | With a Paradev account on both
 
-[Paseo](https://trekdesktop.com#paseo) | [App Store](https://paseo.sh/download) | Google Play or an APK | [Through its relay once you turn it on, or Tailscale](https://paseo.sh/docs/connectivity)
+[Paseo](https://trekdesktop.com/guides/conductor-alternatives/#paseo) | [App Store](https://paseo.sh/download) | Google Play or an APK | [Through its relay once you turn it on, or Tailscale](https://paseo.sh/docs/connectivity)
 
-[T3 Code](https://trekdesktop.com#t3-code) | [App Store](https://t3.codes/download) | Google Play | [Through T3 Connect with a sign-in, or Tailscale](https://t3.codes/docs/remote-access)
+[T3 Code](https://trekdesktop.com/guides/conductor-alternatives/#t3-code) | [App Store](https://t3.codes/download) | Google Play | [Through T3 Connect with a sign-in, or Tailscale](https://t3.codes/docs/remote-access)
 
-[Trek](https://trekdesktop.com#trek-on-a-phone) | [App Store, iOS 26](https://apps.apple.com/us/app/trek-coding-agent-inbox/id6844135022) | [In the phone’s browser](https://trekdesktop.com/remote/) | Only with Tailscale
+[Trek](https://trekdesktop.com/guides/conductor-alternatives/#trek-on-a-phone) | [App Store, iOS 26](https://apps.apple.com/us/app/trek-coding-agent-inbox/id6844135022) | [In the phone’s browser](https://trekdesktop.com/remote/) | Only with Tailscale
 
 In all of them the agents can run on your own computer, which then has to stay awake.
 
