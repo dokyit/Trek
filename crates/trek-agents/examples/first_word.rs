@@ -180,7 +180,7 @@ fn main() {
     let wants = |what: &str| only.as_deref().is_none_or(|o| o == what);
     let ready = || {
         if let Some(cmd) = &between {
-            let _ = std::process::Command::new("sh").args(["-c", cmd]).status();
+            let _ = trek_core::procs::command("sh").args(["-c", cmd]).status();
         }
     };
     println!("{which} {model:?}, {typing} ms of typing");
