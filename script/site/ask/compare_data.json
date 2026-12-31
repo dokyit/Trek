@@ -349,7 +349,7 @@
       "cols": {
         "T3 Code": {
           "agents": "y|10 named, plus ACP",
-          "models": "p|API keys, not local",
+          "models": "p|API keys; local via a router",
           "open": "y|MIT",
           "windows": "y|Windows 10 and 11",
           "linux": "y|Linux",
@@ -358,7 +358,7 @@
           "review": "y|Line comments",
           "undo": "p|Files only in unshared worktrees",
           "pr": "y|Nine git hosts",
-          "inbox": "p|Back to the top of Active",
+          "inbox": "p|Marked in the thread list, not in a list of their own",
           "browser": "y|Agents drive it",
           "cloud": "p|On a server you run"
         }
@@ -376,7 +376,7 @@
       ],
       "pick_trek": [
         "Local models from Ollama or LM Studio",
-        "Inbox rows that say what each needs",
+        "Inbox rows that show the command to allow",
         "Undo in any thread, files too"
       ]
     },

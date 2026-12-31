@@ -39,7 +39,7 @@ In both Herdr programs, you use each agent’s own screen. Where a row says “U
 | Review and undo | Each turn’s diff, with line comments to the agent. Undo any turn. In a git repo, its file changes are undone too | [A Changes panel with diffs and a commit box](https://github.com/herdrdev/herdr-app/blob/master/CHANGELOG.md). Community mods add [line comments](https://herdr.dev/mods/quaresc/cockpit--packages--review/) and [a Reject button for each change](https://herdr.dev/mods/jbped/herdr-mods--wingman/) | Up to the agent. Community plugins add [diff comments](https://github.com/persiyanov/herdr-reviewr) and [undo of a turn](https://github.com/gokay-ai/sheep) |
 | Pull requests | Commit and push. Open a pull request or merge from a worktree thread. A card follows its checks | [A community mod lists pull requests and failed checks](https://herdr.dev/mods/filippoliverani/sheep-it--prs/) | [A community plugin shows a pull request’s checks in the sidebar](https://github.com/wyattjoh/herdr-plugin-gh-pr) |
 | Waiting on you | [One inbox](/features/inbox/), each row saying what it needs | [The sidebar and tab show which agent needs you](https://herdr.dev), across machines. [The phone app sorts them into an Inbox](https://herdr.dev/mobile/) | [Blocked agents are marked in the sidebar](https://herdr.dev/tui/docs/agents/), across machines |
-| Terminal, browser, editor | A terminal, an editor and a [browser agents can drive](/features/browser/) | Terminals. [A Files panel with previews](https://github.com/herdrdev/herdr-app/blob/master/defaults/AGENTS.md). [A community plugin adds a browser agents can use](https://github.com/MattJColes/herdr-web-browser) | Terminals. Community plugins add [a browser agents can use](https://github.com/MattJColes/herdr-web-browser) and [Neovim](https://github.com/ChmaraX/herdr-nvim) |
+| Terminal, browser, editor | A terminal, an editor and a [browser agents can drive](/features/browser/) | Terminals. [A Files panel with previews](https://github.com/herdrdev/herdr-app/blob/master/defaults/AGENTS.md). Community add-ons bring [a browser agents can use](https://github.com/MattJColes/herdr-web-browser) and [Neovim](https://github.com/ChmaraX/herdr-nvim) | Terminals. Community plugins add [a browser agents can use](https://github.com/MattJColes/herdr-web-browser) and [Neovim](https://github.com/ChmaraX/herdr-nvim) |
 
 ## Where they are alike
 
@@ -116,7 +116,7 @@ There is nothing to export. Herdr runs the agent CLIs themselves, so their sessi
 - herdr-worktree-setup, a community plugin: https://github.com/tdi/herdr-worktree-setup
 - herdr-plugin-gh-pr, a community plugin: https://github.com/wyattjoh/herdr-plugin-gh-pr
 - herdr-web-browser, a community plugin: https://github.com/MattJColes/herdr-web-browser
-- herdr-nvim, a community plugin: https://github.com/ChmaraX/herdr-nvim
+- herdr-nvim, a community add-on: https://github.com/ChmaraX/herdr-nvim
 - Cockpit review, a community mod: https://herdr.dev/mods/quaresc/cockpit--packages--review/
 - Wingman, a community mod: https://herdr.dev/mods/jbped/herdr-mods--wingman/
 - PR Inbox, a community mod: https://herdr.dev/mods/filippoliverani/sheep-it--prs/

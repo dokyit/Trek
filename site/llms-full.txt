@@ -2053,7 +2053,7 @@ Trek runs on macOS 13 or later and Windows 11 x64, with Linux in preview. It is 
 
 An agent session manager runs several coding agents in one window and marks the sessions waiting on you, so a prompt in a pane you aren’t watching still shows up. Most of the apps below run agents from several makers. cmux and Warp are terminals that flag the pane that needs you. Claude Code’s agent view, the Claude desktop app and Codex in the ChatGPT app come from the agent’s own maker and run only that agent, and agent view runs inside a terminal.
 
-Each fact about another app links to that app’s own pages, checked on 4 December 2026, and again on 16 December for Orca, Paradev and cmux. Not stated means its pages don’t say. The rows go by whether you can answer without opening the session, yes first, then by name.
+Each fact about another app links to that app’s own pages, checked on 4 December 2026, again on 16 December for Orca, Paradev and cmux, and on 31 December for T3 Code. Herdr was checked on 31 December. Not stated means its pages don’t say. The rows go by whether you can answer without opening the session, yes first, then by name.
 
 App | Agents | How it shows waiting sessions | Answer without opening the session | How it knows | Platforms | Licence
 
@@ -2085,7 +2085,7 @@ App | Agents | How it shows waiting sessions | Answer without opening the sessio
 
 [Paradev (formerly Superset)](https://trekdesktop.com#paradev) | [Claude Code, Codex, OpenCode, Gemini CLI and other CLI agents](https://docs.paradev.com/agent-integration) | A Needs attention column, notifications, a Dock badge | Not stated | [Hooks and command wrappers it installs in each agent’s config](https://docs.paradev.com/agent-status) | [macOS, Linux (experimental), no Windows](https://docs.paradev.com/install) | [MIT](https://paradev.com/blog/paradev-is-now-mit)
 
-[T3 Code](https://trekdesktop.com#t3-code) | [Claude Code, Codex, Grok Build, OpenCode, ACP agents and more](https://t3.codes/docs) | Threads that need input return to the top of the sidebar, in a beta section that is on by default | Not stated | [It drives each agent’s own harness, such as Claude Code’s Agent SDK or Codex App Server](https://t3.codes/docs/faq) | [macOS, Windows, Linux](https://t3.codes/download) | [MIT](https://github.com/pingdotgg/t3code/blob/main/LICENSE)
+[T3 Code](https://trekdesktop.com#t3-code) | [Claude Code, Codex, Grok Build, OpenCode, ACP agents and more](https://t3.codes/docs) | [A waiting thread’s row in the sidebar says why, such as Approval or Input](https://github.com/pingdotgg/t3code/blob/main/apps/web/src/components/sidebar/SidebarThreadRow.tsx) | Not stated | [It drives each agent’s own harness, such as Claude Code’s Agent SDK or Codex App Server](https://github.com/pingdotgg/t3code/blob/main/apps/server/package.json) | [macOS, Windows, Linux](https://t3.codes/download) | [MIT](https://github.com/pingdotgg/t3code/blob/main/LICENSE)
 
 ### Agent Session Manager Desktop
 
@@ -2141,7 +2141,7 @@ App | Agents | How it shows waiting sessions | Answer without opening the sessio
 
 ### T3 Code
 
-[T3 Code’s Working section, in beta and on by default, collapses running threads below Active, and they return to the top when they finish, fail or need input](https://t3.codes/docs/thread-sidebar). The setting is per device, under Settings › General › Working section. A snoozed thread wakes early for an approval or a question. [Its iOS and Android apps get push alerts when an agent needs approval or input](https://t3.codes/docs/remote-access#mobile-notifications).
+[T3 Code’s Working section, on by default, moves running threads out of Active. A busy thread returns to Active when it finishes or needs you](https://t3.codes/docs/thread-sidebar). If it waits on you, [its row says why, such as Approval or Input](https://github.com/pingdotgg/t3code/blob/main/apps/web/src/components/sidebar/SidebarThreadRow.tsx). The setting is under Settings › General › Working section. A snoozed thread wakes early for an approval or a question. [Its iOS and Android apps get push alerts when an agent needs approval or input](https://t3.codes/docs/remote-access#mobile-notifications).
 
 ## In a terminal, a notification from each agent
 
@@ -2355,7 +2355,9 @@ Pane and Agent Session Manager Desktop. Pane shows each request as a card with t
 
 - [Thread sidebar, T3 Code docs](https://t3.codes/docs/thread-sidebar)
 
-- [FAQ, T3 Code docs](https://t3.codes/docs/faq)
+- [Sidebar row, T3 Code source](https://github.com/pingdotgg/t3code/blob/main/apps/web/src/components/sidebar/SidebarThreadRow.tsx)
+
+- [Server packages, T3 Code source](https://github.com/pingdotgg/t3code/blob/main/apps/server/package.json)
 
 - [Remote access, T3 Code docs](https://t3.codes/docs/remote-access)
 
@@ -2410,7 +2412,7 @@ Pane and Agent Session Manager Desktop. Pane shows each request as a card with t
 ---
 
 URL: https://trekdesktop.com/guides/approve-coding-agent-from-phone/
-Updated: 2026-12-27
+Updated: 2026-12-31
 
 # Answer a coding agent’s approval prompts from your phone
 
@@ -2510,7 +2512,7 @@ With two or three agents from different makers, you would be checking two or thr
 
 - [Pane](https://runpane.com/docs/phone) works from any network after one scan, with no account. You can [answer from the notification itself](https://apps.apple.com/us/app/pane-remote-coding-agents/id6808839038). It has an iPhone app, and an Android app you install from a file.
 
-- [T3 Code](https://t3.codes/docs/faq) lets you approve steps from iPhone and Android. [Push alerts need its T3 Connect sign-in](https://t3.codes/docs/remote-access#mobile-notifications).
+- [T3 Code](https://github.com/pingdotgg/t3code) lets you approve steps from iPhone and Android. [Push alerts need its T3 Connect sign-in](https://t3.codes/docs/remote-access#mobile-notifications).
 
 - [Nimbalyst](https://nimbalyst.com/docs/mobile/mobile-app/) answers tool permissions, plans and commit proposals from an iPhone or iPad. It needs a sign-in on both devices.
 
@@ -2578,7 +2580,7 @@ Pane’s iPhone app can. In Trek, tapping the notification opens the request in 
 
 - [Use Pane on your phone, Pane docs](https://runpane.com/docs/phone)
 
-- [FAQ, T3 Code docs](https://t3.codes/docs/faq)
+- [T3 Code README](https://github.com/pingdotgg/t3code)
 
 - [Remote access, T3 Code docs](https://t3.codes/docs/remote-access)
 
@@ -4096,7 +4098,7 @@ Checked 16 to 31 December 2026
 
 - [Best apps, rankedOrca, Emdash, Pane, T3 Code, Trek and 11 more apps that run coding agents at once, scored on seven criteria by Trek’s maker. Checked 4 to 31 December 2026.](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/)
 
-- [T3 Code alternativesWho should stay with T3 Code, and which app fits if you leave. Orca, Pane, Paseo, Trek and others, from their own docs on 14 December 2026.](https://trekdesktop.com/guides/t3-code-alternatives/)
+- [T3 Code alternativesWho should stay with T3 Code, and which app fits if you leave. Orca, Pane, Paseo, Trek and others, from their docs on 14 December 2026, T3 Code on 31 December.](https://trekdesktop.com/guides/t3-code-alternatives/)
 
 - [Herdr alternativesWho should stay with Herdr, and what to use instead. Rex, cmux, Orca, Paseo, T3 Code and Trek, from their own pages on 31 December 2026.](https://trekdesktop.com/guides/herdr-alternatives/)
 
@@ -4110,7 +4112,7 @@ Trek | [Claude desktop](https://trekdesktop.com/compare/claude-code/) | [Codex a
 
 Agents from several makers | Yes. 14 named, plus any ACP agent | No. Claude sessions only | No. Codex only | Yes. Six harnesses | Yes. 22 built in | Yes. 8, five of them in alpha | Yes. 10 named, plus ACP | Yes. 34 named, any CLI agent | Yes. Any terminal agent | Yes. Any terminal agent | Yes. Any terminal agent | Yes. Any terminal program | Yes. 10 named, plus ACP
 
-API-key and local models | Yes. 8 API providers, Ollama and LM Studio | Partly. Bedrock, Foundry or a gateway | Partly. Others by its config file | No. Only inside its harnesses | Partly. API keys; local not stated | Partly. Not as coding agents, but its alpha OpenCode agent can | Partly. API keys, not local | Partly. Local by a community plugin | Up to the agent | Up to the agent | Partly. In cmux NEXT, via OpenCode | Up to the agent | No. CLI agents only
+API-key and local models | Yes. 8 API providers, Ollama and LM Studio | Partly. Bedrock, Foundry or a gateway | Partly. Others by its config file | No. Only inside its harnesses | Partly. API keys; local not stated | Partly. Not as coding agents, but its alpha OpenCode agent can | Partly. API keys; local via a router | Partly. Local by a community plugin | Up to the agent | Up to the agent | Partly. In cmux NEXT, via OpenCode | Up to the agent | No. CLI agents only
 
 Open source | Yes. Apache-2.0 | No. All rights reserved | Partly. The CLI is, the app isn’t | No. Proprietary | Yes. MIT since November | Yes. MIT | Yes. MIT | Yes. MIT | Yes. Apache-2.0 | Yes. Apache-2.0 | Yes. GPL-3.0; server parts BUSL | Yes. ISC | Yes. Apache-2.0
 
@@ -4128,7 +4130,7 @@ Undo a turn, files too | Yes. Any turn, in a git repo | Not stated. The CLI has 
 
 Pull requests and checks | Yes. A card follows its checks | Yes. CI checks, merge when ready | Yes. Fix button for failed checks | Yes. Ship it, and a Checks tab | Yes. Merge queue and stacks | Partly. Reviews and merges | Yes. Nine git hosts | Yes. Fix broken checks | Partly. By a community mod | Partly. By a community plugin | Partly. Shows its status | Up to the agent | Yes. Through the GitHub CLI
 
-One list of what waits on you | Yes. Each row says what it needs | Partly. Agent view sorts by need | Yes. An Activity view | Partly. A needs-input state | Partly. Some agents send no signal | Yes. An Awaiting input group | Partly. Back to the top of Active | Yes. Its Activity Center | Partly. Shows who waits, not why | Partly. Shows who waits, not why | Partly. Rings and unread badges | Partly. Highlights on activity | Partly. A raised hand per workspace
+One list of what waits on you | Yes. Each row says what it needs | Partly. Agent view sorts by need | Yes. An Activity view | Partly. A needs-input state | Partly. Some agents send no signal | Yes. An Awaiting input group | Partly. Marked in the thread list, not in a list of their own | Yes. Its Activity Center | Partly. Shows who waits, not why | Partly. Shows who waits, not why | Partly. Rings and unread badges | Partly. Highlights on activity | Partly. A raised hand per workspace
 
 A browser the agent drives | Yes. Agents drive it | Yes. A pane Claude drives | Yes. Through computer use | Not stated. It has browser tabs | Yes. With Design Mode | Yes. Chromium, agents drive it | Yes. Agents drive it | Yes. One per worktree | Partly. By a community plugin | Partly. By a community plugin | Yes. Agents drive it | No. No browser | Not stated. It has a preview
 
@@ -5366,7 +5368,7 @@ Yes, to either one. [Nimbalyst imports them from its File menu](https://nimbalys
 ---
 
 URL: https://trekdesktop.com/compare/t3-code/
-Updated: 2026-12-16
+Updated: 2026-12-31
 
 # Trek vs T3 Code
 
@@ -5374,7 +5376,7 @@ T3 Code is a free, open-source app from T3 Tools that runs the coding agents on 
 
 [Compare](https://trekdesktop.com/compare/)
 
-Checked against each product’s own pages on 16 December 2026, with Trek 0.4.81
+Checked against each product’s own pages on 31 December 2026, with Trek 0.4.84
 
 ## Feature comparison
 
@@ -5382,7 +5384,7 @@ Trek | T3 Code
 
 Agents from several makers | Yes. 14 named, plus any ACP agent | Yes. 10 named, plus ACP
 
-API-key and local models | Yes. 8 API providers, Ollama and LM Studio | Partly. API keys, not local
+API-key and local models | Yes. 8 API providers, Ollama and LM Studio | Partly. API keys; local via a router
 
 Open source | Yes. Apache-2.0 | Yes. MIT
 
@@ -5400,7 +5402,7 @@ Undo a turn, files too | Yes. Any turn, in a git repo | Partly. Files only in un
 
 Pull requests and checks | Yes. A card follows its checks | Yes. Nine git hosts
 
-One list of what waits on you | Yes. Each row says what it needs | Partly. Back to the top of Active
+One list of what waits on you | Yes. Each row says what it needs | Partly. Marked in the thread list, not in a list of their own
 
 A browser the agent drives | Yes. Agents drive it | Yes. Agents drive it
 
@@ -5418,7 +5420,7 @@ Runs with your computer off | No. Your own computers only | Partly. On a server 
 
 Trek | T3 Code
 
-Agents it runs | Claude Code, Codex, OpenCode, Droid, Grok Build, GitHub Copilot and other ACP agents such as Gemini CLI. Also models on an API key, and local models | [Claude Code, Codex, Grok Build, Antigravity, OpenCode, Kiro, Pi, Muse Code, fx and any ACP agent](https://t3.codes/docs), with [GitHub Copilot from the ACP Registry](https://t3.codes/docs/install). [API keys and OpenRouter, yes. Local models, no](https://t3.codes/docs/faq)
+Agents it runs | Claude Code, Codex, OpenCode, Droid, Grok Build, GitHub Copilot and other ACP agents such as Gemini CLI. Also models on an API key, and local models | [Claude Code, Codex, Grok Build, Antigravity, OpenCode, Kiro, Pi, Muse Code, fx and any ACP agent](https://t3.codes/docs), with [GitHub Copilot from the ACP Registry](https://t3.codes/docs/install). [API keys and OpenRouter, yes. For local models, its docs point to a separate router](https://t3.codes/docs/providers-claude#openrouter-and-local-routers)
 
 Made by | Toby Dokyi, one developer | [T3 Tools Inc.](https://github.com/pingdotgg/t3code/blob/main/LICENSE)
 
@@ -5428,15 +5430,15 @@ Platforms | macOS 13 or later, Windows 11 x64, Linux (preview). An iPhone and iP
 
 Account needed | No Trek account. Each agent uses its own login | [A signed-in agent on the host machine](https://t3.codes/docs). A T3 Connect account for [its relay](https://t3.codes/docs/remote-access) and [phone push](https://t3.codes/docs/remote-access#mobile-notifications). [Your local network and Tailscale work without it](https://t3.codes/docs/remote-access)
 
-Where agents run | Your computer, or another one running Trek | [Wherever its server runs, on a desktop, a server or a VPS](https://t3.codes/docs/faq), including [SSH hosts](https://t3.codes/docs/remote-access) and [WSL](https://t3.codes/docs/install)
+Where agents run | Your computer, or another one running Trek | [Wherever its server runs, on a desktop, a server or a VPS](https://t3.codes/docs/install), including [SSH hosts](https://t3.codes/docs/remote-access) and [WSL](https://t3.codes/docs/install)
 
 Worktrees | [Local or a new worktree, per thread](https://trekdesktop.com/features/worktrees/). Copies in ignored `.env` and `.env.local` | [Run a thread in the project’s checkout, or in a new worktree](https://t3.codes/docs), with [scripts that run on worktree create](https://t3.codes/docs/t3-json)
 
 Review and undo | Each turn’s diff, with line comments to the agent. Undo any turn. In a git repo, its file changes are undone too | [Turn, uncommitted and branch diffs, with line comments for the agent](https://t3.codes/docs/source-control). [Edit from here rewinds the chat, and can revert files in worktree threads that no other session shares](https://t3.codes/docs/composer)
 
-Pull requests | Commit and push. Open a pull request or merge from a worktree thread. A card follows its checks | [Commit, push and open a pull request with one button](https://github.com/pingdotgg/t3code). [GitHub, GitLab, Forgejo, Gitea, Bitbucket, Azure DevOps, GitCafe, Cursor Origin and TanStack Source, and an agent that can watch a pull request and wake on failed checks](https://t3.codes/docs/source-control)
+Pull requests | Commit and push. Open a pull request or merge from a worktree thread. A card follows its checks | [Commit, push and open a pull request with one button](https://t3.codes/docs/source-control). [GitHub, GitLab, Forgejo, Gitea, Bitbucket, Azure DevOps, GitCafe, Cursor Origin and TanStack Source, and an agent that can watch a pull request and wake on failed checks](https://t3.codes/docs/source-control)
 
-Waiting on you | [One inbox](https://trekdesktop.com/features/inbox/), each row saying what it needs | [A thread returns to the top of Active when it finishes, fails or needs input](https://t3.codes/docs/thread-sidebar). [Push alerts on iOS and Android](https://t3.codes/docs/remote-access#mobile-notifications)
+Waiting on you | [One inbox](https://trekdesktop.com/features/inbox/), each row saying what it needs | [A busy thread returns to Active when it finishes or needs you](https://t3.codes/docs/thread-sidebar). If it waits on you, [its row says why, such as Approval or Input](https://github.com/pingdotgg/t3code/blob/main/apps/web/src/components/sidebar/SidebarThreadRow.tsx). [Push alerts on iOS and Android](https://t3.codes/docs/remote-access#mobile-notifications)
 
 Terminal, browser, editor | A terminal, an editor and a [browser agents can drive](https://trekdesktop.com/features/browser/) | [Terminals on the host machine](https://t3.codes/docs/terminal), [a browser agents can drive](https://t3.codes/docs/browser), and [files you can edit beside the conversation](https://t3.codes/docs/source-control)
 
@@ -5470,7 +5472,7 @@ Agent CLIs each app names on its own pages, counted from the table on each compa
 
 ### Why, with sources
 
-- [One server that desktop, web and phone clients share](https://t3.codes/docs/faq), so agents can run on a server, a VPS, [an SSH host](https://t3.codes/docs/remote-access) or [WSL](https://t3.codes/docs/install).
+- [One server that desktop, web and phone clients share](https://t3.codes/docs), so agents can run on a server, a VPS, [an SSH host](https://t3.codes/docs/remote-access) or [WSL](https://t3.codes/docs/install).
 
 - [An Android app in Google Play as well as one in the App Store](https://t3.codes/download). Trek has no Android app, and an Android phone uses it [in the browser](https://trekdesktop.com/remote/).
 
@@ -5486,15 +5488,15 @@ Agent CLIs each app names on its own pages, counted from the table on each compa
 
 - Local models from Ollama or LM Studio
 
-- Inbox rows that say what each needs
+- Inbox rows that show the command to allow
 
 - Undo in any thread, files too
 
 ### Why, with sources
 
-- It runs local models, such as Ollama and LM Studio, as well as API keys. [T3 Code’s FAQ says its agents don’t run on local models](https://t3.codes/docs/faq).
+- It runs local models, such as Ollama and LM Studio, as well as API keys. [T3 Code’s docs point to a separate router for local models](https://t3.codes/docs/providers-claude#openrouter-and-local-routers).
 
-- In the [inbox](https://trekdesktop.com/features/inbox/), each waiting thread’s row says what it needs, such as the command it wants to run. [T3 Code moves a thread back to the top of Active when it finishes, fails or needs input](https://t3.codes/docs/thread-sidebar).
+- In the [inbox](https://trekdesktop.com/features/inbox/), each waiting thread’s row says what it needs, such as the command it wants to run. [A waiting thread’s row in T3 Code says Approval or Input](https://github.com/pingdotgg/t3code/blob/main/apps/web/src/components/sidebar/SidebarThreadRow.tsx), without the command.
 
 - Undo works on any turn, in worktree threads and the project folder alike, when the project is a git repository. [T3 Code reverts files only in worktree threads no other thread shares](https://t3.codes/docs/composer).
 
@@ -5512,7 +5514,7 @@ Trek is one desktop app, written in Rust on GPUI, with an iPhone and iPad app th
 
 [In T3 Code, a local server such as Ollama can write thread titles, branch names and commit messages](https://t3.codes/docs/text-generation), and [Edit from here reverts files only in a worktree thread that no other session shares](https://t3.codes/docs/composer).
 
-[T3 Code commits, pushes and opens a pull request with one button](https://github.com/pingdotgg/t3code), on [GitHub or any of eight other git hosts](https://t3.codes/docs/source-control). Trek opens a pull request from a worktree thread, through the GitHub CLI.
+[T3 Code commits, pushes and opens a pull request with one button](https://t3.codes/docs/source-control), on [GitHub or any of eight other git hosts](https://t3.codes/docs/source-control). Trek opens a pull request from a worktree thread, through the GitHub CLI.
 
 ## FAQ
 
@@ -5550,7 +5552,9 @@ Yes. [T3 Code alternatives](https://trekdesktop.com/guides/t3-code-alternatives/
 
 - [Grok Build](https://t3.codes/docs/providers-grok)
 
-- [FAQ](https://t3.codes/docs/faq)
+- [Claude and local routers](https://t3.codes/docs/providers-claude#openrouter-and-local-routers)
+
+- [Sidebar row (source code)](https://github.com/pingdotgg/t3code/blob/main/apps/web/src/components/sidebar/SidebarThreadRow.tsx)
 
 - [Download](https://t3.codes/download)
 
@@ -5892,7 +5896,7 @@ Pull requests | Commit and push. Open a pull request or merge from a worktree th
 
 Waiting on you | [One inbox](https://trekdesktop.com/features/inbox/), each row saying what it needs | [The sidebar and tab show which agent needs you](https://herdr.dev), across machines. [The phone app sorts them into an Inbox](https://herdr.dev/mobile/) | [Blocked agents are marked in the sidebar](https://herdr.dev/tui/docs/agents/), across machines
 
-Terminal, browser, editor | A terminal, an editor and a [browser agents can drive](https://trekdesktop.com/features/browser/) | Terminals. [A Files panel with previews](https://github.com/herdrdev/herdr-app/blob/master/defaults/AGENTS.md). [A community plugin adds a browser agents can use](https://github.com/MattJColes/herdr-web-browser) | Terminals. Community plugins add [a browser agents can use](https://github.com/MattJColes/herdr-web-browser) and [Neovim](https://github.com/ChmaraX/herdr-nvim)
+Terminal, browser, editor | A terminal, an editor and a [browser agents can drive](https://trekdesktop.com/features/browser/) | Terminals. [A Files panel with previews](https://github.com/herdrdev/herdr-app/blob/master/defaults/AGENTS.md). Community add-ons bring [a browser agents can use](https://github.com/MattJColes/herdr-web-browser) and [Neovim](https://github.com/ChmaraX/herdr-nvim) | Terminals. Community plugins add [a browser agents can use](https://github.com/MattJColes/herdr-web-browser) and [Neovim](https://github.com/ChmaraX/herdr-nvim)
 
 ## Pick Herdr if you want
 
@@ -6024,7 +6028,7 @@ There is nothing to export. Herdr runs the agent CLIs themselves, so their sessi
 
 - [herdr-web-browser, a community plugin](https://github.com/MattJColes/herdr-web-browser)
 
-- [herdr-nvim, a community plugin](https://github.com/ChmaraX/herdr-nvim)
+- [herdr-nvim, a community add-on](https://github.com/ChmaraX/herdr-nvim)
 
 - [Cockpit review, a community mod](https://herdr.dev/mods/quaresc/cockpit--packages--review/)
 
@@ -6467,7 +6471,7 @@ Updated 31 December 2026
 
 ## How the apps were ranked
 
-Trek’s maker wrote this page, and Trek is one of the apps on it. So every app, Trek included, is scored on the same seven criteria, set out here before any score. Each criterion is worth 0, 1 or 2 points, for a total out of 14. The facts come from each app’s own site, docs, repository or licence file, and each one is linked below. Where an app’s own pages don’t state something, it gets no point for it.
+Trek’s maker wrote this page, and Trek is one of the apps on it. So every app, Trek included, is scored on the same seven criteria, set out here before any score. Each criterion is worth 0, 1 or 2 points, for a total out of 14. The facts come from each app’s own site, docs, repository or licence file, and each one is linked below. Where an app’s own pages don’t state something, it gets no point for it. Add-ons made by others don’t count.
 
 - Agents. 2 for agents from more than one maker. 1 for one maker’s agent that can use other providers’ models. 0 otherwise.
 
@@ -6559,7 +6563,7 @@ Best for Windows, with an ARM64 build and WSL support, and for working from the 
 
 [T3 Code, from T3 Tools, has desktop and web clients for one server](https://t3.codes/).
 
-It lost one point, on waiting. [A thread returns to the top of Active when it finishes, fails or needs input](https://t3.codes/docs/thread-sidebar), without saying which. [It runs Claude Code, Codex, OpenCode and any ACP agent](https://t3.codes/docs). [A project can make worktrees the default, with scripts on create](https://t3.codes/docs/t3-json). [Line comments go to the agent](https://t3.codes/docs/source-control), and [Edit from here reverts files in a worktree thread](https://t3.codes/docs/composer). It runs on [macOS, Windows and Linux](https://t3.codes/download), under [MIT](https://github.com/pingdotgg/t3code/blob/main/LICENSE). [A local install needs only one ready agent to start, and you can skip its sign-in](https://t3.codes/docs/install).
+It lost one point, on waiting, when it was scored on 4 December. [A busy thread returns to Active when it finishes or needs you](https://t3.codes/docs/thread-sidebar). [It runs Claude Code, Codex, OpenCode and any ACP agent](https://t3.codes/docs). [A project can make worktrees the default, with scripts on create](https://t3.codes/docs/t3-json). [Line comments go to the agent](https://t3.codes/docs/source-control), and [Edit from here reverts files in a worktree thread](https://t3.codes/docs/composer). It runs on [macOS, Windows and Linux](https://t3.codes/download), under [MIT](https://github.com/pingdotgg/t3code/blob/main/LICENSE). [A local install needs only one ready agent to start, and you can skip its sign-in](https://t3.codes/docs/install).
 
 Best for agents on one machine, followed from another. [T3 Code alternatives](https://trekdesktop.com/guides/t3-code-alternatives/) says which app suits which need.
 
@@ -7014,7 +7018,7 @@ Orca, Emdash Classic, Pane, T3 Code, Trek, AgentsRoom, Herdr, Vibe Kanban, Nimba
 ---
 
 URL: https://trekdesktop.com/guides/t3-code-alternatives/
-Updated: 2026-12-27
+Updated: 2026-12-31
 
 # T3 Code alternatives
 
@@ -7022,13 +7026,13 @@ Stay with T3 Code if it already runs your agents on a server and you follow them
 
 [Compare](https://trekdesktop.com/compare/)
 
-Updated 27 December 2026
+Updated 31 December 2026
 
 ## Who should stay with T3 Code
 
 T3 Code is free and [MIT-licensed](https://github.com/pingdotgg/t3code). If you need most of this list, stay.
 
-- Your agents run [on a server or a VPS](https://t3.codes/docs/faq), [on an SSH host](https://t3.codes/docs/remote-access) or [inside WSL](https://t3.codes/docs/install), and you follow them from somewhere else.
+- Your agents run [on a server or a VPS](https://t3.codes/docs/install), [on an SSH host](https://t3.codes/docs/remote-access) or [inside WSL](https://t3.codes/docs/install), and you follow them from somewhere else.
 
 - You want the same threads on your desktop, in a browser and on an iPhone or Android phone.
 
@@ -7058,7 +7062,7 @@ Codex and nothing else | [The ChatGPT desktop app](https://trekdesktop.com#one-a
 
 To stay in a terminal | [cmux or Claude Squad](https://trekdesktop.com#terminal) | macOS for cmux, any terminal with tmux for Claude Squad
 
-The facts here come from each maker’s own pages, read on 14 December 2026. Nothing is scored on this page. For scores, see [our ranking of 16 apps](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/) on seven stated criteria. Paseo isn’t in it.
+The facts here come from each maker’s own pages, read on 14 December 2026, and again on 31 December for T3 Code. Nothing is scored on this page. For scores, see [our ranking of 16 apps](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/) on seven stated criteria. Paseo isn’t in it.
 
 ## Orca, for a cloud machine per task
 
@@ -7084,7 +7088,7 @@ T3 Code has [dictation](https://t3.codes/docs/voice-input). Paseo adds [a voice 
 
 ## Trek, for local models
 
-We make Trek. It runs Claude Code, Codex and other agent CLIs, and it also gives models from Ollama, LM Studio or llama.cpp the tools to work as agents in your project. T3 Code’s FAQ [says no to local models](https://t3.codes/docs/faq).
+We make Trek. It runs Claude Code, Codex and other agent CLIs, and it also gives models from Ollama, LM Studio or llama.cpp the tools to work as agents in your project. For local models, T3 Code’s docs [point to a separate router](https://t3.codes/docs/providers-claude#openrouter-and-local-routers).
 
 [Orca](https://orca.dev/docs/agents/supported), Pane and [Paseo](https://paseo.sh/docs/supported-providers) can also run OpenCode, and [OpenCode works with Ollama and LM Studio](https://opencode.ai/docs/providers/). Trek does it without another agent.
 
@@ -7142,7 +7146,7 @@ Yes. You pay only the makers of the agents you run. Its relay, T3 Connect, is fr
 
 ### Can T3 Code use Ollama or LM Studio?
 
-T3 Code’s FAQ says it doesn’t support local models. It can use a local model server for small jobs such as thread titles.
+Not directly for its agents, going by its docs, which point to a separate router. It can use a local model server for small jobs such as thread titles.
 
 ### Which of these run on Windows and Linux?
 
@@ -7152,7 +7156,7 @@ T3 Code, Orca, Pane, Paseo and Trek run on both, with Trek’s Linux build a pre
 
 - [T3 Code README](https://github.com/pingdotgg/t3code)
 
-- [FAQ, T3 Code docs](https://t3.codes/docs/faq)
+- [Claude and local routers, T3 Code docs](https://t3.codes/docs/providers-claude#openrouter-and-local-routers)
 
 - [Install, T3 Code docs](https://t3.codes/docs/install)
 
@@ -7273,7 +7277,7 @@ Rex is free but [comes under a licence agreement, without its source](https://ww
 
 ## cmux, a terminal for the Mac
 
-[cmux](https://github.com/manaflow-ai/cmux) is a native Mac terminal with tabs down the side, a browser pane that agents can drive and a ring around the pane that needs you. In its newer version, [agents keep running when you quit the app](https://cmux.com/docs/nightly/next/updates). [Trek beside cmux and tmux](https://trekdesktop.com/compare/cmux-tmux/) has the details.
+[cmux](https://github.com/manaflow-ai/cmux) is a native Mac terminal with tabs down the side, a browser pane that agents can drive and a ring around the pane that needs you. In [cmux NEXT, a rewrite its docs call a preview](https://cmux.com/docs/nightly/next), [agents keep running when you quit the app](https://cmux.com/docs/nightly/next/updates). [Trek beside cmux and tmux](https://trekdesktop.com/compare/cmux-tmux/) has the details.
 
 ## Orca, for a worktree per task
 
@@ -7392,7 +7396,7 @@ Yes. The desktop app, herdr-core and Herdr TUI are open source under Apache-2.0,
 ---
 
 URL: https://trekdesktop.com/guides/conductor-alternatives/
-Updated: 2026-12-27
+Updated: 2026-12-31
 
 # Open-source Conductor alternatives for Mac, Windows and Linux
 
@@ -7400,7 +7404,7 @@ Trek ADE, Orca, Emdash Classic and others run Claude Code and Codex in parallel,
 
 [Compare](https://trekdesktop.com/compare/)
 
-Updated 27 December 2026
+Updated 31 December 2026
 
 ## The alternatives compared
 
@@ -7426,7 +7430,7 @@ App | Runs on | Licence | Worktree per task
 
 [Trek](https://trekdesktop.com#trek) | macOS, Windows 11, Linux (preview) | [Apache-2.0](https://github.com/dokyit/Trek) | [When you choose](https://trekdesktop.com/features/worktrees/)
 
-The facts on this page come from each maker’s own pages, checked on 24 December 2026. Nothing is scored here. [Our ranking of 16 apps](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/) has scores on seven stated criteria, though Paseo isn’t in it.
+The facts on this page come from each maker’s own pages, checked on 24 December 2026, and again on 31 December for T3 Code. Nothing is scored here. [Our ranking of 16 apps](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/) has scores on seven stated criteria, though Paseo isn’t in it.
 
 ## Which one to pick
 
@@ -7510,7 +7514,7 @@ It runs a small server on your computer, or on [another machine you own](https:/
 
 ### T3 Code, for agents on a server
 
-T3 Code’s phone apps let you [approve steps, review pull requests and steer threads](https://t3.codes/docs/faq). Agents can run on a server that is always on, and the same threads show on your desktop, in a browser and on your phone.
+T3 Code’s phone apps let you [approve steps](https://github.com/pingdotgg/t3code), [review pull requests](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824) and [steer threads](https://t3.codes/docs/composer). Agents can run on a server that is always on, and the same threads show on your desktop, in a browser and on your phone.
 
 T3 Connect links up to three host computers for free. You need to [sign in to it for push alerts](https://t3.codes/docs/remote-access#mobile-notifications), even if you connect over Tailscale. If T3 Code doesn’t fit either, we have [a list of alternatives to that](https://trekdesktop.com/guides/t3-code-alternatives/).
 
@@ -7624,7 +7628,11 @@ On your own computer, yes, in all of these apps. To shut the laptop, run the age
 
 - [Download Paseo](https://paseo.sh/download)
 
-- [FAQ, T3 Code docs](https://t3.codes/docs/faq)
+- [T3 Code README](https://github.com/pingdotgg/t3code)
+
+- [T3 Code, App Store](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824)
+
+- [Composer, T3 Code docs](https://t3.codes/docs/composer)
 
 - [Download T3 Code](https://t3.codes/download)
 
