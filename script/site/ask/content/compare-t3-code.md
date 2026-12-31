@@ -28,13 +28,13 @@ T3 Code is a free, open-source app from T3 Tools that runs the coding agents on 
 | Made by | Toby Dokyi, one developer | [T3 Tools Inc.](https://github.com/pingdotgg/t3code/blob/main/LICENSE) |
 | Licence | Open source, Apache-2.0 | [Open source, MIT](https://github.com/pingdotgg/t3code/blob/main/LICENSE) |
 | Platforms | macOS 13 or later, Windows 11 x64, Linux (preview). An iPhone and iPad app | [macOS, Windows 10 and 11, Linux, and apps for iPhone, iPad and Android](https://t3.codes/download). [A web app](https://t3.codes/docs) |
-| Account needed | No Trek account. Each agent uses its own login | [A signed-in agent on the host machine](https://t3.codes/docs). A T3 Connect account for [its relay](https://t3.codes/docs/remote-access), [the hosted web app](https://t3.codes/docs/welcome-page) and [phone push](https://t3.codes/docs/mobile-notifications). [Your local network and Tailscale work without it](https://t3.codes/docs/remote-access) |
+| Account needed | No Trek account. Each agent uses its own login | [A signed-in agent on the host machine](https://t3.codes/docs). A T3 Connect account for [its relay](https://t3.codes/docs/remote-access) and [phone push](https://t3.codes/docs/remote-access#mobile-notifications). [Your local network and Tailscale work without it](https://t3.codes/docs/remote-access) |
 | Where agents run | Your computer, or another one running Trek | [Wherever its server runs, on a desktop, a server or a VPS](https://t3.codes/docs/faq), including [SSH hosts](https://t3.codes/docs/remote-access) and [WSL](https://t3.codes/docs/install) |
 | Worktrees | [Local or a new worktree, per thread](/features/worktrees/). Copies in ignored `.env` and `.env.local` | [Run a thread in the project’s checkout, or in a new worktree](https://t3.codes/docs), with [scripts that run on worktree create](https://t3.codes/docs/t3-json) |
-| Review and undo | Each turn’s diff, with line comments to the agent. Undo any turn. In a git repo, its file changes are undone too | [Turn, uncommitted and branch diffs, with line comments for the agent](https://t3.codes/docs/diffs). [Edit from here rewinds the chat, and can revert files in worktree threads that no other session shares](https://t3.codes/docs/composer) |
+| Review and undo | Each turn’s diff, with line comments to the agent. Undo any turn. In a git repo, its file changes are undone too | [Turn, uncommitted and branch diffs, with line comments for the agent](https://t3.codes/docs/source-control). [Edit from here rewinds the chat, and can revert files in worktree threads that no other session shares](https://t3.codes/docs/composer) |
 | Pull requests | Commit and push. Open a pull request or merge from a worktree thread. A card follows its checks | [Commit, push and open a pull request with one button](https://github.com/pingdotgg/t3code). [GitHub, GitLab, Forgejo, Gitea, Bitbucket, Azure DevOps, GitCafe, Cursor Origin and TanStack Source, and an agent that can watch a pull request and wake on failed checks](https://t3.codes/docs/source-control) |
-| Waiting on you | [One inbox](/features/inbox/), each row saying what it needs | [A thread returns to the top of Active when it finishes, fails or needs input](https://t3.codes/docs/thread-sidebar). [Push alerts on iOS and Android](https://t3.codes/docs/mobile-notifications) |
-| Terminal, browser, editor | A terminal, an editor and a [browser agents can drive](/features/browser/) | [Terminals on the host machine](https://t3.codes/docs/terminal), [a browser agents can drive](https://t3.codes/docs/browser), and [files you can edit beside the conversation](https://t3.codes/docs/diffs) |
+| Waiting on you | [One inbox](/features/inbox/), each row saying what it needs | [A thread returns to the top of Active when it finishes, fails or needs input](https://t3.codes/docs/thread-sidebar). [Push alerts on iOS and Android](https://t3.codes/docs/remote-access#mobile-notifications) |
+| Terminal, browser, editor | A terminal, an editor and a [browser agents can drive](/features/browser/) | [Terminals on the host machine](https://t3.codes/docs/terminal), [a browser agents can drive](https://t3.codes/docs/browser), and [files you can edit beside the conversation](https://t3.codes/docs/source-control) |
 
 ## Where they are alike
 
@@ -81,7 +81,7 @@ Yes. Settings › Import Threads lists the worktrees T3 Code left in ~/.t3/workt
 
 ### Are there other apps like these two?
 
-Yes. [T3 Code alternatives](/guides/t3-code-alternatives/) says who should stay with T3 Code and which app suits which need, and [a ranking](/guides/best-apps-to-run-coding-agents/) scores 15 apps on seven criteria.
+Yes. [T3 Code alternatives](/guides/t3-code-alternatives/) says who should stay with T3 Code and which app suits which need, and [a ranking](/guides/best-apps-to-run-coding-agents/) scores 16 apps on seven criteria.
 
 ## Sources
 
@@ -96,10 +96,7 @@ Yes. [T3 Code alternatives](/guides/t3-code-alternatives/) says who should stay 
 - FAQ: https://t3.codes/docs/faq
 - Download: https://t3.codes/download
 - Remote access: https://t3.codes/docs/remote-access
-- Welcome page: https://t3.codes/docs/welcome-page
-- Mobile notifications: https://t3.codes/docs/mobile-notifications
 - t3.json: https://t3.codes/docs/t3-json
-- Diffs: https://t3.codes/docs/diffs
 - Composer: https://t3.codes/docs/composer
 - Thread sidebar: https://t3.codes/docs/thread-sidebar
 - Terminal: https://t3.codes/docs/terminal

@@ -123,7 +123,7 @@ DOCS = load("docs")
 DOCS[0]["path"] = "/docs/"
 # Keep the existing article URLs while grouping them by what readers come to do.
 ROUNDUPS = [m for m in GUIDES if m["slug"] in {
-    "best-apps-to-run-coding-agents", "t3-code-alternatives", "conductor-alternatives",
+    "best-apps-to-run-coding-agents", "t3-code-alternatives", "conductor-alternatives", "herdr-alternatives",
 }]
 HOWTOS = [m for m in GUIDES if m not in ROUNDUPS]
 GUIDE_LABELS = {
@@ -313,7 +313,7 @@ def compare_hub(reg):
     listing = (f'<nav class="doc-also vs" aria-labelledby="each-h"><h2 id="each-h" data-rise>Compare Trek with each app</h2>'
                f'<ul class="vs-list">{vs_items([f"/compare/{s}/" for s, _ in rows], reg)}</ul></nav>')
     comparisons = [(m["path"], m["link"]) for m in ROUNDUPS] + [(f"/compare/{s}/", fm["link"]) for s, fm in rows]
-    desc = ("Trek beside Claude Code’s apps, the Codex app, Conductor, Paradev, Nimbalyst, T3 Code, Orca, cmux and tmux, and Vibe Kanban. "
+    desc = ("Trek beside Claude Code’s apps, the Codex app, Conductor, Paradev, Nimbalyst, T3 Code, Orca, Herdr, cmux, tmux and Vibe Kanban. "
             f"{when}.")
     ld = [b.crumbs("Compare", "/compare/"),
           {"@context": "https://schema.org", "@type": "CollectionPage", "name": "Trek compared with other apps for coding agents", "url": b.ORIGIN + "/compare/",
@@ -323,7 +323,7 @@ def compare_hub(reg):
     return b.read(path="/compare/", title="Trek compared with other apps for coding agents", desc=desc, og_desc=desc, ld=ld,
                   og_type="website", h1="Trek compared with other apps for coding agents",
                   lede="Trek ADE is a free, open-source desktop app that runs Claude Code, Codex and other coding agents with one inbox. "
-                       "See it beside ten other apps: the agents each one runs, where it works and how it shows a thread that needs you.",
+                       "See it beside twelve other apps: the agents each one runs, where it works and how it shows a thread that needs you.",
                   after=f'<div class="read-after read-wide">{roundups}{table}</div>{listing}', date=checked,
                   parts=[("#rankings", "Rankings and alternatives"), ("#table", "Feature comparison"), ("#numbers", "Measurements"),
                          ("#details", "Agents, platforms and licences"), ("#each-h", "Individual comparisons")],
