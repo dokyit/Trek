@@ -1505,7 +1505,7 @@ impl Workspace {
                     let _ = reply.send(Err(tr::HostError::not_found("No such thread")));
                     return;
                 }
-                self.interrupt(&thread_id, cx);
+                self.stop_here(&thread_id, cx);
                 let _ = reply.send(Ok(()));
             }
             tr::HostRequest::SetPrefs { req, reply } => {

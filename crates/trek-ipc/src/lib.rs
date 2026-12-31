@@ -122,6 +122,11 @@ pub const ENV_COMPUTER_KEEP_OFF: &str = "TREK_COMPUTER_KEEP_OFF";
 /// title, x, y, width, height}, point?: {x, y}, from?: {x, y}}`, points in the window's own
 /// coordinates (screen points, origin at its top-left). Answered with `{}`.
 pub const COMPUTER_ACTIVITY: &str = "computer_activity";
+/// What `trek-mcp computer` asks Trek before each call in the background: whether the user has
+/// taken the computer back from this thread (Stop on that window). Answered `{"stopped": bool}`.
+pub const COMPUTER_STOPPED: &str = "computer_stopped";
+/// What the agent is told then. The rest of its work goes on.
+pub const COMPUTER_TAKEN_BACK: &str = "The user stopped you using the computer: nothing was done. Don't look at, click or type in any app, by this tool or another way, until they write to you again. Go on with the work that doesn't need it, and say in your answer what's left undone.";
 
 /// The longest frame either side accepts. Requests are small; results are capped well below.
 pub const MAX_FRAME: usize = 1 << 20;
@@ -385,6 +390,15 @@ impl UserWrote {
     }
 
     pub fn wrote(&mut self) -> bool {
+        self.ask(USER_WROTE, "wrote")
+    }
+
+    /// Whether the user has taken the computer back ([`COMPUTER_STOPPED`]).
+    pub fn took_computer(&mut self) -> bool {
+        self.ask(COMPUTER_STOPPED, "stopped")
+    }
+
+    fn ask(&mut self, method: &'static str, answer: &str) -> bool {
         let Some(trek) = self.trek.clone() else {
             return false;
         };
@@ -399,13 +413,13 @@ impl UserWrote {
             let Some(mut conn) = conn.or_else(|| trek.connect().ok()) else {
                 return;
             };
-            let wrote = conn.call(USER_WROTE, &serde_json::json!({}));
+            let wrote = conn.call(method, &serde_json::json!({}));
             let _ = said.send((conn, wrote));
         });
         match hears.recv_timeout(Self::ANSWER) {
             Ok((conn, Ok(v))) => {
                 self.conn = Some(conn);
-                v["wrote"] == Value::Bool(true)
+                v[answer] == Value::Bool(true)
             }
             // The connection is dropped, and another made later.
             _ => {

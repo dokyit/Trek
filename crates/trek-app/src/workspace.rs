@@ -94,7 +94,7 @@ pub use mcp::{McpCheck, McpSignIn, mcp_server_of};
 pub use mcp_accounts::AccountAsk;
 pub use media_setup::MediaSetup;
 pub use node_setup::NodeSetup;
-pub use orchestrate::{TaskState, waiting_label};
+pub use orchestrate::{Helper, TaskState, waiting_label};
 pub use setup::FreeList;
 pub(crate) use setup::{on_free_model, on_no_model};
 pub use sign_in::{SignedIn, sign_in_hint, signed_out, without_hint};
@@ -1262,6 +1262,8 @@ pub struct SubTask {
     pub tool_uses: u64,
     /// `Some(ok)` once finished.
     pub done: Option<bool>,
+    /// It was asked to stop: an end that isn't a good one is then that, not a failure.
+    pub stopped: bool,
     /// When it started, and when it finished.
     pub started: Instant,
     pub ended: Option<Instant>,
@@ -1275,6 +1277,16 @@ pub struct SubTask {
 }
 
 impl SubTask {
+    /// Where it stands, as its row says.
+    pub fn state(&self) -> TaskState {
+        match self.done {
+            None => TaskState::Running,
+            Some(true) => TaskState::Done,
+            Some(false) if self.stopped => TaskState::Cancelled,
+            Some(false) => TaskState::Failed,
+        }
+    }
+
     /// One that starts now, under call `id`, sent to do `description`.
     pub fn new(id: &str, description: &str) -> SubTask {
         SubTask {
@@ -1288,6 +1300,7 @@ impl SubTask {
             started: Instant::now(),
             ended: None,
             closed_with_turn: false,
+            stopped: false,
             resumes: None,
             resumed_by: None,
         }
@@ -1374,6 +1387,7 @@ impl LiveThread {
         if again {
             if let Some(t) = self.tasks.iter_mut().find(|t| t.id == id) {
                 t.done = None;
+                t.stopped = false;
                 t.ended = None;
                 t.closed_with_turn = false;
                 t.resumed_by = None;
@@ -1434,6 +1448,7 @@ impl LiveThread {
             Some(t) => {
                 t.description = description.clone();
                 t.done = None;
+                t.stopped = false;
                 t.ended = None;
                 t.closed_with_turn = false;
             }
@@ -1582,6 +1597,7 @@ impl LiveThread {
                 .find(|t| t.id == call && t.closed_with_turn)
             {
                 t.done = None;
+                t.stopped = false;
                 t.ended = None;
                 t.closed_with_turn = false;
             }
@@ -2210,6 +2226,10 @@ pub enum WorkspaceEvent {
     /// A command of `RunInTerminal`'s ended, however it went.
     SetupFinished {
         command: String,
+    },
+    /// Stop was pressed on `id` between turns with several sub-agents out: its composer asks which.
+    ChooseStop {
+        id: String,
     },
     /// `RunInTerminal` for one of the user's project actions, which the shell they chose runs.
     RunProjectAction {
@@ -4497,6 +4517,10 @@ impl Workspace {
             return;
         };
         b.stopping = true;
+        let call = b.task.call.clone().unwrap_or_else(|| task.to_string());
+        if let Some(t) = live.tasks.iter_mut().find(|t| t.id == call) {
+            t.stopped = true;
+        }
         if let Some(tx) = &live.commands {
             let _ = tx.try_send(Command::StopTask {
                 id: task.to_string(),
@@ -4511,12 +4535,18 @@ impl Workspace {
         let again = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(STOP_WAIT).await;
             let _ = this.update(cx, |ws, cx| {
-                if let Some(b) = ws.live.get_mut(&id).and_then(|l| {
-                    l.background
+                if let Some(live) = ws.live.get_mut(&id)
+                    && let Some(b) = live
+                        .background
                         .iter_mut()
                         .find(|b| b.task.id == task && b.stopping)
-                }) {
+                {
                     b.stopping = false;
+                    // It works on, so how it ends is its own doing.
+                    let call = b.task.call.as_ref().unwrap_or(&task);
+                    if let Some(t) = live.tasks.iter_mut().find(|t| t.id == *call) {
+                        t.stopped = false;
+                    }
                     cx.emit(WorkspaceEvent::Background { id: id.clone() });
                     cx.notify();
                 }
@@ -7075,6 +7105,10 @@ impl Workspace {
         // The user's own typing, not a message Trek or another agent is sending (`send_typed`).
         let typed = std::mem::take(&mut self.typed_reply);
         let from_phone = std::mem::take(&mut self.from_phone);
+        // The user carries on with the agent, which may use the computer again.
+        if typed || from_phone {
+            self.background_use.update(cx, |b, _| b.hand_back(id));
+        }
         // A retry: the agent gets it, and the transcript gets nothing new.
         let quiet = std::mem::take(&mut self.quiet_prompt);
         // What agents were given in secret stays out of every message, whoever sends it (an
@@ -10554,25 +10588,56 @@ impl Workspace {
         self.respond(id, request_id, Decision::Allow, cx);
     }
 
-    /// Stop `id`, as the user's Stop does: nothing an agent had sent goes out after it by itself
-    /// (`follow_ups`).
-    pub fn interrupt(&mut self, id: &str, cx: &mut Context<Self>) {
-        if crate::machines::is_remote(id) {
-            return self.machine_interrupt(id, cx);
+    /// The user's Stop on `id`. A turn running, it ends, and its agent's own sub-agents out in the
+    /// background work on: each has a Stop of its own. None running, they're what there is to stop:
+    /// one goes at once, and of several the composer asks which (`ChooseStop`).
+    pub fn stop_pressed(&mut self, id: &str, cx: &mut Context<Self>) {
+        let turn = self.live.get(id).is_some_and(|l| l.turn_started.is_some());
+        if !turn && self.helpers_out(id).len() > 1 {
+            cx.emit(WorkspaceEvent::ChooseStop { id: id.to_string() });
+        } else {
+            self.stop_here(id, cx);
         }
+    }
+
+    /// `stop_pressed` where nothing can ask which (a phone, the editor's side bar, a thread on
+    /// another computer): between turns every sub-agent stops.
+    pub fn stop_here(&mut self, id: &str, cx: &mut Context<Self>) {
+        let turn = self.live.get(id).is_some_and(|l| l.turn_started.is_some());
+        if !turn || crate::machines::is_remote(id) {
+            return self.interrupt(id, cx);
+        }
+        self.note_stopped(id);
+        self.stop_waiting(id, cx);
+        self.stop_turn(id, false, cx);
+        self.leave_behind(id);
+    }
+
+    /// The user stopped `id`: nothing an agent had sent goes out after it by itself.
+    fn note_stopped(&mut self, id: &str) {
         if let Some(live) = self.live.get_mut(id) {
             live.stopped = true;
             live.stop_first = false;
         }
+    }
+
+    /// Stop `id` and everything under it, its agent's own sub-agents too: nothing an agent had sent
+    /// goes out after it by itself (`follow_ups`).
+    pub fn interrupt(&mut self, id: &str, cx: &mut Context<Self>) {
+        if crate::machines::is_remote(id) {
+            return self.machine_interrupt(id, cx);
+        }
+        self.note_stopped(id);
         // Waiting for the connection there's no turn to stop: the wait ends.
         self.stop_waiting(id, cx);
-        self.stop_turn(id, cx);
+        self.stop_turn(id, true, cx);
         // Kept at once: a crash mustn't undo the Stop.
         self.leave_behind(id);
     }
 
-    /// `interrupt`'s work, for an agent's message that asked for the stop too.
-    fn stop_turn(&mut self, id: &str, cx: &mut Context<Self>) {
+    /// `interrupt`'s work, for an agent's message that asked for the stop too. `all`: its agent's own
+    /// sub-agents out in the background stop as well.
+    fn stop_turn(&mut self, id: &str, all: bool, cx: &mut Context<Self>) {
         // What a server asks in it goes first: the agent hears that nothing was done.
         self.stop_server_asks(id, cx);
         // A sub-agent the user stops between turns, while it waits on sub-agents of its own, has
@@ -10588,9 +10653,10 @@ impl Workspace {
         }
         // Its sub-agents stop with it.
         self.stop_children(id, cx);
-        // Between turns, waiting on its agent's own sub-agents: they stop (there's no turn to
-        // interrupt them with), and nothing that was due wakes it.
-        if self.live.get(id).is_some_and(|l| l.turn_started.is_none()) {
+        // Its agent's own sub-agents: an interrupt leaves them at work, so each is stopped. Between
+        // turns nothing that was due wakes it either.
+        let between = self.live.get(id).is_some_and(|l| l.turn_started.is_none());
+        if all {
             let agents: Vec<String> = self
                 .live
                 .get(id)
@@ -10607,6 +10673,8 @@ impl Workspace {
             for task in agents {
                 self.stop_background(id, &task, cx);
             }
+        }
+        if between {
             self.forget_wakes(id);
         }
         let Some(live) = self.live.get_mut(id) else {

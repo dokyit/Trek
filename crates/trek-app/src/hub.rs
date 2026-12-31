@@ -436,11 +436,7 @@ fn model(ws: &Workspace, scope: &Scope, cx: &App) -> Option<Model> {
                         thread: None,
                         row: k.id.clone(),
                         title: k.description.clone(),
-                        state: match k.done {
-                            None => TaskState::Running,
-                            Some(true) => TaskState::Done,
-                            Some(false) => TaskState::Failed,
-                        },
+                        state: k.state(),
                     })
             }));
             out

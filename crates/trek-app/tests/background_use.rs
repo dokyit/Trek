@@ -22,18 +22,23 @@ fn step(action: &str, detail: &str, point: Option<(f64, f64)>) -> Value {
     })
 }
 
-/// Report `params` from `thread`'s session, as the computer server does; Trek's answer.
-fn report(trek: &Trek, cx: &mut TestAppContext, thread: &str, params: Value) -> Reply {
+/// Ask Trek as `thread`'s computer server does; its answer.
+fn call(trek: &Trek, cx: &mut TestAppContext, thread: &str, method: &str, params: Value) -> Reply {
     let (reply, answer) = async_channel::unbounded();
     let call = Call {
         thread: thread.to_string(),
-        method: trek_ipc::COMPUTER_ACTIVITY.into(),
+        method: method.into(),
         params,
         reply,
     };
     trek.update(cx, |ws, cx| ws.handle_call(call, cx));
     cx.run_until_parked();
     answer.try_recv().expect("an answer at once")
+}
+
+/// Report `params` from `thread`'s session, as the computer server does; Trek's answer.
+fn report(trek: &Trek, cx: &mut TestAppContext, thread: &str, params: Value) -> Reply {
+    call(trek, cx, thread, trek_ipc::COMPUTER_ACTIVITY, params)
 }
 
 /// (sessions, the thread and app on show, where the pointer is, the picture showing).
@@ -200,29 +205,48 @@ fn the_picture_can_be_turned_off_and_reports_from_gone_threads_are_refused() {
     });
 }
 
+/// The picture's Stop takes the computer back and no more: the turn works on, the agent's next step
+/// is refused, and it may use the computer again once the user has written to it.
 #[test]
-fn the_picture_s_stop_ends_the_agent_s_turn() {
+fn the_picture_s_stop_takes_the_computer_back_and_the_thread_works_on() {
     run(async |cx| {
         let trek = open(cx);
         let id = working(&trek, cx).await;
+        let stopped = |trek: &Trek, cx: &mut TestAppContext| match call(
+            trek,
+            cx,
+            &id,
+            trek_ipc::COMPUTER_STOPPED,
+            json!({}),
+        ) {
+            Reply::Done(Ok(v)) => v["stopped"] == json!(true),
+            _ => panic!("no answer"),
+        };
         report(&trek, cx, &id, step("type", "Typing “hi”", None));
         assert!(watched(&trek, cx).2, "the picture is up");
-        // Its Stop, as the user takes the computer back: the turn ends, and the picture goes.
+        assert!(!stopped(&trek, cx));
         let b = trek.read(cx, |ws, _| ws.background_use.clone());
         cx.update(|cx| trek_app::background_use::BackgroundUse::stop_current(&b, cx));
-        trek.wait_done(cx, &id, RunState::Idle).await;
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        while watched(&trek, cx) != (0, None, false) {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "the picture should close once stopped: {:?}",
-                watched(&trek, cx)
-            );
-            cx.background_executor
-                .timer(Duration::from_millis(20))
-                .await;
-            cx.run_until_parked();
-        }
+        cx.run_until_parked();
+        assert_eq!(watched(&trek, cx), (0, None, false), "gone at once");
+        assert!(stopped(&trek, cx));
+        // The step that was under way doesn't bring it back.
+        report(&trek, cx, &id, step("type", "Typing “hi”", None));
+        assert_eq!(watched(&trek, cx), (0, None, false));
+        let at_work = |trek: &Trek, cx: &TestAppContext| {
+            trek.read(cx, |ws, _| ws.thread(&id).unwrap().run_state)
+        };
+        assert_eq!(at_work(&trek, cx), RunState::Working, "the turn goes on");
+        // What an agent sends doesn't lift it; what the user types does.
+        trek.update(cx, |ws, cx| ws.send_to(&id, "carry on".into(), vec![], cx));
+        assert!(stopped(&trek, cx));
+        trek.render(cx);
+        trek.type_text(cx, "you can use it again");
+        trek.press(cx, "enter");
+        assert!(!stopped(&trek, cx));
+        report(&trek, cx, &id, step("click", "Clicking", Some((20., 30.))));
+        assert!(watched(&trek, cx).2, "and it's watched again");
+        trek.update(cx, |ws, cx| ws.interrupt(&id, cx));
     });
 }
 

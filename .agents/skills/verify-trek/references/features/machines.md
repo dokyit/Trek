@@ -2,7 +2,7 @@
 
 ## What it does
 
-Pairs Trek with another computer running Trek ("machine B") the way a phone pairs, then starts and follows threads there from this one. The composer's **On this Mac ▾** chip picks, per project, where a new thread runs; **Add to another machine…** clones the project there (SSH or HTTPS), copies the files git ignores that are ticked (an `.env`), and starts the draft's thread. B's threads show in the sidebar under its name and open in the normal thread view: follow-ups (with the files and pictures attached here, sent to B first), Stop, approval/question/plan cards and model or effort changes go to B. Nothing of B's threads is written to this Mac's store; `machines.json` in the data folder keeps the pairing (token, pinned certificate, routes, last seen, which projects were cloned where).
+Pairs Trek with another computer running Trek ("machine B") the way a phone pairs, then starts and follows threads there from this one. The composer's **On this Mac ▾** chip picks, per project, where a new thread runs; **Add to another machine…** clones the project there (SSH or HTTPS), copies the files git ignores that are ticked (an `.env`), and starts the draft's thread. B is in the sidebar's Devices from the moment it's paired, with no threads yet too. Its threads show there under its name and open in the normal thread view: follow-ups (with the files and pictures attached here, sent to B first), Stop, approval/question/plan cards and model or effort changes go to B. Nothing of B's threads is written to this Mac's store; `machines.json` in the data folder keeps the pairing (token, pinned certificate, routes, last seen, which projects were cloned where).
 
 ## Reach it as a user
 

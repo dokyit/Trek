@@ -448,7 +448,7 @@ impl Render for ThreadWindow {
             }))
             .on_action(cx.listener(|this, _: &Interrupt, _, cx| {
                 let id = this.id.clone();
-                this.workspace.update(cx, |ws, cx| ws.interrupt(&id, cx))
+                this.workspace.update(cx, |ws, cx| ws.stop_pressed(&id, cx))
             }))
             .on_action(cx.listener(|this, _: &crate::AllowRequest, window, cx| {
                 this.answer_card(CardKey::Allow, window, cx)
