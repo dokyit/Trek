@@ -8129,6 +8129,7 @@ impl Workspace {
         // The turn ended cleanly: queued follow-ups may go out. After a stop or failure they go back
         // to the composer instead, so the user can rethink them.
         let mut continue_queue = false;
+        let mut background_wake = None;
         let mut muse_again = false;
         let mut notify_text: Option<Said> = None;
         // What the agent did to a simulator, for the Simulator tool.
@@ -8407,6 +8408,7 @@ impl Workspace {
                         }
                         live.sub_logs.entry(task).or_default().add(entry);
                     }
+                    AgentEvent::BackgroundWake(request) => background_wake = Some(request),
                     AgentEvent::BackgroundGone => live.lose_background(),
                     AgentEvent::Background(tasks) => {
                         // One that ended in the background may have merged something, as one the
@@ -9353,6 +9355,28 @@ impl Workspace {
         // sub-agents that reported meanwhile.
         if self.wakes.contains_key(id) {
             self.deliver_wakes(id, cx);
+        }
+        // A background command may finish in the very batch that pauses or closes the
+        // thread. Decide only now, after recovery, wrap-up and queued messages have run.
+        if let Some(request) = background_wake
+            && !paused
+            && !interrupted
+            && !exited
+            && self.thread(id).is_some_and(can_wake_for_command)
+            && !self.carry_closed(id)
+            && !self.holds_messages(id)
+            && !self.held_from_schedules(id)
+            && self.bot_of_thread(id).is_none()
+            && let Some(l) = self.live.get(id)
+            && l.turn_started.is_none()
+            && l.permissions.is_empty()
+            && l.held.is_empty()
+            && l.queued.is_empty()
+            && !l.stopped
+            && !l.setup_changed
+            && let Some(tx) = &l.commands
+        {
+            let _ = tx.try_send(Command::WakeBackground(request));
         }
         // A side chat answers in the panel it was asked in, beside its thread; the inbox doesn't
         // list it, so an alert would lead nowhere. A sub-agent's end goes to its parent, not the
@@ -15106,6 +15130,17 @@ fn trek_mcp_env(family: &str, background: bool, windows: bool) -> Vec<(String, S
     }
 }
 
+/// A command can continue its own open conversation, never a paused or finished one.
+fn can_wake_for_command(t: &Thread) -> bool {
+    t.agent == AgentId::Codex
+        && t.run_state == RunState::Idle
+        && t.paused.is_none()
+        && t.archived_at.is_none()
+        && t.settled_at.is_none()
+        && t.parent_id.is_none()
+        && t.side_of.is_none()
+}
+
 /// Whether merging a thread's work settles it: only one sitting idle in the inbox. Merged while
 /// it was busy, pinned, kept or snoozed, it stays where the user put it. Shared by the merge
 /// watch (`settle_merged`) and the Git tool's "Merge into <base>".
@@ -15558,6 +15593,28 @@ mod tests {
         t.title = title.into();
         s.save_thread(&t).unwrap();
         t
+    }
+
+    #[test]
+    fn background_commands_leave_paused_and_closed_threads_alone() {
+        let mut t = thread(&Store::in_memory().unwrap(), "Build");
+        t.agent = AgentId::Codex;
+        t.run_state = RunState::Idle;
+        assert!(can_wake_for_command(&t));
+        let mut pause =
+            trek_core::limit::Pause::new("limit".into(), Some(100), Default::default(), 1, true);
+        for (wrapped, offline) in [(false, false), (true, false), (false, true)] {
+            pause.wrapped = wrapped;
+            pause.offline = offline;
+            t.paused = Some(pause.clone());
+            assert!(!can_wake_for_command(&t));
+        }
+        t.paused = None;
+        t.archived_at = Some(2);
+        assert!(!can_wake_for_command(&t));
+        t.archived_at = None;
+        t.settled_at = Some(2);
+        assert!(!can_wake_for_command(&t));
     }
 
     #[test]

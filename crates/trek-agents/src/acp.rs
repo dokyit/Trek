@@ -1933,7 +1933,7 @@ pub async fn run(
                         }
                     }
                     // ACP has no background work to read or stop.
-                    Command::Answer { .. } | Command::SetModes { .. } | Command::ReadTask { .. } | Command::StopTask { .. } | Command::MessageTask { .. } | Command::Replying => {}
+                    Command::Answer { .. } | Command::SetModes { .. } | Command::ReadTask { .. } | Command::StopTask { .. } | Command::MessageTask { .. } | Command::WakeBackground(_) | Command::Replying => {}
                     Command::Shutdown => break,
                 }
             }
