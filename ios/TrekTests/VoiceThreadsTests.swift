@@ -318,8 +318,8 @@ struct VoiceThreadsTests {
         b.busyInBackground = true
         let one = Voice.runningWords([("Studio", [a])], now: Self.now)
         #expect(one == "One thread is running: “Fix login”, for 10 minutes: Running the tests.")
-        let two = Voice.runningWords([("Studio", [a]), ("T-Book", [b])], now: Self.now)
-        #expect(two == "2 threads are running. On Studio: “Fix login”, for 10 minutes: Running the tests. On T-Book: “Docs”, waiting on work it started.")
+        let two = Voice.runningWords([("Studio", [a]), ("W-Desk", [b])], now: Self.now)
+        #expect(two == "2 threads are running. On Studio: “Fix login”, for 10 minutes: Running the tests. On W-Desk: “Docs”, waiting on work it started.")
         #expect(Voice.runningWords([], now: Self.now) == "Nothing is running.")
         let many = (1...7).map { thread("studio:\($0)", "T\($0)", state: .working) }
         #expect(Voice.runningWords([("Studio", many)], now: Self.now).hasSuffix("And 2 more."))
@@ -327,7 +327,7 @@ struct VoiceThreadsTests {
 
     @Test func whatsRunningAsksEveryMachine() async throws {
         let studio = machine("studio", "Studio")
-        let pc = machine("pc", "T-Book")
+        let pc = machine("pc", "W-Desk")
         let model = AppModel()
         model.links = [studio, pc]
         model.threads = [thread("studio:a", "Fix login", state: .working), thread("pc:b", "Docs", state: .working),
@@ -336,7 +336,7 @@ struct VoiceThreadsTests {
         voice.patience = .milliseconds(100)
         let found = try await voice.whatsRunning()
         #expect(found.threads.map(\.title) == ["Fix login", "Docs"])
-        #expect(found.words.contains("On Studio: “Fix login” in trek.") && found.words.contains("On T-Book: “Docs” in trek."))
+        #expect(found.words.contains("On Studio: “Fix login” in trek.") && found.words.contains("On W-Desk: “Docs” in trek."))
     }
 
     // MARK: Start a thread with an agent and a model
@@ -408,12 +408,12 @@ struct VoiceThreadsTests {
         let studio = studioWithAgents(RecordingBackend())
         #expect(VoiceCatalog.remember(studio.agents, on: studio))
         #expect(!VoiceCatalog.remember(studio.agents, on: studio), "the same list again changes nothing")
-        let pc = machine("pc", "T-Book")
+        let pc = machine("pc", "W-Desk")
         VoiceCatalog.remember([AgentOption(key: "codex", name: "Codex", defaultModel: nil,
                                            models: [ModelOption(id: "gpt-5.5", label: "GPT-5.5")])], on: pc)
         let agents = VoiceCatalog.agents()
         #expect(agents.map(\.id) == ["claude-code", "codex"])
-        #expect(agents.last?.machines == "Studio and T-Book", "one agent, on both machines")
+        #expect(agents.last?.machines == "Studio and W-Desk", "one agent, on both machines")
         #expect(VoiceCatalog.models().map(\.id) == ["claude-code|opus", "codex|gpt-5.5", "codex|gpt-5.5-mini"])
         let mini = try #require(VoiceCatalog.models().last)
         #expect(mini.agent == "codex" && mini.model == "gpt-5.5-mini" && mini.agentName == "Codex")

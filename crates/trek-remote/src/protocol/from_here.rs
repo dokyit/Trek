@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The first Trek that serves what's here. A machine on an older one is told so by name
-/// ("T-Book needs Trek 0.4.68 or later to take a secret from here"), never "do it there".
+/// ("W-Desk needs Trek 0.4.68 or later to take a secret from here"), never "do it there".
 pub const FROM_HERE_SINCE: &str = "0.4.68";
 
 /// A thread waits for a secret (`ThreadSummary::secret`): the request a `secret` answer goes to.

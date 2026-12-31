@@ -22,9 +22,9 @@ struct SettingsGlanceTests {
     }
 
     @Test func severalAreCounted() {
-        let both = [mac(), mac(name: "T-Book", detail: "Connected over Tailscale")]
+        let both = [mac(), mac(name: "W-Desk", detail: "Connected over Tailscale")]
         #expect(SettingsGlance.headline(both, demo: false) == "Connected to 2 machines")
-        let one = [mac(), mac(.offline("Offline"), name: "T-Book")]
+        let one = [mac(), mac(.offline("Offline"), name: "W-Desk")]
         #expect(SettingsGlance.headline(one, demo: false) == "1 of 2 machines connected")
     }
 
@@ -42,8 +42,8 @@ struct SettingsGlanceTests {
     }
 
     @Test func unencryptedConnectionsAreCounted() {
-        #expect(SettingsGlance.unencrypted([mac(), mac(name: "T-Book")]) == 0)
-        #expect(SettingsGlance.unencrypted([mac(), mac(name: "T-Book", encrypted: false)]) == 1)
+        #expect(SettingsGlance.unencrypted([mac(), mac(name: "W-Desk")]) == 0)
+        #expect(SettingsGlance.unencrypted([mac(), mac(name: "W-Desk", encrypted: false)]) == 1)
     }
 
     @Test func storageSaysNoneForNothing() {

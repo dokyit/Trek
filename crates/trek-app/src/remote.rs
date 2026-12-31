@@ -351,9 +351,9 @@ pub struct Tailnet {
 /// Another device in the tailnet.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TailnetPeer {
-    /// Its own name for itself (`T-Book`).
+    /// Its own name for itself (`W-Desk`).
     pub host_name: String,
-    /// Its MagicDNS name (`t-book.tail1234.ts.net.`).
+    /// Its MagicDNS name (`w-desk.tail1234.ts.net.`).
     pub dns_name: String,
     pub ips: Vec<IpAddr>,
     pub online: bool,

@@ -1791,7 +1791,7 @@ fn a_machine_known_only_on_its_local_network_says_to_put_tailscale_on_both() {
     assert!(
         machines::tailnet_route("100.77.1.2:7420")
             && machines::tailnet_route("[fd7a:115c:a1e0::4]:7420")
-            && machines::tailnet_route("t-book.tail1234.ts.net:7420")
+            && machines::tailnet_route("w-desk.tail1234.ts.net:7420")
     );
     assert!(
         !machines::tailnet_route("100.20.1.2:7420"),
@@ -1802,14 +1802,14 @@ fn a_machine_known_only_on_its_local_network_says_to_put_tailscale_on_both() {
     let nowhere = Addresses::default();
     let this = trek_app::words::words().this_computer;
     assert_eq!(
-        machines::reach_advice("T-Book", &lan, &nowhere),
+        machines::reach_advice("W-Desk", &lan, &nowhere),
         Some(format!(
-            "T-Book is only reachable on its local network. Install Tailscale on it and on {this}, signed in to the same account, to reach it from anywhere."
+            "W-Desk is only reachable on its local network. Install Tailscale on it and on {this}, signed in to the same account, to reach it from anywhere."
         ))
     );
-    assert!(machines::tailnet_routes("T-Book", &lan, &nowhere).is_empty());
+    assert!(machines::tailnet_routes("W-Desk", &lan, &nowhere).is_empty());
 
-    // On this Mac, signed in as dokyit@; T-Book isn't in the tailnet.
+    // On this Mac, signed in as dokyit@; W-Desk isn't in the tailnet.
     let mut here = Addresses {
         lan: Some("10.220.61.2".parse().unwrap()),
         tailscale: Some("100.120.68.5".parse().unwrap()),
@@ -1818,7 +1818,7 @@ fn a_machine_known_only_on_its_local_network_says_to_put_tailscale_on_both() {
             ..Default::default()
         }),
     };
-    let advice = machines::reach_advice("T-Book", &lan, &here).unwrap();
+    let advice = machines::reach_advice("W-Desk", &lan, &here).unwrap();
     assert!(
         advice.contains(&format!(
             "Install Tailscale on it, signed in as dokyit@ like {this}"
@@ -1826,11 +1826,11 @@ fn a_machine_known_only_on_its_local_network_says_to_put_tailscale_on_both() {
         "{advice}"
     );
 
-    // T-Book joins it: its tailnet address is what the client also tries, on its port, IPv4
+    // W-Desk joins it: its tailnet address is what the client also tries, on its port, IPv4
     // first; while it's online there there's nothing more to say.
     here.tailnet.as_mut().unwrap().peers = vec![TailnetPeer {
-        host_name: "T-BOOK".into(),
-        dns_name: "t-book.tail1234.ts.net.".into(),
+        host_name: "W-DESK".into(),
+        dns_name: "w-desk.tail1234.ts.net.".into(),
         ips: vec![
             "fd7a:115c:a1e0::4".parse().unwrap(),
             "100.77.1.2".parse().unwrap(),
@@ -1838,16 +1838,16 @@ fn a_machine_known_only_on_its_local_network_says_to_put_tailscale_on_both() {
         online: true,
     }];
     assert_eq!(
-        machines::tailnet_routes("T-Book", &lan, &here),
+        machines::tailnet_routes("W-Desk", &lan, &here),
         vec![
             "100.77.1.2:7420".to_string(),
             "[fd7a:115c:a1e0::4]:7420".to_string()
         ]
     );
-    assert_eq!(machines::reach_advice("T-Book", &lan, &here), None);
+    assert_eq!(machines::reach_advice("W-Desk", &lan, &here), None);
     here.tailnet.as_mut().unwrap().peers[0].online = false;
     assert!(
-        machines::reach_advice("T-Book", &lan, &here)
+        machines::reach_advice("W-Desk", &lan, &here)
             .unwrap()
             .contains("offline in your tailnet")
     );
@@ -1858,7 +1858,7 @@ fn a_machine_known_only_on_its_local_network_says_to_put_tailscale_on_both() {
 
     // Its tailnet address known (it said so while it was reachable), Tailscale off here.
     let tailnet = ["100.77.1.2:7420".to_string()];
-    let advice = machines::reach_advice("T-Book", &tailnet, &nowhere).unwrap();
+    let advice = machines::reach_advice("W-Desk", &tailnet, &nowhere).unwrap();
     assert!(
         advice.contains(&format!("Tailscale isn't on on {this}")),
         "{advice}"

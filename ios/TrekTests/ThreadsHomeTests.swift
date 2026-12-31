@@ -11,7 +11,7 @@ struct ThreadsHomeTests {
     private func model() -> AppModel {
         let model = AppModel()
         model.links = [HostLink(paired: .demo, backend: MockHost()),
-                       HostLink(paired: .demoPC, backend: MockHost(name: "T-Book", id: "demo-pc", platform: "windows"))]
+                       HostLink(paired: .demoPC, backend: MockHost(name: "W-Desk", id: "demo-pc", platform: "windows"))]
         return model
     }
 
