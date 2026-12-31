@@ -23,6 +23,7 @@ import json
 import re
 from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import urljoin
 
 import build as b
 import perf
@@ -123,7 +124,7 @@ DOCS = load("docs")
 DOCS[0]["path"] = "/docs/"
 # Keep the existing article URLs while grouping them by what readers come to do.
 ROUNDUPS = [m for m in GUIDES if m["slug"] in {
-    "best-apps-to-run-coding-agents", "t3-code-alternatives", "conductor-alternatives",
+    "best-apps-to-run-coding-agents", "t3-code-alternatives", "conductor-alternatives", "herdr-alternatives",
 }]
 HOWTOS = [m for m in GUIDES if m not in ROUNDUPS]
 GUIDE_LABELS = {
@@ -313,7 +314,7 @@ def compare_hub(reg):
     listing = (f'<nav class="doc-also vs" aria-labelledby="each-h"><h2 id="each-h" data-rise>Compare Trek with each app</h2>'
                f'<ul class="vs-list">{vs_items([f"/compare/{s}/" for s, _ in rows], reg)}</ul></nav>')
     comparisons = [(m["path"], m["link"]) for m in ROUNDUPS] + [(f"/compare/{s}/", fm["link"]) for s, fm in rows]
-    desc = ("Trek beside Claude Code’s apps, the Codex app, Conductor, Paradev, Nimbalyst, T3 Code, Orca, cmux and tmux, and Vibe Kanban. "
+    desc = ("Trek beside Claude Code’s apps, the Codex app, Conductor, Paradev, Nimbalyst, T3 Code, Orca, Herdr, cmux, tmux and Vibe Kanban. "
             f"{when}.")
     ld = [b.crumbs("Compare", "/compare/"),
           {"@context": "https://schema.org", "@type": "CollectionPage", "name": "Trek compared with other apps for coding agents", "url": b.ORIGIN + "/compare/",
@@ -323,7 +324,7 @@ def compare_hub(reg):
     return b.read(path="/compare/", title="Trek compared with other apps for coding agents", desc=desc, og_desc=desc, ld=ld,
                   og_type="website", h1="Trek compared with other apps for coding agents",
                   lede="Trek ADE is a free, open-source desktop app that runs Claude Code, Codex and other coding agents with one inbox. "
-                       "See it beside ten other apps: the agents each one runs, where it works and how it shows a thread that needs you.",
+                       "See it beside twelve other apps: the agents each one runs, where it works and how it shows a thread that needs you.",
                   after=f'<div class="read-after read-wide">{roundups}{table}</div>{listing}', date=checked,
                   parts=[("#rankings", "Rankings and alternatives"), ("#table", "Feature comparison"), ("#numbers", "Measurements"),
                          ("#details", "Agents, platforms and licences"), ("#each-h", "Individual comparisons")],
@@ -339,8 +340,9 @@ class Text(HTMLParser):
             "music", "cat-page", "try-pick", "dispatch", "try-inbox"}
     BLOCK = {"p", "li", "h1", "h2", "h3", "tr", "pre", "figcaption", "time", "summary"}
 
-    def __init__(self):
+    def __init__(self, page="/"):
         super().__init__(convert_charrefs=True)
+        self.base = b.ORIGIN + page  # what a link such as #rex or /docs/ is read against
         self.out, self.buf, self.depth, self.skip, self.inmain, self.pre, self.href = [], [], 0, 0, False, False, None
         self.stack = []
         self.mxcell = 0
@@ -392,8 +394,7 @@ class Text(HTMLParser):
         if tag == "code" and not self.pre:
             self.buf.append("`")
         if tag == "a" and self.href:
-            href = self.href if self.href.startswith("http") or self.href.startswith("mailto") else b.ORIGIN + self.href
-            self.buf.append(f"]({href})"); self.href = None
+            self.buf.append(f"]({urljoin(self.base, self.href)})"); self.href = None
         if tag in self.BLOCK:
             prefix = {"h1": "# ", "h2": "## ", "h3": "### ", "li": "- ", "summary": "### "}.get(tag, "")
             if tag == "pre":
@@ -420,8 +421,8 @@ class Text(HTMLParser):
         return "\n\n".join(self.out)
 
 
-def page_text(path):
-    t = Text()
+def page_text(path, page="/"):
+    t = Text(page)
     t.feed(path.read_text())
     return t.text()
 
@@ -490,7 +491,7 @@ def llms_full(pages):
             f"Each page below starts with its address and the date it was last changed. Built {max(d for _, _, d, _, _ in pages)}.\n")
     parts = [head]
     for p, f, d, t, _ in pages:
-        parts.append(f"\n---\n\nURL: {b.ORIGIN}{p}\nUpdated: {d}\n\n{page_text(f)}\n")
+        parts.append(f"\n---\n\nURL: {b.ORIGIN}{p}\nUpdated: {d}\n\n{page_text(f, p)}\n")
     return "".join(parts)
 
 

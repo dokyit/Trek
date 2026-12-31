@@ -36,12 +36,14 @@ Trek is built in Rust on GPUI. Its site is trekdesktop.com and its source is git
 - [Trek vs Conductor](https://trekdesktop.com/compare/conductor/): How Trek and Conductor differ in agents, platforms, licence, price, worktrees and review. Facts from each product’s own pages, checked 16 December 2026.
 - [Trek vs Paradev (formerly Superset)](https://trekdesktop.com/compare/superset/): Trek and Paradev, formerly Superset, compared on agents, platforms, price, worktrees and review. Facts from each product’s own pages, checked 16 December 2026.
 - [Trek vs Nimbalyst](https://trekdesktop.com/compare/nimbalyst/): Trek and Nimbalyst compared on agents, platforms, price, worktrees and review. Facts from each product’s own pages, checked 16 December 2026.
-- [Trek vs T3 Code](https://trekdesktop.com/compare/t3-code/): How Trek and T3 Code differ in agents, platforms, accounts, worktrees, review and undo. Facts from each product’s own pages, checked 16 December 2026.
+- [Trek vs T3 Code](https://trekdesktop.com/compare/t3-code/): How Trek and T3 Code differ in agents, platforms, accounts, worktrees, review and undo. Facts from each product’s own pages, checked 31 December 2026.
 - [Trek vs Orca](https://trekdesktop.com/compare/orca/): How Trek and Orca differ in agents, platforms, permissions, worktrees, review and undo. Facts from each product’s own pages, checked 16 December 2026.
+- [Trek vs Herdr](https://trekdesktop.com/compare/herdr/): Herdr keeps coding agents running in terminals, here or over SSH. Trek shows each as a thread, with approvals in one inbox. Checked 31 December 2026.
 - [Trek vs cmux and tmux](https://trekdesktop.com/compare/cmux-tmux/): How Trek differs from cmux and tmux, two terminals people run coding agents in. Facts from each product’s own pages, checked 16 December 2026.
 - [Trek vs Vibe Kanban](https://trekdesktop.com/compare/vibe-kanban/): How Trek and Vibe Kanban differ, and where Vibe Kanban stands since its company closed. Facts from each product’s own pages, checked 16 December 2026.
-- [The best apps to run several coding agents at once (2026)](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/): Orca, Emdash, Pane, T3 Code, Trek and 10 more apps that run coding agents at once, scored on seven criteria by Trek’s maker. Checked 4 to 16 December 2026.
-- [T3 Code alternatives](https://trekdesktop.com/guides/t3-code-alternatives/): Who should stay with T3 Code, and which app fits if you leave. Orca, Pane, Paseo, Trek and others, from their own docs on 14 December 2026.
+- [The best apps to run several coding agents at once (2026)](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/): Orca, Emdash, Pane, T3 Code, Trek and 11 more apps that run coding agents at once, scored on seven criteria by Trek’s maker. Checked 4 to 31 December 2026.
+- [T3 Code alternatives](https://trekdesktop.com/guides/t3-code-alternatives/): Who should stay with T3 Code, and which app fits if you leave. Orca, Pane, Paseo, Trek and others, from their docs on 14 December 2026, T3 Code on 31 December.
+- [Herdr alternatives](https://trekdesktop.com/guides/herdr-alternatives/): Who should stay with Herdr, and what to use instead. Rex, cmux, Orca, Paseo, T3 Code and Trek, from their own pages on 31 December 2026.
 - [Open-source Conductor alternatives for Mac, Windows and Linux](https://trekdesktop.com/guides/conductor-alternatives/): Trek ADE, Orca, Emdash Classic, Pane, Paseo and T3 Code run Claude Code and Codex in parallel on Mac, Windows and Linux. Licences, worktrees and phone apps.
 
 ## Docs

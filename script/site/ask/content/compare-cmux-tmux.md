@@ -1,5 +1,5 @@
 ---
-order: 8
+order: 9
 link: "Trek vs cmux and tmux"
 who: "cmux or tmux"
 line: "Terminals that run any agent in panes. Trek shows each agent’s work as a thread."

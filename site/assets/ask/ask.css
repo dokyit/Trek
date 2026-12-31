@@ -290,11 +290,11 @@ details.qa p { padding: 0 0 26px; max-width: var(--measure); color: var(--ink-2)
 .hub-glance { container-type: inline-size; }
 .mx-hint { margin-bottom: 14px; }
 @container (min-width: 1100px) { .mx-hint { display: none; } }
-.mx-hub .mx { min-width: 1100px; table-layout: fixed; font-size: var(--note); }
-.mx-hub .mx tbody th { width: 210px; }
-.mx-hub .mx thead td { width: 200px; }
-.mx-hub .mx thead th { font-size: var(--note); line-height: 1.2; padding-inline: 4px; text-align: center; letter-spacing: calc(-0.005em * var(--track)); }
-.mx-hub .mx thead th a { display: inline-block; padding-bottom: 2px; background: linear-gradient(currentColor, currentColor) 0 100% / 100% 1px no-repeat; }
+.mx-hub .mx { min-width: 1120px; table-layout: fixed; font-size: var(--note); }
+.mx-hub .mx tbody th { width: 140px; }
+.mx-hub .mx thead td { width: 140px; }
+.mx-hub .mx thead th { font-size: var(--note); line-height: 1.2; padding-inline: 0; text-align: center; letter-spacing: calc(-0.005em * var(--track)); }
+.mx-hub .mx thead th a { display: inline-block; width: min-content; overflow-wrap: normal; word-break: normal; padding-bottom: 2px; background: linear-gradient(currentColor, currentColor) 0 100% / 100% 1px no-repeat; }
 .mx-hub .mx td { padding: 11px 4px; text-align: center; }
 .mx-hub .mx-c .mk { margin: 0; vertical-align: middle; }
 @media (hover: hover) {
@@ -372,7 +372,7 @@ details.facts-all > ul { padding-bottom: 24px; }
   .mx-n4 .mx-c .mk { display: block; margin-bottom: 4px; }
   /* To the screen's right edge; three apps and part of a fourth show beside the row names. */
   .mx-hub { margin-right: calc(clamp(24px, 5vw, 72px) * -1); }
-  .mx-hub .mx { min-width: 920px; }
+  .mx-hub .mx { min-width: 1140px; }
 }
 /* Three or four apps don't fit side by side on a narrow phone: two to a line, each cell named. The
    header row stays for a screen reader, which reads the name from it rather than from the cell. */
