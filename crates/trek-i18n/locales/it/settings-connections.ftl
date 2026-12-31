@@ -18,8 +18,8 @@ passwords-not-confirmed = Trek non può confermare la tua identità: { $why }
 passwords-off-here = Non disponibile qui: { $why }
 passwords-no-keyring = nessun portachiavi è attivo (GNOME Keyring o KWallet), quindi Trek non ha un posto sicuro per le password.
 passwords-no-polkit = manca polkit, che serve a Trek per chiederti la password. Quasi tutti i desktop lo includono.
-passwords-never-asks = questo computer risponde sì senza chiedere, quindi Trek non può sapere se sei tu.
-passwords-no-agent = nel desktop non è attivo nulla che possa chiederti la password (un agente polkit, che quasi tutti i desktop avviano da soli).
+passwords-never-asks = il computer autorizza automaticamente la richiesta. Trek non può verificare la tua identità.
+passwords-no-agent = nessun agente polkit è disponibile per chiederti la password. Di solito si avvia automaticamente con l’ambiente desktop.
 passwords-may-not-ask = questo computer non permette a Trek di chiederti la password.
 passwords-polkit-silent = polkit non risponde.
 passwords-keyring-note = Il portachiavi del computer protegge password e chiavi finché è bloccato. Quando è sbloccato, gli altri programmi che usi possono leggerne il contenuto.
@@ -110,7 +110,7 @@ connections-copy-link = Copia link
 ## Notifications: alerts on your phone
 
 mobile-alerts = Notifiche sul telefono
-mobile-alerts-on = Avvisa il telefono quando un thread richiede il mio intervento
+mobile-alerts-on = Inviami una notifica sul telefono quando un thread richiede il mio intervento
 mobile-alerts-on-note = Ti avvisa anche quando un thread termina o non riesce, negli stessi casi in cui ti avviserebbe { -this-computer }. Tocca una notifica per aprire il thread sul telefono.
 mobile-alerts-on-note-unreachable = Ti avvisa anche quando un thread termina o non riesce, negli stessi casi in cui ti avviserebbe { -this-computer }. Tocca una notifica per aprire il thread sul telefono. Il browser del telefono le riceve solo se «{ mobile-connect }» è attivo in { settings-page-mobile }.
 mobile-alerts-when = Quando inviarle
@@ -120,10 +120,10 @@ mobile-alerts-always = Sempre
 mobile-alerts-names = Indica il thread e il suo progetto
 mobile-alerts-names-note = Se disattivi l’opzione, la notifica dice solo che un thread richiede il tuo intervento, è terminato o non è riuscito. Se la attivi, indica anche thread e progetto, come le notifiche di { -this-computer }.
 mobile-icloud = Tramite iCloud
-mobile-icloud-no-account = Accedi a iCloud su { -this-computer } per inviarle a Trek sul tuo iPhone tramite il tuo iCloud.
+mobile-icloud-no-account = Accedi a iCloud su { -this-computer } per inviare le notifiche a Trek sul tuo iPhone.
 mobile-icloud-no-phone = Apri Trek sul tuo iPhone con lo stesso account Apple di { -this-computer } e consenti le notifiche.
-mobile-icloud-ready = Trek le invia al tuo iPhone tramite il tuo iCloud.
-mobile-icloud-proving = Trek le invia al tuo iPhone tramite il tuo iCloud, e anche tramite ntfy finché iCloud non ne consegna { $count } di fila.
+mobile-icloud-ready = Trek invia le notifiche al tuo iPhone tramite iCloud.
+mobile-icloud-proving = Trek invia le notifiche al tuo iPhone tramite iCloud. Usa anche ntfy finché iCloud non ne consegna { $count } consecutive.
 mobile-icloud-note = Passano dal tuo iCloud, gestito da Apple, senza server di Trek. I nomi di thread e progetti, se attivi, sono crittografati end-to-end.
 mobile-browser = Sul telefono
 mobile-browser-off = Nessun telefono le riceve se «{ mobile-connect }» è disattivato. Attivalo in { settings-page-mobile }, poi abbina lì il browser di un telefono.
@@ -139,7 +139,7 @@ mobile-ntfy-secret = Non condividere il topic: chiunque lo conosca può leggere 
 mobile-ntfy-copy = Copia topic
 mobile-ntfy-new = Nuovo topic
 mobile-ntfy-server = Tramite { $server }
-mobile-connect-note = Trek attende i telefoni che hai abbinato, sulla tua rete o sulla tailnet: Trek per iPhone o il browser di un telefono Android. Se disattivi l’opzione, non accetta connessioni.
+mobile-connect-note = Trek accetta connessioni dai telefoni abbinati sulla rete locale o sulla tailnet, tramite Trek per iPhone o il browser su Android. Disattiva l’opzione per bloccare le connessioni.
 mobile-web = Consenti la connessione dal browser del telefono
 mobile-web-note = Un telefono Android si abbina con la fotocamera e usa il telecomando web di Trek nel browser (iPhone e iPad vengono indirizzati a Trek per iPhone). Si connette direttamente a { -this-computer }, via UDP sulla stessa porta. Se disattivi l’opzione, può connettersi solo Trek per iPhone.
 mobile-stay-reachable = Resta raggiungibile con l’alimentatore collegato
@@ -205,7 +205,7 @@ mobile-firewall-blocked-public = { $count ->
    *[other] Windows Firewall blocca i telefoni su { $networks }, quindi da lì non raggiungono questo PC. Nelle impostazioni del firewall consenti Trek sulle reti pubbliche, oppure rendi { $name } una rete privata nelle impostazioni di rete di Windows.
 }
 mobile-firewall-open = Apri impostazioni del firewall
-mobile-pair-note = Le connessioni sono crittografate e ogni telefono verifica di comunicare con { -this-computer } (il certificato è nel codice di abbinamento). Dal telefono puoi rispondere ai thread e guidarli, ma non cambiare l’autonomia degli agenti né eseguire i comandi di Trek. Nessuna risposta viene data al posto tuo.
+mobile-pair-note = Le connessioni sono crittografate e ogni telefono verifica di comunicare con { -this-computer } (il certificato è nel codice di abbinamento). Dal telefono puoi rispondere e intervenire nei thread, ma non cambiare l’autonomia degli agenti né eseguire i comandi di Trek. Nessuna risposta viene data al posto tuo.
 mobile-pair-too-long = Il link di abbinamento è troppo lungo per un codice QR.
 mobile-pair-web-note = Apre il telecomando web di Trek nel browser di un telefono Android, che si abbina a { -this-computer } e si connette direttamente. Quando il browser chiede di cercare dispositivi sulla rete, consentilo. Poi aggiungi la pagina alla schermata Home per aprirla come un’app.
 mobile-pair-address = Indirizzo { $advertise } · valido una volta, per circa { $left } min
@@ -257,9 +257,9 @@ mobile-update-now = Aggiorna subito il telefono
 
 mobile-machines = Computer
 mobile-machine-connected = Connesso adesso · { $route }
-mobile-machines-none = Abbina un altro computer con Trek per avviarvi thread da qui. I thread girano lì e compaiono nella sidebar sotto il suo nome, aggiornati in tempo reale come quelli di { -this-computer }.
+mobile-machines-none = Abbina un altro computer per avviarvi thread da Trek. I thread vengono eseguiti sul computer remoto e compaiono sotto il suo nome nella sidebar, con aggiornamenti in tempo reale come su { -this-computer }.
 mobile-machine-forget = Dimentica
-mobile-machines-note = Un computer si abbina come un telefono. Mostra questo tra i suoi dispositivi abbinati, dove puoi annullare l’abbinamento.
+mobile-machines-note = I computer si abbinano come i telefoni. Puoi annullare l’abbinamento dall’elenco dei dispositivi sull’altro computer.
 ## Shared by these pages: a list's buttons
 
 connections-reading = Lettura in corso…
@@ -267,7 +267,7 @@ connections-reading = Lettura in corso…
 
 passwords-title = Password dei siti web
 passwords-note = Il browser di Trek le usa per farti accedere.
-passwords-save = Salva e compila le password
+passwords-save = Salva e inserisci le password
 passwords-unreadable = Trek non è riuscito a leggerle.
 passwords-search = Cerca password
 passwords-export = Esporta…
@@ -298,7 +298,7 @@ connections-connect = Connetti
 ## Passwords & Keys: the password managers
 
 managers-title = Il tuo gestore di password
-managers-note = Gli agenti chiedono ciò che serve per nome. Se acconsenti, Trek lo compila per loro.
+managers-note = Gli agenti richiedono le credenziali per nome. Se acconsenti, Trek le inserisce per loro.
 managers-more = Altri gestori di password
 managers-line-bitwarden-secrets = Per team e server. Non è la cassaforte delle tue password.
 managers-choose = Scegli…
@@ -320,7 +320,7 @@ managers-about-bitwarden = Gli agenti usano la tua cassaforte come bw://item/fie
 managers-about-bitwarden-secrets = Gli agenti usano i segreti del tuo account macchina come bws://<secret id>.
 managers-about-doppler = Gli agenti usano le configurazioni che scegli come doppler://project/config/NAME.
 managers-about-infisical = Gli agenti usano i segreti della tua machine identity come infisical://project/environment/NAME.
-managers-about-vault = Trek compila nelle pagine, per gli agenti, gli accessi che hai salvato.
+managers-about-vault = Trek inserisce nelle pagine le credenziali salvate su richiesta degli agenti.
 ## Passwords & Keys: where each manager stands
 
 managers-1password-cli = Trek usa la CLI di 1Password (op)
@@ -520,7 +520,7 @@ asc-step-key-found = Trek ha trovato una chiave su questo Mac. Usala o scegline 
 asc-choose-file = Scegli .p8…
 asc-save-key = Salva chiave
 asc-areas = Cosa ricevono gli agenti
-asc-areas-note = Ogni parte aggiunge tool a ogni sessione. Le nuove sessioni ricevono quelle attive ora.
+asc-areas-note = Ogni sezione aggiunge tool alle sessioni. Le nuove sessioni includono i tool delle sezioni attive.
 asc-asked = Trek ti chiede conferma nella scheda di approvazione del thread (e sul telefono) prima di ogni chiamata che invia in revisione, rilascia, modifica un rilascio graduale, i prezzi, le offerte o i Paesi di vendita, elimina, fa scadere una build, attiva «In famiglia», scrive ai tester, dà una build ai tester o risponde pubblicamente a una recensione. Nemmeno «{ palette-full }» la evita.
 asc-area-releases = Release e revisione
 asc-area-releases-note = App, versioni, build, metadati, conformità all’esportazione, invii in revisione
@@ -602,12 +602,12 @@ shop-note = Gli agenti trovano i prodotti e riempiono il carrello. Paghi sulla p
 ## Permissions: the rules
 
 rules-title = Regole
-rules-note = Le regole si applicano sopra il livello di un thread. Prima vale Nega, poi Chiedi, poi Consenti, ovunque siano nell’elenco. Se nessuna regola corrisponde, decide il livello. Anche «{ palette-full }» rispetta una regola Nega: serve proprio a questo.
+rules-note = Le regole hanno la precedenza sul livello di autonomia del thread. L’ordine di priorità è «Nega», «Chiedi», «Consenti», indipendentemente dalla posizione nell’elenco. Se nessuna regola si applica, vale il livello di autonomia. «Nega» prevale anche su «{ palette-full }».
 rules-none = Ancora nessuna regola.
 rules-ask = Chiedi
 rules-kind-command = Comando
 rules-kind-edit = Modifica di file
-rules-kind-fetch = Lettura web
+rules-kind-fetch = Richiesta web
 rules-kind-tool = Tool
 rules-add = Aggiungi regola
 rules-command-hint = Un comando, ad esempio rm o git push
@@ -625,11 +625,11 @@ rules-command-try = Un comando da provare, ad esempio rm -rf build; echo done
 rules-edit-try = Un percorso da provare, ad esempio src/main.rs
 rules-fetch-try = Un indirizzo da provare, ad esempio https://example.com/x
 rules-tool-try = Il nome di un tool da provare, ad esempio mcp__github__create_issue
-rules-test-empty = Scrivi qualcosa qui sopra per vedere quale regola decide e cosa succede a ogni livello.
-rules-test-no-rule = Nessuna regola decide, quindi decide il livello.
-rules-decides = Decide: { $rule }.
-rules-decides-part = Decide: { $rule }, perché questa riga esegue «{ $part }».
-rules-decides-unreadable = Decide: { $rule }. { $why } Conta come corrispondenza.
+rules-test-empty = Inserisci un esempio per vedere quale regola si applica e l’esito per ogni livello di autonomia.
+rules-test-no-rule = Nessuna regola applicabile. Vale il livello di autonomia del thread.
+rules-decides = Regola applicata: { $rule }.
+rules-decides-part = Si applica la regola { $rule } perché il comando esegue «{ $part }».
+rules-decides-unreadable = Si applica la regola { $rule }. { $why } In questo caso Trek presume che il comando corrisponda alla regola.
 rules-quoted = «{ $part }»
 rules-read-as = Letto come { $parts }.
 rules-opaque = { $why } Una regola Nega la intercetterebbe e nessuna regola Consenti può coprirla.
@@ -637,21 +637,21 @@ rules-refused = Rifiuta
 rules-asks = Chiede
 rules-runs = Esegue
 rules-test-direct = Senza regole, Direct si comporta così. Gli altri agenti applicano i propri controlli a ogni livello.
-rules-test-first = Succede così quando Trek vede la richiesta per primo. Codex nella sua sandbox non chiede: vedi sotto.
+rules-test-first = Questi risultati valgono quando Trek riceve la richiesta prima dell’esecuzione. Per Codex nella sandbox, vedi sotto.
 ## Permissions: where rules reach
 
-rules-reach = Dove arrivano le regole
-rules-reach-direct = Tutti i comandi, le modifiche, le letture web e le chiamate a tool MCP, a ogni livello. Leggere file e cercare non richiede il consenso, quindi le regole non li riguardano.
+rules-reach = Ambito delle regole
+rules-reach-direct = A ogni livello, le regole coprono comandi, modifiche, richieste web e chiamate ai tool MCP. Le letture di file e le ricerche non richiedono autorizzazione e sono escluse.
 rules-reach-claude = Tutte le chiamate a tool, a ogni livello compreso «{ palette-full }», tramite un hook che Trek aggiunge alle sessioni.
-rules-reach-codex = Con «{ palette-full }», tutti i comandi e le modifiche ai file, se hai una regola Nega o Chiedi. Agli altri livelli Trek vede prima solo ciò che chiede di uscire dalla sandbox. Dentro la sandbox Codex esegue senza chiedere: Trek lo sa dopo, lo segnala e con una regola Nega ferma il turno, ma non può annullare l’operazione. Le regole sui tool non valgono per i suoi tool MCP.
+rules-reach-codex = Con «{ palette-full }», se hai una regola «Nega» o «Chiedi», Trek controlla tutti i comandi e le modifiche ai file. Agli altri livelli controlla in anticipo solo le richieste di uscita dalla sandbox. Dentro la sandbox Codex agisce senza chiedere. Trek segnala l’operazione a posteriori e, se si applica «Nega», interrompe il turno senza poter annullare l’operazione. Le regole sui tool non si applicano ai tool MCP di Codex.
 rules-reach-acp-agents = Agenti ACP
-rules-reach-acp = Solo ciò che l’agente chiede. Trek risponde al posto tuo a ogni livello e le regole vengono prima, ma un agente configurato per non chiedere non arriva mai a Trek.
-rules-limits = Le regole leggono ciò che un agente sta per fare, non ciò che un programma fa una volta avviato. «python x.py» o «make clean» possono comunque eliminare file, un altro programma può fare ciò che fa quello negato e una regola sui file non vede un comando che scrive un file. Un thread su un altro computer segue le regole di quel computer.
+rules-reach-acp = Le regole hanno la precedenza a ogni livello di autonomia. Trek risponde per te solo alle richieste che riceve. Un agente configurato per agire senza chiedere non invia richieste a Trek.
+rules-limits = Le regole controllano l’azione richiesta dall’agente. Un programma già avviato può comunque eliminare file, come nel caso di «python x.py» o «make clean», o eseguire le stesse operazioni di un programma bloccato. Le regole sui file non intercettano le scritture tramite comando. I thread remoti seguono le regole del computer su cui vengono eseguiti.
 ## Plugins
 
 plugins-installed = Installati
 plugins-none = Ancora nessun plugin. Chiedine uno a un agente (sopra) o installa un esempio qui sotto e modificalo.
-plugins-problems = Non caricati
+plugins-problems = Caricamento non riuscito
 plugins-remove-title = Rimuovere «{ $id }»?
 plugins-remove-note = La sua cartella e i dati conservati verranno eliminati.
 plugins-surfaces = Al posto degli elementi di Trek
@@ -734,7 +734,7 @@ asc-app-about = Gli agenti controllano le build, TestFlight e lo stato della rev
 
 connect-paper-about = Gli agenti disegnano nel canvas di Paper: leggono ciò che è aperto, creano frame e modificano testo e stili.
 connect-paper-replaced = Sostituito dal tuo server
-connect-paper-replaced-note = Un tuo server si chiama paper, quindi le sessioni ricevono quello
+connect-paper-replaced-note = Le sessioni usano il server «paper» che hai configurato tu
 connect-paper-open-file = Apri un file in Paper per connetterlo
 connect-paper-port-taken = Un altro programma usa la porta di Paper
 connect-paper-foreign = { $url } risponde, ma non è Paper
@@ -751,7 +751,7 @@ connect-paper-file-open = { $file } è aperto.
 connect-paper-step-open = Paper è aperto.
 connect-paper-step-start = Il suo server si avvia con l’app. Gli agenti lavorano nel file in primo piano.
 connect-paper-step-give = Rendilo disponibile agli agenti
-connect-paper-step-give-note = Lo riceve ogni nuova sessione, con qualsiasi agente: Claude Code, Codex e tutti gli altri agenti o modelli in Trek.
+connect-paper-step-give-note = Il server è disponibile in tutte le nuove sessioni, con Claude Code, Codex e gli altri agenti o modelli di Trek.
 connect-paper-step-try = Prova un prompt
 connect-paper-try = Prova
 connect-paper-try-tip = Avvia un nuovo thread con questo prompt, pronto da inviare
@@ -774,7 +774,7 @@ connect-figma-turn-on = In Figma, apri un file di design, premi Shift-D e attiva
 connect-figma-desktop = App desktop di Figma
 connect-figma-desktop-note = Tutti gli agenti leggono il design che hai aperto. Serve una licenza Dev o Full.
 connect-figma-claude-note = Dopo la connessione, scrivi /mcp in Claude Code, scegli figma, poi Authenticate.
-connect-figma-codex-note = Connettendoti, si apre l’accesso a Figma nel browser.
+connect-figma-codex-note = Si aprirà nel browser la pagina di accesso a Figma.
 connect-figma-set-up = Configurato in { $name }
 connect-figma-not-connected = Non connesso
 connect-figma-no-agent = { $name } non è installato
@@ -854,13 +854,13 @@ mcp-unticked = { $count ->
 }
 mcp-use-own-client = Usa invece il tuo client
 mcp-use-trek = Accedi invece come Trek
-mcp-blocked-trek = La pagina di { $name } ti blocca? Un’organizzazione può ammettere solo il proprio client.
-mcp-blocked-own = La pagina di { $name } ti blocca? Il tuo client può ammettere solo l’account che lo ha creato.
+mcp-blocked-trek = Accesso bloccato su { $name }? La tua organizzazione potrebbe consentire solo il proprio client.
+mcp-blocked-own = Accesso bloccato su { $name }? Il client potrebbe consentire solo l’account con cui è stato creato.
 mcp-opening = Apertura del browser in corso…
 mcp-waiting-you = Completa l’accesso nel browser
 mcp-code-note = Nella pagina aperta nel browser.
 mcp-app-needs-sign-in = { $app } richiede l’accesso
-mcp-sign-in-to-name = Accedi di nuovo per vedere di chi è
+mcp-sign-in-to-name = Accedi di nuovo per identificare l’account
 mcp-accounts = { $count } account
 mcp-add-account-of = Aggiungi un account { $name }
 mcp-finding = Identificazione degli account in corso…
@@ -936,8 +936,8 @@ market-runs-here = Funziona su { -this-computer }, avviato con { $program } ({ $
 market-how-nothing = Non serve alcun accesso.
 market-how-key = Usa una chiave del tuo account { $name }. Trek la conserva { -credential-store(case: "in") } e la passa solo al server: nessun agente la riceve.
 market-how-token = Usa un token del tuo account { $name }. Trek lo conserva { -credential-store(case: "in") } e lo invia a ogni richiesta: nessun agente lo riceve.
-market-how-cli = Agisce a tuo nome, con l’accesso della riga di comando di { $name }: esegui { $login } una volta in un terminale.
-market-how-browser = Funziona tramite una pagina nel tuo browser, con l’account { $account } a cui hai già effettuato l’accesso lì. Trek non riceve mai quell’accesso.
+market-how-cli = Agisce per tuo conto usando le credenziali della CLI di { $name }. Esegui { $login } una volta nel terminale.
+market-how-browser = Usa una pagina del browser in cui hai già effettuato l’accesso con l’account { $account }. Trek non riceve le credenziali della sessione.
 market-how-sign-in = Trek apre l’accesso a { $name } nel browser, si registra lì e conserva l’accesso { -credential-store(case: "in") }. Gli agenti raggiungono il server tramite Trek, quindi nessuno di loro riceve il token.
 market-how-local = È su { -this-computer } e risponde a qualsiasi programma qui: non serve alcun accesso.
 market-how-open = Risponde a chiunque: non serve alcun accesso.
@@ -992,8 +992,8 @@ mcp-why-stopped = Si è interrotto prima di rispondere.
 mcp-why-silent = Nessuna risposta entro { $seconds } secondi.
 mcp-why-silent-after = Nessuna risposta entro { $seconds } secondi. L’ultimo messaggio è stato: { $line }
 mcp-why-unanswered = Non ha risposto a { $method }.
-mcp-why-unreached-running = Impossibile raggiungerlo. È in esecuzione, e l’indirizzo è giusto?
-mcp-why-unreached-online = Impossibile raggiungerlo. L’indirizzo è giusto, e sei online?
+mcp-why-unreached-running = Server irraggiungibile. Verifica l’indirizzo e controlla che il server sia in esecuzione.
+mcp-why-unreached-online = Server irraggiungibile. Verifica l’indirizzo e la connessione a internet.
 mcp-why-needs-sign-in = Serve l’accesso o un token (401).
 mcp-why-not-found = Non c’è nulla a quell’indirizzo (404).
 mcp-why-turned-away = Accesso rifiutato (403).
@@ -1001,58 +1001,58 @@ mcp-why-turned-away-token = Accesso rifiutato (403). Controlla il suo token.
 mcp-why-not-mcp = Quell’indirizzo non accetta richieste MCP (405).
 mcp-why-status = Il server ha risposto { $status }.
 mcp-why-cut-off = La sua risposta si è interrotta: { $error }
-mcp-why-not-json = La sua risposta non è MCP (non è JSON).
-mcp-why-answered-else = Ha risposto qualcos’altro.
+mcp-why-not-json = Risposta MCP non valida. Il server non ha restituito dati in formato JSON.
+mcp-why-answered-else = Risposta inattesa dal server.
 mcp-why-stream-closed = Ha chiuso il flusso senza rispondere.
 mcp-why-sign-in-again = { $server } richiede di accedere di nuovo: Impostazioni › { settings-page-connections } in Trek.
 mcp-why-not-renewed = Impossibile rinnovare ora l’accesso a { $server } ({ $why }). Riprova tra poco.
-mcp-why-unknown-way = Ha risposto in un modo che Trek non conosce.
-mcp-why-asks-nothing = Vuole una risposta ma non dice a cosa.
-mcp-why-asks-too-much = Chiede in una volta più di quanto una persona possa leggere.
-mcp-why-asks-else = Chiede a Trek qualcosa che Trek non fa ({ $method }).
-mcp-why-again-forever = Ha continuato a chiedere di essere richiamato.
-mcp-why-wants-yes = Vuole prima il sì di una persona.
+mcp-why-unknown-way = Trek non riconosce il formato della risposta.
+mcp-why-asks-nothing = Il server richiede una risposta senza specificare la domanda.
+mcp-why-asks-too-much = Il server ha inviato troppe domande in una sola richiesta.
+mcp-why-asks-else = Il server richiede un’operazione che Trek non supporta ({ $method }).
+mcp-why-again-forever = Il server ha richiesto troppi tentativi consecutivi.
+mcp-why-wants-yes = Il server richiede la tua conferma per procedere.
 mcp-why-not-address = { $url } non è un indirizzo.
-mcp-why-not-https = { $host } non si raggiunge tramite https, quindi Trek non vi accede.
+mcp-why-not-https = La connessione a { $host } non usa HTTPS. Trek non effettuerà l’accesso.
 mcp-why-no-hello = Al primo contatto il server ha risposto { $status }, non una richiesta di accesso.
-mcp-why-nowhere = { $host } richiede l’accesso ma non dice dove (nessun metadato OAuth). Se accetta un token, modifica il server e aggiungilo come header.
+mcp-why-nowhere = { $host } richiede l’accesso ma non fornisce i metadati OAuth. Se il server accetta un token, aggiungilo come header nelle impostazioni del server.
 mcp-why-elsewhere = L’accesso di { $host } è per un altro indirizzo ({ $address }), quindi Trek non lo usa.
-mcp-why-undescribed = L’accesso di { $host } ({ $issuer }) non descrive come funziona, quindi Trek non può usarlo.
-mcp-why-lacks = All’accesso di { $host } manca { $field }.
-mcp-why-no-pkce = L’accesso di { $host } non offre PKCE (S256), che Trek richiede.
+mcp-why-undescribed = Il servizio di autenticazione di { $host } ({ $issuer }) non fornisce i metadati necessari a Trek.
+mcp-why-lacks = Nei dati di autenticazione di { $host } manca { $field }.
+mcp-why-no-pkce = Il servizio di autenticazione di { $host } non supporta PKCE (S256), richiesto da Trek.
 mcp-why-no-random = Il sistema non ha fornito numeri casuali: { $error }
 mcp-why-no-registering = { $host } non permette alle app di registrarsi per accedere. Se accetta un token del tuo account, modifica il server e aggiungilo come header (Authorization: Bearer …).
 mcp-why-not-registered = { $host } non ha registrato Trek ({ $why }).
-mcp-why-no-port = Impossibile aprire una porta per il ritorno del browser: { $error }
-mcp-why-port-closed = La porta per il ritorno del browser si è chiusa: { $error }
-mcp-why-browser-late = Il browser non è tornato a Trek entro cinque minuti.
-mcp-why-other-answered = Ha risposto un accesso diverso da quello chiesto da Trek.
-mcp-why-nameless = L’accesso è tornato senza dire chi fosse.
-mcp-why-no-token = L’accesso non ha fornito un token: { $why }.
+mcp-why-no-port = Impossibile aprire una porta per ricevere la risposta del browser: { $error }
+mcp-why-port-closed = La porta per la risposta del browser si è chiusa: { $error }
+mcp-why-browser-late = Nessuna risposta dal browser entro cinque minuti.
+mcp-why-other-answered = La risposta proviene da un server di autorizzazione diverso da quello contattato da Trek.
+mcp-why-nameless = Nella risposta manca l’identificativo del server di autorizzazione.
+mcp-why-no-token = Il servizio di autenticazione non ha restituito un token: { $why }.
 # After "The sign-in didn't give a token:"
 mcp-why-token-status = ha risposto { $status }
 mcp-why-declined = L’accesso è stato rifiutato nel browser.
 mcp-why-sign-in-said = Il servizio di accesso ha risposto: { $words }.
-mcp-why-browser-empty = Il browser è tornato senza nulla.
-mcp-why-no-code = È terminato senza fornire un codice per accedere.
+mcp-why-browser-empty = Il browser non ha restituito né un codice né un messaggio di errore.
+mcp-why-no-code = Procedura terminata senza un codice di accesso.
 mcp-why-unfinished-saying = Accesso non completato: { $line }
 mcp-why-unfinished = Accesso non completato.
 mcp-why-code-late = Il codice non è stato inserito entro quindici minuti.
 ## The page the browser shows after a sign-in
 
 mcp-back-signed-in-note = Puoi chiudere questa scheda e tornare a Trek.
-mcp-back-not-signed-in-note = Trek spiega perché. Puoi chiudere questa scheda.
+mcp-back-not-signed-in-note = Torna a Trek per vedere il motivo. Puoi chiudere questa scheda.
 rules-named = { $action ->
     [Deny] Nega
-    [Ask] Chiedi per
+    [Ask] Chiedi conferma per
    *[Allow] Consenti
 } { $kind ->
     [command] il comando
     [edit] la modifica di
-    [fetch] la lettura web di
+    [fetch] la richiesta web a
    *[tool] il tool
 } «{ $pattern }»
-rules-unread-words = Alcune delle sue parole si conoscono solo durante l’esecuzione.
+rules-unread-words = Alcuni argomenti del comando sono noti solo durante l’esecuzione.
 rules-unread-address = Trek non riesce a leggere questo indirizzo.
 ## Models: your own endpoint
 
@@ -1096,10 +1096,10 @@ endpoint-key-refused = { $place } ha rifiutato questa chiave.
 endpoint-own-error = { $place } ha risposto con un proprio errore ({ $status }). È ancora in fase di avvio?
 endpoint-odd-answer = { $place } ha risposto { $status }. Controlla l’indirizzo: di solito termina con /v1.
 endpoint-address-missing = Scrivi l’indirizzo del server.
-endpoint-address-spaces = Un indirizzo non contiene spazi.
+endpoint-address-spaces = L’indirizzo non può contenere spazi.
 endpoint-address-unread = Trek non riesce a leggere questo indirizzo.
 endpoint-address-unread-example = Trek non riesce a leggere questo indirizzo. Dovrebbe essere simile a http://192.168.1.20:11434 o https://llm.example.com/v1.
-endpoint-address-scheme = L’indirizzo inizia con https://, oppure con http:// per un server sulla tua rete.
+endpoint-address-scheme = L’indirizzo deve iniziare con https://. Per un server sulla tua rete puoi usare anche http://.
 endpoint-address-password = Non inserire nome e password nell’indirizzo. La chiave ha un campo a parte.
 endpoint-address-public = { $host } non è sulla tua rete, quindi serve https://. Con http:// chiunque lungo il percorso potrebbe leggere i tuoi messaggi.
 
@@ -1116,7 +1116,7 @@ managers-err-not-started = Trek non è riuscito ad avviare { $program }: { $erro
 managers-err-silent = { $program } non ha risposto entro { $seconds } secondi.
 managers-err-stopped = { $program } si è interrotto con il codice { $code }.
 managers-err-stopped-signal = { $program } è stato interrotto da un segnale.
-managers-err-key-name = Un nome è quello di una variabile: lettere, cifre e _, senza iniziare con una cifra.
+managers-err-key-name = Usa solo lettere, cifre e trattini bassi (_). Il nome non può iniziare con una cifra.
 managers-err-key-empty = Non c’è alcun valore da salvare.
 managers-err-not-json = La risposta di { $name } non era in JSON.
 managers-err-no-cli = La CLI di { $name } non è installata.
@@ -1143,7 +1143,7 @@ managers-err-infisical-no-token = non ha fornito un token di accesso
 managers-err-infisical-not-taken = Infisical non l’ha accettato: { $why }.
 managers-err-infisical-copy = La copia della machine identity conservata da Trek non è leggibile: aggiungila di nuovo in Impostazioni › { settings-page-passwords }.
 managers-err-infisical-empty = Incolla il client ID e il client secret della machine identity.
-managers-err-infisical-spaces = Un client ID o un client secret non contiene spazi.
+managers-err-infisical-spaces = Il client ID e il client secret non possono contenere spazi.
 managers-err-no-download = { $name } non ha una versione per questo computer.
 managers-err-unreachable = Impossibile raggiungere GitHub per scaricare la CLI di { $name }. Controlla la connessione, poi riprova.
 managers-err-checksum = Il file scaricato non è la CLI di { $name } { $version } che Trek si aspetta (il checksum è diverso), quindi Trek non l’ha conservato.
@@ -1172,8 +1172,8 @@ link-err-refused = Link ha rifiutato.
 link-err-sign-in = L’accesso non è stato completato in Link. Riprova.
 link-limits-no-key = Trek non è riuscito a leggere la sua chiave nel portachiavi, quindi non può proteggere i limiti dalle modifiche.
 link-limits-zero = Ogni limite deve essere maggiore di zero.
-link-limits-order = Il limite per acquisto non può superare quello giornaliero, né quello giornaliero quello di 30 giorni.
-shop-err-wait = Shop ha chiesto a Trek di rallentare: riprova tra { $seconds } secondi.
+link-limits-order = Il limite per acquisto non può superare quello giornaliero. Il limite giornaliero non può superare quello per 30 giorni.
+shop-err-wait = Shop ha chiesto a Trek di ridurre la frequenza delle richieste. Riprova tra { $seconds } secondi.
 shop-err-timeout = Shop non ha risposto in tempo.
 shop-err-unreachable = Trek non riesce a raggiungere Shop: { $error }
 shop-err-too-long = La risposta di Shop era troppo lunga.
@@ -1185,7 +1185,7 @@ shop-err-http = Impossibile raggiungere Shop (HTTP { $code }).
 
 mcp-read-empty = Digita un comando o un URL, oppure incolla la configurazione JSON di un server.
 mcp-read-name = Dai un nome al server.
-mcp-read-quote = Manca la chiusura di un paio di virgolette.
+mcp-read-quote = Mancano le virgolette di chiusura.
 mcp-read-json = Questo JSON non è leggibile: { $error }.
 mcp-read-not-config = Questo JSON non è la configurazione di un server MCP.
 mcp-read-no-servers = Questo JSON non contiene server MCP: non c’è né command né url.
@@ -1194,7 +1194,7 @@ mcp-read-none-listed = Questa configurazione non elenca alcun server.
 mcp-read-the-server = Il server
 mcp-read-url = { $server } ha un url che non è un indirizzo http(s).
 mcp-read-no-command = { $server } non ha né command né url.
-mcp-read-line-no-name = In questa riga { $line } manca il nome del server.
+mcp-read-line-no-name = Manca il nome del server nella riga { $line }.
 mcp-read-claude-no-command = Questa riga claude mcp add non dà a { $name } né un comando né un URL.
 mcp-read-codex-no-command = Questa riga codex mcp add non dà un comando a { $name }.
 mcp-read-add-json = Questa riga claude mcp add-json richiede un nome e il JSON.

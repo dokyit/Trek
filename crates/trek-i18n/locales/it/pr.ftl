@@ -98,7 +98,7 @@ pr-lost-run = Impossibile continuare a seguire questa esecuzione
 pr-lost-release = Impossibile continuare a seguire questa release
 pr-merge-failed = Merge non riuscito
 pr-merge-refused = impossibile eseguire il merge
-pr-merge-unsure = Trek non è riuscito a chiedere a GitHub a che punto è. Riprova tra un minuto.
+pr-merge-unsure = Trek non è riuscito a recuperare lo stato da GitHub. Riprova tra un minuto.
 pr-checks-failing-of = { $failing ->
     [one] 1 controllo su { $count } non riuscito
    *[other] { $failing } controlli su { $count } non riusciti
@@ -124,7 +124,7 @@ pr-rerun-failed = Impossibile rieseguire: { $why }
 pr-view-log = Vedi log
 pr-run-not-started = Impossibile avviare il workflow
 pr-release-failed = Release non riuscita
-pr-something-failed = Qualcosa non è riuscito
+pr-something-failed = Operazione non riuscita
 pr-job-failed = { $job } non riuscito
 pr-jobs-failed = { $count } job non riusciti
 pr-other-jobs-passed = Gli altri job sono riusciti
@@ -141,12 +141,12 @@ pr-gh-unavailable = gh non è disponibile
 
 worktree-folder-gone = { $branch }: la sua cartella non c’è più
 worktree-off = { $branch }, in un worktree da { $base }
-worktree-already-gone = La cartella del worktree non c’è già più.
+worktree-already-gone = La cartella del worktree è già stata rimossa.
 worktree-loses-changes = { $count ->
     [one] 1 modifica senza commit nel worktree andrebbe persa.
    *[other] { $count } modifiche senza commit nel worktree andrebbero perse.
 }
-worktree-branch-goes = Il branch { $branch } non ha nulla che manchi a { $base }, quindi viene eliminato anche quello.
+worktree-branch-goes = Verrà eliminato anche il branch { $branch } perché tutti i suoi commit sono già in { $base }.
 worktree-branch-stays = Il branch { $branch } mantiene { $count ->
     [one] il commit che manca
    *[other] i { $count } commit che mancano
@@ -165,13 +165,13 @@ worktree-moves-too = { $more ->
     [one] Ci lavorano anche «{ $title }» e un altro, che passano anch’essi alla cartella del progetto.
    *[other] Ci lavorano anche «{ $title }» e altri { $more }, che passano anch’essi alla cartella del progetto.
 }
-worktree-archive-note = Il suo worktree può essere eliminato insieme al thread o restare per dopo.
-worktree-archive-keep = Archivia, mantieni worktree
-worktree-archive-remove = Archivia e rimuovilo
+worktree-archive-note = Puoi rimuovere il worktree quando archivi il thread o conservarlo per usarlo in seguito.
+worktree-archive-keep = Archivia e conserva il worktree
+worktree-archive-remove = Archivia e rimuovi il worktree
 worktree-delete-note = Il thread e la sua trascrizione vengono eliminati da Trek, insieme al worktree. L’azione non può essere annullata.
 worktree-removes = Rimuove { $path }. Da quel momento il thread lavora nella cartella del progetto.
-worktree-remove-keep-branch = Rimuovi, mantieni branch
-worktree-remove-with-branch = Rimuovi con il branch
+worktree-remove-keep-branch = Rimuovi solo il worktree
+worktree-remove-with-branch = Rimuovi anche il branch
 worktree-remove = Rimuovi worktree
 worktree-remove-title = Rimuovere il worktree di questo thread?
 
@@ -231,13 +231,13 @@ share-link-updating = Aggiornamento del link in corso…
 share-link-deleting = Eliminazione del link in corso…
 share-link-copied = Link copiato
 share-markdown = Markdown (.md)
-share-markdown-note = Testo con la sua formattazione, per note e repository.
+share-markdown-note = Testo formattato per note e repository.
 share-html = Pagina HTML
 share-html-note = Un solo file che si apre in qualsiasi browser, chiaro o scuro.
 share-json = Trascrizione (JSON)
 share-json-note = Ogni elemento come lo conserva Trek, per script e tool.
 share-saved = { $file } salvato
-share-phone-note = Una notifica sul telefono che apre il thread in Trek lì.
+share-phone-note = Invia al telefono una notifica che apre il thread in Trek.
 share-phone-off = Prima attiva le notifiche sul telefono in Impostazioni › { settings-page-mobile }.
 share-machine-note = Un nuovo thread su { $name } che parte da questa conversazione.
 share-machine-off = Al momento { $name } non è raggiungibile.
@@ -252,7 +252,7 @@ share-windows-failed = Impossibile aprire la finestra di condivisione di Windows
 share-gh-signed-out = Non hai effettuato l’accesso alla CLI di GitHub. Esegui `gh auth login` in un terminale, poi riprova.
 share-gh-no-scope = Il tuo accesso alla CLI di GitHub non può creare gist. Esegui `gh auth refresh -s gist`, poi riprova.
 share-gist-gone = Quel gist non esiste più su GitHub.
-share-gh-failed = La CLI di GitHub non ci è riuscita.
+share-gh-failed = Operazione non riuscita nella CLI di GitHub.
 share-gh-said = La CLI di GitHub ha risposto: { $line }
 share-gh-missing = La CLI di GitHub (gh) non è installata. Installala da cli.github.com, poi esegui `gh auth login`.
 share-gh-not-run = Impossibile eseguire la CLI di GitHub: { $why }

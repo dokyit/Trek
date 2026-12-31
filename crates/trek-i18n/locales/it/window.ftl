@@ -43,7 +43,7 @@ window-tools-tip = Pannello dei tool (⌘J)
 window-database-detail =
     { $error }
 
-    Ciò che fai ora non verrà salvato. Esci, chiudi ogni altra copia di Trek e riaprilo. Se ancora non riesce ad aprirlo, il file potrebbe essere danneggiato: è { $file }. Se lo sposti altrove, Trek riparte con uno nuovo e vuoto, e il vecchio resta per provare a recuperare i tuoi thread.
+    Le nuove modifiche non verranno salvate. Chiudi tutte le copie di Trek e riapri l’app. Se il problema persiste, il database { $file } potrebbe essere danneggiato. Spostalo altrove per ripartire con un database vuoto e conservare l’originale per tentare di recuperare i thread.
 window-database-title = Trek non ha potuto aprire il suo database
 window-continue-unsaved = Continua senza salvare
 ## Closing it with work under way

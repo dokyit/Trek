@@ -6,8 +6,8 @@ machine-needs-newer = Per { $what } da qui, { $name } richiede una versione più
 machine-preview-needs-newer = { $name } richiede una versione più recente di Trek per dire quali file ripristinerebbe, quindi i file restano come sono.
 machine-no-checkpoint = { $name } non ha un checkpoint dei file.
 machine-preview-unexpected = Impossibile controllare i file su { $name }: risposta inattesa ({ $reply })
-machine-fork-no-turn = Non c’è ancora un turno concluso da cui creare una diramazione. Apri il thread e riprova quando ha risposto.
-machine-fork-unnamed = La diramazione è stata creata, ma il suo computer non ha detto quale thread è.
+machine-fork-no-turn = Non ci sono ancora turni conclusi da cui creare una diramazione. Apri il thread e riprova dopo la risposta dell’agente.
+machine-fork-unnamed = Diramazione creata, ma il computer remoto non ha indicato l’ID del nuovo thread.
 machine-fork-not-seen = La diramazione è stata creata, ma qui non è ancora comparsa. La trovi nell’elenco del computer.
 machine-delete-title = Eliminare «{ $title }» su { $name }?
 
@@ -15,7 +15,7 @@ machine-delete-title = Eliminare «{ $title }» su { $name }?
 
 machine-do-check-files = controllare i file
 machine-do-undo-turn = annullare il turno
-machine-do-rewind = tornare indietro
+machine-do-rewind = riavvolgere
 machine-do-retry = riprovare
 machine-do-resend = inviare il messaggio modificato
 machine-do-fork = creare una diramazione del thread
@@ -57,7 +57,7 @@ machine-local-only-account = { $name } è raggiungibile solo sulla sua rete loca
 machine-local-only = { $name } è raggiungibile solo sulla sua rete locale. Per raggiungerlo da ovunque, installaci Tailscale con lo stesso account di { -this-computer }.
 machine-local-only-both = { $name } è raggiungibile solo sulla sua rete locale. Per raggiungerlo da ovunque, installa Tailscale lì e su { -this-computer }, con lo stesso account.
 machine-tailscale-off = { $name } è nella tua tailnet, ma Tailscale non è attivo su { -this-computer }. Attivalo per raggiungere { $name } da qui.
-machine-tailnet-offline = { $name } è offline nella tua tailnet: potrebbe essere in stop o spento, oppure lì Tailscale non è attivo.
+machine-tailnet-offline = { $name } è offline nella tua tailnet. Il computer potrebbe essere in sospensione o spento, oppure Tailscale potrebbe essere disattivato.
 
 ## Why a connection to a machine ended: { $why } inside other messages
 
@@ -65,7 +65,7 @@ machine-stop-unpaired = questo computer non è più abbinato a quello: { $why }
 machine-stop-pairing = abbinamento non riuscito: { $why }
 machine-stop-certificate = il certificato del computer è cambiato (previsto { $expected }, ricevuto { $seen })
 machine-stop-protocol = i due computer usano versioni diverse del protocollo: { $why }
-machine-stop-protocol-versions = questo Trek usa il protocollo { $here }, l’altro { $there }
+machine-stop-protocol-versions = questa installazione di Trek usa il protocollo { $here }, quella remota usa { $there }
 machine-stop-closed = connessione chiusa
 
 ## Why a request to a machine failed: { $why } inside other messages
@@ -78,7 +78,7 @@ machine-error-fingerprint = L’impronta digitale deve essere uno SHA-256, 64 ca
 machine-error-no-address = Nessun indirizzo a cui connettersi
 machine-error-unreadable = impossibile leggere { $path }: { $why }
 machine-error-changed = { $path } è cambiato durante l’invio: { $why }
-machine-error-kept-nowhere = il computer ha salvato il file ma non ha detto dove
+machine-error-kept-nowhere = il computer ha salvato il file senza comunicarne il percorso
 machine-error-not-in = il computer ha ricevuto tutti i byte ma non ha confermato il file
 machine-error-unwritten = Impossibile scriverlo qui: { $why }
 machine-error-piece = una parte non è in base64: { $why }
@@ -100,8 +100,8 @@ machine-folder-too-many = { $folder } ha più di { $count } file: troppi da invi
 machine-folder-unreadable = Nessun file di { $folder } è leggibile, quindi la cartella non è stata inviata a { $machine }. Controllane i permessi.
 machine-folder-failed = Impossibile preparare { $folder } per l’invio a { $machine }: { $why }
 machine-folder-skipped = { $count ->
-    [one] { $count } file o cartella in { $folder } non è leggibile ed è stato escluso.
-   *[other] { $count } file o cartelle in { $folder } non sono leggibili e sono stati esclusi.
+    [one] Escluso { $count } elemento illeggibile da { $folder }.
+   *[other] Esclusi { $count } elementi illeggibili da { $folder }.
 }
 
 ## A machine's pictures and files, shown here
@@ -169,7 +169,7 @@ machine-clone-title = Aggiungi a un altro computer
 machine-clone-none-paired = Qui nessun computer è ancora abbinato a Trek. Abbinane uno in Impostazioni › { settings-page-mobile }, poi torna qui.
 machine-clone-open-page = Apri { settings-page-mobile }
 machine-clone-origin-reading = Lettura del remote origin in corso…
-machine-clone-no-origin = Questo progetto non ha un remote origin da cui clonarlo. Prima fai il push dove l’altro computer possa raggiungerlo.
+machine-clone-no-origin = Il progetto non ha un remote origin da cui clonarlo. Prima esegui il push su un repository accessibile dall’altro computer.
 machine-clone-cloning = Clonazione in corso…
 machine-clone-copying = { $files ->
     [one] Copia di { $files } file ignorato in corso…
@@ -192,14 +192,14 @@ machine-clone-unnamed = Il progetto deve avere un nome
 machine-clone-not-a-file = { $path } non è un file
 machine-clone-unread = Clonazione riuscita, ma è impossibile leggere i file ignorati: { $why }
 machine-clone-not-copied = Clonazione riuscita, ma la copia dei file ignorati non è riuscita: { $why }
-machine-clone-forgotten = Quel computer è stato dimenticato qui prima che la clonazione finisse.
+machine-clone-forgotten = L’abbinamento con il computer è stato rimosso prima del termine della clonazione.
 
 ## Asleep, or paused by it
 
-machine-asleep = In stop dalle { $when }. Windows mette in pausa Trek quando il computer è in stop. Premi un tasto su quel computer per continuare.
-machine-asleep-battery = In stop dalle { $when }. Windows mette in pausa Trek quando il computer è in stop a batteria. Premi un tasto su quel computer per continuare.
-machine-maybe-asleep = Offline, ultima connessione: { $when }. Se è in stop, premi un tasto su quel computer: Windows mette in pausa Trek quando è in stop.
-machine-maybe-asleep-battery = Offline, ultima connessione: { $when }. Se è in stop, premi un tasto su quel computer: Windows mette in pausa Trek quando è in stop a batteria.
+machine-asleep = In sospensione dalle { $when }. Windows ha messo in pausa Trek. Per continuare, premi un tasto su quel computer.
+machine-asleep-battery = In sospensione dalle { $when }. Quando il computer è alimentato a batteria, Windows mette in pausa Trek durante la sospensione. Per continuare, premi un tasto su quel computer.
+machine-maybe-asleep = Ultima connessione alle { $when }. Se il computer è in sospensione, premi un tasto per riattivarlo. Durante la sospensione Windows mette in pausa Trek.
+machine-maybe-asleep-battery = Ultima connessione alle { $when }. Se il computer è in sospensione, premi un tasto per riattivarlo. A batteria Windows mette in pausa Trek durante la sospensione.
 
 ## What a machine's thread left out of its transcript, asked for as it's looked at
 
@@ -265,7 +265,7 @@ carry-no-folder = Questo thread non ha una cartella.
 carry-not-now = Ora non può continuare lì: { $why }
 carry-not-git = la sua cartella non è un repository git.
 carry-no-commit = il suo repository non ha ancora commit. Prima fanne uno.
-carry-halfway = nella sua cartella c’è un merge o un rebase a metà. Prima completalo.
+carry-halfway = è in corso un merge o un rebase nella cartella. Prima completalo.
 
 ## Where a thread that another machine has is, in place of its composer
 
@@ -279,22 +279,22 @@ carry-keep-on = Lascia acceso { -this-computer }
 carry-can-close = Puoi chiudere { -this-computer }
 carry-no-answer = { $machine } non risponde
 carry-waiting = In attesa di { $machine }
-carry-waiting-why = Ha smesso di rispondere prima di confermare di avere il thread
+carry-waiting-why = Il computer non ha confermato la ricezione del thread prima di disconnettersi
 carry-going-back = Ritorno su { $machine } in corso
 carry-back-there = Di nuovo su { $machine }
-carry-left = { $machine } va avanti senza
-carry-left-why = Il lavoro fatto qui resta qui
+carry-left = Il thread prosegue su { $machine } senza le modifiche locali
+carry-left-why = Il lavoro svolto qui resta su questo computer
 carry-elsewhere = Su un altro computer
 carry-open = Aprilo lì
 carry-bring-back = Riportalo qui
 carry-bring-back-to = Riporta su { -this-computer }
 carry-keep = Tienilo qui
 carry-keep-too = Continua anche qui
-carry-without = Continua qui senza
+carry-without = Continua senza recuperare le modifiche
 carry-without-title = Continuare qui senza { $machine }?
 carry-without-title-unknown = Continuare qui senza l’altro computer?
-carry-without-note = Il lavoro fatto su { $machine } resta lì, e Trek non potrà portarlo in questo thread in seguito.
-carry-without-note-unknown = Il lavoro fatto sull’altro computer resta lì, e Trek non potrà portarlo in questo thread in seguito.
+carry-without-note = Il lavoro svolto su { $machine } resterà su quel computer. Trek non potrà più trasferirlo in questo thread.
+carry-without-note-unknown = Il lavoro svolto sull’altro computer resterà lì. Trek non potrà più trasferirlo in questo thread.
 carry-without-go = Continua qui
 
 ## Why a thread that another machine has takes no messages here
@@ -304,7 +304,7 @@ carry-closed-opening = Questo thread è in apertura qui.
 carry-closed-moving = Questo thread si sta spostando su { $machine }.
 carry-closed-there = Questo thread ora è su { $machine }.
 carry-closed-back = Questo thread è di nuovo su { $machine }.
-carry-closed-left = { $machine } va avanti con questo thread, senza il lavoro fatto qui.
+carry-closed-left = Il thread prosegue su { $machine } senza le modifiche locali.
 carry-closed-going-back = Questo thread sta tornando su { $machine }.
 carry-closed-elsewhere = Questo thread è su un altro computer.
 carry-placing = I file di «{ $title }» sono in arrivo in questo worktree.
@@ -315,7 +315,7 @@ carry-delete-note = Il suo lavoro più recente è su { $machine }, e dopo non po
 
 carry-stayed = Restano qui: { $files }
 carry-key-left-out = Una chiave nel tuo messaggio è stata omessa
-carry-kept-too = È stato tenuto anche su { $machine }, quindi da qui in poi i due vanno avanti separati.
+carry-kept-too = Anche { $machine } conserva una copia del thread. D’ora in poi le due copie proseguiranno separatamente.
 carry-goes-on-here = Continua qui. { $machine } non può più riportarlo lì.
 carry-folder-changed = Nel frattempo la sua cartella è cambiata, quindi resta com’è. I file com’erano alla partenza sono in { $kept }.
 carry-archived-unsaved = Trek non è riuscito a salvare dove si trova il lavoro arrivato da { $machine }, quindi il thread resta archiviato. Riprova
@@ -329,7 +329,7 @@ carry-not-saved = Trek non è riuscito a salvare.
 carry-dropped = la connessione è caduta a metà. Riprova.
 carry-silent = ha smesso di rispondere.
 carry-unread = impossibile leggere la conversazione
-carry-no-common = la sua copia di questo progetto non ha commit in comune con quella qui. Fai il pull su { $machine } o il push da qui, poi riprova.
+carry-no-common = le due copie del progetto non hanno commit in comune. Esegui il pull su { $machine } o il push da qui, poi riprova.
 carry-too-large = Supera { $size }, il massimo che Trek invia in una volta
 carry-gone = Non è più su { $machine }
 carry-not-work = quello che ha inviato non è il lavoro di un thread.

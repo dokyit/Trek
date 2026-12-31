@@ -18,11 +18,11 @@ designs-keep = Tieni
 designs-keep-none = Nessuna di queste
 designs-go-on = Continua
 designs-pick-model = Scegli un modello
-designs-let-go = Lascia stare
+designs-let-go = Lascia perdere
 designs-remove-page = Rimuovi pagina
 designs-as-it-is = La pagina com’è ora
 # $action is "The page as it is".
-designs-held = { $action }, da tenere premuto per confrontare
+designs-held = { $action } · tieni premuto per confrontare
 designs-more = Altro
 designs-more-of = Cosa puoi fare con { $screen }
 
@@ -76,20 +76,20 @@ designs-archived = { $count ->
 }
 designs-on-board = { $screen } è sulla lavagna.
 designs-stopped = Fermato.
-designs-let-go-said = Richiesta lasciata stare.
+designs-let-go-said = Richiesta ignorata.
 designs-told-agent = Messaggio inviato all’agente.
 designs-versions-ready = Le versioni di { $screen } sono pronte.
 designs-part-changed = { $part }: parte modificata.
 designs-pages-ready = { $screen } e le altre pagine sono pronte.
 designs-screen-ready = { $screen } è pronta.
-designs-choosing = Le versioni di { $screen }. Invio ne tiene una.
-designs-version-not-here = Quella non è ancora arrivata.
-designs-is-that-version = { $screen } ora è quella versione.
+designs-choosing = Versioni di { $screen }. Premi Invio per confermare la scelta.
+designs-version-not-here = Questa versione non è ancora pronta.
+designs-is-that-version = { $screen } ora usa questa versione.
 designs-pointing = Puoi indicare una parte di { $screen }.
 designs-nobody-on-part = Nessuno sta modificando questa parte.
-designs-where-to-build = Dove va realizzata? Invio la realizza.
+designs-where-to-build = Dove vuoi realizzarla? Premi Invio per iniziare.
 designs-pick-to-build = Scegli una schermata da realizzare.
-designs-only-just-started = Il lavoro sta iniziando solo ora.
+designs-only-just-started = Il lavoro è appena iniziato.
 designs-nothing-asked = Non hai ancora chiesto nulla su questa schermata.
 # $job is what was asked ("Change Home"), $why what went wrong, a sentence.
 designs-job-failed = { $job }: { $why }
@@ -196,8 +196,8 @@ designs-press-hold = tieni { $key }
 ## A board with nothing on it: what to begin with. The first three are sent to the agent as they are
 
 designs-start-web = La home page di un panificio, con il pane di oggi
-designs-start-phone = Una schermata per telefono per iscriversi alla corsa di sabato
-designs-start-three = I prezzi di un’app per fatture, in tre proposte
+designs-start-phone = Una schermata mobile per iscriversi alla corsa di sabato
+designs-start-three = Tre proposte per il listino prezzi di un’app di fatturazione
 designs-start-three-kind = Web, 3 pagine
 designs-start-lead = Inizia da una di queste idee, o scrivi la tua qui sotto
 designs-pictures = Immagini
@@ -206,7 +206,7 @@ designs-pictures = Immagini
 
 designs-box-pick-one = Seleziona una pagina per descrivere cosa modificare
 designs-box-pick-one-first = Prima seleziona una pagina, poi descrivi cosa modificare.
-designs-box-starting = Il lavoro su { $screen } sta iniziando solo ora.
+designs-box-starting = Il lavoro su { $screen } è appena iniziato.
 designs-box-more = Aggiungi qualcosa
 designs-box-more-about = Aggiungi qualcosa su { $screen }
 designs-box-more-version = Aggiungi qualcosa su questa versione
@@ -215,7 +215,7 @@ designs-box-change = Descrivi cosa modificare
 designs-box-change-version = Descrivi cosa modificare in questa versione
 designs-box-change-on = Descrivi cosa modificare in { $screen }
 designs-box-change-on-page = Descrivi cosa modificare in questa pagina
-designs-box-version-waits = Quella versione non è ancora arrivata.
+designs-box-version-waits = Questa versione non è ancora pronta.
 designs-worked-on = Un agente sta già lavorando a { $screen }.
 designs-worked-on-whole = Un agente sta lavorando a tutta la pagina { $screen }.
 designs-part-being-changed = { $part }: la modifica di questa parte è già in corso.
@@ -246,12 +246,12 @@ designs-count-screens = { $count ->
     [one] 1 schermata
    *[other] { $count } schermate
 }
-designs-build-gets = Un nuovo thread ne riceve la pagina e l’immagine.
+designs-build-gets = La pagina e l’immagine verranno inviate a un nuovo thread.
 designs-pick-project = Scegli un progetto
 designs-its-project = il suo progetto
 designs-build = Realizza
-designs-keep-one-first = Prima tieni una delle versioni.
-designs-add-project-first = Prima aggiungi un progetto: ciò che viene realizzato va nella sua cartella.
+designs-keep-one-first = Prima scegli una versione da conservare.
+designs-add-project-first = Prima aggiungi un progetto. I file verranno creati nella sua cartella.
 
 ## The board's chat in the side panel
 
@@ -267,11 +267,11 @@ designs-chat-undo-change = Annulla questa modifica
 designs-chat-undone = Annullata
 designs-chat-built = Apri il thread in cui viene realizzata
 designs-chat-open-thread = Apri il suo thread
-designs-chat-versions-ready = Pronte: scegli la tua
+designs-chat-versions-ready = Le versioni sono pronte. Scegline una.
 designs-chat-choosing = Stai scegliendo.
-designs-chat-choosing-picked = Stai scegliendo. È selezionata { $version }.
+designs-chat-choosing-picked = Scelta in corso. Versione selezionata: { $version }.
 designs-chat-none-chosen = Non ne hai ancora scelta una
-designs-chat-kept = Hai tenuto { $version }.
+designs-chat-kept = Hai scelto { $version }.
 designs-chat-look = Guarda le versioni
 
 ## What's being done, in the board's chat
@@ -307,7 +307,7 @@ designs-not-handed = Impossibile affidarla a un agente: { $why }
 designs-parts-unread = Impossibile leggere le sue parti: { $why }
 designs-page-not-run = Impossibile avviare questa pagina: { $why }
 designs-page-stopped-memory = Questa pagina è stata interrotta: usava più di { $gigabytes } GB di memoria.
-designs-page-stopped = Questa pagina si è interrotta da sola.
+designs-page-stopped = La pagina si è chiusa inaspettatamente.
 designs-open-page-first = Prima apri una pagina nel Browser.
 
 ## Why, after a colon: "That couldn’t be brought in: the picture is too large."
@@ -329,7 +329,7 @@ designs-cause-trek-closed = Trek è stato chiuso.
 designs-cause-page-files = la pagina ha troppi file.
 designs-cause-page-list = impossibile leggere l’elenco dei suoi file.
 designs-cause-page-missing = manca { $file }.
-designs-cause-page-elsewhere = il nome di un suo file porta altrove.
+designs-cause-page-elsewhere = il percorso di un file rimanda a un’altra posizione.
 designs-cause-not-page = non è una pagina.
 designs-cause-page-large = la pagina e i suoi file sono troppo grandi.
 designs-cause-none-picked = nessuna schermata selezionata.
@@ -347,13 +347,13 @@ designs-why-closed = Trek è stato chiuso prima che il lavoro finisse.
 designs-why-no-model = Nessun modello scelto per questo agente.
 designs-why-no-model-was = Nessun modello era stato scelto per questo agente.
 designs-why-signed-out = { $agent } non ha effettuato l’accesso.
-designs-why-refused = { $agent } non è riuscito a farlo con quel modello.
+designs-why-refused = { $agent } non ha potuto completare il lavoro con quel modello.
 designs-why-refused-as = { $agent } non è riuscito a farlo: { $why }
-designs-why-offline = La connessione è mancata troppo a lungo.
+designs-why-offline = Connessione assente per troppo tempo.
 designs-why-busy = { $agent }: servizio sovraccarico o non disponibile.
-designs-why-limit = { $agent } ha raggiunto il limite per ora.
+designs-why-limit = { $agent } ha raggiunto il limite di utilizzo.
 designs-why-crashed = { $agent } si è chiuso prima di finire.
-designs-why-too-long = { $agent } ha scritto più di quanto il suo modello possa fare in una volta.
+designs-why-too-long = { $agent } ha superato il limite di output del modello per una singola risposta.
 designs-why-disk-full = Il disco di questo computer è pieno.
 designs-why-unsaved = Impossibile salvare il risultato.
 designs-why-unsaved-as = Impossibile salvare il risultato: { $why }
@@ -378,8 +378,8 @@ designs-do-again = Riprova per ricominciare da capo.
 # $other is another agent or model than the one it was asked of.
 designs-do-other-picked = Ora hai scelto { $other }: riprova.
 designs-do-pick-model = Scegline uno e riprova.
-designs-do-signed-in-go-on = { $agent } non aveva effettuato l’accesso. Ora l’accesso c’è, quindi il suo agente può continuare.
-designs-do-signed-in-again = { $agent } non aveva effettuato l’accesso. Ora l’accesso c’è, quindi riprova.
+designs-do-signed-in-go-on = Ora che hai effettuato l’accesso a { $agent }, puoi far riprendere il lavoro all’agente.
+designs-do-signed-in-again = Ora che hai effettuato l’accesso a { $agent }, riprova.
 designs-do-sign-in = Accedi e riprova.
 designs-do-sign-in-or-pick = Accedi, oppure scegli un altro agente nel menu dei modelli, e riprova.
 designs-do-refused = Scegli un altro modello, oppure risolvi il problema e riprova.
@@ -388,12 +388,12 @@ designs-do-never-began = Riprova, o scegli un altro agente.
 designs-do-busy-go-on = Fai continuare il suo agente tra un po’, o scegline un altro.
 designs-do-busy-again = Riprova tra un po’, o scegli un altro agente.
 designs-do-agent-go-on = Fai continuare il suo agente, o scegline un altro.
-designs-do-offline-go-on = Quando torna, il suo agente può continuare.
-designs-do-offline-again = Quando torna, riprova.
+designs-do-offline-go-on = L’agente potrà continuare quando tornerà la connessione.
+designs-do-offline-again = Riprova quando tornerà la connessione.
 designs-do-room-go-on = Libera un po’ di spazio, poi il suo agente può continuare.
 designs-do-room-again = Libera un po’ di spazio, poi riprova.
-designs-do-no-page-go-on = Il suo agente può continuare, e nel suo thread trovi cosa ha detto.
-designs-do-no-page-again = Nel suo thread trovi cosa ha detto. Riprova per ricominciare da capo.
+designs-do-no-page-go-on = L’agente può proseguire. Trovi la sua risposta nel thread.
+designs-do-no-page-again = Trovi la risposta dell’agente nel thread. Riprova per ricominciare da capo.
 designs-do-unshown = Il suo agente può rimediare.
 designs-do-no-fit = Riprova, o indica una parte più grande che contenga questa.
 designs-do-part-gone = Indica quella che intendi e ripeti la richiesta.
@@ -440,7 +440,7 @@ designs-copied-html = HTML di { $name } copiato
 designs-copied-html-bare = HTML di { $name } copiato senza le immagini: sono troppo grandi da incollare. Per averle, esporta come pagina web.
 designs-copy-failed = Impossibile copiare: { $why }
 designs-keys-export = Esporta
-designs-keys-copy = Copia l’immagine, o l’HTML
+designs-keys-copy = Copia l’immagine o il codice HTML
 
 ## Designs: the real page first
 
@@ -459,36 +459,36 @@ designs-chat-drawn = { $here ->
 } su { $count }
 designs-chat-looking = Revisione delle { $count } pagine in corso
 designs-real-looking = Apertura di { $what } in corso
-designs-real-nowhere = l’indirizzo non porta da nessuna parte, o manca la connessione
-designs-real-inside = quel nome porta alla rete di questo computer
-designs-real-silent = non risponde nessuno
+designs-real-nowhere = indirizzo non raggiungibile o connessione assente
+designs-real-inside = il nome rimanda a un indirizzo della rete locale
+designs-real-silent = nessuna risposta dal server
 designs-real-status = il server risponde { $status }
-designs-which-one = Non c’è ancora nessun disegno: Trek non sa di quale sito si tratta.
+designs-which-one = Trek non ha ancora iniziato a disegnare perché non ha identificato il sito.
 designs-which-one-of = Non c’è ancora nessun disegno: Trek non ha trovato un sito o un indirizzo attivo per { $name }.
 designs-which-one-do = Scrivi qui sotto l’indirizzo, o aggiungi una pagina o delle immagini.
 designs-which-one-hint = Il suo indirizzo, come lamps.example
 designs-not-seen = Impossibile vedere { $at }, quindi non c’è ancora nessun disegno.
 # $why ends as a sentence does.
 designs-not-seen-why = Impossibile vedere { $at }: { $why } Non c’è ancora nessun disegno.
-designs-not-seen-any = Impossibile vedere la pagina vera, quindi non c’è ancora nessun disegno.
+designs-not-seen-any = Impossibile visualizzare la pagina originale. Il disegno non è ancora iniziato.
 designs-not-seen-do = Riprova, o aggiungi una pagina o delle immagini.
-designs-behind = { $at } chiede di accedere, quindi Trek non l’ha vista. Non c’è ancora nessun disegno.
-designs-behind-any = La pagina vera chiede di accedere, quindi Trek non l’ha vista. Non c’è ancora nessun disegno.
+designs-behind = Trek non ha iniziato a disegnare perché { $at } richiede l’accesso.
+designs-behind-any = Trek non ha iniziato a disegnare perché la pagina originale richiede l’accesso.
 designs-behind-do = Accedi nel Browser e aggiungila da lì, o aggiungi delle immagini.
-designs-real-brought = Ora c’è qualcosa da cui partire: riprova.
+designs-real-brought = Ora Trek ha un riferimento per il disegno. Riprova.
 designs-first = Questa è la prima di { $count } pagine. Mancano ancora: { $names }.
-designs-first-do = Se va bene, le altre seguiranno questa. Se no, descrivi qui sotto cosa modificare.
-designs-first-waits = Aspetta il tuo sì
+designs-first-do = Se approvi la prima pagina, Trek la userà come modello per le altre. Altrimenti, descrivi qui sotto le modifiche da fare.
+designs-first-waits = In attesa della tua conferma
 designs-first-hint = Descrivi cosa modificare, o scrivi che va bene
 designs-more-pages = Non ancora disegnate: { $names }.
-designs-more-do = Si possono disegnare adesso, in linea con queste.
+designs-more-do = Puoi disegnare subito le pagine mancanti con lo stesso stile.
 designs-names-more = { $names } e altre { $count }
 designs-do-rest = Continua con le altre
 designs-do-enough = Basta così
 designs-do-add = Aggiungi una pagina o immagini
-designs-do-unseen = Disegna senza
-designs-picture-hint = Descrivi cosa modificare: da { $name } nascerà una pagina
-designs-picture-hint-version = Descrivi cosa modificare: da questa versione nascerà una pagina
-designs-picture-hint-page = Descrivi cosa modificare: da questa pagina ne nascerà un’altra
+designs-do-unseen = Disegna senza riferimenti
+designs-picture-hint = Descrivi come creare una pagina a partire da { $name }
+designs-picture-hint-version = Descrivi come modificare questa versione per creare una pagina
+designs-picture-hint-page = Descrivi come modificare questa pagina per crearne un’altra
 designs-point-page = Indica (serve una pagina)
 designs-point-picture = { $name } è un’immagine, quindi non ha parti da indicare. Prima migliorala: la copia è una pagina.

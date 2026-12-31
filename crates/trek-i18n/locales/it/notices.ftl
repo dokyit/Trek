@@ -1,13 +1,13 @@
 ## A thread: its folder, its session and what it leaves running
 
-notice-stopped = Fermato
+notice-stopped = Interrotto
 notice-private-answer = Risposta privata inviata
 notice-handed-over = Passato da { $from } a { $to }
-notice-task-stopped = { $task }: fermato con la sessione
-notice-tasks-stopped = { $count } attività in background fermate con la sessione
+notice-task-stopped = { $task }: interrotto con la sessione
+notice-tasks-stopped = { $count } attività in background interrotte con la sessione
 notice-orphans-ended = Il lavoro rimasto in background si è fermato quando Trek è stato chiuso
 notice-stopped-waiting = Trek non aspetta più la connessione. Invia un messaggio per continuare.
-notice-recap = { $agent } non può riportare la sua sessione a questo punto, quindi il tuo prossimo messaggio avvia una nuova sessione con un riepilogo della conversazione fin qui.
+notice-recap = { $agent } non può riportare la sua sessione a questo punto, quindi il tuo prossimo messaggio avvierà una nuova sessione con un riepilogo della conversazione fin qui.
 notice-worktree-left = Ora il thread lavora nella cartella del progetto. L’agente vi avvia una nuova sessione. Questa trascrizione resta.
 notice-worktree-removed = Il suo worktree è stato rimosso. Ora il thread lavora nella cartella del progetto, in una nuova sessione dell’agente.
 notice-worktree-left-out = { $files }{ $more ->
@@ -29,10 +29,10 @@ error-sign-in-again = Accedi di nuovo a { $agent } in Impostazioni › { setting
 
 ## Reports kept for a thread until the user's next message
 
-notice-parked-threads = Le novità dei thread che ha avviato sono conservate per questo thread: { $agent } le riceve dopo la risposta al tuo prossimo messaggio qui.
+notice-parked-threads = Trek ha salvato gli aggiornamenti dei thread avviati da { $agent }. L’agente li riceverà dopo aver risposto al tuo prossimo messaggio in questo thread.
 notice-threads-woke = Le novità dei suoi thread hanno riattivato { $agent } { $count } volte dal tuo ultimo messaggio.
-notice-parked-call = Il risultato di una chiamata che ti aspettava è conservato per questo thread: { $agent } lo riceve dopo aver risposto al tuo prossimo messaggio qui.
-notice-parked-reports = { $count } resoconti sono conservati per questo thread: { $agent } li riceve dopo aver risposto al tuo prossimo messaggio qui.
+notice-parked-call = Trek ha salvato il risultato della chiamata in attesa di una tua risposta. { $agent } lo riceverà dopo aver risposto al tuo prossimo messaggio in questo thread.
+notice-parked-reports = Trek ha salvato { $count } resoconti per questo thread. { $agent } li riceverà dopo aver risposto al tuo prossimo messaggio.
 notice-parked-sub-agents = { $count ->
     [one] Il resoconto di un subagente è conservato per questo thread: { $agent } lo riceve
    *[other] I resoconti di { $count } subagenti sono conservati per questo thread: { $agent } li riceve
@@ -45,7 +45,7 @@ limit-weekly = Limite settimanale
 limit-model = Limite di { $model }
 limit-other = Limite di utilizzo
 notice-wrap-up = { $limit } ({ $percent }% utilizzato): Trek ha chiesto all’agente di concludere
-notice-wrap-up-resets = { $limit } ({ $percent }% utilizzato, azzeramento: { $at }): Trek ha chiesto all’agente di concludere
+notice-wrap-up-resets = { $limit } ({ $percent }% utilizzato · Reset { $at }): Trek ha chiesto all’agente di concludere
 limit-daily = Limite giornaliero
 limit-monthly = Limite mensile
 limit-window-of = { $window ->
@@ -83,7 +83,7 @@ secret-until-quit = fino alla chiusura di Trek
 secret-always = sempre
 secret-this-command = solo per questo comando
 secret-to-hosts = verso { $hosts }
-secret-to-no-host = verso nessun host indicato da un comando
+secret-to-no-host = senza host di destinazione indicati nel comando
 notice-purchase-approved = Acquisto approvato in Trek. Approvalo anche nell’app Link.
 notice-purchase-approved-link = Acquisto approvato in Trek. Approvalo anche in Link: { $url }
 
@@ -101,13 +101,13 @@ error-bot-level = Questo thread è di { $bot }: usa il livello di autonomia del 
 notice-usage-unknown = { $agent } non ha ancora comunicato il suo utilizzo.
 notice-no-plan = nessun piano comunicato
 notice-usage-limit = { $limit }: { $percent }% utilizzato
-notice-usage-limit-resets = { $limit }: { $percent }% utilizzato, si azzera { $at }
+notice-usage-limit-resets = { $limit }: { $percent }% utilizzato · Reset { $at }
 notice-context = { $used } token su { $window } nel contesto ({ $percent }%).
 notice-context-empty = Il contesto è ancora vuoto: questo thread non è iniziato.
 notice-default-model = modello predefinito
 notice-cost-unstarted = Ancora nessuna spesa: questo thread non è iniziato.
 notice-cost-local = Questa sessione usa un modello locale, quindi non viene addebitato nulla.
-notice-cost-unused = Ancora nessun utilizzo: l’agente non ha comunicato token in questo thread.
+notice-cost-unused = Nessun consumo registrato. L’agente non ha ancora comunicato il numero di token usati in questo thread.
 notice-cost-unused-plan = Ancora nessun utilizzo. Questo thread è incluso { $plan }.
 
 ## What a thread cost: `/cost` and the tooltip of the estimate under the composer
@@ -141,29 +141,29 @@ cost-subs-metered = + ≈ { $cost } da { $who } ai prezzi API
 cost-subs-free = + { $tokens } token da { $who }, gratis
 cost-subs-unpriced = + { $tokens } token da { $who }, prezzo sconosciuto
 cost-not-counted = Non conteggiati: { $tokens } token senza un prezzo noto
-cost-agent-prices = { $agent } calcola da sé il costo del suo utilizzo
+cost-agent-prices = { $agent } calcola direttamente i costi di utilizzo
 cost-provider-prices = Prezzi di { $provider } (aggiornati: { $day }) · { $site }
 
 ## The user's permission rules
 
 notice-rule-command = { $action ->
     [Deny] Nega
-    [Ask] Chiedi per
+    [Ask] Chiedi conferma per
    *[Allow] Consenti
 } il comando `{ $pattern }`
 notice-rule-edit = { $action ->
     [Deny] Nega
-    [Ask] Chiedi per
+    [Ask] Chiedi conferma per
    *[Allow] Consenti
 } la modifica di `{ $pattern }`
 notice-rule-fetch = { $action ->
     [Deny] Nega
-    [Ask] Chiedi per
+    [Ask] Chiedi conferma per
    *[Allow] Consenti
-} la lettura web di `{ $pattern }`
+} la richiesta web a `{ $pattern }`
 notice-rule-tool = { $action ->
     [Deny] Nega
-    [Ask] Chiedi per
+    [Ask] Chiedi conferma per
    *[Allow] Consenti
 } il tool `{ $pattern }`
 notice-rule-own-files = la regola di Trek per cui nessun bot cambia i dati di Trek sui tuoi bot e telefoni
@@ -187,7 +187,7 @@ notice-restarted = Trek ha riavviato { $agent } per continuare.
 notice-asked-to-carry-on = Trek gli ha chiesto di continuare.
 error-gave-up = Trek ha riprovato più volte, poi si è fermato. Invia un messaggio per riprovare.
 error-disk-full = Il disco è pieno, quindi l’agente non ha potuto avviare i suoi tool. Libera un po’ di spazio, poi invia di nuovo.
-error-too-many-files = Trek ha troppi file aperti, quindi l’agente non ha potuto avviarsi. Ferma qualche agente, o esci da Trek e riaprilo, poi invia di nuovo.
+error-too-many-files = Trek ha troppi file aperti, quindi l’agente non ha potuto avviarsi. Interrompi qualche agente, o esci da Trek e riaprilo, poi invia di nuovo.
 error-provider-refused = Il provider ha rifiutato la richiesta: { $message }
 error-provider-refused-status = Il provider ha rifiutato la richiesta ({ $status }): { $message }
 error-other-model = Scegli un altro modello per questo thread, oppure accedi all’agente con un account che lo include.
@@ -227,13 +227,13 @@ notice-remote-servers-left-out = { $agent } non può connettersi a server MCP re
 notice-lost-session = { $agent } non ha potuto riaprire questa conversazione, quindi continua in una nuova sessione senza il contesto precedente.
 notice-lost-session-recap = { $agent } non ha potuto riaprire questa conversazione, quindi continua in una nuova sessione con un suo riepilogo.
 notice-project-config-off = La configurazione di Claude Code di questo progetto (hook, server, skill o impostazioni) resta disattivata finché non la consenti: in Trek sul computer in cui si trova, sopra il composer o in Impostazioni › Progetto. Il CLAUDE.md di questa cartella viene comunque letto.
-notice-project-config-changed = La configurazione di Claude Code di questo progetto è cambiata. Quella nuova resta fuori da questo thread finché non la consenti.
+notice-project-config-changed = La configurazione di Claude Code del progetto è cambiata. Il thread userà la nuova configurazione solo dopo la tua approvazione.
 notice-project-config-unchecked = Trek non può controllare per intero la configurazione di Claude Code di questo progetto (hook, server, skill o impostazioni), quindi resta tutta disattivata. Il CLAUDE.md di questa cartella viene comunque letto.
-notice-project-config-changed-unchecked = La configurazione di Claude Code di questo progetto è cambiata e Trek non può controllarla per intero. Resta tutta fuori da questo thread.
+notice-project-config-changed-unchecked = La configurazione di Claude Code del progetto è cambiata. Trek non riesce a verificarla per intero e la disattiva per questo thread.
 notice-project-local-off = Le novità nelle impostazioni locali di Claude Code di questo progetto restano disattivate finché non le consenti: in Trek sul computer in cui si trova, sopra il composer o in Impostazioni › Progetto. Il resto della configurazione è attivo.
-notice-project-local-changed = Le impostazioni locali di Claude Code di questo progetto sono cambiate. Le novità restano fuori da questo thread finché non le consenti.
+notice-project-local-changed = Le impostazioni locali di Claude Code del progetto sono cambiate. Il thread userà le nuove impostazioni solo dopo la tua approvazione.
 notice-project-local-unchecked = Trek non può controllare per intero le impostazioni locali di Claude Code di questo progetto, quindi ciò che non può controllare resta disattivato. Il resto della configurazione è attivo.
-notice-project-local-changed-unchecked = Le impostazioni locali di Claude Code di questo progetto sono cambiate e Trek non può controllarle per intero. Ciò che non può controllare resta fuori da questo thread.
+notice-project-local-changed-unchecked = Le impostazioni locali di Claude Code del progetto sono cambiate. Trek esclude dal thread quelle che non riesce a verificare.
 notice-claude-not-cut-back = Claude Code non ha potuto riportare la sessione a quel punto, quindi continua in una nuova sessione con un riepilogo di questa conversazione.
 notice-codex-reads-anywhere = Qui Codex non può essere limitato ai file del progetto, quindi i suoi comandi possono leggerne altri senza chiedere. Una versione più recente di Codex potrebbe evitarlo.
 notice-codex-not-cut-back = Codex non ha potuto riportare il suo thread a quel punto, quindi continua in un nuovo thread con un riepilogo di questa conversazione.
@@ -258,9 +258,9 @@ error-empty-turn = { $agent } ha chiuso il turno senza rispondere. Controlla di 
 error-empty-turn-opencode = { $agent } ha chiuso il turno senza rispondere. Controlla di aver effettuato l’accesso al suo provider: `{ $command }` in un terminale dovrebbe rispondere.
 error-empty-turn-free = { $agent } ha chiuso il turno senza rispondere. { $model } è un modello gratuito: può essere sovraccarico, raggiungere un limite o essere ritirato.
 error-free-limit = Hai raggiunto il limite di utilizzo gratuito di OpenCode.
-error-free-limit-wait = Hai raggiunto il limite di utilizzo gratuito di OpenCode. Indica di riprovare tra { $minutes } min.
+error-free-limit-wait = Hai raggiunto il limite di utilizzo gratuito di OpenCode. Riprova tra { $minutes } min.
 error-free-model-gone = OpenCode non offre più { $model }, quindi il tuo messaggio non è stato inviato. Trek non usa un altro modello se non lo scegli tu.
-error-no-model-to-start-on = Al momento OpenCode non ha nessuno dei modelli con cui Trek inizia da sé, quindi il tuo messaggio non è stato inviato. Scegli un modello per questo thread, poi invialo di nuovo.
+error-no-model-to-start-on = Nessuno dei modelli selezionati automaticamente da Trek è disponibile su OpenCode. Scegli un modello per questo thread e invia di nuovo il messaggio.
 error-free-model-refused = OpenCode non è passato a { $model } ({ $why }), quindi il tuo messaggio non è stato inviato. Trek non usa un altro modello se non lo scegli tu.
 notice-sent-again = Trek ha inviato di nuovo il tuo messaggio: { $agent } lo ha annullato insieme al passaggio in corso e potrebbe averlo già visto una volta.
 notice-message-not-taken = Un messaggio inviato durante il turno non è stato accettato: { $why }
@@ -269,7 +269,7 @@ notice-and = { $first } e { $last }
 ## Claude Code
 
 notice-claude-not-taken = Claude Code non ha letto { $messages }. Invia di nuovo.
-notice-claude-task-not-stopped = Claude Code non ha potuto fermare l’attività in background: { $why }
+notice-claude-task-not-stopped = Claude Code non ha potuto interrompere l’attività in background: { $why }
 notice-claude-change-refused = Claude Code non ha applicato la modifica: { $why }
 error-claude-no-reason = non ha detto perché
 error-claude-rejected = Claude Code ha rifiutato la modifica.
@@ -277,14 +277,14 @@ error-claude-rejected = Claude Code ha rifiutato la modifica.
 ## Codex
 
 error-codex-not-sent = Non inviato a Codex: { $messages }
-notice-codex-unread = Turno fermato prima che Codex leggesse: { $messages }
+notice-codex-unread = Turno interrotto prima che Codex leggesse: { $messages }
 notice-codex-sub-agent-finished = Il subagente aveva finito prima di ricevere il tuo messaggio.
-notice-codex-command-no-terminal = Codex non ha potuto fermare il comando in background: nessun terminale lo stava eseguendo
-notice-codex-command-not-stopped = Codex non ha potuto fermare il comando in background: { $why }
-notice-codex-sub-agent-not-stopped = Codex non ha potuto fermare il suo subagente: { $why }
+notice-codex-command-no-terminal = Codex non ha potuto interrompere il comando in background: nessun terminale lo stava eseguendo
+notice-codex-command-not-stopped = Codex non ha potuto interrompere il comando in background: { $why }
+notice-codex-sub-agent-not-stopped = Codex non ha potuto interrompere il suo subagente: { $why }
 notice-codex-sub-agent-not-told = Codex non ha potuto passare il tuo messaggio al suo subagente: { $why }
 notice-codex-ran = Codex ha eseguito `{ $command }` nella sua sandbox senza chiedere, quindi non è stato possibile applicare prima { $rule }.
-notice-codex-ran-stopped = Codex ha eseguito `{ $command }` nella sua sandbox senza chiedere, quindi non è stato possibile applicare { $rule }. Trek ha fermato il turno.
+notice-codex-ran-stopped = Codex ha eseguito `{ $command }` nella sua sandbox senza chiedere, quindi non è stato possibile applicare { $rule }. Trek ha interrotto il turno.
 notice-rule-yours = la tua regola ({ $rule })
 notice-codex-sandbox-setup = La sandbox di Codex per Windows va configurata una volta, altrimenti i suoi comandi falliscono prima di partire. Esegui codex in un terminale e accetta la configurazione della sandbox che ti propone («{ notice-codex-set-up }» lo fa in quello di Trek), oppure imposta l’accesso di questo thread su Accesso completo.
 notice-codex-set-up = Configura nel terminale
@@ -320,19 +320,19 @@ error-provider-reported = Il provider ha segnalato un errore
 error-content-filter = Il filtro dei contenuti del provider ha bloccato questa risposta.
 error-declined = Il controllo di sicurezza di Claude ha fermato questa risposta{ $about ->
     [cyber] , in base alle sue regole sulla sicurezza informatica
-    [cryptanalysis] , in base alle sue regole sulla violazione della crittografia
+    [cryptanalysis] , in base alle sue regole sulla crittoanalisi
     [bio] , in base alle sue regole sulla biologia
     [frontier_llm] , in base alle sue regole sulla creazione di grandi modelli di IA
    *[other] {""}
 }. Può fermare anche richieste innocue: riformula la richiesta o scegli un altro modello.
 error-declined-reasoning = Il controllo di sicurezza di Claude ha fermato questa risposta: ha letto la richiesta come se chiedesse, parola per parola, il ragionamento privato del modello. Chiedi invece una breve spiegazione.
 error-answer-unfit = La risposta del modello non rispettava il formato richiesto
-error-declined-again = Ha fermato anche la risposta precedente. Il lavoro svolto per quella è ancora nella conversazione, quindi potrebbe essere fermata anche la prossima. Un altro modello può proseguire da lì.
-notice-declined-asked-again = Il controllo di sicurezza di Claude ha fermato anche questa risposta, quindi Trek ripete la richiesta senza il messaggio fermato prima. D’ora in poi quel messaggio è fuori dalla conversazione.
+error-declined-again = Il controllo ha bloccato anche la risposta precedente. Il lavoro già svolto resta nella conversazione e potrebbe causare un altro blocco. Puoi proseguire con un altro modello.
+notice-declined-asked-again = Il controllo di sicurezza di Claude ha bloccato anche questa risposta. Trek riprova dopo aver escluso dalla conversazione il messaggio bloccato in precedenza.
 notice-model-fell-back = Il controllo di sicurezza di { $from } ha fermato la sua risposta, quindi ora risponde { $to }.
 notice-another-model = un altro modello
 notice-trying-again = { $error }. Nuovo tentativo tra { $seconds } secondi ({ $attempt } di { $attempts }).
-notice-no-tools = Questo modello non può usare i tool, quindi può rispondere solo a parole.
+notice-no-tools = Questo modello può rispondere solo con testo perché non supporta i tool.
 notice-no-tools-vllm = Questo server non è configurato per i tool, quindi il modello può rispondere solo a parole. Con vLLM, avvialo con --enable-auto-tool-choice e --tool-call-parser.
 notice-no-tools-llama = Questo server non è configurato per i tool, quindi il modello può rispondere solo a parole. Con llama.cpp, avvialo con --jinja.
 
@@ -375,7 +375,7 @@ notice-tried-nudge = un invito a rispondere
 error-endpoint-removed = L’endpoint di questo thread è stato rimosso. Per continuare, scegli un altro modello dal menu dei modelli.
 error-endpoint-certificate-own = { $place } non offre una connessione sicura che Trek considera attendibile. Sulla tua rete va bene anche http://.
 error-endpoint-certificate = Questo computer non considera attendibile il certificato di { $place }, quindi Trek non ha inviato nulla.
-error-endpoint-timeout-own = { $place } non ha risposto. Quel computer è acceso, sulla tua rete e con un firewall che lascia passare questo?
+error-endpoint-timeout-own = Nessuna risposta da { $place }. Verifica che il computer sia acceso, che sia sulla tua rete e che il firewall consenta la connessione.
 error-endpoint-timeout = { $place } non ha risposto in tempo. Riprova o controlla l’indirizzo.
 error-endpoint-nothing-answers = Nessuna risposta da { $place }. Il server è in esecuzione e accetta connessioni anche da altri computer?
 error-endpoint-not-connected = { $place } non ha accettato la connessione. Controlla l’indirizzo e la porta.
@@ -386,8 +386,8 @@ error-endpoint-no-model = { $name } non ha un modello chiamato { $model }. Scegl
 error-endpoint-no-chat = { $name } non ha un endpoint per la chat in { $url }. L’indirizzo è l’URL di base dell’API? Di solito finisce con /v1.
 error-endpoint-moved = { $name } reindirizza questo indirizzo a { $place }. L’indirizzo di un endpoint non si può cambiare: aggiungi un nuovo endpoint con quell’indirizzo.
 error-endpoint-moved-elsewhere = un’altra destinazione
-error-endpoint-not-a-reply = { $name } ha risposto, ma non con una risposta della chat (inizia con «{ $start }»). L’indirizzo è l’URL di base dell’API? Di solito finisce con /v1.
-error-endpoint-empty-reply = { $name } ha risposto, ma non con una risposta della chat (era vuota). L’indirizzo è l’URL di base dell’API? Di solito finisce con /v1.
+error-endpoint-not-a-reply = { $name } ha restituito dati inattesi che iniziano con «{ $start }». Verifica l’URL di base dell’API. Di solito termina con /v1.
+error-endpoint-empty-reply = { $name } ha restituito una risposta vuota. Verifica l’URL di base dell’API. Di solito termina con /v1.
 
 # Sending a thread, or a test, to the phone as a notification.
 push-turn-on-first = Prima attiva le notifiche sul telefono: il thread arriva come una notifica, che lo apre quando la tocchi.

@@ -13,7 +13,7 @@ basecamp-needs-count = { $count ->
     [one] 1 richiede il tuo intervento
    *[other] { $count } richiedono il tuo intervento
 }
-basecamp-needs-nothing = Niente è in attesa di te.
+basecamp-needs-nothing = Nessuna richiesta in sospeso.
 basecamp-review = Da rivedere
 
 ## Counts
@@ -48,7 +48,7 @@ basecamp-turns = Turni
 basecamp-tokens = Token
 basecamp-api-cost = Costo API
 basecamp-failures = Errori
-basecamp-agent-time = Tempo agenti
+basecamp-agent-time = Tempo di lavoro degli agenti
 basecamp-failed-turns = Turni non riusciti
 basecamp-tokens-tip = Token di input, output e cache, come indicati dagli agenti. { $note }
 basecamp-tokens-partial = Da { $reported } thread su { $threads }
@@ -78,11 +78,11 @@ basecamp-noon = 12:00
 ## The other machines
 
 basecamp-machine-running = { $count } al lavoro
-basecamp-machine-tip = I suoi dati restano su quel computer: apri lì il suo Basecamp
+basecamp-machine-tip = I dati restano su quel computer. Apri Basecamp da lì.
 
 ## The longest and costliest threads
 
-basecamp-top-time = Thread più lunghi
+basecamp-top-time = Thread con più tempo di esecuzione
 basecamp-top-cost = Thread più costosi
 
 ## How the work went
@@ -90,21 +90,21 @@ basecamp-top-cost = Thread più costosi
 basecamp-work = Com’è andato il lavoro
 basecamp-finished = Completati
 basecamp-failed = Non riusciti
-basecamp-stopped = Fermati
+basecamp-stopped = Interrotti
 basecamp-finished-turns = Turni completati
-basecamp-stopped-turns = Turni fermati
-basecamp-average-turn = Turno medio
+basecamp-stopped-turns = Turni interrotti
+basecamp-average-turn = Durata media dei turni
 basecamp-longest-turn = Turno più lungo
 basecamp-longest-turn-tip = Apre il suo thread
 basecamp-files = File modificati
 basecamp-lines = Righe modificate
-basecamp-files-tip = File toccati dalle modifiche degli agenti nei thread di Trek, con le righe aggiunte e rimosse
+basecamp-files-tip = File modificati dagli agenti nei thread di Trek e relative righe aggiunte e rimosse
 basecamp-prs-merged = { $count ->
     [one] 1 merge
    *[other] { $count } merge
 }
 basecamp-prs-opened = Pull request aperte
-basecamp-prs-tip = Aperte dalle schede delle pull request di Trek, con quanti merge sono stati eseguiti
+basecamp-prs-tip = Pull request aperte dalle schede di Trek e numero di merge eseguiti
 basecamp-tool-calls = Chiamate ai tool
 basecamp-tool-calls-short = { $calls } · { $failed ->
     [one] 1 non riuscita
@@ -123,12 +123,12 @@ basecamp-tool-other = Altri tool
 ## The user and the agents
 
 basecamp-together = Tu e i tuoi agenti
-basecamp-waited = In attesa di te
-basecamp-waited-median = mediana di { $count ->
+basecamp-waited = Attesa di una tua risposta
+basecamp-waited-median = mediana su { $count ->
     [one] 1 richiesta
    *[other] { $count } richieste
 }
-basecamp-waited-tip = Da quando un agente chiede qualcosa (un’approvazione, una domanda, un piano, un segreto) alla tua risposta
+basecamp-waited-tip = Tempo che impieghi per rispondere all’agente quando ti fa una domanda, propone un piano o chiede un’autorizzazione o un segreto
 basecamp-waited-average = Attesa media
 basecamp-longest = massimo { $time }
 basecamp-approvals-note = { $allowed ->
@@ -138,8 +138,8 @@ basecamp-approvals-note = { $allowed ->
     [one] 1 negata
    *[other] { $denied } negate
 }
-basecamp-streak = Giorni di fila
-basecamp-streak-title = I tuoi giorni di fila
+basecamp-streak = Giorni consecutivi
+basecamp-streak-title = La tua serie di giorni consecutivi
 basecamp-streak-tip = Giorni consecutivi con un prompt o un turno
 basecamp-active-days = Giorni attivi
 basecamp-heat = Quando lavori
@@ -147,10 +147,10 @@ basecamp-heat = Quando lavori
 ## Plans and the cache
 
 basecamp-plans = Piani e limiti
-basecamp-plans-none = Nessun piano con accesso effettuato ha ancora comunicato i suoi limiti (Claude Code e Codex lo fanno dopo il primo utilizzo).
+basecamp-plans-none = Nessuno dei piani collegati ha ancora comunicato i limiti. Claude Code e Codex li comunicano dopo il primo utilizzo.
 basecamp-cache = Letti dalla cache
 basecamp-cache-reads = Letture dalla cache
-basecamp-cache-tip = Le letture dalla cache costano una frazione dell’input nuovo: una quota alta significa lavoro economico
+basecamp-cache-tip = Leggere dalla cache costa molto meno che inviare nuovi dati. Più alta è la percentuale, maggiore è il risparmio.
 
 ## The threads behind a figure
 
@@ -172,6 +172,6 @@ basecamp-empty-custom = Nessuna attività in questi giorni.
 basecamp-waiting-approval = Approvazione
 basecamp-waiting-secret = Segreto
 basecamp-paused-offline = Offline · riprova al ritorno della connessione
-basecamp-paused-until = In pausa fino all’azzeramento ({ $time })
-basecamp-paused-reset = Limite azzerato, pronto a riprendere
+basecamp-paused-until = In pausa · Reset { $time }
+basecamp-paused-reset = Limite ripristinato, pronto a riprendere
 basecamp-paused = In pausa per il limite

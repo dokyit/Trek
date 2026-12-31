@@ -454,7 +454,7 @@ mod tests {
         let (theirs, _) = says(Some(&why), &now());
         trek_i18n::set(trek_i18n::english());
         assert!(
-            theirs.contains("lamps.example: non risponde nessuno. Non"),
+            theirs.contains("lamps.example: nessuna risposta dal server. Non"),
             "{theirs}"
         );
         let brought = Now {

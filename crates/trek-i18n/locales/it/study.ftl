@@ -37,8 +37,8 @@ study-count-new = { $count ->
    *[other] { $count } nuove
 }
 study-count-missed = { $count ->
-    [one] 1 domanda sbagliata
-   *[other] { $count } domande sbagliate
+    [one] 1 risposta errata
+   *[other] { $count } risposte errate
 }
 study-interval-months = { $count ->
     [one] 1 mese
@@ -68,7 +68,7 @@ study-map-practise-tip = Esercizi su questa mappa o sulle idee che selezioni
 study-map-pick-idea = Esercitati su questa
 study-map-open-file = Apri il file della mappa
 study-map-legend-how = Fai clic su un’idea per vedere su cosa si basa. Selezionane alcune per esercitarti.
-study-map-empty = Questa mappa non contiene ancora idee. Una sessione «{ study-kind-learn }» le aggiunge mentre insegna.
+study-map-empty = La mappa è ancora vuota. Avvia una sessione «{ study-kind-learn }» per aggiungere le idee man mano che le studi.
 study-memory-solid = Consolidata · { $percent }% di probabilità di ricordarla ora
 study-memory-due = Da ripassare
 study-memory-learning = In apprendimento: torna tra pochi minuti
@@ -90,9 +90,9 @@ study-attempt-hint = suggerimento R{ $rung }
 ## A book
 
 study-book-progress = { $read } di { $total } capitoli letti
-study-book-ask = Chiedi di questo capitolo
+study-book-ask = Fai una domanda sul capitolo
 study-book-open-folder = Apri la cartella del libro
-study-book-chapter-unwritten = Non ancora scritto: chiedi alla sessione del libro di scrivere questo capitolo
+study-book-chapter-unwritten = Capitolo ancora da scrivere. Chiedi al tutor di scriverlo nella sessione del libro
 study-book-empty = Non c’è ancora nessun capitolo. La sessione «{ study-kind-book }» li scrive uno alla volta.
 study-book-read-next = Letto · capitolo successivo
 study-book-mark-read = Segna come letto
@@ -111,7 +111,7 @@ study-review-start = Ripassa
 study-review-place = { $place } di { $total }
 study-review-none-left = Per oggi non resta nulla
 study-review-menu = Impostazioni del ripasso ed esportazione
-study-review-remember = Quanto ricordare
+study-review-remember = Percentuale di carte da ricordare
 study-review-fewer = { $percent }% (meno ripassi)
 study-review-more = { $percent }% (più ripassi)
 study-review-new-per-day = { $count ->
@@ -131,7 +131,7 @@ study-option-true = Vero
 study-option-false = Falso
 study-review-missed = Sbagliata in un quiz · { $topic }
 study-review-right = Questa volta è giusta.
-study-review-wrong = Non ancora: torna tra dieci minuti.
+study-review-wrong = Risposta errata. Riprova tra dieci minuti.
 study-review-next = Avanti
 study-review-nothing = Niente da ripassare per ora
 study-review-finished = Per ora è tutto
@@ -169,7 +169,7 @@ study-add-files-tip = Appunti, PDF, foto, fogli di esercizi o un’intera cartel
 study-add-note = Una nota
 study-add-note-tip = Dai al tutor una delle tue note di Trek
 study-talk = A voce
-study-talk-tip = Dillo a voce: le tue parole vanno nella casella di testo qui sopra
+study-talk-tip = Detta il testo da inserire nella casella qui sopra
 study-file-note = Nota di Trek
 study-files-title = Dalla tua cartella di studio
 study-files-included = { $count ->
@@ -200,7 +200,7 @@ study-maps-empty = Ogni sessione «{ study-kind-learn }» lascia una mappa di ci
 study-map-notes = Crea mappa dalle note
 study-map-notes-tip = Una sessione «{ study-kind-learn }» che trasforma in mappa le note e i file che hai selezionato
 study-map-notes-none = Prima seleziona le note o i file da trasformare in mappa, sotto la casella di testo qui sopra.
-study-maps-how = Apri una mappa per vedere come si collegano le idee. Selezionala per basarci la prossima sessione.
+study-maps-how = Apri una mappa per vedere i collegamenti tra le idee. Selezionala per usarla come punto di partenza della prossima sessione.
 study-count-solid = { $count ->
     [one] 1 consolidata
    *[other] { $count } consolidate
@@ -225,7 +225,7 @@ study-book-read-count = Letti { $read } di { $total }
 
 ## The study plan
 
-study-plan-add = Nuova attività, es. Prova entro venerdì
+study-plan-add = Nuova attività, ad esempio un test entro venerdì
 study-plan-add-failed = Impossibile aggiungere l’attività al piano: { $error }
 study-plan-todo = Da fare
 study-plan-doing = In corso
@@ -236,7 +236,7 @@ study-plan-reviews-due = { $count ->
 }
 study-plan-day-empty = Niente in programma
 study-plan-calendar = Aggiungi al calendario
-study-plan-calendar-tip = Salva come file di calendario il piano e i giorni con carte da ripassare, poi lo apre
+study-plan-calendar-tip = Crea e apri un file di calendario con il piano e le date dei ripassi
 study-plan-calendar-failed = Impossibile creare il file di calendario: { $error }
 study-plan-calendar-how = Prossime due settimane · i punti sono attività, i numeri carte da ripassare
 study-plan-by = entro { $date }
@@ -250,7 +250,7 @@ study-progress-week = Ripassi questa settimana
 study-progress-month = Sessioni questo mese
 study-progress-solid = Idee consolidate
 study-report = Resoconto dei progressi
-study-report-tip = Una pagina per un genitore o un insegnante: cosa è stato studiato, quanto è consolidato e cosa viene dopo
+study-report-tip = Riepilogo per genitori e insegnanti con argomenti studiati, competenze acquisite e prossimi passi
 study-report-failed = Impossibile creare il resoconto: { $error }
 study-about = Su di te
 study-about-tip = Cosa sa di te il tutor: obiettivi, formazione, come impari e una riga per ogni sessione
@@ -264,7 +264,7 @@ study-count-no-cards = { $count ->
 ## Before a first session
 
 study-first-time = «{ study-kind-learn }» parte da ciò che sai già. «{ study-kind-practice }» e «{ study-kind-quiz }» lo mettono alla prova. «{ study-kind-solve }», «{ study-kind-research }», «{ study-kind-read }», «{ study-kind-book }» e «{ study-kind-lesson }» creano materiale da cui imparare. Ogni sessione si apre come thread nella sidebar e lascia una mappa di ciò che hai imparato, con carte da ripassare per non dimenticarlo.
-study-cards-off = { mark-study } fa le sue domande in schede, ma le schede sono disattivate.
+study-cards-off = Le schede interattive necessarie per le domande di { mark-study } sono disattivate.
 study-cards-turn-on = Attiva { settings-general-artifacts }
 study-no-agent = Per studiare serve un agente che possa leggere i file, ma non hai effettuato l’accesso a nessuno.
 study-agents-open = Apri le impostazioni degli agenti
@@ -290,8 +290,8 @@ study-types-count = { $count ->
     [one] 1 tipo
    *[other] { $count } tipi
 }
-study-option-mimic = Come una vecchia prova
-study-option-mimic-tip = Domande nello stile di una vecchia prova che alleghi, ognuna con l’indicazione di quella a cui si ispira
+study-option-mimic = Come una prova precedente
+study-option-mimic-tip = Allega una prova precedente per ottenere domande simili. Ogni domanda indica a quale si ispira
 study-option-ideas = Idee
 study-option-ideas-tip = Nuove idee da approfondire, ognuna con il motivo per cui ne vale la pena, invece di un resoconto
 study-option-deep = Più a fondo
@@ -342,7 +342,7 @@ study-sent-working = Svolgimento
 ## Starting a session, and keeping an answer
 
 study-say-what = Scrivi cosa vuoi studiare.
-study-needs-artifacts = { mark-study } fa le sue domande in schede. Per iniziare una sessione attiva { settings-general-artifacts } in Impostazioni › { settings-page-general }.
+study-needs-artifacts = Per rispondere alle domande di { mark-study } nelle schede interattive, attiva «{ settings-general-artifacts }» in Impostazioni › { settings-page-general }.
 study-needs-agent = Per studiare serve un agente che possa leggere i file. Accedi a uno in Impostazioni › { settings-page-agents }.
 study-sources-failed = Impossibile aggiungere { $files } alle fonti della sessione.
 study-saved = Salvato nel tuo quaderno: { $title }
@@ -398,10 +398,10 @@ study-report-made = Creato da Trek dalla cartella di studio. Carte pronte per il
 
 ## A question card, in a session or a book
 
-study-question-guessing = A caso
-study-question-unsure = Con molti dubbi
-study-question-fairly-sure = Con pochi dubbi
-study-question-sure = Senza dubbi
+study-question-guessing = Ho risposto a caso
+study-question-unsure = Ho molti dubbi
+study-question-fairly-sure = Ho pochi dubbi
+study-question-sure = Non ho dubbi
 study-question-your-code = Il tuo codice
 study-question-your-answer = La tua risposta
 study-question-your-working = Il tuo svolgimento
@@ -411,9 +411,9 @@ study-question-fill = completa lo spazio vuoto
 study-question-few-lines = qualche riga
 study-question-write-code = Scrivi qui il tuo codice
 study-question-in-pieces = invialo un pezzo alla volta
-study-question-optional = facoltativo · anche in disordine
-study-question-messy = anche in disordine
-study-question-ask-problem = Che cosa noti, che cosa provi, dove ti blocchi…
+study-question-optional = facoltativo · anche in forma di appunti
+study-question-messy = anche in forma di appunti
+study-question-ask-problem = Cosa noti? Cosa hai provato? Dove ti blocchi?
 study-question-ask-predict = Quale pensi che sia la prossima mossa, e perché?
 study-question-ask-why = Perché questa risposta? Che cosa ti ha fatto dubitare?
 study-question-ask-written = Scrivi la risposta e il ragionamento che hai seguito.

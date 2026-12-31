@@ -25,8 +25,8 @@ updater-other-channel = È una build { $kind ->
     [nightly] nightly
    *[beta] beta
 }: sul canale { $channel ->
-    [stable] Stabile il prossimo aggiornamento sarà la prossima versione stabile.
-   *[beta] Beta il prossimo aggiornamento sarà la prossima versione beta o stabile.
+    [stable] Stabile riceverai la prossima versione stabile.
+   *[beta] Beta riceverai la prossima versione beta o stabile.
 }
 updater-coming = È uscito Trek { $version }. La build per { -os.kind ->
     [mac] Mac
@@ -97,9 +97,9 @@ blocker-dev-do = Si aggiorna quando la ricompili.
 blocker-translocated = macOS esegue Trek da una copia in sola lettura.
 blocker-translocated-do = Per ricevere gli aggiornamenti, sposta Trek in Applicazioni.
 blocker-read-only = Trek non può scrivere nella cartella in cui si trova, quindi non può aggiornarsi.
-blocker-read-only-do = Per ricevere gli aggiornamenti, spostalo in una cartella tua.
-blocker-protected = Trek è in Programmi, che solo un amministratore può modificare, quindi lì non può aggiornarsi.
-blocker-protected-do = Per ricevere gli aggiornamenti, sposta la cartella di Trek in una cartella tua.
+blocker-read-only-do = Per ricevere gli aggiornamenti, sposta Trek in una cartella in cui puoi scrivere.
+blocker-protected = Trek non può aggiornarsi nella cartella Programmi perché servono i permessi di amministratore.
+blocker-protected-do = Per ricevere gli aggiornamenti, sposta la cartella di Trek in una posizione in cui puoi scrivere.
 blocker-shared = La cartella di Trek contiene altri file e un aggiornamento la sostituisce per intero, quindi lì Trek non può aggiornarsi.
 blocker-shared-do = Per ricevere gli aggiornamenti, metti i tre file di Trek in una cartella a parte.
 blocker-linked = Trek è stato avviato da un collegamento alla sua cartella, quindi non può aggiornarsi.
@@ -107,11 +107,11 @@ blocker-linked-do = Per ricevere gli aggiornamenti, avvia Trek dalla cartella ve
 blocker-guarded = Trek è in { $guarded }, una cartella che la protezione ransomware di Windows (Accesso alle cartelle controllato) sorveglia, quindi lì non può aggiornarsi.
 blocker-guarded-do = Per ricevere gli aggiornamenti, sposta la cartella di Trek in un posto a parte, ad esempio { $folder }.
 blocker-package = Trek è stato installato da un pacchetto .deb, quindi non si aggiorna da solo.
-blocker-package-do = Quando esce una nuova versione lo dice qui, e sta a te scaricarla e installarla.
+blocker-package-do = Qui vedrai un avviso quando sarà disponibile una nuova versione da scaricare e installare.
 blocker-package-out = È uscito Trek { $version }. Questa copia viene da un .deb: per aggiornarla scarica il nuovo .deb e installalo.
 blocker-tarball = Questa copia di Trek non si aggiorna da sola.
-blocker-tarball-do = Quando esce una nuova versione lo dice qui, e sta a te scaricarla. L’AppImage invece si aggiorna da sola.
-blocker-tarball-out = È uscito Trek { $version }. Questa copia non si aggiorna da sola: scarica la nuova versione, oppure usa l’AppImage, che lo fa.
+blocker-tarball-do = Qui vedrai un avviso quando sarà disponibile una nuova versione da scaricare. L’AppImage si aggiorna automaticamente.
+blocker-tarball-out = È disponibile Trek { $version }. Scarica la nuova versione o passa all’AppImage per gli aggiornamenti automatici.
 
 ## Windows' own folders, as File Explorer names them
 
@@ -130,10 +130,10 @@ update-error-slow = { $host } ci ha messo troppo a rispondere
 update-error-answered = { $host } ha risposto { $status }
 update-error-no-release = su questo canale non è ancora uscita nessuna versione
 update-error-gone = l’aggiornamento scaricato non c’è più, controlla di nuovo
-update-error-cant-write = Trek non può scrivere in { $folder }, spostalo in una cartella tua
-update-error-cant-write-appimage = Trek non può scrivere in { $folder }, sposta l’AppImage in una cartella tua
+update-error-cant-write = Trek non può scrivere in { $folder }, spostalo in una cartella in cui puoi scrivere
+update-error-cant-write-appimage = Trek non può scrivere in { $folder }, sposta l’AppImage in una cartella in cui puoi scrivere
 update-error-app-aside = non è stato possibile installare l’aggiornamento ({ $error }) né rimettere al suo posto l’app attuale ({ $back }), che ora è in { $path }
-update-error-unknown-folder = Trek non sa da quale cartella è in esecuzione
+update-error-unknown-folder = Trek non riesce a individuare la cartella di avvio
 update-error-cant-start = impossibile avviare { $program }
 update-error-scheduler = l’Utilità di pianificazione ha rifiutato: { $error }
 update-failed-last = { $version ->
@@ -171,7 +171,7 @@ move-error-copy = impossibile copiare { $file } in { $folder }
 move-error-copy-wrong = la copia di { $file } in { $folder } non è corretta
 move-error-place = impossibile mettere { $file } al suo posto in { $folder }
 move-error-note = impossibile lasciare una nota per la nuova copia
-update-error-unknown-place = Trek non sa da dove è in esecuzione
+update-error-unknown-place = Trek non riesce a individuare il percorso di avvio
 
 ## Trek's move to its own folder
 
@@ -182,7 +182,7 @@ move-copied = Trek è stato copiato in { $folder }. Si sposta lì quando gli age
 move-countdown = Trek si sposta in { $folder } tra { $seconds } secondi.
 move-start-failed = Trek non è riuscito ad avviarsi da { $folder }: { $error }. È ancora in esecuzione qui e non è cambiato nulla.
 old-copy-removed = La vecchia copia di Trek in { $folder } è stata rimossa.
-old-copy-gone = La vecchia copia in { $folder } non c’è già più.
+old-copy-gone = La vecchia copia in { $folder } è già stata rimossa.
 old-copy-refused = Windows non ha permesso a Trek di rimuoverla. Elimina { $folder } quando ti è comodo.
 old-copy-unknown-here = Trek non sa da quale cartella è in esecuzione, quindi non ha toccato la vecchia copia.
 move-guarded = Trek è in { $guarded }, una cartella che la protezione ransomware di Windows sorveglia, quindi lì non può aggiornarsi. Può spostarsi in { $folder } e avviarsi da lì.
@@ -218,11 +218,11 @@ restart-in = { $why ->
 restart-stops-one = { $why ->
     [update] Trek si riavvia per aggiornarsi
    *[plain] Trek si riavvia
-} tra { $seconds } secondi e ferma { $task }.
+} tra { $seconds } secondi e interrompe { $task }.
 restart-stops = { $why ->
     [update] Trek si riavvia per aggiornarsi
    *[plain] Trek si riavvia
-} tra { $seconds } secondi e ferma { $count } attività in background.
+} tra { $seconds } secondi e interrompe { $count } attività in background.
 
 open-file = Apri file
 
@@ -268,7 +268,7 @@ asc-cancel = Annullare in App Store Connect
 asc-cancel-why = Viene ritirata e torna in fondo alla coda.
 asc-reply = Rispondere pubblicamente a una recensione
 asc-reply-why = Chiunque legga la recensione vede la risposta.
-asc-mail = Inviare email alle persone da App Store Connect
+asc-mail = Inviare email da App Store Connect
 asc-mail-why = Apple invia un’email a queste persone e non si può annullare.
 asc-team = Modificare gli accessi del tuo team
 asc-team-why = Cambia chi può fare cosa nell’account del tuo team.
@@ -297,31 +297,31 @@ mcp-tokens-not-saved = impossibile salvare i suoi token { -credential-store(case
 mcp-client-first = Prima aggiungi il tuo client OAuth di { $vendor }: { settings-page-connections } › Sfoglia › { $server }.
 mcp-account-client-first = Prima aggiungi il tuo client di { $vendor }.
 mcp-enter-code = Inserisci { $code } per accedere
-mcp-sign-in-not-kept = Accesso effettuato, ma impossibile conservarlo.
-mcp-sign-in-not-kept-in = Accesso effettuato, ma impossibile conservarlo { -credential-store(case: "in") }: { $error }.
+mcp-sign-in-not-kept = Accesso riuscito, ma non è stato possibile salvare le credenziali.
+mcp-sign-in-not-kept-in = Accesso riuscito, ma non è stato possibile salvare le credenziali { -credential-store(case: "in") }. { $error }
 mcp-sign-in-locked = Il suo accesso è bloccato: lo ha salvato una copia precedente di Trek. Consenti l’accesso qui sopra o accedi di nuovo.
 mcp-saved-locked = Dati salvati bloccati ({ $names }): li ha salvati una copia precedente di Trek. Consenti l’accesso qui sopra, oppure modifica il server e incollali di nuovo.
 mcp-no-address = Non ha un indirizzo.
 mcp-pick-app = Scegli almeno un’app.
 mcp-asked-no-sign-in = Non ha chiesto di accedere.
 mcp-none-ticked = Non hai selezionato nessuna app nella pagina di { $family }, quindi non c’è nulla da connettere. Riprova e seleziona quelle che vuoi.
-mcp-other-account = Nel browser hai scelto { $picked }, ma questo è { $account }. Riprova e scegli quello, oppure usa { mcp-add-account } per { $picked }.
+mcp-other-account = Nel browser hai scelto { $picked } invece di { $account }. Riprova con { $account } o usa «{ mcp-add-account }» per { $picked }.
 mcp-page-closed = La sua pagina è stata chiusa prima che accedessi.
 ## Why Trek can't read some of a command line: a secret's card, and Settings › Permissions' tester
 
-shell-unread-bracket = Una parentesi non si chiude.
-shell-unread-quote = Le virgolette aperte non si chiudono.
-shell-unread-backtick = Un backtick non si chiude.
-shell-unread-backslash = Dopo un backslash non c’è nulla.
-shell-unread-heredoc = Un here-document non finisce.
+shell-unread-bracket = Manca una parentesi di chiusura.
+shell-unread-quote = Mancano le virgolette di chiusura.
+shell-unread-backtick = Manca il backtick di chiusura.
+shell-unread-backslash = Il comando termina con una barra rovesciata.
+shell-unread-heredoc = Manca il delimitatore finale di un here-document.
 shell-unread-heredoc-inside = Un here-document in una sostituzione o in un’espressione aritmetica non finisce al suo interno.
 shell-unread-heredoc-past = Il testo di un here-document prosegue oltre le parentesi che lo contengono.
 shell-unread-heredoc-shift = Apre un here-document in un’espressione aritmetica, che bash e zsh possono leggere come uno scorrimento di bit.
-shell-unread-heredocs = Apre troppi here-document insieme perché Trek possa seguirli.
-shell-unread-depth = Annida troppi comandi perché Trek possa seguirli.
-shell-unread-readings = bash e zsh lo leggono in troppi modi diversi perché Trek possa seguirli.
-shell-unread-arithmetic = Contiene più espressioni aritmetiche di quante Trek possa seguirne.
-shell-unread-preprocessors = Indica più preprocessori di quanti Trek ne segua.
+shell-unread-heredocs = Troppi here-document aperti contemporaneamente per l’analisi di Trek.
+shell-unread-depth = Troppi livelli di comandi annidati per l’analisi di Trek.
+shell-unread-readings = bash e zsh interpretano il comando in troppi modi diversi perché Trek possa analizzarlo.
+shell-unread-arithmetic = Troppe espressioni aritmetiche per l’analisi di Trek.
+shell-unread-preprocessors = Troppi preprocessori per l’analisi di Trek.
 shell-unread-redirect = Un reindirizzamento non ha una destinazione.
 shell-unread-glob = Esegue codice in un qualificatore glob di zsh.
 shell-unread-hash = Ha un `#` in un test, che zsh legge come pattern e bash come commento.
@@ -329,15 +329,15 @@ shell-unread-quote-inside = Contiene virgolette in un `$[…]`, di cui Trek non 
 shell-unread-brace = bash e zsh farebbero finire uno dei suoi `${ "{" }…{ "}" }` in punti diversi.
 shell-unread-pattern = Può espandere un pattern contenuto in una variabile, e zsh ne esegue il codice.
 shell-unread-value = Valuta un valore che contiene un `$` o un backtick tra virgolette, di cui Trek non può conoscere il codice.
-shell-unread-at-run = Esegue testo che si conosce solo durante l’esecuzione.
+shell-unread-at-run = Il codice da eseguire è noto solo al momento dell’esecuzione.
 shell-unread-encoded = Il suo comando è codificato.
-shell-unread-source = Legge i comandi da dove Trek non può vedere.
+shell-unread-source = Legge i comandi da una fonte che Trek non può controllare.
 shell-unread-renamed = Fa sì che un nome esegua un altro programma, e Trek non può seguirlo.
 shell-unread-history = Esegue un comando dalla cronologia della shell, che Trek non può vedere.
 
 ## Taking back and forking while a turn runs
 
-stop-turn-first = Prima ferma il turno in corso.
+stop-turn-first = Prima interrompi il turno in corso.
 fork-turn-running = Aspetta la fine del turno, oppure crea una diramazione da un messaggio precedente.
 
 ## Why a sub-agent can't be stopped or written to
@@ -345,17 +345,17 @@ fork-turn-running = Aspetta la fine del turno, oppure crea una diramazione da un
 sub-agent-no-thread = Il thread non esiste.
 sub-agent-finished = Ha già finito.
 sub-agent-write-in-thread = Scrivi invece nel suo thread.
-sub-agent-old-trek = Per guidare i suoi subagenti da qui, { $machine } richiede un Trek più recente.
+sub-agent-old-trek = Per inviare messaggi ai subagenti da qui, aggiorna Trek su { $machine }.
 ## The checks of a thread's pull request
 
 ci-stopped-sending = { $checks }. Trek ha smesso di inviarli dopo { $tries } tentativi.
-ci-none-failing = Ora nessuno di quei controlli fallisce.
+ci-none-failing = Nessuno dei controlli indicati segnala più errori.
 ci-not-watching = Trek non segue i controlli della tua pull request. { $why }
 
 ## Keeping and undoing what a chat changed
 
 review-keep-failed = Impossibile mantenere le modifiche: { $error }
-review-turn-running = Ferma il turno in corso per annullarne le modifiche.
+review-turn-running = Interrompi il turno in corso per annullarne le modifiche.
 review-undo-all-again = { $count ->
     [one] Fai clic di nuovo per annullare le modifiche di questa chat a 1 file.
    *[other] Fai clic di nuovo per annullare le modifiche di questa chat a tutti i { $count } file.
@@ -389,7 +389,7 @@ verification-due = { $days ->
     [1] L’ultima manutenzione della skill di verifica di { $project } è di ieri.
    *[other] L’ultima manutenzione della skill di verifica di { $project } è di { $days } giorni fa.
 }
-verification-never = La skill di verifica di { $project } non ha ancora avuto manutenzione.
+verification-never = La skill di verifica di { $project } non è mai stata sottoposta a manutenzione.
 
 ## Worktrees
 
@@ -403,10 +403,10 @@ worktrees-adopt-failed = Impossibile importarli da { $app }: { $error }
 
 clone-already-there = { $name } era già in { $folder } ed è stato aperto.
 clone-folder-taken = { $folder } esiste già e non è una cartella Git.
-clone-started = Clonazione di { $repository } in { $folder } in corso. Alla fine si apre.
+clone-started = Clonazione di { $repository } in { $folder } in corso. Il progetto si aprirà al termine.
 clone-done = { $name } clonato
 clone-failed = Impossibile clonare { $repository }: { $why }
-clone-not-seen = controlla il nome e di avervi accesso (per uno privato, accedi con gh auth login)
+clone-not-seen = verifica il nome e i permessi di accesso. Per un repository privato, accedi con gh auth login
 
 ## Agents, as the model menu and Settings find them
 
@@ -418,9 +418,9 @@ agent-installed-sign-in = { $name } è installato. Accedi per iniziare a usarlo.
 answer-session-ended = La sessione dell’agente era finita prima di ricevere la risposta. Invia un messaggio per continuare.
 ## Plan limits: using a reset
 
-reset-in-use = Quell’azzeramento è già in uso
-reset-used = Limiti di utilizzo azzerati
-reset-failed = Impossibile usare l’azzeramento: { $error }
+reset-in-use = Ripristino già in corso
+reset-used = Limiti di utilizzo ripristinati
+reset-failed = Impossibile ripristinare i limiti: { $error }
 ## Files as they were: checkpoints and what putting them back does
 
 checkpoint-not-git = Questa cartella non è un repository git, quindi Trek non ne conserva checkpoint dei file.
@@ -455,7 +455,7 @@ thread-snoozed-until-time = Rimandato alle { $time }
 thread-snoozed-until-day = Rimandato a { $weekday } alle { $time }
 thread-snoozed-unsettled = { $snoozed }. Non è più tra i conclusi.
 thread-archived = Archiviato
-title-no-claude = I titoli li scrive Claude Code, che non è disponibile. Al suo posto c’è il primo messaggio.
+title-no-claude = Claude Code non è disponibile per generare il titolo. Trek usa il primo messaggio.
 title-failed = Impossibile scrivere un titolo: { $error }
 ## Alerts about a thread: a toast, a banner and a phone's notification
 
@@ -466,27 +466,27 @@ alert-thread-failed = Thread non riuscito · { $title }
 ## Trek's own commands, in the / menu
 
 command-new = Avvia un nuovo thread in questo progetto
-command-usage = Mostra l’utilizzo del piano e quando si azzera
+command-usage = Mostra il consumo del piano e quando si ripristinano i limiti
 command-context = Mostra quanto della finestra di contesto è occupato
 command-cost = Mostra il costo stimato di questa sessione
 command-model = Mostra il modello che usa questo thread
-command-permissions = Mostra o cambia quanto l’agente chiede prima di agire
+command-permissions = Mostra o modifica il livello di autonomia dell’agente
 command-supervised = Chiede prima di ogni modifica e comando
 command-edits = Applica le modifiche ai file e chiede prima dei comandi
 command-auto = Lavora da solo e chiede conferma prima delle azioni rischiose
 command-full = Nessuna richiesta e nessuna sandbox
 command-consult = Chiedi prima ad altri modelli: /consult sol high, opus max: il tuo messaggio
-command-arena = Ogni altro modello prepara una proposta, giudicata alla cieca: /consult arena: il tuo messaggio
+command-arena = Fai valutare le proposte dei modelli senza rivelarne gli autori: /consult arena: il tuo messaggio
 command-restate = L’agente ripete ciò che hai chiesto prima di iniziare: /restate il tuo messaggio, o solo /restate per il thread fin qui
 ## Why compact now: the chip on an idle thread
 
 compact-why-key =
     La cache del prompt è scaduta: con una chiave API dura circa 5 minuti.
-    Il tuo prossimo messaggio rilegge tutti i { $tokens } token a prezzo pieno.
+    Al prossimo messaggio, tutti i { $tokens } token saranno addebitati a prezzo pieno.
     Compatta prima per inviarne meno.
 compact-why-plan =
     La cache del prompt è scaduta: con un abbonamento dura circa un’ora.
-    Il tuo prossimo messaggio rilegge tutti i { $tokens } token, che contano per i tuoi limiti.
+    Al prossimo messaggio, tutti i { $tokens } token verranno conteggiati ai fini dei limiti del piano.
     Compatta prima per inviarne meno.
 ## The keys that jump to a thread, when there's nowhere to go
 
@@ -509,7 +509,7 @@ secret-reason-staff = un segreto che un bot usa nel lavoro dello staff
 secret-reason-others = un segreto nella chat di un bot in cui scrive anche qualcun altro
 secret-reason-event = un segreto in un lavoro iniziato da un bot da solo
 secret-reason-unread = il comando di un bot quando non si capisce dove va un segreto
-secret-reason-fill = un accesso che un agente fa compilare a Trek
+secret-reason-fill = l’inserimento delle credenziali da parte di Trek su richiesta di un agente
 ## The card for a secret the agent asks the user for
 
 secret-card-name = Segreto: { $name }
@@ -520,7 +520,7 @@ secret-not-saved = Trek non è riuscito a salvare { $name }.
 server-over = Non sta più chiedendo nulla.
 server-field-unknown = Questo non è uno dei campi richiesti.
 server-field-needed = Manca { $field }.
-server-field-secret = { $field } sembra una password o una chiave, che non passano mai da un modulo come questo.
+server-field-secret = { $field } sembra contenere una password o una chiave. Questo modulo non accetta credenziali.
 server-field-short = { $field }: { $min ->
     [one] serve almeno 1 carattere
    *[other] servono almeno { $min } caratteri
@@ -531,25 +531,25 @@ server-field-long = { $field }: al massimo { $max ->
 }.
 server-field-email = { $field } non è un indirizzo email.
 server-field-address = { $field } non è un indirizzo web.
-server-field-date = { $field } è una data, come 2026-12-24.
-server-field-date-time = { $field } è una data con l’ora, come 2026-12-24T09:30:00Z.
+server-field-date = { $field } deve essere una data, ad esempio 2026-12-24.
+server-field-date-time = { $field } deve indicare data e ora, ad esempio 2026-12-24T09:30:00Z.
 server-field-number = { $field } non è un numero.
-server-field-whole = { $field } è un numero intero.
-server-field-least = { $field } è almeno { $min }.
-server-field-most = { $field } è al massimo { $max }.
+server-field-whole = { $field } deve essere un numero intero.
+server-field-least = { $field } deve essere almeno { $min }.
+server-field-most = { $field } non può superare { $max }.
 server-field-choice = { $field }: non è una delle scelte.
 server-field-pick-least = { $field }: scegline almeno { $min }.
 server-field-pick-most = { $field }: scegline al massimo { $max }.
 ## Plan limits: threads that wait for a reset
 
-limit-paused-until = In pausa fino all’azzeramento ({ $time }): { $title }
-limit-reached-resets = Limite di utilizzo raggiunto (azzeramento: { $time }): { $title }
+limit-paused-until = In pausa · Reset { $time }: { $title }
+limit-reached-resets = Limite di utilizzo raggiunto · Reset { $time }: { $title }
 limit-reached = Limite di utilizzo raggiunto: { $title }
 limit-continued = Continuato su { $account }: { $title }
 limit-resumed = Ripreso: { $title }
 limit-overdue = { $count ->
-    [one] Un limite di utilizzo si è azzerato mentre Trek era chiuso: il suo thread riprende tra un attimo.
-   *[other] Alcuni limiti di utilizzo si sono azzerati mentre Trek era chiuso: { $count } thread riprendono tra un attimo.
+    [one] Un limite di utilizzo si è ripristinato mentre Trek era chiuso: il suo thread riprende tra un attimo.
+   *[other] Alcuni limiti di utilizzo si sono ripristinati mentre Trek era chiuso: { $count } thread riprendono tra un attimo.
 }
 ## Toasts of a thread: its queue, a hand-off, the split view
 
@@ -618,8 +618,8 @@ handover-secrets = { $count ->
     [one] 1 segreto
    *[other] { $count } segreti
 }
-handover-left-out = Resta fuori: { $list }.
-handover-left-out-searchable = Resta fuori: { $list }. Se gli servono, il nuovo agente può cercarli nella trascrizione su { -this-computer }, senza i segreti.
+handover-left-out = Elementi esclusi: { $list }.
+handover-left-out-searchable = Elementi esclusi: { $list }. Se necessario, il nuovo agente può cercarli nella trascrizione su { -this-computer }. I segreti restano esclusi.
 ## What a thread waits on
 
 waiting-on-one = In attesa di { $model }
@@ -638,11 +638,11 @@ consult-no-server = in questa build manca il server dei tool di Trek (trek-mcp)
 google-refused = { $agent } usa un piano Google personale e Google non permette { $who ->
     [sub-agent] a un altro agente di affidargli lavoro come subagente
     [consult] a un altro agente di consultarlo
-    [start-thread] a un altro agente di avviarci un thread
+    [start-thread] a un altro agente di avviare un thread con questo modello
     [send] a un altro agente di inviargli messaggi
     [handoff] a un agente di passargli il lavoro
     [orchestrator] a Trek di riattivarlo con i resoconti di subagenti e thread avviati
-    [schedule] a una pianificazione di eseguirlo
+    [schedule] di avviarlo con un’attività pianificata
     [bot] a un bot di eseguirlo
     [plugin] a un plugin di inviargli messaggi
    *[auto-resume] a Trek di riprenderlo da solo
@@ -654,7 +654,7 @@ sub-agents-archived = { $count ->
    *[other] I suoi { $count } subagenti vengono archiviati
 } con il thread{ $stop ->
     [none] .
-    [it] {" "}e interrotto.
+    [it] . L’esecuzione del subagente viene interrotta.
    *[some] . Quelli ancora al lavoro ({ $running }) vengono interrotti.
 }
 sub-agents-deleted = { $count ->
@@ -662,7 +662,7 @@ sub-agents-deleted = { $count ->
    *[other] I suoi { $count } subagenti vengono eliminati
 } con il thread{ $stop ->
     [none] .
-    [it] {" "}e interrotto.
+    [it] . L’esecuzione del subagente viene interrotta.
    *[some] . Quelli ancora al lavoro ({ $running }) vengono interrotti.
 }
 ## Stopping a sub-agent or writing to it
@@ -674,7 +674,7 @@ sub-agent-no-message = { $agent } non accetta messaggi per i suoi subagenti ment
 sub-agent-write-something = Scrivi qualcosa da inviare.
 ## Why an agent's account, usage or models couldn't be read
 
-usage-signed-out = Accesso non effettuato, quindi l’utilizzo del piano non si può leggere. Accedi all’agente e Trek lo leggerà.
+usage-signed-out = Accedi all’agente per consentire a Trek di leggere i dati di utilizzo del piano.
 usage-read-failed = Impossibile leggere ora l’utilizzo del piano. Trek riproverà a breve.
 usage-late = I dati di utilizzo non sono arrivati in tempo. Trek li chiederà di nuovo tra poco.
 usage-old-reading = Impossibile aggiornare ora questi dati. Sono dell’ultima lettura.
@@ -721,8 +721,8 @@ key-unchecked = Salvata, non controllata
 save-failed-full = Trek non ha potuto salvare il tuo lavoro: il disco è pieno. Libera un po’ di spazio e Trek riprende a salvare.
 save-failed-read-only = Trek non ha potuto salvare il tuo lavoro: non può scrivere nella sua cartella dei dati ({ $folder }). Controlla che la cartella sia tua e non in sola lettura.
 save-failed = Trek non ha potuto salvare il tuo lavoro: { $why }. Finché non ci riesce, ciò che cambia ora potrebbe andare perso dopo un riavvio.
-launch-newer-data = Questa cartella dei dati è stata usata per ultima da un Trek più recente. I thread che ha salvato potrebbero comparire qui solo in parte, e finché non aggiorni non puoi tornare indietro né modificarli.
-launch-another-trek = Un altro Trek sta usando questa cartella dei dati. Le impostazioni e i bot modificati in questo non vengono salvati, e i tuoi bot sono attivi nell’altro.
+launch-newer-data = Una versione più recente di Trek ha usato questa cartella dati. I thread salvati potrebbero apparire incompleti. Aggiorna Trek per poterli modificare o tornare a un messaggio precedente.
+launch-another-trek = Un’altra istanza di Trek usa questa cartella dati e gestisce i bot. Le modifiche alle impostazioni e ai bot effettuate qui non verranno salvate.
 launch-settings-unreadable = Impossibile leggere settings.toml ({ $why }). Trek usa le impostazioni predefinite e non salva le modifiche finché il file non viene corretto o rimosso e Trek riavviato.
 launch-settings-dropped = Impossibile leggere alcune impostazioni, che per ora hanno il valore predefinito: { $settings }{ $more ->
     [0] {""}
