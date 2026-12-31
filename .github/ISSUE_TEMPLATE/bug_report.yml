@@ -37,7 +37,9 @@ body:
       options:
         - macOS
         - Windows
+        - Linux
         - iPhone
+        - iPad
         - Web remote (phone browser)
     validations:
       required: true
