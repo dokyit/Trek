@@ -15,7 +15,8 @@ use trek_i18n::t;
 /// From a frame's top edge up to the top of its label, in points on screen.
 pub const LABEL_ROOM: f32 = 24.;
 pub(super) const LABEL_LINE: f32 = 14.;
-const LABEL_GAP: f32 = 8.;
+pub(super) const LABEL_TEXT: f32 = text::META;
+const LABEL_GAP: f32 = 6.;
 /// Between a frame's name and what follows it.
 pub(super) const AFTER_NAME: f32 = 8.;
 /// A label whose frame is cut by the pane's left edge stays this far from it.
@@ -33,18 +34,40 @@ pub fn kind_name(kind: &Kind) -> String {
     }
 }
 
+/// The ground's dots: how far apart on the board, and never closer than this on screen.
+const DOTS: f32 = 24.;
+const DOT_WIDE: f32 = 1.75;
+/// From a group's name to the label under it.
+const OVER_LABEL: f32 = 8.;
+const GROUP_LINE: f32 = 16.;
+/// A page's corners as they'd be at its own size, and a phone's; and the least they are.
+const ROUND: f32 = 9.;
+const ROUND_PHONE: f32 = 46.;
+const ROUND_LEAST: f32 = 2.;
+
+/// From a frame to its size under it.
+const UNDER: f32 = 8.;
 const DOT: f32 = 6.;
 const RING: f32 = 10.;
 const AFTER_DOT: f32 = 5.;
 const AFTER_RING: f32 = 6.;
 
-/// What follows the name of a picked frame that nobody is at.
+/// What a picked frame is, and how large.
 pub(super) fn size_words(f: &Frame, view: &DesignsView) -> SharedString {
+    let size = size_only(f, view);
+    match size.starts_with(|c: char| c.is_ascii_digit()) {
+        true => format!("{} · {size}", kind_name(&f.kind)).into(),
+        false => size,
+    }
+}
+
+/// How large it is, or why that's not to be said.
+fn size_only(f: &Frame, view: &DesignsView) -> SharedString {
     let broken = view.pics.held.get(&f.id).is_some_and(|h| h.broken);
     match broken {
         _ if super::work::is_waiting(&f.id) => t!("designs-still-to-come").into(),
         true => t!("designs-unreadable").into(),
-        false => format!("{} · {} × {}", kind_name(&f.kind), f.w.round(), f.h.round()).into(),
+        false => format!("{} × {}", f.w.round(), f.h.round()).into(),
     }
 }
 
@@ -66,20 +89,27 @@ fn arrow(dir: Dir) -> &'static str {
     }
 }
 
-/// The board's ground: a step off Trek's own surface, so a white page stands clear of it.
+/// The board's ground, and the window's round it: a step off Trek's own surface, so a white page
+/// stands clear of it.
 pub fn ground(cx: &App) -> Hsla {
     let theme = cx.theme();
     if theme.mode.is_dark() {
-        let mut ground = theme.background;
-        ground.l *= 0.8;
-        ground
+        theme.background.blend(theme.foreground.opacity(0.025))
     } else {
-        // Greyed, and a little towards the accent: plain grey looks like dust beside Trek's
-        // own cool white.
+        // A little towards the accent: plain grey looks like dust beside Trek's own cool white.
         (theme.background)
-            .blend(theme.foreground.opacity(0.03))
-            .blend(crate::palette::working(cx).opacity(0.055))
+            .blend(theme.foreground.opacity(0.0125))
+            .blend(crate::palette::working(cx).opacity(0.0234))
     }
+}
+
+/// The corners of `f` on screen, at the zoom `z`.
+pub(super) fn corners(f: &Frame, z: f32) -> Pixels {
+    let round = match f.kind {
+        Kind::Phone => ROUND_PHONE,
+        _ => ROUND,
+    };
+    px((round * z).max(ROUND_LEAST))
 }
 
 /// A page nothing is on yet: paper in the light, and in the dark as far above Trek's own surface
@@ -100,6 +130,8 @@ struct Inks {
     line: Hsla,
     ink: Hsla,
     ember: Hsla,
+    ember_text: Hsla,
+    new: Hsla,
     paper: Hsla,
     font: Font,
     motion: bool,
@@ -119,9 +151,11 @@ impl DesignsView {
             name: theme.muted_foreground,
             picked: crate::palette::working(cx),
             faint: theme.muted_foreground.opacity(0.85),
-            line: (theme.foreground).opacity(if theme.mode.is_dark() { 0.16 } else { 0.10 }),
+            line: (theme.foreground).opacity(if theme.mode.is_dark() { 0.09 } else { 0.07 }),
             ink: theme.foreground,
             ember: crate::palette::needs_you(cx),
+            ember_text: crate::palette::needs_you_text(cx),
+            new: crate::palette::emerald(cx),
             paper: blank_paper(cx),
             font: window.text_style().font(),
             motion: crate::motion::enabled(cx),
@@ -130,7 +164,9 @@ impl DesignsView {
             .filter(|c| c.holding)
             .and_then(|_| self.as_it_is());
         let ground = ground(cx);
+        let dots = (theme.foreground).opacity(if theme.mode.is_dark() { 0.07 } else { 0.09 });
         let mut sent = 0;
+        let mut names = vec![];
         let mut waits = false;
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
             let seen = self.cam.sees(self.room);
@@ -155,6 +191,9 @@ impl DesignsView {
                 (open, None) => f32::from(u8::from(open)),
             };
             if gone < 1. {
+                if self.choosing.is_none() && !self.is_blank() {
+                    self.dots(bounds, dots, window);
+                }
                 for f in (self.frames().iter())
                     .filter(on_screen)
                     .filter(|f| alone != Some(f.id.as_str()))
@@ -165,12 +204,14 @@ impl DesignsView {
                         _ => f,
                     };
                     if super::work::is_waiting(&f.id) {
-                        window.paint_quad(fill(self.on_screen(Area::of(f), bounds), inks.paper));
+                        let sheet = fill(self.on_screen(Area::of(f), bounds), inks.paper);
+                        window.paint_quad(sheet.corner_radii(self.round(f)));
                     }
                     waits |= self.paint_frame(f, bounds, &mut sent, window);
                     self.edge(f, bounds, &inks, window);
                     self.label(f, bounds, &inks, window, cx);
                 }
+                names = self.names_of_groups(bounds, &inks, window, cx);
                 if gone > 0. {
                     window.paint_quad(fill(bounds, ground.opacity(gone)));
                 }
@@ -182,10 +223,97 @@ impl DesignsView {
                 self.paint_parts(bounds, window, cx);
             }
         });
+        self.group_names = names;
         self.place_live(bounds, window, cx);
         if moving || waits {
             window.request_animation_frame();
         }
+    }
+
+    /// The dots of the ground: they're the board's, and move with it. Zoomed, they part, and half
+    /// of them go before they'd be a grey.
+    fn dots(&self, bounds: Bounds<Pixels>, color: Hsla, window: &mut Window) {
+        let mut apart = DOTS;
+        while apart * self.cam.z < DOTS {
+            apart *= 2.;
+        }
+        while apart * self.cam.z >= DOTS * 2. {
+            apart /= 2.;
+        }
+        let from = |at: f32| (at / apart).floor() * apart - at;
+        let (w, h) = (self.room.0 / self.cam.z, self.room.1 / self.cam.z);
+        let place = |v: f32| px((v * self.cam.z * self.scale).round() / self.scale);
+        let mut y = from(self.cam.y);
+        while y < h + apart {
+            let mut x = from(self.cam.x);
+            while x < w + apart {
+                let dot = Bounds {
+                    origin: bounds.origin + point(place(x), place(y)),
+                    size: size(px(DOT_WIDE), px(DOT_WIDE)),
+                };
+                window.paint_quad(fill(dot, color).corner_radii(px(DOT_WIDE / 2.)));
+                x += apart;
+            }
+            y += apart;
+        }
+    }
+
+    /// The corners of `f` as it's drawn now. An open page runs in a view that has none.
+    fn round(&self, f: &Frame) -> Pixels {
+        match self.open.is_some() {
+            true => px(ROUND_LEAST),
+            false => corners(f, self.cam.z),
+        }
+    }
+
+    /// Each group's name, over the label of its first page: where each is.
+    fn names_of_groups(
+        &self,
+        bounds: Bounds<Pixels>,
+        inks: &Inks,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Vec<(String, Bounds<Pixels>)> {
+        let mut names = vec![];
+        let room = LABEL_ROOM + GROUP_LINE + OVER_LABEL;
+        if self.open.is_some() || self.choosing.is_some() || ROW_GAP * self.cam.z < room {
+            return names;
+        }
+        let mut font = inks.font.clone();
+        font.weight = FontWeight::SEMIBOLD;
+        for group in trek_core::designs::groups(self.frames()) {
+            let first = group.frames.first().and_then(|id| self.frame(id));
+            let Some((name, first)) = group.name.zip(first) else {
+                continue;
+            };
+            let at = self.on_screen(Area::of(first), bounds);
+            let top = at.top() - px(self.label_gap() + LABEL_LINE + OVER_LABEL + GROUP_LINE);
+            let left = at.left().max(bounds.left() + px(STICK));
+            if at.right() < left + px(STICK) || top > bounds.bottom() || at.bottom() < bounds.top()
+            {
+                continue;
+            }
+            // It runs on past a narrow page, but not off the pane.
+            let most = bounds.right() - left;
+            let words = name.clone().into();
+            let Some(line) = cut_at(text::BODY, &words, &font, inks.ink, most, window) else {
+                continue;
+            };
+            let spot = Bounds {
+                origin: point(left, top),
+                size: size(line.width(), px(GROUP_LINE)),
+            };
+            names.push((name, spot));
+            let _ = line.paint(
+                spot.origin,
+                px(GROUP_LINE),
+                TextAlign::Left,
+                None,
+                window,
+                cx,
+            );
+        }
+        names
     }
 
     /// Between a frame and its label. Far out, where rows are closer than a label is tall, the
@@ -233,6 +361,7 @@ impl DesignsView {
         let wide = at.size.width.as_f32() * self.scale;
         let small_wide = held.small.as_ref().map_or(0, |s| s.image.size(0).width.0);
         let sharp = (held.sharp.as_ref()).filter(|_| wide > small_wide as f32);
+        let round = self.round(f);
         // The bands in view, and whether they cover all of the frame that is.
         let mut bands = vec![];
         let (mut whole, mut waits) = (sharp.is_some(), false);
@@ -251,6 +380,21 @@ impl DesignsView {
                 match &sharp.bands[n] {
                     Some(piece) if send(piece) => bands.push((
                         Bounds::from_corners(point(at.left(), top), point(at.right(), bottom)),
+                        // The first has the page's upper corners, the last its lower ones.
+                        Corners {
+                            top_left: if n == 0 { round } else { px(0.) },
+                            top_right: if n == 0 { round } else { px(0.) },
+                            bottom_left: if n + 1 == sharp.bands.len() {
+                                round
+                            } else {
+                                px(0.)
+                            },
+                            bottom_right: if n + 1 == sharp.bands.len() {
+                                round
+                            } else {
+                                px(0.)
+                            },
+                        },
                         piece,
                     )),
                     piece => {
@@ -264,9 +408,9 @@ impl DesignsView {
             match &held.small {
                 Some(small) if send(small) => {
                     let _ = window.paint_image(
-                        within(at, bounds),
                         at,
-                        Corners::default(),
+                        at,
+                        Corners::all(round),
                         small.image.clone(),
                         0,
                         false,
@@ -275,15 +419,8 @@ impl DesignsView {
                 small => waits |= small.is_some(),
             }
         }
-        for (place, piece) in bands {
-            let _ = window.paint_image(
-                within(place, bounds),
-                place,
-                Corners::default(),
-                piece.image.clone(),
-                0,
-                false,
-            );
+        for (place, corners, piece) in bands {
+            let _ = window.paint_image(place, place, corners, piece.image.clone(), 0, false);
         }
         waits
     }
@@ -294,16 +431,20 @@ impl DesignsView {
         of || self.picked.contains(&f.id)
     }
 
-    /// The line round a frame: a hairline, or the accent's when it's picked.
+    /// The line round a frame: a hairline, or the accent's when it's picked, and a faint one of
+    /// that while an agent is at it.
     fn edge(&self, f: &Frame, bounds: Bounds<Pixels>, inks: &Inks, window: &mut Window) {
         let picked = self.open.is_none() && self.is_picked(f);
         let (wide, color) = match picked {
             true => (px(1.5), inks.picked),
+            false if self.open.is_none() && self.job_on(&f.id).is_some() => {
+                (px(1.), inks.picked.opacity(0.45))
+            }
             false => (px(1.), inks.line),
         };
         window.paint_quad(quad(
             self.on_screen(Area::of(f), bounds).dilate(wide),
-            px(2.),
+            self.round(f) + wide,
             transparent_black(),
             wide,
             color,
@@ -311,8 +452,8 @@ impl DesignsView {
         ));
     }
 
-    /// A frame's name over its left edge: with its kind and size when it's picked, and with the
-    /// arrow that goes there when it's one step away.
+    /// A frame's name over its left edge and how it stands, and its size under it when it's
+    /// picked. While the arrows walk, the names one step away have the arrow that goes there.
     fn label(
         &self,
         f: &Frame,
@@ -323,7 +464,7 @@ impl DesignsView {
     ) {
         let at = self.on_screen(Area::of(f), bounds);
         let picked = self.is_picked(f);
-        let near = self.near.get(&f.id).filter(|_| self.open.is_none());
+        let near = (self.near.get(&f.id)).filter(|_| self.open.is_none() && self.walk.is_some());
         let roomy = ROW_GAP * self.cam.z >= LABEL_ROOM && at.size.width >= px(LABELLED);
         if !roomy && !picked {
             return;
@@ -362,9 +503,12 @@ impl DesignsView {
             window,
             cx,
         );
-        if status.is_none() && (!picked || self.picked.len() > 1) {
-            return;
+        if picked && self.one().is_some() {
+            self.size_under(f, bounds, inks, window, cx);
         }
+        let Some(status) = status else {
+            return;
+        };
         let at = left + wide + px(AFTER_NAME);
         // On its own in the row, it may run on past the frame, but not over the next one's name.
         let clear = (self.frames().iter())
@@ -372,23 +516,45 @@ impl DesignsView {
             .map(|o| self.on_screen(Area::of(o), bounds).left())
             .fold(bounds.right(), Pixels::min);
         let clear = shares.as_ref().map_or(clear, |line| line.end + px(8.));
-        if let Some(status) = status {
-            return self.say_status(status, point(at, top), clear, inks, window, cx);
-        }
-        if shares.is_some_and(|line| !line.size) {
+        self.say_status(status, point(at, top), clear, inks, window, cx);
+    }
+
+    /// How large the picked frame is, under it, where nothing else is.
+    fn size_under(
+        &self,
+        f: &Frame,
+        bounds: Bounds<Pixels>,
+        inks: &Inks,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if self.choosing.is_some() || self.open.is_some() || self.under(cx).is_some() {
             return;
         }
-        let more = size_words(f, self);
-        if let Some(line) = cut(&more, &inks.font, inks.faint, clear - at - px(8.), window) {
-            let _ = line.paint(
-                point(at, top),
-                px(LABEL_LINE),
-                TextAlign::Left,
-                None,
-                window,
-                cx,
-            );
+        let at = self.on_screen(Area::of(f), bounds);
+        let left = at.left().max(bounds.left() + px(STICK));
+        let words = size_only(f, self);
+        let Some(line) = cut(&words, &inks.font, inks.faint, px(f32::MAX), window) else {
+            return;
+        };
+        let spot = Bounds {
+            origin: point(left, at.bottom() + px(UNDER)),
+            size: size(line.width(), px(LABEL_LINE)),
+        };
+        if (self.frames().iter())
+            .filter(|o| o.id != f.id)
+            .any(|o| self.with_label(o, bounds).intersects(&spot))
+        {
+            return;
         }
+        let _ = line.paint(
+            spot.origin,
+            px(LABEL_LINE),
+            TextAlign::Left,
+            None,
+            window,
+            cx,
+        );
     }
 }
 
@@ -409,9 +575,11 @@ impl DesignsView {
             return;
         }
         let middle = |tall: f32| at + point(px(0.), px((LABEL_LINE - tall) / 2.));
-        // Ember is the person's turn, and a hollow dot is one nobody is at.
+        // Ember is the person's turn, and a hollow dot is one nobody is at. Emerald is what's done
+        // and wasn't seen yet.
         let dot = match status {
             Status::Works(..) => None,
+            Status::New(_) => Some((inks.new, false)),
             Status::Waits(..) => Some((inks.ember, false)),
             Status::Left(_) => Some((inks.ember, true)),
             Status::Rests(_) => Some((inks.name, true)),
@@ -445,9 +613,11 @@ impl DesignsView {
                 RING + AFTER_RING
             }
         };
+        let said = status.words();
         let (words, color, clock) = match status {
+            Status::New(took) => (said, inks.new, took),
             Status::Works(words, clock) => (words, inks.picked, clock),
-            Status::Waits(words, clock) => (words, inks.ink, clock),
+            Status::Waits(words, clock) => (words, inks.ember_text, clock),
             Status::Left(words) => (words, inks.ink, None),
             Status::Rests(words) => (words, inks.name, None),
         };
@@ -467,20 +637,6 @@ impl DesignsView {
     }
 }
 
-/// The part of a picture at `place` to show: all of it, cut to the pane where it covers one of
-/// the pane's corners, which `paint_image` then rounds with the pane's own.
-fn within(place: Bounds<Pixels>, pane: Bounds<Pixels>) -> Bounds<Pixels> {
-    let (sides, ends) = (
-        place.left() < pane.left() || place.right() > pane.right(),
-        place.top() < pane.top() || place.bottom() > pane.bottom(),
-    );
-    if sides && ends {
-        place.intersect(&pane)
-    } else {
-        place
-    }
-}
-
 /// `words` on one line, cut short with an ellipsis past `most`. None: not even that fits.
 fn cut(
     words: &SharedString,
@@ -489,7 +645,19 @@ fn cut(
     most: Pixels,
     window: &Window,
 ) -> Option<ShapedLine> {
-    let size = crate::scale::to_rems(text::LABEL).to_pixels(window.rem_size());
+    cut_at(LABEL_TEXT, words, font, color, most, window)
+}
+
+/// `cut`, in letters of another size.
+fn cut_at(
+    letters: f32,
+    words: &SharedString,
+    font: &Font,
+    color: Hsla,
+    most: Pixels,
+    window: &Window,
+) -> Option<ShapedLine> {
+    let size = crate::scale::to_rems(letters).to_pixels(window.rem_size());
     let shape = |words: SharedString| {
         let run = TextRun {
             len: words.len(),

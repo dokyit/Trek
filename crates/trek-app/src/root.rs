@@ -177,6 +177,12 @@ pub fn overlay_panel(room: f32) -> bool {
     room < MIN_CHAT * 0.8 + crate::panels::MIN_PANEL
 }
 
+/// Whether the panel that's open beside a board stands at the window's right edge, from its top
+/// to its bottom, with `room` beside the sidebar. Not on Windows, whose own buttons are there.
+fn panel_docks(panel: &RightPanel, room: f32) -> bool {
+    !fluent::WINDOWS && panel.open && !panel.full && !overlay_panel(room)
+}
+
 /// ⌘B and the title bar's button. With the sidebar stepped aside for the tools panel, showing it
 /// closes the panel to make room.
 fn toggle_sidebar(
@@ -195,13 +201,14 @@ fn toggle_sidebar(
     ) {
         right_panel.update(cx, |p, cx| p.toggle(cx));
         workspace.update(cx, |ws, cx| {
-            ws.sidebar_collapsed = false;
+            ws.put_sidebar(false);
             cx.notify();
         });
         return;
     }
     workspace.update(cx, |ws, cx| {
-        ws.sidebar_collapsed = !ws.sidebar_collapsed;
+        let folded = ws.sidebar_folded();
+        ws.put_sidebar(!folded);
         cx.notify();
     })
 }
@@ -298,7 +305,7 @@ impl TrekWindow {
             std::rc::Rc::new(std::cell::RefCell::new(crate::motion::Spring::new(
                 crate::motion::SURFACE,
                 crate::motion::UNIT,
-                if workspace.read(cx).sidebar_collapsed {
+                if workspace.read(cx).sidebar_folded() {
                     0.
                 } else {
                     1.
@@ -899,7 +906,7 @@ pub struct WindowTitle {
     /// The window's sidebar spring: the title's left part widens and narrows with the sidebar.
     sidebar_motion: SharedSpring,
     /// What the title bar last said of the board on screen.
-    designs_words: (SharedString, SharedString, bool, bool, Vec<SharedString>),
+    designs_words: crate::designs::TitleWords,
     _subscription: Vec<Subscription>,
 }
 
@@ -940,6 +947,7 @@ impl WindowTitle {
     fn left_cluster(
         &self,
         toggle: Option<AnyElement>,
+        mark: bool,
         wordmark: bool,
         shown: f32,
         sidebar_width: f32,
@@ -955,8 +963,8 @@ impl WindowTitle {
             .children(toggle.map(|toggle| crate::chrome::no_drag("toggle-sidebar", toggle)))
             // The small mark at 16 pt: the signpost fills its box top to bottom, so centred
             // on the row it stands beside the toggle and the wordmark as a capital would.
-            .child(crate::brand::logo_mark(px(16.)))
-            .when(wordmark, |el| {
+            .when(mark, |el| el.child(crate::brand::logo_mark(px(16.))))
+            .when(mark && wordmark, |el| {
                 el.child(
                     div()
                         .text_size(to_rems(text::LABEL))
@@ -969,7 +977,8 @@ impl WindowTitle {
 }
 
 /// The title bar's switch between the two layouts: `[💬 Agents | </> Editor]` (⌥⌘E).
-fn mode_switch(mode: crate::workspace::Mode, cx: &App) -> impl IntoElement {
+/// `icons`: without their words, on a board, whose name and page go in their place.
+fn mode_switch(mode: crate::workspace::Mode, icons: bool, cx: &App) -> impl IntoElement {
     use crate::workspace::Mode;
     use gpui_kit::component::face;
     let theme = cx.theme().clone();
@@ -1007,8 +1016,12 @@ fn mode_switch(mode: crate::workspace::Mode, cx: &App) -> impl IntoElement {
                     .reachable_with(ring.clone())
                     .test_support()
                     .h_full()
-                    .px(px(space::M))
-                    .gap(px(space::S))
+                    .map(|el| match icons {
+                        true => (el.w(px(height::SMALL)).justify_center())
+                            .role(gpui_kit::accesskit::Role::Button)
+                            .aria_label(label.clone()),
+                        false => el.px(px(space::M)).gap(px(space::S)),
+                    })
                     .items_center()
                     .rounded(px(fluent::control(radius::CONTROL)))
                     .text_size(px(text::LABEL))
@@ -1023,8 +1036,8 @@ fn mode_switch(mode: crate::workspace::Mode, cx: &App) -> impl IntoElement {
                             .hover(|s| s.text_color(theme.foreground).bg(quiet.hover.fill))
                             .active(|s| s.bg(quiet.pressed.fill))
                     })
-                    .child(icon.size(px(13.)))
-                    .child(label)
+                    .child(icon.size(px(if icons { 15. } else { 13. })))
+                    .when(!icons, |el| el.child(label))
                     .tip(crate::keys::shared(&if m == Mode::Agents {
                         t!("window-agents-tip") // keys::shared
                     } else {
@@ -1070,13 +1083,14 @@ impl WindowTitle {
                     .child(self.left_cluster(
                         None,
                         true,
+                        true,
                         if layout.primary_open { 1. } else { 0. },
                         SIDEBAR_WIDTH,
                         cx,
                     ))
                     .child(crate::chrome::no_drag(
                         "mode-switch",
-                        mode_switch(crate::workspace::Mode::Editor, cx),
+                        mode_switch(crate::workspace::Mode::Editor, false, cx),
                     ))
                     .child(
                         // The pill is laid over the room left (absolute): `TitleBar` keeps its row
@@ -1200,7 +1214,7 @@ impl Render for WindowTitle {
         let ws = self.workspace.read(cx);
         let window_width = window.viewport_size().width.as_f32();
         let sidebar_width = ws.sidebar_width(window_width);
-        let collapsed = ws.sidebar_collapsed
+        let collapsed = ws.sidebar_folded()
             || sidebar_yields(
                 window_width,
                 sidebar_width,
@@ -1336,8 +1350,15 @@ impl Render for WindowTitle {
         let hub_open = ws.settings.layout.hub_open;
         let hub_scope = ws.harness_scope();
         let hub_room = ws.hub_room.get();
-        let transparent = self.workspace.read(cx).see_through();
         let board = self.workspace.read(cx).route == Route::Designs;
+        let transparent = board || self.workspace.read(cx).see_through();
+        // The panel beside a board goes up to the window's top and has a button of its own that
+        // puts it away.
+        let panel_at_top = board && {
+            let side = if collapsed { 8. } else { sidebar_width };
+            panel_docks(self.right_panel.read(cx), window_width - side - 16.)
+        };
+        let name_at = board.then(|| self.designs.read(cx).name_at.clone());
         let board_part = (board)
             .then(|| self.designs.read(cx).title_part())
             .unwrap_or_default();
@@ -1391,6 +1412,7 @@ impl Render for WindowTitle {
                         });
                         self.left_cluster(
                             Some(toggle.into_any_element()),
+                            !board,
                             !narrow,
                             shown,
                             sidebar_width,
@@ -1399,7 +1421,7 @@ impl Render for WindowTitle {
                     })
                     .child(crate::chrome::no_drag(
                         "mode-switch",
-                        mode_switch(crate::workspace::Mode::Agents, cx),
+                        mode_switch(crate::workspace::Mode::Agents, board, cx),
                     ))
                     .child(
                         h_flex()
@@ -1453,6 +1475,17 @@ impl Render for WindowTitle {
                                     .id("title-text")
                                     .test_support()
                                     .min_w_0()
+                                    // The board's menu hangs from its name.
+                                    .when_some(name_at, |el, at| {
+                                        el.relative().child(
+                                            canvas(
+                                                move |b, _, _| at.set(b.left()),
+                                                |_, _, _, _| {},
+                                            )
+                                            .absolute()
+                                            .size_full(),
+                                        )
+                                    })
                                     .when(board_part.is_empty(), |el| el.font_medium())
                                     .child(crate::ui::title_text(
                                         "window-title",
@@ -1539,7 +1572,7 @@ impl Render for WindowTitle {
                             ),
                         ))
                     })
-                    .when(!crate::fluent::WINDOWS, |el| {
+                    .when(!crate::fluent::WINDOWS && !board, |el| {
                         el.child(
                             div()
                                 .flex_none()
@@ -1549,21 +1582,23 @@ impl Render for WindowTitle {
                                 .bg(theme.border),
                         )
                     })
-                    .child(crate::chrome::no_drag(
-                        "toggle-tools",
-                        crate::ui::icon_button(
+                    .when(!panel_at_top, |el| {
+                        el.child(crate::chrome::no_drag(
                             "toggle-tools",
-                            IconName::PanelRight,
-                            t!("window-tools-tip"), // icon_button( localizes
-                        )
-                        .selected(board && self.right_panel.read(cx).open)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.right_panel.update(cx, |p, cx| {
-                                p.glide = true;
-                                p.toggle(cx)
-                            })
-                        })),
-                    ))
+                            crate::ui::icon_button(
+                                "toggle-tools",
+                                IconName::PanelRight,
+                                t!("window-tools-tip"), // icon_button( localizes
+                            )
+                            .selected(board && self.right_panel.read(cx).open)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.right_panel.update(cx, |p, cx| {
+                                    p.glide = true;
+                                    p.toggle(cx)
+                                })
+                            })),
+                        ))
+                    })
                     .children(settle_last)
                     // Where Trek's buttons end and the window's own begin.
                     .when(crate::fluent::WINDOWS, |el| {
@@ -2695,14 +2730,14 @@ impl TrekWindow {
             match trek_core::settings::sidebar_drag(
                 wanted,
                 sidebar_room(window_width),
-                ws.sidebar_collapsed,
+                ws.sidebar_folded(),
                 can_fold,
             ) {
                 trek_core::settings::SidebarDrag::Open(w) => {
                     ws.settings.layout.sidebar_width = w;
-                    ws.sidebar_collapsed = false;
+                    ws.put_sidebar(false);
                 }
-                trek_core::settings::SidebarDrag::Folded => ws.sidebar_collapsed = true,
+                trek_core::settings::SidebarDrag::Folded => ws.put_sidebar(true),
             }
             cx.notify();
         });
@@ -2716,7 +2751,7 @@ impl TrekWindow {
             return;
         };
         self.workspace.update(cx, |ws, cx| {
-            if ws.sidebar_collapsed {
+            if ws.sidebar_folded() {
                 ws.settings.layout.sidebar_width = before;
             }
             ws.sidebar_dragging = false;
@@ -2731,7 +2766,7 @@ impl TrekWindow {
     fn reset_sidebar_width(&mut self, cx: &mut Context<Self>) {
         self.workspace.update(cx, |ws, cx| {
             ws.settings.layout.sidebar_width = trek_core::settings::DEFAULT_SIDEBAR_WIDTH;
-            ws.sidebar_collapsed = false;
+            ws.put_sidebar(false);
             ws.save_settings(cx);
             cx.notify();
         });
@@ -2808,7 +2843,7 @@ impl Render for TrekWindow {
         let in_settings = matches!(route, Route::Settings(_));
         let window_width = window.viewport_size().width.as_f32();
         let sidebar_width = self.workspace.read(cx).sidebar_width(window_width);
-        let collapsed = self.workspace.read(cx).sidebar_collapsed
+        let collapsed = self.workspace.read(cx).sidebar_folded()
             || sidebar_yields(
                 window_width,
                 sidebar_width,
@@ -2959,6 +2994,12 @@ impl Render for TrekWindow {
         let side_width = wanted_width.clamp(crate::panels::MIN_PANEL.min(side_max), side_max);
         let full_width = window.viewport_size().width.as_f32();
         let max_width = if panel_full { full_width } else { side_max };
+        // A board of designs has the window to itself: its ground is the window's, and what
+        // stands beside it has a line between and no margins.
+        let board = route == Route::Designs && !ide;
+        // Its panel goes up to the window's top, and the title bar ends where it begins.
+        let docked = (board && !fluent::WINDOWS && right_open && !overlay && !filling)
+            .then_some(side_width * panel_in);
         let right_width = if panel_full {
             full_width
         } else if filling {
@@ -3345,8 +3386,43 @@ impl Render for TrekWindow {
                     this.workspace.update(cx, |ws, cx| ws.cycle_tab(-1, cx))
                 }
             }))
-            .bg(crate::ui::chrome_bg(glass, cx))
-            .when_some(backdrop.clone(), |el, (spec, dim)| {
+            .bg(match board {
+                true => crate::designs::draw::ground(cx),
+                false => crate::ui::chrome_bg(glass, cx),
+            })
+            // Out beside a board, the sidebar has its own ground, up to the window's top.
+            .when(board && shown > 0., |el| {
+                let backdrop = backdrop.clone().map(|(spec, dim)| {
+                    crate::ui::window_backdrop(&spec, dim, Some(sidebar_width), cx)
+                });
+                el.relative().child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .h_full()
+                        .w(px(sidebar_width * shown))
+                        .overflow_hidden()
+                        .bg(crate::ui::chrome_bg(None, cx))
+                        .child(
+                            div()
+                                .relative()
+                                .h_full()
+                                .w(window.viewport_size().width)
+                                .children(backdrop.into_iter().flatten()),
+                        )
+                        .child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .right_0()
+                                .h_full()
+                                .w(px(1.))
+                                .bg(crate::ui::panel_border(None, cx)),
+                        ),
+                )
+            })
+            .when_some(backdrop.filter(|_| !board), |el, (spec, dim)| {
                 el.relative().children(crate::ui::window_backdrop(
                     &spec,
                     dim,
@@ -3359,10 +3435,14 @@ impl Render for TrekWindow {
             .child(crate::artifact::layer_start())
             .child(
                 self.title.clone().cached(
-                    StyleRefinement::default()
-                        .w_full()
-                        .flex_none()
-                        .h(gpui_kit::component::TITLE_BAR_HEIGHT),
+                    match docked {
+                        Some(panel) => {
+                            StyleRefinement::default().w(window.viewport_size().width - px(panel))
+                        }
+                        None => StyleRefinement::default().w_full(),
+                    }
+                    .flex_none()
+                    .h(gpui_kit::component::TITLE_BAR_HEIGHT),
                 ),
             )
             .child(body)
@@ -3570,6 +3650,7 @@ impl TrekWindow {
                 None,
             ),
         };
+        let board = route == Route::Designs;
         let content = {
             match route {
                 Route::Settings(_) => self.settings.clone().into_any_element(),
@@ -3788,10 +3869,43 @@ impl TrekWindow {
             }
         };
         let drop_zones = self.drop_zones(tab_height, main_room, main_room - hub_width, cx);
+        let docked = board && !fluent::WINDOWS && !overlay && !drawn.over;
+        let main = div().flex_1().min_w_0().h_full();
+        let main = match board {
+            // Edge to edge: its ground is the window's.
+            true => main.child(content),
+            false => main
+                .pr_2()
+                .pb_2()
+                .when(shown < 1., |el| el.pl(px(8. * (1. - shown)))) // scale: ok, eased into place
+                .child(
+                    div()
+                        .size_full()
+                        .rounded(px(fluent::surface(radius::CARD)))
+                        .border_1()
+                        .border_color(crate::ui::panel_border(glass, cx))
+                        .bg(crate::ui::panel_bg(glass, cx))
+                        .overflow_hidden()
+                        .relative()
+                        .children(chat_art)
+                        .children(crate::ui::glass_sheen(glass, cx))
+                        .child(content)
+                        .children(drop_zones),
+                ),
+        };
+        // On a board the row begins at the window's top, for the panel, and what else is in it
+        // stays under the title bar.
+        let under = px(if docked {
+            crate::chrome::TITLE_BAR_HEIGHT_PX
+        } else {
+            0.
+        });
+        let main = main.when(board, |el| el.pt(under));
         h_flex()
             .flex_1()
             .min_h_0()
             .relative()
+            .mt(-under)
             // The sidebar slides out to the left as it folds (`shown` of it showing), the
             // content widening into its room; at rest it's simply there or not.
             .when(shown > 0. && !in_settings, |el| {
@@ -3801,6 +3915,7 @@ impl TrekWindow {
                         .h_full()
                         .flex_none(),
                 );
+                let sidebar = div().h_full().flex_none().pt(under).child(sidebar);
                 el.child(if shown >= 1. {
                     sidebar.into_any_element()
                 } else {
@@ -3826,29 +3941,7 @@ impl TrekWindow {
                 })
             })
             .when(in_settings, |el| el.child(self.settings_nav.clone()))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .pr_2()
-                    .pb_2()
-                    .when(shown < 1., |el| el.pl(px(8. * (1. - shown)))) // scale: ok, eased into place
-                    .child(
-                        div()
-                            .size_full()
-                            .rounded(px(fluent::surface(radius::CARD)))
-                            .border_1()
-                            .border_color(crate::ui::panel_border(glass, cx))
-                            .bg(crate::ui::panel_bg(glass, cx))
-                            .overflow_hidden()
-                            .relative()
-                            .children(chat_art)
-                            .children(crate::ui::glass_sheen(glass, cx))
-                            .child(content)
-                            .children(drop_zones),
-                    ),
-            )
+            .child(main)
             // Grab strip on the sidebar's right edge (on the folded edge, to bring it out): drag to
             // resize and to fold, double-click for the default width.
             .child({
@@ -3858,6 +3951,7 @@ impl TrekWindow {
                     sidebar_width * shown
                 };
                 crate::ui::column_grab("sidebar-resize", sidebar_held, cx)
+                    .top(under)
                     .bottom_0()
                     .left(px((edge - 6.).max(0.)))
                     .on_mouse_down(
@@ -3877,8 +3971,10 @@ impl TrekWindow {
                 let theme = cx.theme().clone();
                 // Grab strip on the panel's left edge: drag to resize, double-click to reset.
                 let handle = crate::ui::column_grab("panel-resize", dragging, cx)
-                    .bottom(px(8.))
-                    .left(px(-9.))
+                    .map(|el| match board && !overlay {
+                        true => el.bottom_0().left(px(-6.)),
+                        false => el.bottom(px(8.)).left(px(-9.)),
+                    })
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, e: &MouseDownEvent, _, cx| {
@@ -3901,6 +3997,7 @@ impl TrekWindow {
                     )
                     .test_support();
                 let full = self.right_panel.read(cx).full;
+                let beside = board && !overlay && !drawn.over;
                 let panel = div()
                     .relative()
                     .w(px(right_width))
@@ -3910,30 +4007,34 @@ impl TrekWindow {
                     // (a narrow window) or the whole window (filling it), a click on its header or
                     // a tool must not also reach the tab strip's + or a sidebar row lying under it.
                     .occlude()
-                    .pr_2()
-                    .pb_2()
+                    .when(!beside, |el| el.pr_2().pb_2())
                     // Filling the window it has nothing beside it to be dragged against.
                     .when(full, |el| el.pl_2())
-                    .when(!full, |el| el.child(handle))
                     .child(
                         div()
                             .size_full()
-                            .rounded(px(fluent::surface(radius::CARD)))
-                            .border_1()
+                            .map(|el| match beside {
+                                // Beside a board, a line is between the two and that's all.
+                                true => el.border_l_1(),
+                                false => (el.rounded(px(fluent::surface(radius::CARD)))).border_1(),
+                            })
                             .border_color(crate::ui::panel_border(glass, cx))
                             // Over the chat it needs a solid face, and a shadow to lift it off.
                             .when(overlay, |el| el.bg(theme.background).shadow_lg())
                             .when(overlay && fluent::WINDOWS, |el| {
                                 el.shadow(fluent::flyout_shadow(Vec::new(), cx))
                             })
-                            .when(!overlay, |el| el.bg(crate::ui::panel_bg(glass, cx)))
+                            .when(!overlay, |el| {
+                                el.bg(crate::ui::panel_bg(glass.filter(|_| !beside), cx))
+                            })
                             .overflow_hidden()
                             .relative()
                             .when(!overlay, |el| {
-                                el.children(crate::ui::glass_sheen(glass, cx))
+                                el.children(crate::ui::glass_sheen(glass.filter(|_| !beside), cx))
                             })
                             .child(self.right_panel.clone().cached(fill())),
-                    );
+                    )
+                    .when(!full, |el| el.child(handle));
                 // Coming out of the window's right edge (or going back in): as much of it as is
                 // out shows, its left edge leading, laid out whole so nothing in it rewraps.
                 let panel = if drawn.shown < 1. {

@@ -1,19 +1,16 @@
-//! A page that isn't there yet, as a blank sheet. On an empty board it's what one begins with:
-//! three things to ask for, and the ways to bring what there is. Once something is asked for, it
-//! says what, and what its agent said it will be, until the page is drawn over it.
+//! What a board begins with. An empty one shows three things to ask for, as pictures of what
+//! each could be. Once something is asked for, its page is a blank sheet that says what, and what
+//! its agent said it will be, until the page is drawn over it.
 //!
-//! What stands on it is as large as it would be on a page, within what can be read: smaller in a
+//! What stands on a sheet is as large as it would be on a page, within what can be read: smaller in a
 //! small window, and gone where the sheet is only a mark on a board seen whole.
 
-use super::chrome::Act;
-use super::draw::LABEL_LINE;
 use super::work::{is_waiting, tall};
-use super::{Area, Cam, DesignsView};
-use crate::assets::Lucide;
-use crate::scale::{height, space, text, to_rems};
-use crate::ui::{KeyboardReachable as _, Tip as _};
+use super::{Area, DesignsView};
+use crate::scale::{radius, space, text, to_rems};
+use crate::ui::KeyboardReachable as _;
 use gpui_kit::accesskit::Role;
-use gpui_kit::component::{ActiveTheme as _, Icon, IconName, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use trek_core::designs::Frame;
@@ -49,6 +46,32 @@ fn starter(n: usize) -> (&'static str, String, String) {
     }
 }
 
+/// What the nth of them could be: its pictures, and how wide each is (`SHOWN` high).
+fn shown(n: usize) -> (&'static [&'static str], f32, f32) {
+    match n {
+        0 => (&["designs/bulbs.jpg"], 440., 4.),
+        1 => (&["designs/tide.jpg"], PHONE, 15.),
+        _ => (
+            &[
+                "designs/museum-1.jpg",
+                "designs/museum-2.jpg",
+                "designs/museum-3.jpg",
+            ],
+            PHONE,
+            15.,
+        ),
+    }
+}
+
+const SHOWN: f32 = 275.;
+const PHONE: f32 = 127.;
+/// Between two things to ask for, and between two phones of one.
+const BETWEEN: f32 = 44.;
+const PHONES: f32 = 14.;
+/// All three beside each other, and what they need over and under the pictures.
+const ACROSS: f32 = 1064.;
+const WORDS: f32 = 190.;
+
 /// A sheet this wide on screen has its words at their full size.
 const FULL: f32 = 953.;
 /// The smallest and the largest they get, of that.
@@ -58,8 +81,6 @@ const LEAST: f32 = 150.;
 /// Its margins at the sides and over the first line, at full size.
 const SIDES: f32 = 42.;
 const TOP: f32 = 28.;
-/// Where a row's kind and the two actions' words have no room any more.
-const NARROW: f32 = 420.;
 /// Words longer than this are set smaller: they're a brief, not a title.
 const LONG: usize = 90;
 /// How far small words shrink with the sheet, and no further.
@@ -86,7 +107,7 @@ impl DesignsView {
     pub(super) fn follow_blank(&mut self, cx: &mut Context<Self>) {
         let blank = self.is_blank();
         if blank && !std::mem::replace(&mut self.blank, blank) && !self.arrive {
-            self.go(Cam::close(Self::blank_area(), self.room), cx);
+            self.go(self.close_to(Self::blank_area()), cx);
         }
         self.blank = blank;
         if !blank {
@@ -94,27 +115,27 @@ impl DesignsView {
         }
     }
 
-    /// Up or down through what there is to begin with; past the last is the box.
+    /// `up` from the box to what there is to begin with, where it was last; down is the box again.
     pub(super) fn walk_starters(
         &mut self,
         down: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let last = STARTERS - 1;
-        self.starter = match (self.starter, down) {
-            (None, true) => Some(0),
-            (None, false) => Some(last),
-            (Some(n), true) if n == last => {
+        match down {
+            true => {
+                self.starter = None;
                 self.write(window, cx);
-                None
+                cx.notify();
             }
-            (Some(n), true) => Some(n + 1),
-            (Some(n), false) => Some(n.saturating_sub(1)),
-        };
-        if let Some(n) = self.starter {
-            self.say(starter(n).1, cx);
+            false => self.to_starter(self.starter.unwrap_or(0), cx),
         }
+    }
+
+    fn to_starter(&mut self, n: usize, cx: &mut Context<Self>) {
+        self.starter = Some(n);
+        let (_, words, kind) = starter(n);
+        self.say(format!("{words}. {kind}"), cx);
         cx.notify();
     }
 
@@ -135,6 +156,9 @@ impl DesignsView {
         match (key, self.starter) {
             ("up", _) => self.walk_starters(false, window, cx),
             ("down", _) => self.walk_starters(true, window, cx),
+            ("left" | "right", None) => self.to_starter(0, cx),
+            ("left", Some(n)) => self.to_starter(n.saturating_sub(1), cx),
+            ("right", Some(n)) => self.to_starter((n + 1).min(STARTERS - 1), cx),
             ("enter", Some(n)) => self.start_with(n, window, cx),
             _ => return false,
         }
@@ -168,99 +192,130 @@ impl DesignsView {
     }
 
     fn blank(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let at = self.in_pane(Self::blank_area());
-        let wide = at.size.width.as_f32();
-        let accent = crate::palette::working(cx);
-        let line = 1.5;
-        let k = (wide / FULL).clamp(SIZES.0, SIZES.1);
-        let sheet = div()
+        let (w, h) = self.room;
+        // As large as they're drawn, or as there's room for, down to where they say nothing.
+        let foot = super::chrome::FLOATS + self.floor(cx) + space::XXL;
+        let tall = h - super::float::UNDER_TOOLS - foot - WORDS;
+        let k = ((w - 2. * space::SECTION) / ACROSS)
+            .min(tall / SHOWN)
+            .clamp(0.3, 1.); // scale: ok, a share, not a size
+        let each: Vec<_> = (0..STARTERS).map(|n| self.starter_card(n, k, cx)).collect();
+        let muted = cx.theme().muted_foreground;
+        let begin = v_flex()
             .id("designs-empty")
             .test_support()
             .role(Role::Group)
-            .aria_label(t!("designs-new-page"))
+            .aria_label(t!("designs-start-lead"))
             .absolute()
-            .left(at.left() - px(line))
-            .top(at.top() - px(line))
-            .w(at.size.width + px(2. * line))
-            .h(at.size.height + px(2. * line))
-            .overflow_hidden()
-            .rounded(px(2.)) // scale: ok, a page's corners, as they're painted
-            .border(px(line))
-            .border_color(accent)
-            .bg(super::draw::blank_paper(cx))
+            .size_full()
+            .pt(px(super::float::UNDER_TOOLS))
+            .pb(px(foot))
+            .items_center()
+            .justify_center()
             // Anywhere else on it is where one writes.
-            .on_click(cx.listener(|this, _, window, cx| this.write(window, cx)))
-            .when(wide >= LEAST, |el| {
-                let rows = (0..STARTERS).map(|n| self.starter_row(n, wide, k, cx));
-                let rows: Vec<_> = rows.collect();
-                el.child(
-                    self.on_sheet(wide, k)
-                        .child(lead_line(t!("designs-start-lead"), k, cx))
-                        .children(rows),
-                )
-            });
-        let mid = at.top() - px(self.label_gap() + LABEL_LINE / 2.);
-        let words = wide >= NARROW;
-        let label = h_flex()
-            .id("designs-new-page")
-            .absolute()
-            .left(at.left())
-            .top(mid - px(height::SMALL / 2.))
-            .w(at.size.width + px(super::label::PAST))
-            .h(px(height::SMALL))
-            .gap(px(2.))
+            .on_click(cx.listener(|this, _, window, cx| {
+                if !this.has_hand() {
+                    this.write(window, cx)
+                }
+            }))
             .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(to_rems(text::LABEL))
-                    .font_medium()
-                    .text_color(accent)
-                    .child(t!("designs-new-page")),
-            )
-            .child(self.way_in(
-                ("designs-from-browser", t!("designs-from-browser")),
-                Icon::new(IconName::Globe),
-                words,
-                Act::FromBrowser,
-                cx,
-            ))
-            .child(self.way_in(
-                ("designs-pick-files", t!("designs-pictures")),
-                Icon::new(Lucide::Image),
-                words,
-                Act::PickFiles,
-                cx,
-            ));
-        vec![sheet.into_any_element(), label.into_any_element()]
+                v_flex()
+                    .w(px(ACROSS * k))
+                    .child(
+                        div()
+                            .text_size(to_rems(text::DISPLAY_S))
+                            .font_semibold()
+                            .child(t!("designs-start-lead")),
+                    )
+                    .child(
+                        h_flex()
+                            .items_start()
+                            .pt(px(44. * k))
+                            .gap(px(BETWEEN * k))
+                            .children(each),
+                    )
+                    .child(
+                        div()
+                            .pt(px(48. * k))
+                            .text_size(to_rems(text::BODY))
+                            .text_color(muted)
+                            .child(t!("designs-start-others")),
+                    ),
+            );
+        vec![begin.into_any_element()]
     }
 
-    /// A quiet way to bring what there is, at the label.
-    fn way_in(
-        &self,
-        (id, says): (&'static str, String),
-        icon: Icon,
-        words: bool,
-        act: Act,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
-        let ink = muted.blend(cx.theme().foreground.opacity(0.5));
-        let icon = icon.size(px(super::label::ICON)).text_color(muted);
-        self.small(id, &says, cx)
+    /// One thing to begin with: what it could be, what's asked for, and what comes of it.
+    fn starter_card(&self, n: usize, k: f32, cx: &mut Context<Self>) -> AnyElement {
+        let (id, words, kind) = starter(n);
+        let (pictures, wide, round) = shown(n);
+        let theme = cx.theme();
+        let on = self.starter == Some(n);
+        let ground = theme.foreground.opacity(0.05);
+        let line = theme
+            .foreground
+            .opacity(if theme.mode.is_dark() { 0.09 } else { 0.07 });
+        let all = pictures.len() as f32;
+        // Its ground, under the pointer or the keyboard, reaches past the pictures.
+        const PAST: f32 = 12.;
+        v_flex()
+            .id(id)
             .keyboard_reachable(cx)
             .test_support()
-            .text_color(ink)
-            .child(icon)
-            .map(|el| match words {
-                true => el.px(px(space::M)).gap(px(space::S)).child(says.clone()),
-                false => el.w(px(height::SMALL)).justify_center(),
-            })
-            .tip(says)
+            .role(Role::Button)
+            .aria_label(format!("{words}. {kind}"))
+            .aria_selected(on)
+            .flex_none()
+            .w(px((wide * all + PHONES * (all - 1.)) * k + 2. * PAST))
+            .m(px(-PAST))
+            .p(px(PAST))
+            .rounded(px(radius::CARD))
+            .cursor_pointer()
+            .block_mouse_except_scroll()
+            .when(on, |el| el.bg(ground))
+            .hover(|s| s.bg(ground))
+            .child(
+                h_flex()
+                    .gap(px(PHONES * k))
+                    .children(pictures.iter().map(|picture| {
+                        div()
+                            .flex_none()
+                            .relative()
+                            .w(px(wide * k))
+                            .h(px(SHOWN * k))
+                            .child(
+                                img(*picture).size_full().rounded(px((round * k).max(2.))), // scale: ok, as on the board
+                            )
+                            .child(
+                                div()
+                                    .absolute()
+                                    .inset_0()
+                                    .rounded(px((round * k).max(2.))) // scale: ok, the same
+                                    .border_1()
+                                    .border_color(line),
+                            )
+                    })),
+            )
+            .child(
+                div()
+                    .pt(px(space::L))
+                    // A phone is narrower than what it's called.
+                    .mr(px(-space::XXL))
+                    .text_size(to_rems(text::BODY))
+                    .font_medium()
+                    .child(words),
+            )
+            .child(
+                div()
+                    .pt(px(space::HAIR))
+                    .mr(px(-space::XXL))
+                    .text_size(to_rems(text::LABEL))
+                    .text_color(theme.muted_foreground)
+                    .child(kind),
+            )
             .on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
-                this.act(act.clone(), window, cx)
+                this.start_with(n, window, cx)
             }))
             .into_any_element()
     }
@@ -273,65 +328,6 @@ impl DesignsView {
             .px(px(sides))
             .pt(px((TOP * k).min(sides)))
             .pb(px(space::M))
-    }
-
-    fn starter_row(&self, n: usize, wide: f32, k: f32, cx: &mut Context<Self>) -> AnyElement {
-        let (id, words, kind) = starter(n);
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let on = self.starter == Some(n);
-        // Its ground, under the pointer or the keyboard, reaches past the words.
-        const PAST: f32 = 10.;
-        let ground = theme.foreground.opacity(0.05);
-        div()
-            .border_b_1()
-            .border_color(theme.border)
-            .child(
-                h_flex()
-                    .id(id)
-                    .keyboard_reachable(cx)
-                    .test_support()
-                    .role(Role::Button)
-                    .aria_label(format!("{words}. {kind}"))
-                    .aria_selected(on)
-                    .min_h(px(60. * k - 1.))
-                    .py(px(12. * k))
-                    .mx(px(-PAST))
-                    .px(px(PAST))
-                    .gap(px(space::M))
-                    .cursor_pointer()
-                    .block_mouse_except_scroll()
-                    .when(on, |el| el.bg(ground))
-                    .hover(|s| s.bg(ground))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .line_clamp(2)
-                            .text_size(to_rems(22. * k)) // scale: ok, the sheet's words grow with it
-                            .line_height(to_rems(30. * k))
-                            .child(words),
-                    )
-                    .when(wide >= NARROW, |el| {
-                        el.child(
-                            div()
-                                .flex_none()
-                                .text_size(to_rems(text::BODY * k.max(SMALL)))
-                                .text_color(muted)
-                                .child(kind),
-                        )
-                    })
-                    .child(
-                        Icon::new(IconName::ChevronRight)
-                            .size(px(14.))
-                            .text_color(muted.opacity(if on { 1. } else { 0.7 })),
-                    )
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.start_with(n, window, cx)
-                    })),
-            )
-            .into_any_element()
     }
 
     /// What was asked for, on the place of the page that's to come of it.
@@ -418,6 +414,7 @@ impl DesignsView {
                 .w(at.size.width)
                 .h(at.size.height)
                 .overflow_hidden()
+                .rounded(super::draw::corners(f, self.cam.z))
                 .child(column)
                 .into_any_element(),
         )

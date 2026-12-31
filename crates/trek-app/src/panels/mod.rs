@@ -1138,8 +1138,14 @@ impl Render for RightPanel {
                 cx.notify();
             }))
         };
+        // Beside a board it's in line with the window's title.
+        let at_top = self.boards && !self.full && !crate::fluent::WINDOWS;
         let row = h_flex()
-            .h(px(44.))
+            .h(px(if at_top {
+                crate::chrome::TITLE_BAR_HEIGHT_PX
+            } else {
+                44.
+            }))
             .px_2()
             .gap_1()
             .border_b_1()
