@@ -14,6 +14,8 @@ nonisolated enum MacFeature: String, CaseIterable {
     /// What a remote server asks before it does something, answered here (`ThreadSummary.server`, 0.4.82).
     case serverAnswer = "server_answer"
     case search
+    /// `typing`: a thread's agent started while its next message is typed.
+    case typing
     /// Sub-agents' threads open from their parent.
     case subAgents = "sub_agents"
     case snooze

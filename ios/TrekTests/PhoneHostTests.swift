@@ -12,6 +12,9 @@ private final class ScriptedProvider: PhoneProvider, @unchecked Sendable {
     private(set) var asked: [[PhoneMessage]] = []
     private(set) var toolsAsked: [[PhoneToolSpec]] = []
     private(set) var told: [String] = []
+    private(set) var readied: [String] = []
+
+    func getReady(system: String) { readied.append(system) }
 
     init(_ events: [PhoneEvent], failure: Error? = nil) {
         self.events = events
@@ -120,6 +123,33 @@ private final class Harness {
 
 @MainActor
 struct PhoneHostTests {
+    /// Typing gets the model ready with the instructions the message will come with, once however
+    /// much is typed, and asks it nothing.
+    @Test func typingGetsTheModelReadyWithTheMessagesOwnInstructions() async throws {
+        let h = Harness()
+        let tid = try await h.start("explain closures")
+        let asked = h.provider.asked.count
+        h.host.mayShare = { _ in false }
+        h.host.send(.typing(threadId: tid), id: nil)
+        #expect(h.provider.readied.isEmpty, "not where the user hasn't agreed to send")
+        h.host.mayShare = { _ in true }
+        h.host.send(.typing(threadId: tid), id: nil)
+        h.host.send(.typing(threadId: tid), id: nil)
+        #expect(h.provider.readied.count == 1)
+        #expect(h.provider.asked.count == asked)
+        #expect(h.provider.readied.first == h.provider.told.last)
+        #expect(h.provider.readied.allSatisfy { !$0.contains("closures") })
+    }
+
+    @Test func onlyAMessageCountsAsTypingAndOnlyNowAndThen() {
+        #expect(!TypingPace.counts("h") && !TypingPace.counts("  ") && !TypingPace.counts("/model"))
+        #expect(TypingPace.counts("hi"))
+        var pace = TypingPace()
+        let now = Date()
+        #expect(pace.due("a", now: now) && !pace.due("a", now: now.addingTimeInterval(19)))
+        #expect(pace.due("b", now: now) && pace.due("a", now: now.addingTimeInterval(21)))
+    }
+
     @Test func aThreadStartedOnThePhoneStreamsItsAnswerAndEndsTheTurn() async throws {
         let h = Harness()
         let tid = try await h.start("explain closures in swift please")
@@ -598,7 +628,7 @@ struct PhoneHostTests {
 
     @Test func whatThePhoneCantDoIsntOffered() {
         // Its welcome lists only what it serves, so git, basecamp, uploads and the rest aren't drawn.
-        #expect(PhoneHost.features == ["delete", "limit_actions", "continue_on_account", "queue_action", "queue_send"])
+        #expect(PhoneHost.features == ["delete", "limit_actions", "continue_on_account", "queue_action", "queue_send", "typing"])
     }
 }
 
