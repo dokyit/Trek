@@ -1072,7 +1072,7 @@ impl Workspace {
                         self.bot_failed(id, why, cx);
                         return;
                     }
-                    self.send_to(&thread, text, files, cx);
+                    self.send_own(&thread, text, files, cx);
                     self.bot_note(id, said!("bot-log-task"), false);
                 }
                 None => {

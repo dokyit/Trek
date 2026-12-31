@@ -7373,8 +7373,7 @@ impl Composer {
                 // Stop's menu, opened over a draft that kept the keyboard.
                 if this.stop_open {
                     cx.stop_propagation();
-                    this.stop_open = false;
-                    cx.notify();
+                    this.open_stop(false, cx);
                     return;
                 }
                 if this.on_board.is_some()

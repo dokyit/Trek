@@ -1813,6 +1813,7 @@ impl LiveThread {
             .filter(|t| t.done.is_none() && !out.contains(&t.id))
         {
             t.done = Some(ok);
+            t.stopped |= self.stopped;
             t.ended = Some(Instant::now());
             t.closed_with_turn = true;
         }
@@ -2580,6 +2581,11 @@ enum Next {
 pub struct Workspace {
     /// The message being sent is the user's own typing (`send_typed`), for `send_as` to take.
     typed_reply: bool,
+    /// The message being sent is the user's own by another way than typing it in a composer: a
+    /// retry, an edit, a word to a bot or a board (`send_own`).
+    own_words: bool,
+    /// The one being sent is Trek's doing, whoever's name it goes in.
+    unasked: bool,
     /// The message being sent is from a phone, for `deliver` to take: it may show no row for one
     /// that waits (`steers`).
     pub(crate) from_phone: bool,
@@ -3354,6 +3360,8 @@ impl Workspace {
         let store_for_loads = store.clone();
         let mut this = Self {
             typed_reply: false,
+            own_words: false,
+            unasked: false,
             from_phone: false,
             muse_asks: false,
             quiet_prompt: None,
@@ -7081,7 +7089,21 @@ impl Workspace {
         follow: Option<FollowUp>,
         cx: &mut Context<Self>,
     ) {
+        let own = std::mem::take(&mut self.own_words) || self.typed_reply || self.from_phone;
+        self.unasked = !own;
         self.deliver(id, Queued::new(text, images), follow, true, cx);
+    }
+
+    /// `send_to` for the user's own words, or something they pressed that says the same.
+    pub fn send_own(
+        &mut self,
+        id: &str,
+        text: String,
+        images: Vec<PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
+        self.own_words = true;
+        self.send_to(id, text, images, cx);
     }
 
     /// `send_as` for a message that may be another agent's (`Queued::from`). `along`: if it starts
@@ -7105,10 +7127,7 @@ impl Workspace {
         // The user's own typing, not a message Trek or another agent is sending (`send_typed`).
         let typed = std::mem::take(&mut self.typed_reply);
         let from_phone = std::mem::take(&mut self.from_phone);
-        // The user carries on with the agent, which may use the computer again.
-        if typed || from_phone {
-            self.background_use.update(cx, |b, _| b.hand_back(id));
-        }
+        let unasked = std::mem::take(&mut self.unasked);
         // A retry: the agent gets it, and the transcript gets nothing new.
         let quiet = std::mem::take(&mut self.quiet_prompt);
         // What agents were given in secret stays out of every message, whoever sends it (an
@@ -7212,6 +7231,9 @@ impl Workspace {
                 _ => None,
             });
         if let Some((request_id, questions)) = question {
+            if from.is_none() && !unasked {
+                self.background_use.update(cx, |b, _| b.hand_back(&id));
+            }
             let picks = self
                 .live
                 .get(&id)
@@ -7295,6 +7317,11 @@ impl Workspace {
         let by_user = sender.is_none()
             && !trek_core::orchestrate::is_wake(&text)
             && trek_core::bots::muse_control::said_by_muse(&text).is_none();
+        // The user carries on with the agent, which may use the computer again: from now, not
+        // while what they wrote waited for the turn before to end.
+        if by_user && !unasked && quiet.is_none() {
+            self.background_use.update(cx, |b, _| b.hand_back(&id));
+        }
         let resume = self.resume_point(&id);
         // Where the session stands isn't known yet (an imported thread, or one an older Trek
         // kept): it's read from the agent's files before the message goes, or a rewind to it
@@ -8381,10 +8408,11 @@ impl Workspace {
                                     log.settle(ok);
                                 }
                             }
-                            let status = match task.done {
-                                None => ToolStatus::Running,
-                                Some(true) => ToolStatus::Done,
-                                Some(false) => ToolStatus::Failed,
+                            let status = match task.state() {
+                                TaskState::Running | TaskState::NeedsYou => ToolStatus::Running,
+                                TaskState::Done => ToolStatus::Done,
+                                TaskState::Cancelled => ToolStatus::Interrupted,
+                                TaskState::Failed => ToolStatus::Failed,
                             };
                             if let Some(Item::Tool {
                                 status: st,
@@ -10593,7 +10621,8 @@ impl Workspace {
     /// one goes at once, and of several the composer asks which (`ChooseStop`).
     pub fn stop_pressed(&mut self, id: &str, cx: &mut Context<Self>) {
         let turn = self.live.get(id).is_some_and(|l| l.turn_started.is_some());
-        if !turn && self.helpers_out(id).len() > 1 {
+        let here = !crate::machines::is_remote(id);
+        if here && !turn && self.helpers_out(id).len() > 1 {
             cx.emit(WorkspaceEvent::ChooseStop { id: id.to_string() });
         } else {
             self.stop_here(id, cx);
@@ -11415,7 +11444,7 @@ impl Workspace {
         }
         // Asked for now, by hand: no waiting for a usage limit's reset.
         self.end_pause(id, false, cx);
-        self.send_to(id, text, images, cx);
+        self.send_own(id, text, images, cx);
     }
 
     /// Send an edited message in place of message `item`: the conversation is taken back to just
@@ -11436,7 +11465,7 @@ impl Workspace {
             return false;
         }
         self.end_pause(id, false, cx);
-        self.send_to(id, text, images, cx);
+        self.send_own(id, text, images, cx);
         true
     }
 

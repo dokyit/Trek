@@ -127,6 +127,8 @@ pub const COMPUTER_ACTIVITY: &str = "computer_activity";
 pub const COMPUTER_STOPPED: &str = "computer_stopped";
 /// What the agent is told then. The rest of its work goes on.
 pub const COMPUTER_TAKEN_BACK: &str = "The user stopped you using the computer: nothing was done. Don't look at, click or type in any app, by this tool or another way, until they write to you again. Go on with the work that doesn't need it, and say in your answer what's left undone.";
+/// What it's told when Trek didn't say in time whether the user has.
+pub const COMPUTER_UNKNOWN: &str = "Trek didn't answer in time, so nothing was done: the user may have stopped you using the computer. Try once more.";
 
 /// The longest frame either side accepts. Requests are small; results are capped well below.
 pub const MAX_FRAME: usize = 1 << 20;
@@ -390,15 +392,43 @@ impl UserWrote {
     }
 
     pub fn wrote(&mut self) -> bool {
-        self.ask(USER_WROTE, "wrote")
+        self.ask()
     }
 
-    /// Whether the user has taken the computer back ([`COMPUTER_STOPPED`]).
-    pub fn took_computer(&mut self) -> bool {
-        self.ask(COMPUTER_STOPPED, "stopped")
+    /// Whether the user has taken the computer back ([`COMPUTER_STOPPED`]). `None`: Trek is there
+    /// and didn't say in time, so it isn't known. Unlike a wait's, this ask is made every time:
+    /// a click mustn't go through because an earlier one went unanswered.
+    pub fn took_computer(&mut self) -> Option<bool> {
+        let Some(trek) = self.trek.clone() else {
+            return Some(false);
+        };
+        let conn = self.conn.take();
+        let (said, hears) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let ask = |conn: &mut Connection| conn.call(COMPUTER_STOPPED, &serde_json::json!({}));
+            // A connection kept from before may be one Trek has closed: then a new one is asked.
+            if let Some(mut conn) = conn
+                && let Ok(v) = ask(&mut conn)
+            {
+                let _ = said.send(Some((conn, v)));
+                return;
+            }
+            let answer =
+                (trek.connect().ok()).and_then(|mut conn| ask(&mut conn).ok().map(|v| (conn, v)));
+            let _ = said.send(answer);
+        });
+        match hears.recv_timeout(Self::ANSWER) {
+            Ok(Some((conn, v))) => {
+                self.conn = Some(conn);
+                Some(v["stopped"] == Value::Bool(true))
+            }
+            // Trek has gone, and with it what was stopped.
+            Ok(None) => Some(false),
+            Err(_) => None,
+        }
     }
 
-    fn ask(&mut self, method: &'static str, answer: &str) -> bool {
+    fn ask(&mut self) -> bool {
         let Some(trek) = self.trek.clone() else {
             return false;
         };
@@ -413,13 +443,13 @@ impl UserWrote {
             let Some(mut conn) = conn.or_else(|| trek.connect().ok()) else {
                 return;
             };
-            let wrote = conn.call(method, &serde_json::json!({}));
+            let wrote = conn.call(USER_WROTE, &serde_json::json!({}));
             let _ = said.send((conn, wrote));
         });
         match hears.recv_timeout(Self::ANSWER) {
             Ok((conn, Ok(v))) => {
                 self.conn = Some(conn);
-                v[answer] == Value::Bool(true)
+                v["wrote"] == Value::Bool(true)
             }
             // The connection is dropped, and another made later.
             _ => {
@@ -1007,6 +1037,29 @@ mod tests {
                 .contains("isn't reachable")
         );
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A Trek that doesn't answer isn't taken to say the computer may be used; one that has gone
+    /// can't have been told to stop it.
+    #[cfg(unix)]
+    #[test]
+    fn no_answer_about_the_computer_isnt_a_yes() {
+        let path = std::env::temp_dir().join(format!("trek-silent-{}.sock", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let silent = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let mut asks = UserWrote::new(Some(Client {
+            socket: path.clone(),
+            token: "t".into(),
+            session: "s".into(),
+        }));
+        assert_eq!(asks.took_computer(), None);
+        assert!(
+            asks.not_before.is_none(),
+            "the next click is asked about too"
+        );
+        drop(silent);
+        let _ = std::fs::remove_file(path);
+        assert_eq!(asks.took_computer(), Some(false));
     }
 
     /// One ask that fails isn't the last: the watcher asks again, though not at once.

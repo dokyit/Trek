@@ -2506,6 +2506,11 @@ impl Workspace {
             return Err(said!("sub-agent-no-stop", agent = agent.display_name()));
         }
         let _ = tx.try_send(Command::StopTask { id: row.into() });
+        if let Some(t) =
+            (self.live.get_mut(thread)).and_then(|l| l.tasks.iter_mut().find(|t| t.id == row))
+        {
+            t.stopped = true;
+        }
         Ok(())
     }
 

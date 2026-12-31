@@ -1401,6 +1401,14 @@ fn stop_between_turns_stops_the_sub_agent_picked_and_no_other() {
                 .collect::<Vec<_>>()
         });
         assert_eq!(ends, [TaskState::Cancelled, TaskState::Running]);
+        // And what's kept of it says so too, once a later message has cleared the live one.
+        let kept = trek.read(cx, |ws, _| {
+            ws.live[&id].items.iter().find_map(|i| match i {
+                Item::Tool { id, status, .. } if *id == both[0] => Some(*status),
+                _ => None,
+            })
+        });
+        assert_eq!(kept, Some(ToolStatus::Interrupted));
         assert_eq!(out(&trek, cx), both[1..]);
         trek.render(cx);
         trek.click(cx, "stop");

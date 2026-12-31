@@ -4399,8 +4399,16 @@ for finding your way.",
         if name != "elements" {
             self.finish_looking();
         }
-        let result = if self.mode == Mode::Background && self.user.took_computer() {
-            Err(trek_ipc::COMPUTER_TAKEN_BACK.into())
+        let taken = match self.mode {
+            Mode::Background => self.user.took_computer(),
+            _ => Some(false),
+        };
+        let result = if taken != Some(false) {
+            Err(match taken {
+                Some(_) => trek_ipc::COMPUTER_TAKEN_BACK,
+                None => trek_ipc::COMPUTER_UNKNOWN,
+            }
+            .into())
         } else if sent_with && takes_a_window {
             Err(SENT_WITH.into())
         } else {

@@ -1999,7 +1999,7 @@ async fn drive(this: &WeakEntity<DesignsView>, id: &str, cx: &mut AsyncApp) -> R
         back = true;
         (began, sent) = (false, Instant::now());
         this.update(cx, |this, cx| {
-            (this.workspace).update(cx, |ws, cx| ws.send_to(&thread, words, vec![], cx))
+            (this.workspace).update(cx, |ws, cx| ws.send_own(&thread, words, vec![], cx))
         })
         .map_err(gone)?;
     }
@@ -2031,7 +2031,7 @@ impl DesignsView {
             };
             let thread = ws.make_thread(None, prefs, words, false, shape, cx);
             let thread = thread.map_err(|e| e.said())?;
-            ws.send_to(&thread, words.to_string(), with, cx);
+            ws.send_own(&thread, words.to_string(), with, cx);
             Ok::<_, Said>((thread, agent))
         });
         let (thread, agent) = made?;

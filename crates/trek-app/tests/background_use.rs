@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use std::time::Duration;
 use trek_app::ipc::{Call, Reply};
 use trek_core::RunState;
+use trek_core::settings::FollowUp;
 
 /// A step as `trek-mcp computer` reports it, in Safari's 800x600 window.
 fn step(action: &str, detail: &str, point: Option<(f64, f64)>) -> Value {
@@ -240,12 +241,28 @@ fn the_picture_s_stop_takes_the_computer_back_and_the_thread_works_on() {
         // What an agent sends doesn't lift it; what the user types does.
         trek.update(cx, |ws, cx| ws.send_to(&id, "carry on".into(), vec![], cx));
         assert!(stopped(&trek, cx));
+        // Nor what they queue for after this turn, while it runs.
+        trek.update(cx, |ws, cx| {
+            ws.send_typed_to(
+                &id,
+                "then the tests".into(),
+                vec![],
+                Some(FollowUp::Queue),
+                cx,
+            )
+        });
+        assert!(stopped(&trek, cx));
         trek.render(cx);
         trek.type_text(cx, "you can use it again");
         trek.press(cx, "enter");
         assert!(!stopped(&trek, cx));
         report(&trek, cx, &id, step("click", "Clicking", Some((20., 30.))));
         assert!(watched(&trek, cx).2, "and it's watched again");
+        // So does what they say by another way than a composer (a bot's chat, a retry).
+        cx.update(|cx| trek_app::background_use::BackgroundUse::stop_current(&b, cx));
+        assert!(stopped(&trek, cx));
+        trek.update(cx, |ws, cx| ws.send_own(&id, "go on".into(), vec![], cx));
+        assert!(!stopped(&trek, cx));
         trek.update(cx, |ws, cx| ws.interrupt(&id, cx));
     });
 }

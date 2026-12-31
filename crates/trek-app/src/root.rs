@@ -358,7 +358,7 @@ impl TrekWindow {
                     | WorkspaceEvent::OpenPalette => {}
                     // Settings' to hear (`manager_login_ended`).
                     WorkspaceEvent::SetupFinished { .. } => {}
-                    // Its composer's (`Composer::choose_stop`).
+                    // Its composer's (`Composer::open_stop`).
                     WorkspaceEvent::ChooseStop { .. } => {}
                     // The editor's AI side bar takes these (`ide::ai::AiPane`).
                     WorkspaceEvent::FocusAiInput
