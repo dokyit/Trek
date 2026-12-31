@@ -909,18 +909,6 @@ pub fn added_agent(a: &crate::registry::AddedAgent) -> DetectedAgent {
     }
 }
 
-/// API providers with a key in the environment (keys saved in Trek are checked separately).
-pub fn env_api_keys() -> Vec<&'static str> {
-    DIRECT_PROVIDERS
-        .iter()
-        .filter(|p| {
-            p.env_key
-                .is_some_and(|k| std::env::var(k).is_ok_and(|v| !v.is_empty()))
-        })
-        .map(|p| p.id)
-        .collect()
-}
-
 // Unix only: the one test runs `/bin/sh` as a login shell; Phase 2 rewrites PATH detection for Windows.
 #[cfg(all(test, unix))]
 mod tests {

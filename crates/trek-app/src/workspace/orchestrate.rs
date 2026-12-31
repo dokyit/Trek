@@ -9,7 +9,7 @@
 //! any that came in alongside. While it waits on sub-agents (Trek's, or its agent's own working
 //! in the background), a parent counts as working (`Workspace::waiting`).
 
-use super::{Scope, Workspace};
+use super::Workspace;
 use crate::ipc::{Call, Reply};
 use gpui_kit::{Context, Task};
 use serde_json::{Value, json};
@@ -2340,14 +2340,6 @@ impl Workspace {
             self.delegations.remove(&child.id);
         }
         all
-    }
-
-    /// Whether a sub-agent row of `scope`'s thread is still at work (it ticks).
-    pub fn any_task_live_in(&self, scope: &Scope) -> bool {
-        self.thread_id_in(scope).is_some_and(|id| {
-            !self.running_children(id).is_empty()
-                || self.live.get(id).is_some_and(|l| l.active_tasks() > 0)
-        })
     }
 
     /// What else someone is to know who has thread `id` archived or deleted (`verb`).

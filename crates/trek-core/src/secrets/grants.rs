@@ -187,12 +187,6 @@ pub fn revoke_in_memory(grant: &Grant) {
         .retain(|g| !g.same(grant));
 }
 
-/// Every grant, for tests.
-#[cfg(test)]
-pub fn clear_in_memory() {
-    IN_MEMORY.lock().unwrap_or_else(|e| e.into_inner()).clear();
-}
-
 fn from_hex(text: &str) -> Option<[u8; 32]> {
     hex::decode(text.trim()).ok()?.try_into().ok()
 }

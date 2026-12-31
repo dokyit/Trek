@@ -5032,11 +5032,6 @@ impl BrowserPanel {
         true
     }
 
-    /// The page in front's own zoom (the panel's menu shows it).
-    pub fn page_zoom(&self) -> Option<f64> {
-        self.active_tab().map(|t| t.zoom)
-    }
-
     fn step_zoom(&mut self, up: bool, cx: &mut Context<Self>) {
         let current = self.active_tab().map(|t| t.zoom).unwrap_or(1.0);
         let next = if up {

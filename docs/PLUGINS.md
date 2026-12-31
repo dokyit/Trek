@@ -218,8 +218,8 @@ element's `set:key=value` action sets it.
 **Looks.** `[[theme]] file = "look.toml"` adds a theme to Settings › Appearance and the palette
 while the plugin is on.
 A theme is the `trek-theme` skill's file, widened so a look can really be different: every colour
-the kit draws with (`[dark.kit]`, `[light.kit]`, by its key), the interface, conversation and
-code fonts (Trek's three, or font files the plugin ships), sizes, corners, border weight,
+the kit draws with (`[dark.kit]`, `[light.kit]`, by its key), the interface and conversation
+fonts (Trek's three; code is always JetBrains Mono), sizes, corners, border weight,
 shadows, how messages are set (a bubble, or a line with a prompt mark), the agents' marks, the
 composer's prompt, and the hiker (shown or not).
 

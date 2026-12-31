@@ -604,7 +604,7 @@ In `release.yml`, beside the `macos` job and its steps unchanged:
   in the bundle is `x86_64` and looks for nothing by `@rpath`, and it is code-signed, notarized and minisigned
   the same way (same identities, same key). The Intel `trek-mcp` compiles the iPhone helper for Intel, under
   Rosetta, which the job installs if the runner lacks it. `xcrun metal` builds the same Metal library for both.
-- The `publish-intel` job runs last: after the Windows publish, done or not, because two merges of one
+- The `publish-intel` job runs after the Windows publish, done or not (Linux's publish follows it), because two merges of one
   manifest at once would lose one. It downloads the release's `<channel>.json`, adds `darwin-x86_64`
   (`script/lib/merge-manifest.py`, which refuses another version's manifest), uploads the archive, its
   signature and the disk image, then the manifest. The Windows merge keeps entries it doesn't own too.

@@ -75,7 +75,7 @@ old event and its old labels.
 | Packages (Linux) | the debug build packaged as AppImage, .deb and tarball, and opened | trek-app is affected |
 | Check (Linux, Arm) | `cargo check` of trek-app and trek-mcp on Arm | either is affected |
 | Rust dependency audit | `cargo audit` | `Cargo.lock` changed, or full runs |
-| Scripts (macOS / Windows / Linux) | the scripts' own tests | a script or what they test changed, or full runs |
+| Scripts (macOS / Windows / Linux) | the scripts' own tests | a script or what they test changed, or full runs (on a full run the Mac's run in Test (macOS)) |
 | Android (tests, debug build) | the Android app's unit tests and `assembleDebug`, on Linux, with Gradle's cache | `android/` or `ci.yml` changed, or a push, a dispatch or `ci:full` |
 | iPhone app (build, tests) | the iPhone app built with Xcode 27 and its tests on one simulator (`ios/scripts/ci-test.sh`) | `ios/`, the phone's protocol, a file its tests read or `ci.yml` changed, or a push, a dispatch or `ci:full` |
 | CI result | every job above passed or was skipped | always |
@@ -132,5 +132,5 @@ layout, and `script/tests/ci-cache.py` runs on the pinned toolchain): newer Carg
 ## Runners
 
 Every job names its runner in its own `runs-on` (`macos-15`, `windows-2022`, `ubuntu-22.04`,
-`ubuntu-22.04-arm`, and `xcode-27` for the iPhone app: macos-15 has no Xcode 27); the setup every Rust job shares is `.github/actions/rust-setup`. Moving to another
+`ubuntu-22.04-arm`, `ubuntu-latest` for Plan, the audit and CI result, and `xcode-27` for the iPhone app: macos-15 has no Xcode 27); the setup every Rust job shares is `.github/actions/rust-setup`. Moving to another
 runner provider is one line per job.

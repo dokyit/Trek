@@ -20,7 +20,7 @@ Accepted costs / risks:
   vendored GPUI Kit source is the reference for every API Trek calls.
 - GPUI is pre-1.0 with weekly breaking changes → pin exact versions, upgrade deliberately.
 - Web preview pane (wry) is an overlay with no clipping — keep it a fixed pane.
-- Terminal: build on `alacritty_terminal` (Apache-2.0). Do NOT copy Zed's `terminal`/`auto_update` crates (GPL).
+- Terminal: `portable-pty`, with `vt100` (vendored) for the screen. Do NOT copy Zed's `terminal`/`auto_update` crates (GPL).
 - Tokio: GPUI executors aren't tokio. One shared tokio runtime (`trek_core::runtime()`) for I/O;
   results are sent back to the UI over channels and applied on the foreground thread. Stream tokens are
   batched per frame, never `cx.notify()` per token. Keep every `Task` handle (dropping cancels).
@@ -44,8 +44,8 @@ Trek itself, stay in that device's Keychain, and the feature is free in Trek, wh
 
 | Kind | Used for | Transport |
 |---|---|---|
-| **Native CLI** | Claude Code, Codex, OpenCode, Factory Droid | `claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --permission-prompt-tool stdio`; `codex app-server` (JSON-RPC over stdio, types generated from `codex app-server generate-json-schema`); `opencode serve` (HTTP+SSE); `droid exec --input-format stream-jsonrpc --output-format stream-jsonrpc` |
-| **ACP** (Agent Client Protocol v1, crate `agent-client-protocol` 2.2) | Cursor (`agent acp`), Copilot (`copilot --acp`), Gemini (`gemini --acp`), Kimi, Qwen, Grok, Devin, Goose, Amp, Pi, + registry (~60 agents) | stdio JSON-RPC; registry at `cdn.agentclientprotocol.com/registry/v1/latest/registry.json` |
+| **Native CLI** | Claude Code, Codex | `claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --permission-prompt-tool stdio`; `codex app-server` (JSON-RPC over stdio, types generated from `codex app-server generate-json-schema`) |
+| **ACP** (Agent Client Protocol v1, crate `agent-client-protocol` 2.2) | OpenCode (`opencode acp`), Factory Droid (`droid exec --output-format acp`), Cursor (`cursor-agent acp`), Copilot (`copilot --acp`), Gemini (`gemini --acp`), Kimi, Qwen, Grok, Devin, Goose, Amp, Pi, + registry (~60 agents) | stdio JSON-RPC; registry at `cdn.agentclientprotocol.com/registry/v1/latest/registry.json` |
 | **Direct** (Trek's own agent loop + tools) | API keys (Anthropic, OpenAI, Google, OpenRouter, DeepSeek, xAI, Mistral, Groq, any OpenAI-compatible), local models (Ollama :11434, LM Studio :1234, llama.cpp/MLX :8080), later Sign in with ChatGPT | 3 thin wire adapters: Anthropic Messages, OpenAI Responses/Chat, Gemini; Ollama native |
 
 Model facts (context window, most output, tool support, reasoning levels, image input) come from
@@ -134,11 +134,10 @@ sessions, so no import brings the conversation back.
 |---|---|---|
 | Claude Code | `~/.claude/projects/<cwd-slug>/<id>.jsonl` | `claude -p --resume <id>` |
 | Codex | `~/.codex/state_5.sqlite` `threads` + rollout JSONL; or app-server `thread/list` | app-server `thread/resume` |
-| OpenCode | `~/.local/share/opencode/opencode.db` | `opencode serve` `/session/:id` |
-| Cursor CLI | `~/.cursor/projects/<slug>/agent-transcripts/` | ACP `session/resume` |
-| Copilot CLI | `~/.copilot/session-state/<id>/events.jsonl` | `copilot --resume` / ACP |
-| T3 Code | `~/.t3/userdata/state.sqlite` `projection_threads` | resume cursor → underlying CLI |
-| Pi | `~/.pi/agent/sessions/` | `pi --session` / pi-acp |
+| OpenCode | `~/.local/share/opencode/opencode.db` | ACP `session/load` |
+
+Cursor, Copilot and Pi sessions aren't imported. From T3 Code (and Conductor and Orca), Trek brings in
+worktrees; their sessions come through the importers above.
 
 ## 5. Updater
 
@@ -228,7 +227,7 @@ the results of what was typed.
   run by its real path (`git --exec-path`), not macOS's `/usr/bin/git` shim, which costs ~100 ms a call. A
   snapshot takes ~75 ms on this repo and ~130 ms on a 30,000-file one. It runs off the main thread as a turn
   starts, and the message is held until it's done, so it always shows the files before the agent touched
-  them (a message that steers a running turn gets none). The newest 100 per thread are kept; refs go with
+  them (a message that steers a running turn gets none). The newest 200 per thread are kept (two a turn: as it starts and as it ends); refs go with
   the messages a rewind removes and with deleted threads (after any snapshot still running), and at launch
   with threads archived or settled more than 30 days ago, so they don't keep objects alive in the user's
   repo for good. Folders outside git get none.
@@ -373,7 +372,8 @@ line is worded the way the bar words calls ("Read src/auth.rs"). Basecamp counts
 tokens under their own models, but not as the user's threads or prompts (wake-ups aren't prompts either),
 and doesn't list them for review.
 
-**The channel is a Unix socket per Trek process** (`trek-ipc`), in `ipc/` in the data folder (or a private
+**The channel is a Unix socket per Trek process** (`trek-ipc`; on Windows a named pipe only its user
+can open, and the folder, mode and `getpeereid` details here are Unix's), in `ipc/` in the data folder (or a private
 folder under /tmp when that path is too long for a socket address), the folder 0700 and the socket 0600.
 A connection must come from the same user (`getpeereid`), carry the process's random token and name a
 session key Trek issued for one agent session; the key is how Trek knows which thread is asking, so a
