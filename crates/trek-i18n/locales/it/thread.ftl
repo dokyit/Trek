@@ -90,7 +90,7 @@ hub-source-mentioned = Menzionato
 hub-source-edited = Modificato
 hub-source-read = Letto
 hub-lineage-gone = Un thread non più in Trek
-hub-handed-over = Passaggio di agente
+hub-handed-over = Cambio di agente
 hub-where = Dove
 hub-open-in-file-manager = { -os.kind ->
     [mac] Apri nel Finder
@@ -110,7 +110,7 @@ hub-no-remote-note = serve per pull e push
 hub-no-branch-note = passa a un branch per il pull
 hub-git-more = Altre azioni Git
 hub-context = { $percent }% · { $used } su { $window }
-hub-usage-resets = { $left }% rimanente · si azzera { $when }
+hub-usage-resets = { $left }% rimanente · Reset { $when }
 hub-agents = Subagenti · { $count }
 hub-agents-running = { $count } in esecuzione
 hub-agents-waiting = { $count } in attesa
@@ -119,8 +119,8 @@ hub-agents-done = { $count ->
    *[other] { $count } completati
 }
 hub-agents-stopped = { $count ->
-    [one] 1 fermato
-   *[other] { $count } fermati
+    [one] 1 interrotto
+   *[other] { $count } interrotti
 }
 hub-this-thread = Questo thread
 hub-sources = Fonti
@@ -137,7 +137,7 @@ speech-voice-windows = la voce di Windows
 speech-failed = Impossibile leggere ad alta voce con { $voice }.
 speech-failed-why = Impossibile leggere ad alta voce con { $voice }: { $why }
 speech-nothing = Non c’è nulla da leggere ad alta voce.
-speech-no-voice = Questo computer non ha una voce con cui leggere.
+speech-no-voice = Nessuna voce disponibile per la lettura su questo computer.
 ## What came back from a sub-agent, a thread or a call
 
 wake-thread = Il thread «{ $title }» { $how ->
@@ -158,9 +158,9 @@ wake-call-more = Esito di { $tool } su { $server } e { $count ->
 }
 wake-a-server = un server
 wake-sub-agent = { $model } { $how ->
-    [failed] non è riuscito in
-    [stopped] è stato fermato su
-   *[done] ha risposto su
+    [failed] non ha completato il compito
+    [stopped] è stato interrotto durante il compito
+   *[done] ha risposto alla richiesta
 } «{ $title }»
 wake-sub-agents = { $count } subagenti hanno risposto
 wake-a-sub-agent = Un subagente
@@ -181,10 +181,10 @@ handoff-tip = Il nuovo agente riprende la conversazione da un riepilogo
 handoff-title = Passaggio di contesto
 lineage-tip-elsewhere = Questo thread è stato avviato da un agente su un altro computer abbinato a Trek
 lineage-tip-gone = Quel thread è stato archiviato o eliminato
-lineage-tip-started = Un thread avviato dall’agente di questo: aprilo
-lineage-tip-continued-in = Il lavoro è proseguito in un nuovo thread: aprilo
-lineage-tip-started-by = Questo thread è stato avviato dall’agente di un altro: aprilo
-lineage-tip-continued-from = Questo thread ha ripreso il lavoro di un altro: aprilo
+lineage-tip-started = Apri il thread avviato da questo agente
+lineage-tip-continued-in = Apri il nuovo thread in cui è proseguito il lavoro
+lineage-tip-started-by = Apri il thread da cui l’agente ha avviato quello attuale
+lineage-tip-continued-from = Apri il thread in cui è iniziato il lavoro
 ## The turn, for a screen reader
 
 turn-needs-you = { $name } ha bisogno di te. { $why }
@@ -203,11 +203,11 @@ background-use-chip = { $app } in background
 background-strip = In background
 background-strip-count = · { $count } in corso
 background-strip-stopping = Interruzione in corso…
-background-strip-stop-tip = Ferma
+background-strip-stop-tip = Interrompi
 background-strip-hide = Nascondi
 background-strip-full-output = Output completo
 background-strip-not-shared = { $agent } non condivide l’output di questa attività mentre è in corso.
-background-strip-output-note = La fine del suo output, letta ogni pochi secondi.
+background-strip-output-note = Ultime righe dell’output, aggiornate ogni pochi secondi.
 background-strip-no-output = Ancora nessun output.
 background-strip-reading = Lettura dell’output in corso…
 background-strip-running = in corso
@@ -387,7 +387,7 @@ doing-script = Esecuzione di uno script
 threads-models = Modelli elencati
 threads-task-status = Subagente controllato
 threads-task-result = Risposta di un subagente letta
-threads-task-cancel = Subagente fermato
+threads-task-cancel = Subagente interrotto
 threads-list = Thread elencati
 threads-status = Thread controllato
 threads-read = Risposta di un thread letta
@@ -403,13 +403,13 @@ browser-open = Pagina aperta
 browser-tabs = Schede del browser elencate
 browser-switch = Scheda cambiata
 browser-close = Scheda chiusa
-browser-back = Pagina indietro
-browser-forward = Pagina avanti
+browser-back = Ritorno alla pagina precedente
+browser-forward = Passaggio alla pagina successiva
 browser-reload = Pagina ricaricata
 browser-snapshot = Pagina letta
 browser-click = Clic nella pagina
 browser-type = Testo scritto nella pagina
-browser-fill-secret = Accesso compilato da Trek
+browser-fill-secret = Credenziali inserite da Trek
 browser-press = Tasto premuto nella pagina
 browser-select = Opzione scelta
 browser-hover = Puntatore spostato nella pagina
@@ -419,7 +419,7 @@ browser-screenshot = Screenshot della pagina
 browser-text = Testo della pagina letto
 browser-script = Script eseguito nella pagina
 phone-status = iPhone controllato
-phone-screenshot = Schermo dell’iPhone visto
+phone-screenshot = Schermata dell’iPhone visualizzata
 phone-elements = Schermo dell’iPhone letto
 phone-wait = Attesa dell’iPhone
 phone-tap = Tocco sull’iPhone
@@ -434,7 +434,7 @@ phone-files = File sull’iPhone elencati
 phone-push-file = File copiato sull’iPhone
 phone-pull-file = File copiato dall’iPhone
 phone-remove-file = File rimosso dall’iPhone
-phone-release = iPhone rilasciato
+phone-release = Controllo dell’iPhone terminato
 ## Paper's tools
 
 paper-guide = Guida di Paper letta
@@ -512,23 +512,23 @@ context-free-detail = Spazio per la conversazione, prima che l’agente debba co
 context-reserved-detail = Spazio tenuto libero per poter compattare
 context-reserved-at = L’agente compatta a { $tokens } token.
 context-reserved-note = Stima: questo agente non comunica la sua riserva.
-context-summarizing = Riassunto dei messaggi in corso
+context-summarizing = Riepilogo dei messaggi in corso
 context-freed = { $tokens } token liberati
 context-unchanged = L’agente ha lasciato il contesto com’era
-context-full = La finestra è piena
+context-full = Finestra di contesto piena
 context-left = { $tokens } prima della compattazione
 context-compact = Compatta ora
 context-compacted = Compattato
 context-cant-compact = { $agent } non può compattare su richiesta. Lo fa da solo quando serve.
-context-compact-running = Ferma il turno in corso per compattare.
+context-compact-running = Interrompi il turno in corso per compattare.
 context-compact-paused = Il thread è in pausa per un limite di utilizzo.
-context-compact-tip = Fa riassumere a { $agent } la conversazione fin qui, poi continua da lì.
-context-paused-until = In pausa per un limite · azzeramento: { $time }
-context-limit-was-reset = In pausa · il limite si è azzerato
+context-compact-tip = Chiedi a { $agent } di riassumere la conversazione e proseguire dal riepilogo.
+context-paused-until = In pausa per un limite · Reset { $time }
+context-limit-was-reset = In pausa · il limite si è ripristinato
 context-paused = In pausa per un limite
-context-resets-in = Si azzera tra { $time }
-context-reset-unknown = Azzeramento ignoto
-limit-even-pace = Ritmo costante: dove saresti se usassi questo limite in modo uniforme
+context-resets-in = Reset tra { $time }
+context-reset-unknown = Orario del reset sconosciuto
+limit-even-pace = Consumo previsto a questo punto se usassi la quota a ritmo costante
 context-session = Sessione
 context-weekly = Settimana
 context-under-a-minute = <1 min
@@ -572,7 +572,7 @@ thread-wake = Riattiva ora
 thread-regenerate-title = Rigenera titolo
 thread-mark-unread = Segna come non letto
 thread-delete = Elimina…
-thread-delete-imported = Esce da Trek per sempre. L’originale resta nella cronologia dell’agente.
+thread-delete-imported = Il thread viene rimosso definitivamente da Trek. L’originale resta nella cronologia dell’agente.
 thread-open-in = Apri in
 thread-title = Titolo del thread
 thread-to-phone = Continua sul telefono
@@ -599,8 +599,8 @@ thread-paused-at-limit = In pausa per un limite di utilizzo
 turn-working = { $name } sta lavorando
 turn-finished = { $name } ha finito
 turn-undo = Annulla questo turno
-turn-undo-running = Ferma il turno in corso per annullare
-turn-retry-running = Ferma il turno in corso per riprovare
+turn-undo-running = Interrompi il turno in corso per annullare
+turn-retry-running = Interrompi il turno in corso per riprovare
 turn-not-yours = Questo turno non è partito da un tuo messaggio
 turn-retry-model = Riprova con un altro modello
 turn-retry-with = Riprova con
@@ -612,14 +612,14 @@ verify-passed = Controllato con la skill di verifica del progetto ({ $count ->
 verify-failed = L’ultimo controllo con la skill di verifica del progetto non è riuscito:
 verify-passed-label = Verificato
 verify-failed-label = Verifica non riuscita
-limit-row-resets = { $limit } · azzeramento: { $at }
-limit-row-reset = { $limit } · azzerato: { $at }
+limit-row-resets = { $limit } · Reset { $at }
+limit-row-reset = { $limit } · Ultimo reset { $at }
 thread-jump-latest = Vai all’ultimo messaggio
 ## Messages, answers and thoughts
 
-message-edit-running = Ferma il turno in corso per modificare
+message-edit-running = Interrompi il turno in corso per modificare
 message-edit = Modifica e invia di nuovo
-message-rewind-running = Ferma il turno in corso per tornare a questo punto
+message-rewind-running = Interrompi il turno in corso per tornare a questo punto
 message-rewind = Torna a questo punto
 message-fork = Crea una diramazione da qui: un nuovo thread con la conversazione prima di questo messaggio
 message-copy = Copia messaggio
@@ -660,29 +660,29 @@ consult-arena-judged = Arena: { $models } · giudice: { $judge } · poi { $then 
 ## A sub-agent's row
 
 sub-agent-message-placeholder = Scrivi al subagente
-sub-agent-stop = Ferma questo subagente
+sub-agent-stop = Interrompi questo subagente
 sub-agent-message = Invia un messaggio al subagente
-sub-agent-onward = Vai a dove lavora ora
+sub-agent-onward = Vai all’attività in corso
 sub-agent-open-window = Apri il thread del subagente in una finestra
 sub-agent-steps = { $count ->
     [one] 1 passaggio
    *[other] { $count } passaggi
 }
-sub-agent-woken-working = Di nuovo al lavoro più in basso
-sub-agent-woken = Riattivato più in basso · { $state }
+sub-agent-woken-working = Il lavoro riprende più avanti nella conversazione
+sub-agent-woken = Riattivato più avanti nella conversazione · { $state }
 sub-agent-asking = Il subagente «{ $name }» ha una richiesta
 sub-agent-asking-open = Apri
 ## Confirming a rewind, an undo or a retry
 
 confirm-rewind-title = Tornare a prima di questo messaggio?
-confirm-rewind = Torna indietro
+confirm-rewind = Riavvolgi
 confirm-undo-title = Annullare questo turno?
 confirm-undo = Annulla turno
 confirm-retry-title = Riprovare questo turno?
 confirm-retry-with-title = Riprovare con { $name }?
-confirm-rewind-note = Questo messaggio e tutto ciò che segue escono dalla conversazione e { $agent } li dimentica. Il tuo messaggio torna nel composer.
-confirm-undo-note = Questo turno e tutto ciò che segue escono dalla conversazione e { $agent } li dimentica. Il tuo messaggio torna nel composer.
-confirm-retry-note = Questo turno e tutto ciò che segue escono dalla conversazione e { $agent } riceve di nuovo il tuo messaggio.
+confirm-rewind-note = Questo messaggio e i successivi verranno rimossi dalla conversazione e dalla memoria di { $agent }. Ritroverai il tuo messaggio nel composer.
+confirm-undo-note = Questo turno e i successivi verranno rimossi dalla conversazione e dalla memoria di { $agent }. Ritroverai il tuo messaggio nel composer.
+confirm-retry-note = Questo turno e i successivi verranno rimossi dalla conversazione. { $agent } riceverà di nuovo il tuo messaggio.
 confirm-recap = { $agent } non può riportare la sua sessione a questo punto, quindi continua in una nuova con un riepilogo.
 confirm-files-unchanged = Niente da ripristinare: i file modificati in questi turni sono com’erano.
 confirm-restore-files = Ripristina anche i file
@@ -725,14 +725,14 @@ approval-once = Consenti una volta
 approval-key-too-soon = La scheda è appena comparsa. Leggila, poi premi di nuovo il tasto.
 approval-key-unread = Prima scorri fino in fondo, poi premi di nuovo il tasto.
 approval-rule-stopped = Un’altra delle tue regole la bloccherebbe comunque.
-approval-rule-not-covering = Così non copre la richiesta di questa scheda.
+approval-rule-not-covering = La regola non si applica alla richiesta di questa scheda.
 approval-rule-allow = Consenti { $kind ->
     [command] il comando
     [edit] la modifica di file
-    [fetch] la lettura web
+    [fetch] la richiesta web a
    *[tool] il tool
 }
-approval-rule-note = D’ora in poi viene eseguito senza chiedere. La regola è in Impostazioni › { settings-page-permissions }, dove puoi rimuoverla.
+approval-rule-note = D’ora in poi Trek autorizzerà automaticamente l’operazione. Puoi rimuovere la regola in Impostazioni › { settings-page-permissions }.
 approval-rule-add = Aggiungi regola e consenti
 ## An agent asks for a secret
 

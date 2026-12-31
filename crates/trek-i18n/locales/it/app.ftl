@@ -10,7 +10,7 @@ agent-update-version-in-use = quella in uso
 agent-update-checks-first = Prima controlla che cosa è installato
 agent-update-waits-turn = Attende la fine del turno di { $agent }
 agent-update-waits-background = Attende la fine delle attività in background di { $agent }
-agent-update-next = Il prossimo, dopo l’aggiornamento in corso
+agent-update-next = In coda dopo l’aggiornamento in corso
 agent-update-running-admin = Esecuzione di { $command } come amministratore in corso
 agent-update-running = Esecuzione di { $command } in corso
 agent-update-new-sessions = Le nuove sessioni lo usano
@@ -32,10 +32,10 @@ registry-unreachable = Impossibile raggiungere l’ACP Registry
 
 ## Why an agent's newest version isn't known: after "Couldn't check Codex:", its first letter made small
 
-agent-feed-limited = Il feed delle versioni ha un limite di richieste, quindi Trek riproverà più tardi
+agent-feed-limited = Troppe richieste al feed delle versioni. Trek riproverà più tardi
 agent-feed-nothing = Nessuna fonte da consultare
 agent-feed-no-version = Nessuna versione in { $url }
-agent-feed-offline = Offline, o il feed delle versioni non ha risposto
+agent-feed-offline = Sei offline o il feed delle versioni non ha risposto
 agent-feed-unreachable = Impossibile raggiungere { $url }: { $error }
 agent-feed-none = Il suo produttore non pubblica un feed delle versioni che Trek possa leggere
 agent-feed-unlisted = Non è più elencato nell’ACP Registry, quindi resta com’è
@@ -51,9 +51,9 @@ agent-update-registry-download = download di { $version } dall’ACP Registry da
 agent-update-put-back = Impossibile installare { $new }, quindi è stato ripristinato { $old }.
 agent-update-not-put-back = Impossibile installare { $new } e ripristinare { $old }: ora { $agent } non è installato. Esegui { $command } per installarlo.
 agent-update-left-registry = { $agent } non è più installato dall’ACP Registry.
-agent-update-not-listed = { $agent } non è nella copia dell’ACP Registry che ha Trek. Controlla di nuovo, poi aggiorna.
+agent-update-not-listed = { $agent } non compare nella copia dell’ACP Registry usata da Trek. Ripeti il controllo prima di aggiornare.
 agent-update-install-too-long = L’installazione di { $agent } { $version } ha richiesto più di 15 minuti, quindi Trek si è fermato.
-agent-update-unknown-how = Trek non sa come aggiornare { $agent }.
+agent-update-unknown-how = Trek non dispone di un metodo per aggiornare { $agent }.
 agent-update-too-long = { $command }: ha richiesto più di 15 minuti, quindi Trek l’ha interrotto.
 agent-update-stopped-code = { $command }: terminato con il codice { $code }.
 agent-update-stopped-signal = { $command }: terminato da un segnale.
@@ -65,8 +65,8 @@ agent-update-script-failed = Trek non è riuscito a scrivere lo script: { $error
 agent-update-admin-not-run = Impossibile eseguire { $command } come amministratore: { $error }
 agent-update-admin-too-long = { $command }: ha richiesto più di 15 minuti. Trek ha smesso di attendere, ma Windows non gli permette di terminare ciò che è in esecuzione come amministratore: potrebbe essere ancora in corso.
 agent-update-admin-silent = { $command }: l’esito non è noto, perché lo script dell’amministratore si è interrotto prima di finire.
-agent-update-not-treks = Trek non ha eseguito l’aggiornamento di { $agent }: il suo comando non è quello che Trek ricava da come è installato. Controlla di nuovo, poi aggiorna.
-agent-update-files-open = npm non è riuscito a sostituire i file di { $agent } perché qualcosa li tiene aperti: { $agent } in esecuzione in un terminale o in un editor, o la scansione di un antivirus. Chiudilo e riprova.
+agent-update-not-treks = Trek ha interrotto l’aggiornamento di { $agent } perché il comando non corrisponde al metodo di installazione. Ripeti il controllo prima di aggiornare.
+agent-update-files-open = npm non ha potuto sostituire i file di { $agent } perché sono in uso. Chiudi { $agent } nei terminali e negli editor o attendi la fine della scansione antivirus, poi riprova.
 agent-update-still-at = { $agent } è ancora alla versione { $version } dopo l’aggiornamento.
 agent-update-no-version = { $agent } non ha indicato la propria versione dopo l’aggiornamento.
 
@@ -76,17 +76,17 @@ winget-not-yet = L’elenco dei pacchetti di WinGet non ha ancora questa version
 winget-needs-admin = WinGet ha bisogno di un amministratore per aggiornare { $agent }.
 winget-no-installer = WinGet non ha un programma di installazione di { $agent } per questo computer.
 winget-not-downloaded = WinGet non è riuscito a scaricare l’aggiornamento di { $agent }: sei offline, o il download è stato bloccato.
-winget-source = WinGet non è riuscito ad aprire la sua origine dei pacchetti: sei offline, o è occupata. Riprova tra un minuto.
-winget-sources = WinGet non è riuscito ad aprire le sue origini dei pacchetti: sei offline, o sono occupate. Riprova tra un minuto.
-winget-running = { $agent } è in esecuzione da un’altra parte (in un terminale?). Chiudilo e riprova.
-winget-in-use = I file di { $agent } sono usati da qualcos’altro. Chiudilo e riprova.
+winget-source = WinGet non ha potuto accedere all’origine dei pacchetti. Potresti essere offline o l’origine potrebbe essere occupata. Riprova tra un minuto.
+winget-sources = WinGet non ha potuto accedere alle origini dei pacchetti. Potresti essere offline o le origini potrebbero essere occupate. Riprova tra un minuto.
+winget-running = { $agent } è già in esecuzione, ad esempio in un terminale. Chiudilo e riprova.
+winget-in-use = Un altro programma sta usando i file di { $agent }. Chiudilo e riprova.
 winget-busy = Su questo computer è in corso un’altra installazione. Riprova quando è finita.
 winget-changed = WinGet non sostituisce { $agent }: i suoi file sono cambiati da quando WinGet li ha installati (potrebbe essersi aggiornato da solo), quindi WinGet non li riconosce più.
 winget-another-copy = WinGet ha trovato un’altra copia di { $agent } dove installa la propria, e non la sovrascrive.
-winget-pinned = { $agent } è bloccato alla sua versione in WinGet, quindi WinGet non lo aggiorna.
-winget-other-installer = WinGet non può aggiornare { $agent } sul posto: la nuova versione si installa in modo diverso da quella installata.
+winget-pinned = La versione di { $agent } è bloccata in WinGet. Aggiornamento saltato.
+winget-other-installer = WinGet non può aggiornare direttamente { $agent } perché la nuova versione richiede un metodo di installazione diverso.
 winget-not-its = WinGet non trova { $agent } tra i pacchetti che ha installato.
-winget-too-old = Questa versione di WinGet è precedente alle opzioni con cui Trek lo esegue. Aggiorna App Installer dal Microsoft Store per averne una più recente.
+winget-too-old = Questa versione di WinGet non supporta le opzioni usate da Trek. Aggiorna App Installer dal Microsoft Store.
 
 ## Why Trek couldn't install Devin's release
 
@@ -115,8 +115,8 @@ agent-add-bad-program = Indica il percorso completo del programma, o solo il suo
 agent-add-bad-variable = { $name } non è un nome valido per una variabile d’ambiente.
 agent-add-variable-twice = { $name } è impostata due volte.
 agent-add-secret-not-kept = Impossibile conservare { $name } { -credential-store(case: "in") }: { $error }
-registry-not-text = L’ACP Registry ha inviato qualcosa che non è testo
-registry-not-index = L’ACP Registry ha inviato qualcosa che non è il suo indice
+registry-not-text = La risposta dell’ACP Registry non è in formato testuale
+registry-not-index = L’ACP Registry ha restituito dati diversi dall’indice previsto
 registry-no-build = { $agent } non ha una versione per { $pc ->
     [yes] questo PC
    *[no] questo Mac
@@ -140,7 +140,7 @@ download-too-large = Il download supera 1 GB
 download-bad-checksum = Il download non corrisponde al checksum del registro, quindi non è stato installato
 download-lacks = Il download non contiene { $file }
 archive-outside = L’archivio contiene un file fuori dalla sua cartella ({ $name }), quindi non è stato installato
-archive-other-kind = Trek apre i download .tar.gz, .tgz, .tar e .zip, e questo è compresso in un altro modo
+archive-other-kind = Formato di archivio non supportato. Trek apre file .tar.gz, .tgz, .tar e .zip
 archive-not-unpacked = Impossibile estrarre il download: { $error }
 ## Background art
 
@@ -185,7 +185,7 @@ plugin-page-not-running = Il plugin di questa pagina non è in esecuzione.
 plugin-page-not-loaded = Impossibile caricare il plugin di questa pagina: { $why }
 plugin-page-gone = Il plugin di questa pagina non è più installato.
 plugin-page-stopped = { $name } è stato fermato: { $why }
-plugin-page-waiting = { $name } attende che tu consenta ciò che chiede.
+plugin-page-waiting = { $name } è in attesa dei permessi richiesti.
 plugin-page-off = { $name } è disattivato.
 plugin-page-no-webview = Le pagine usano Microsoft Edge WebView2, che non è stato possibile avviare su questo PC.
 plugin-page-not-shown = Impossibile mostrare questa pagina.
@@ -193,7 +193,7 @@ plugin-page-open-settings = Apri Impostazioni › Plugin
 ## Plugins that come, wait or stop
 
 plugin-not-loaded = Plugin { $id } non caricato: { $why }
-plugin-asks = { $name } chiede dei permessi: consentili in Impostazioni › Plugin
+plugin-asks = { $name } richiede autorizzazioni. Concedile in Impostazioni › Plugin
 plugin-added-date = { $day } { $month } { $year }
 plugin-added = Aggiunto: { $date }
 plugin-added-by = Aggiunto da { $agent }
@@ -215,8 +215,8 @@ plugin-new-several = { $known ->
     [yes] { $agent } ha aggiunto { $count } plugin:
    *[no] Sono stati aggiunti { $count } plugin:
 } { $names }. Gestiscili in Impostazioni › Plugin.
-plugin-too-many-files = Impossibile consentire { $name }: ha più di { $count } file, o uno che Trek non riesce a leggere
-plugin-no-key = Impossibile consentire { $name }: Trek non è riuscito a leggere la sua chiave { -credential-store(case: "in") }
+plugin-too-many-files = Impossibile autorizzare { $name }. Il plugin contiene più di { $count } file o almeno un file che Trek non riesce a leggere
+plugin-no-key = Impossibile autorizzare { $name }. Trek non ha potuto leggere la chiave del plugin { -credential-store(case: "in") }
 plugin-turn-on-title = Attivare «{ $name }»?
 plugin-stopped = { $name } si è fermato: { $why }. Resta disattivato finché non lo attivi in Impostazioni › Plugin.
 ## A project's year of commits, drawn as a climb
@@ -265,7 +265,7 @@ add-agent-variable-make-secret = Conservalo { -credential-store(case: "in") } in
 add-agent-id-note = Identifica l’agente nei thread e nelle impostazioni. Lettere minuscole, cifre, punti, trattini e trattini bassi.
 add-agent-environment-note = Un valore con il lucchetto è conservato { -credential-store(case: "in") }, mai in settings.toml.
 add-agent-program = Programma
-add-agent-program-note = Il suo nome nel PATH, o il percorso completo. Trek comunica con lui tramite l’Agent Client Protocol, su stdin e stdout. L’agente conserva il proprio accesso.
+add-agent-program-note = Nome del programma nel PATH o percorso completo. Trek comunica con l’agente tramite l’Agent Client Protocol su stdin e stdout. L’agente gestisce il proprio accesso.
 add-agent-arguments = Argomenti
 add-agent-add-argument = Aggiungi argomento
 add-agent-environment = Ambiente
@@ -288,8 +288,8 @@ background-use-threads = { $thread } · { $count } thread
 background-use-open = Apri il thread in Trek
 ## Links and files opened from elsewhere
 
-link-names-nothing = Quel link trek:// non indica nulla che Trek possa aprire.
-link-not-whole-path = Quel link indica { $path }, che non è un percorso completo, quindi Trek non può sapere di quale file si tratta.
+link-names-nothing = Trek non riconosce la destinazione del link trek://.
+link-not-whole-path = Il link indica un percorso incompleto ({ $path }). Trek non può identificare il file.
 link-folder-title = Aprire una cartella da un’altra applicazione?
 link-folder-note =
     { $path }
@@ -328,8 +328,8 @@ feedback-sends-all = Invia { $email ->
     [one] 1 errore recente
    *[other] { $errors } errori recenti
 } e le ultime { $lines } righe del log.
-feedback-went = È arrivato allo sviluppatore di Trek.
-feedback-went-reply = È arrivato allo sviluppatore di Trek, che potrebbe risponderti all’email che hai indicato.
+feedback-went = Lo sviluppatore di Trek ha ricevuto il messaggio.
+feedback-went-reply = Lo sviluppatore di Trek ha ricevuto il messaggio e potrebbe risponderti all’indirizzo indicato.
 feedback-thanks = Grazie, è stato inviato
 feedback-goes-to = Va allo sviluppatore di Trek tramite PostHog ({ $host }).
 feedback-title = Invia feedback
@@ -338,7 +338,7 @@ feedback-bug = Bug
 feedback-idea = Idea
 feedback-other = Altro
 feedback-diagnostics = Includi la diagnostica
-feedback-diagnostics-note = Versione, sistema operativo e architettura, errori recenti e la fine del log di Trek, senza percorsi, email e chiavi.
+feedback-diagnostics-note = Versione, sistema operativo, architettura, errori recenti e ultime righe del log di Trek, senza percorsi, email o chiavi.
 feedback-github = Segnala un bug su GitHub
 feedback-copy = Copia segnalazione
 ## The window
@@ -391,8 +391,8 @@ launch-no-window-do = { -os.kind ->
 wipe-title = Eliminare tutti i dati di Trek?
 wipe-intro = Trek elimina tutto ciò che conserva per te su { -this-computer }, poi si chiude. Alla prossima apertura riparte da zero. L’operazione è irreversibile.
 wipe-intro-running = Prima { $count ->
-    [one] ferma il thread in corso.
-   *[other] ferma i { $count } thread in corso.
+    [one] interrompe il thread in corso.
+   *[other] interrompe i { $count } thread in corso.
 }
 wipe-goes = Eliminati
 wipe-stays = Conservati
@@ -400,7 +400,7 @@ wipe-type = Digita { $word } per confermare
 wipe-confirm = Elimina ed esci
 wipe-phone-schedule = La pianificazione del programma che aggiorna l’iPhone ({ $label })
 wipe-update-task = L’attività che aggiorna Trek quando è chiuso (Utilità di pianificazione › { $name })
-wipe-logs-browser = Log, e cookie, dati dei siti ed estensioni del Browser
+wipe-logs-browser = Log, cookie, dati dei siti ed estensioni del Browser
 wipe-logs = Log e note su blocchi e arresti anomali
 wipe-caches = Cache: fotogrammi dei video, anteprime delle immagini, pagine web
 wipe-site-data = Dati dei siti ed estensioni del Browser
@@ -416,7 +416,7 @@ wipe-keep-projects = I tuoi progetti e tutti i loro file
 wipe-keep-agents = Cronologia e accessi di Claude Code, Codex e degli altri agenti
 wipe-keep-trek = Trek stesso
 wipe-keep-worktrees = Worktree creati da Trek per i thread: il tuo lavoro, sui rispettivi branch trek/…. Rimuovine uno dal tool Git o con git worktree remove
-wipe-keep-accounts = Secondi accessi a Claude Code o Codex aggiunti in Trek: credenziali e cronologia degli agenti stessi
+wipe-keep-accounts = Account aggiuntivi di Claude Code o Codex configurati in Trek, con le relative credenziali e cronologie
 wipe-keep-skills = Tue skill disattivate in Trek
 wipe-keep-chats = Cartelle dei thread senza progetto, con ciò che gli agenti vi hanno creato
 wipe-keep-study = La tua cartella di studio
@@ -431,10 +431,10 @@ wipe-left-secrets = { $count ->
 } lì (cerca dev.trek.Trek)
 wipe-quit = Esci da Trek
 wipe-launchctl-failed = impossibile eseguire launchctl: { $why }
-wipe-launchd-kept = launchd lo ha ancora: { $why }
+wipe-launchd-kept = l’attività risulta ancora registrata in launchd: { $why }
 ## Why feedback or usage totals didn't go. The ones without a capital go in "Couldn't send it (…)"
 
-feedback-no-key = Questa build di Trek non ha ancora dove inviare le segnalazioni. Copia la segnalazione e inviala per email, oppure aprila su GitHub.
+feedback-no-key = Questa build di Trek non ha un indirizzo per l’invio delle segnalazioni. Copia la segnalazione e inviala per email o apri una segnalazione su GitHub.
 feedback-test-profile = Questo è un profilo di prova, quindi non viene inviato nulla. Copia la segnalazione.
 feedback-not-sent = Impossibile inviarla ({ $why }). Riprova o copia la segnalazione.
 posthog-answered = PostHog ha risposto { $status }
@@ -444,8 +444,8 @@ posthog-offline = nessuna connessione
 ## What was changed outside Trek: the line in the sidebar
 
 seal-locked = Trek non è riuscito a controllare i tuoi bot e i tuoi telefoni, perché non può leggere { -credential-store }: attendono una tua risposta.
-seal-changed = Ciò che Trek annota dei permessi che dai è stato modificato fuori da Trek: i tuoi bot e i tuoi telefoni attendono una tua risposta.
-seal-elsewhere = Questi bot e telefoni non sono stati configurati in questo Trek: attendono una tua risposta.
+seal-changed = Il registro dei permessi è stato modificato al di fuori di Trek. I tuoi bot e telefoni attendono conferma.
+seal-elsewhere = Questi bot e telefoni provengono da un’altra installazione di Trek e attendono conferma.
 seal-put-back = { $names } { $count ->
     [one] mancava dai file di Trek, che l’ha ripristinato.
    *[other] mancavano dai file di Trek, che li ha ripristinati.
@@ -518,7 +518,7 @@ seal-bot-on-errors = Quando un errore si verifica troppo spesso, riceve la richi
 seal-bot-on-email = Quando in { $inbox } arriva un’email { $which }, riceve la richiesta: «{ $ask }»
 seal-bot-on-any-email = Quando arriva un’email { $which }, riceve la richiesta: «{ $ask }»
 seal-bot-on-deadline = Quando qualcosa sta per scadere, riceve la richiesta: «{ $ask }»
-seal-bot-on-clash = Quando due cose sono alla stessa ora, riceve la richiesta: «{ $ask }»
+seal-bot-on-clash = Quando due eventi si sovrappongono, riceve la richiesta: «{ $ask }»
 
 ## What was changed outside Trek: how a bot differs from the one Trek knows
 
@@ -551,11 +551,11 @@ seal-rules-order = L’ordine delle tue regole dei permessi
 
 ## Why the Trek already open didn't take a launch: after "but"
 
-launch-said-no = il Trek già aperto ha rifiutato: { $why }
-launch-late = il Trek già aperto non ha risposto in tempo
+launch-said-no = l’istanza di Trek già aperta ha rifiutato la richiesta: { $why }
+launch-late = l’istanza di Trek già aperta non ha risposto in tempo
 launch-hung-up = ha chiuso la connessione senza rispondere
-launch-not-json = ha risposto qualcosa che non è JSON
-launch-unexpected = ha risposto qualcosa di inatteso
+launch-not-json = la risposta non è in formato JSON
+launch-unexpected = la risposta ha un formato inatteso
 background-use-hide = Nascondi (richiamala dall’{ -tray-icon })
 wipe-data = { -os.kind ->
     [mac] Thread e relative trascrizioni, impostazioni, note, immagini, file caricati dai telefoni, abbinamenti, password salvate, passkey e schede conservate del Browser, plugin e temi, e ciò che Trek ha scaricato (il suo Node.js, gli agenti, le estensioni del browser)

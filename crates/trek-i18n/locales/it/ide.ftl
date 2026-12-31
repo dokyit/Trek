@@ -8,13 +8,13 @@ tool-terminal-note = Una shell nella cartella del progetto
 tool-browser-note = Anteprima dell’app o di qualsiasi pagina
 tool-simulator-note = Avvia e usa un simulatore iOS
 tool-android-note = Avvia e usa un emulatore o un telefono Android
-tool-phone-note = Il tuo vero iPhone, dal vivo, per te e per gli agenti
+tool-phone-note = Usa il tuo iPhone in tempo reale, direttamente o tramite gli agenti
 tool-explorer-note = Sfoglia i file del progetto
 tool-side-chat-note = Chiedi a parte, fuori dal thread
 tool-git-note = Modifiche, commit e branch
 tool-plugin-note = Il pannello di un plugin
 tool-design = Thread della lavagna
-tool-design-note = Cosa è stato chiesto su questa lavagna e cosa ne è venuto fuori
+tool-design-note = Richieste e risultati di questa lavagna
 tools-open = Apri un tool
 tools-all-tabs = Tutte le schede
 tools-to-side = Riporta a lato
@@ -43,11 +43,11 @@ git-branch-name-first = Prima dai un nome al branch
 git-branch-made = Ora sei su un nuovo branch, { $name }
 git-branch-failed = Impossibile creare il branch
 git-pr-leaves-out = { $count ->
-    [one] 1 modifica è senza commit, quindi non è nella pull request.
-   *[other] { $count } modifiche sono senza commit, quindi non sono nella pull request.
+    [one] Una modifica senza commit è esclusa dalla pull request.
+   *[other] La pull request esclude { $count } modifiche senza commit.
 }
 git-push-no-remote = Ancora nessun remote. Per il push aggiungine uno con git remote add origin <url>.
-git-push-no-branch = Nessun branch attivo: passa a uno per il push.
+git-push-no-branch = Passa a un branch per eseguire il push.
 git-message = Messaggio di commit
 git-diff-cut = Mostrate le prime { $shown } righe su { $total }.
 git-diff-failed = Impossibile leggere il diff: { $error }
@@ -62,7 +62,7 @@ git-message-first = Prima scrivi un messaggio di commit
 git-message-failed = Impossibile scrivere un messaggio: { $error }
 git-revert-added = Il file è stato aggiunto dal thread: ripristinandolo viene eliminato. L’azione non può essere annullata.
 git-revert-deleted = Il file è stato eliminato dal thread: ripristinandolo torna la versione su { $base }. L’azione non può essere annullata.
-git-revert-changed = Le sue modifiche rispetto a { $base } vengono annullate, comprese quelle con commit. L’azione non può essere annullata.
+git-revert-changed = Verranno annullate tutte le modifiche rispetto a { $base }, comprese quelle già incluse nei commit. L’operazione è irreversibile.
 git-revert-title = Ripristinare { $path }?
 git-revert = Ripristina
 git-detached-head = HEAD scollegato
@@ -92,7 +92,7 @@ git-turn-cut = Il resto è troppo lungo da mostrare qui. Si trova su { $name }.
 git-worktree-gone = La cartella di { $branch } non c’è più. Ricreala dal suo branch, oppure sposta il thread nella cartella del progetto.
 git-worktree-making = Creazione del worktree per { $branch } in corso…
 git-uncommitted = { $count } senza commit
-git-message-write = Scrivi un messaggio dalle modifiche
+git-message-write = Genera il messaggio di commit dalle modifiche
 git-commit-all = Commit di tutto
 git-pr-create = Crea pull request
 git-merge-into = Merge in { $base }
@@ -121,14 +121,14 @@ git-gh-signed-out = Non hai effettuato l’accesso alla CLI di GitHub. Esegui gh
 git-login-refused = Il remote ha rifiutato il tuo accesso. Accedi con un credential helper o una chiave SSH, poi riprova.
 git-no-remote = Questo progetto non ha un remote per il push. Aggiungine uno con git remote add origin <url>.
 git-no-origin = Questo repository non ha un remote origin per il push.
-git-remote-ahead = Il remote ha commit che non hai. Prima esegui il pull, poi ripeti il push.
-git-diverged = Il tuo branch e il suo upstream sono andati avanti entrambi, quindi per il pull serve un merge. Chiedilo all’agente o fallo in un terminale.
+git-remote-ahead = Il branch remoto contiene nuovi commit. Esegui il pull prima di ripetere il push.
+git-diverged = Il branch locale e quello remoto sono divergenti. Per il pull serve un merge. Chiedi all’agente di eseguirlo o usa il terminale.
 git-not-tracking = Questo branch non segue ancora un branch remoto. Prima esegui il push.
 git-conflicts-first = Ci sono conflitti di merge. Prima risolvili.
-git-no-identity = Git non sa chi sei. Imposta user.name e user.email, poi ripeti il commit.
+git-no-identity = Identità Git mancante. Configura user.name e user.email, poi ripeti il commit.
 git-detached = La cartella non è su un branch (HEAD scollegato). Prima passa a un branch.
 git-locked = In questa cartella è in corso un altro comando git. Riprova tra un momento.
-git-nothing-to-commit = Non c’è nulla di cui eseguire il commit.
+git-nothing-to-commit = Nessuna modifica da includere nel commit.
 git-message-needed = Prima scrivi un messaggio di commit.
 git-base-gone = Il branch di base { $base } non c’è più, quindi non c’è nulla con cui confrontare.
 git-pr-needs-gh = Per le pull request serve la CLI di GitHub (cli.github.com). Installala, poi riprova.
@@ -140,7 +140,7 @@ git-merge-uncommitted = { $count ->
     [one] 1 file è ancora senza commit. Prima esegui il commit o ripristinalo.
    *[other] { $count } file sono ancora senza commit. Prima esegui il commit o ripristinali.
 }
-git-merge-nothing = { $base } ha già tutto ciò che è in questo branch.
+git-merge-nothing = { $base } contiene già tutti i commit di questo branch.
 git-merge-conflicts = Il merge ha conflitti con { $base } in { $files }. Non è cambiato nulla: esegui il merge a mano o chiedi all’agente un rebase su { $base }.
 
 ## A file whose diff can't be shown
@@ -266,18 +266,18 @@ ide-problems-none = Nessun problema nei file aperti.
 ide-fix-with-agent = Correggi con l’agente
 ide-language-servers = Language server
 ide-no-servers = Nessun language server in esecuzione. Si avviano quando apri i file.
-ide-no-stderr = Nulla su stderr dall’agente di questa chat nella sessione attuale.
+ide-no-stderr = L’agente di questa chat non ha scritto nulla su stderr nella sessione corrente.
 ide-no-tasks = Nessun agente ha attività in background.
 
 ## The editor's status bar
 
 ide-detached = scollegato
-ide-caret = Ri { $line }, col { $col }
+ide-caret = Riga { $line }, col. { $col }
 ide-indent-tabs = Dimensione tabulazione: 4
 ide-indent-spaces = Spazi: 4
-ide-server-install = Installa { $program } per avere completamenti e problemi in { $language ->
+ide-server-install = Installa { $program } per attivare il completamento del codice e la diagnostica per { $language ->
     [these] questi file
-   *[other] file { $language }
+   *[other] i file { $language }
 }.
 ide-server-missing = { $program } non trovato
 
@@ -303,8 +303,8 @@ ide-diff-as-patch = Apri come patch
 ide-undo-all = Annulla tutto
 ide-keep-all = Mantieni tutto
 ide-mark-viewed = Segna come visto
-ide-undo-file = Annulla file
-ide-keep-file = Mantieni file
+ide-undo-file = Annulla le modifiche al file
+ide-keep-file = Mantieni le modifiche al file
 ide-unstage = Togli dallo stage
 ide-stage = Aggiungi allo stage
 ide-keep = Mantieni
@@ -330,9 +330,9 @@ scm-failed = { $action ->
 scm-trash-title = Spostare { $file } nel Cestino?
 scm-discard-title = Scartare le tue modifiche a { $file }?
 scm-discard-files-title = Scartare le modifiche a { $count } file?
-scm-discard-note = Tornano come sono nell’indice. L’azione non può essere annullata.
-scm-discard-new-note = Sono nuovi per git, quindi non c’è nulla a cui tornare: vanno nel Cestino.
-scm-discard-mixed-note = I file modificati tornano come sono nell’indice (l’azione non può essere annullata), quelli nuovi vanno nel Cestino.
+scm-discard-note = Verrà ripristinata la versione dei file presente nell’indice. L’operazione è irreversibile.
+scm-discard-new-note = Git non tiene ancora traccia di questi file. Verranno spostati nel Cestino.
+scm-discard-mixed-note = I file modificati verranno ripristinati alla versione presente nell’indice. L’operazione è irreversibile. I nuovi file verranno spostati nel Cestino.
 scm-discard = Scarta
 scm-discard-changes = Scarta modifiche
 scm-unstage-changes = Togli modifiche dallo stage
@@ -367,7 +367,7 @@ ide-preview-cloud-stopped = Questo file è conservato online da un’app di arch
 ide-preview-fetching = Download di { $name } da { $app } in corso…
 ide-preview-fetching-cloud = Download di { $name } dal cloud in corso…
 ide-preview-fetching-slow = { $app } sta ancora scaricando { $name }. Si aprirà qui quando sarà su questo dispositivo.
-ide-preview-fetching-cloud-slow = Il cloud sta ancora scaricando { $name }. Si aprirà qui quando sarà su questo dispositivo.
+ide-preview-fetching-cloud-slow = Download di { $name } dal cloud ancora in corso. Il file si aprirà qui al termine.
 
 ## A file open for editing
 
@@ -430,12 +430,12 @@ ide-chat-placeholder = Chiedi, pianifica o crea… @ per il contesto, / per i co
 ide-chat-placeholder-narrow = Chiedi, pianifica o crea…
 ide-chat-file-in-front =
     { $path }
-    Il file in primo piano va con il tuo messaggio
+    Il file attivo verrà inviato insieme al messaggio
 ide-chat-restate-tip = Prima di iniziare, l’agente ripete a parole sue ciò che hai chiesto (/restate)
 ide-chat-consult = Consulta { $models }
 ide-chat-consult-tip = Questi modelli vengono consultati con il prossimo messaggio (/consult)
 ide-chat-mode-tip = Modalità (⇧Tab)
-ide-chat-stop-tip = Ferma (⌘.)
+ide-chat-stop-tip = Interrompi (⌘.)
 ## A chat in the editor: its tabs and menus
 
 ide-chat-name = Nome della chat
@@ -454,15 +454,15 @@ ide-chat-copy-transcript = Copia trascrizione
 ide-chat-agent-settings = Impostazioni degli agenti…
 ide-side-chat-in = Chat laterale in { $folder }
 ide-chat-new-in = Nuova chat in { $folder }
-ide-side-chat-note = Una domanda a parte, in una sessione sua: il thread principale va avanti indisturbato.
+ide-side-chat-note = Fai una domanda in una sessione separata. Il thread principale prosegue senza interruzioni.
 ide-chat-note = Chiedi di questo codice, o fallo modificare all’agente.
 ## A chat in the editor: its transcript
 
 ide-chat-handed-off = Passato a { $name }
 ide-confirm-rewind-title = Ripristinare la chat a prima di questo messaggio?
-ide-confirm-rewind-note = Questo messaggio e tutto ciò che segue escono dalla chat e { $agent } li dimentica. Il tuo messaggio torna nella casella di testo.
-ide-confirm-undo-note = Questo turno e tutto ciò che segue escono dalla chat e { $agent } li dimentica. Il tuo messaggio torna nella casella di testo.
-ide-confirm-retry-note = Questo turno e tutto ciò che segue escono dalla chat e { $agent } riceve di nuovo il tuo messaggio.
+ide-confirm-rewind-note = Questo messaggio e i successivi verranno rimossi dalla chat e dalla memoria di { $agent }. Ritroverai il tuo messaggio nella casella di testo.
+ide-confirm-undo-note = Questo turno e i successivi verranno rimossi dalla chat e dalla memoria di { $agent }. Ritroverai il tuo messaggio nella casella di testo.
+ide-confirm-retry-note = Questo turno e i successivi verranno rimossi dalla chat. { $agent } riceverà di nuovo il tuo messaggio.
 ide-confirm-files-same = I file sono com’erano allora.
 ide-chat-earlier = Mostra { $earlier ->
     [one] 1 precedente
@@ -473,7 +473,7 @@ ide-chat-edited = Modifica di
 ide-chat-ran = Eseguito
 ide-chat-open-terminal = Apri nel terminale
 ide-chat-sub-agent-open = Apri il suo thread in una finestra
-ide-chat-undo-running = Ferma il turno in corso per annullare questo turno
+ide-chat-undo-running = Interrompi il turno in corso prima di annullarlo
 ide-chat-thought-for = Ragionamento di { $seconds } s
 ide-chat-references = { $count ->
     [one] Usato 1 riferimento

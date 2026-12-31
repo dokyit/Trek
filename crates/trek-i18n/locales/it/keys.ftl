@@ -34,9 +34,9 @@ keys-copy-link = Copia un link al thread
 keys-copy-markdown = Copia il thread come Markdown
 keys-copy-folder = Copia il percorso di lavoro del thread
 keys-settle = Segna il thread come concluso
-keys-stop = Ferma l’agente
+keys-stop = Interrompi l’agente
 keys-new-line = Nuova riga
-keys-send-other-way = Invia nell’altro modo durante un turno (guida o metti in coda)
+keys-send-other-way = Invia durante il turno con l’altra modalità (intervieni o metti in coda)
 keys-cycle-autonomy = Cambia livello di autonomia
 keys-attach-copied = Allega un’immagine copiata
 

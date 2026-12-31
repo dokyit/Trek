@@ -16,7 +16,7 @@ note-numbers-tip = Elenco numerato (⌘⇧7)
 note-checklist-tip = Elenco di controllo (⌘⇧9) · spunta con ⌘↩
 note-quote-tip = Citazione (⌘⇧.)
 note-code-tip = Codice (⌘E)
-note-placeholder = Annota qualcosa… Markdown funziona
+note-placeholder = Scrivi una nota… Puoi usare Markdown
 note-search = Cerca nelle note
 note-not-saved-open = Impossibile salvare la nota: { $error }. Resta aperta finché non viene salvata.
 note-not-made = Impossibile creare la nota: { $error }
@@ -57,21 +57,21 @@ note-file-missing = File non trovato
 
 long-picture-see-all = Mostra tutto
 long-picture-unnamed = Immagine
-long-picture-label = { $name }, immagine lunga. Qui si vede solo la parte alta: aprila per vederla tutta
+long-picture-label = { $name } è un’immagine molto alta. Aprila per vederla per intero
 
 ## Paper: the card of the frames an agent drew
 
 paper-card-open = Apri in Paper
 paper-card-frame = Frame
 paper-card-loading = Recupero dei frame da Paper in corso…
-paper-card-not-said = Paper non ha detto quali frame sono cambiati. { $why }
+paper-card-not-said = Paper non ha indicato quali frame sono cambiati. { $why }
 paper-card-no-frame = Ciò che è cambiato non è in un frame a sé.
 paper-card-no-pictures = Nessuna immagine: { $why }
 
 ## Paper: why it couldn't be read
 
-paper-not-reached = Questo avvio di Trek non si collega a Paper.
-paper-other-server = All’indirizzo del server di Paper risponde qualcos’altro.
+paper-not-reached = Questa istanza di Trek non è connessa a Paper.
+paper-other-server = Alla porta del server di Paper risponde un altro servizio.
 paper-open-a-file = Prima apri un file in Paper.
 paper-selection-summary = { $count ->
     [0] { $file }, nessuna selezione
@@ -107,10 +107,10 @@ theme-look-not-deleted = impossibile eliminare { $file }: { $error }
 theme-not-loaded-why = Il tema { $name } non è stato caricato: { $why }
 theme-not-loaded = { $name } non è stato caricato
 theme-files-in = I tuoi temi, e quelli creati dai tuoi agenti, sono file in
-theme-about-trek = Night e Paper, così come nasce Trek.
-theme-about-console = Ogni parola a spaziatura fissa, angoli retti, verde fosforo su nero tenue.
-theme-about-journal = Carta calda, conversazione in un carattere con grazie, accenti inchiostro oliva.
-theme-about-alpenglow = Alba sul Cervino dietro la chat, cornice blu crepuscolo, accento rosa alpenglow.
+theme-about-trek = Night e Paper, i temi predefiniti di Trek.
+theme-about-console = Testo a spaziatura fissa, angoli retti e verde fosforo su fondo nero opaco.
+theme-about-journal = Carta dai toni caldi, testo della conversazione con grazie e dettagli verde oliva.
+theme-about-alpenglow = Il Cervino all’alba sullo sfondo della chat, con una cornice blu e dettagli rosa.
 
 ## Visualizations: the card
 
@@ -130,12 +130,12 @@ viz-show-data-tip = Mostra i valori in una tabella
 viz-kind-bar = Grafico a barre
 viz-kind-line = Grafico a linee
 viz-kind-donut = Grafico a ciambella
-viz-kind-stats = Cifre
+viz-kind-stats = Indicatori
 viz-kind-table = Tabella
 viz-kind-heatmap = Mappa di calore
 viz-kind-treemap = Mappa ad albero
 viz-kind-timeline = Cronologia
-viz-kind-flow = Flusso
+viz-kind-flow = Diagramma di flusso
 viz-kind-layers = Livelli
 viz-kind-mockup = Mockup
 viz-kind-text = Testo
@@ -146,7 +146,7 @@ viz-column-label = Etichetta
 viz-column-value = Valore
 viz-column-part = Parte
 viz-column-share = Quota
-viz-column-figure = Cifra
+viz-column-figure = Indicatore
 viz-column-change = Variazione
 viz-column-item = Elemento
 viz-column-weight = Peso
@@ -163,10 +163,10 @@ viz-column-contains = Contiene
 
 ## Visualizations: what a screen reader says of one
 
-viz-arriving = Visualizzazione, in corso di disegno
-viz-arriving-titled = Visualizzazione: { $title }, in corso di disegno
-viz-pending-titled = Visualizzazione in corso di disegno: { $title }
-viz-pending = Visualizzazione in corso di disegno
+viz-arriving = Creazione della visualizzazione in corso
+viz-arriving-titled = Creazione di «{ $title }» in corso
+viz-pending-titled = Creazione della visualizzazione «{ $title }» in corso
+viz-pending = Creazione della visualizzazione in corso
 viz-described = Visualizzazione: { $what }
 viz-device-phone = schermo di telefono
 viz-device-browser = finestra di browser
@@ -217,7 +217,7 @@ viz-note-showing = { $what ->
     [items] Elementi mostrati: { $shown } su { $total }
     [rows] Righe mostrate: { $shown } su { $total }
     [columns] Colonne mostrate: { $shown } su { $total }
-    [figures] Cifre mostrate: { $shown } su { $total }
+    [figures] Indicatori mostrati: { $shown } su { $total }
     [lines] Linee mostrate: { $shown } su { $total }
     [points] Punti mostrati: { $shown } su { $total }
     [events] Eventi mostrati: { $shown } su { $total }
@@ -246,8 +246,8 @@ viz-note-unusable-items = { $count ->
    *[other] { $count } elementi non hanno un valore utilizzabile
 }
 viz-note-figures-no-value = { $count ->
-    [one] Una cifra non ha un valore
-   *[other] { $count } cifre non hanno un valore
+    [one] Manca il valore di un indicatore
+   *[other] Mancano i valori di { $count } indicatori
 }
 viz-note-cells-no-value = { $count ->
     [one] Una cella non ha un valore
@@ -275,9 +275,9 @@ viz-note-short-rows = { $count ->
 }
 viz-note-zero = «{ $name }» vale 0, quindi non ha un riquadro
 viz-note-zeros = { $count } elementi valgono 0, quindi non hanno un riquadro
-viz-note-listed-units = In elenco, perché i valori hanno unità diverse
-viz-note-listed-times = In elenco, perché i tempi hanno unità diverse
-viz-note-no-such-kind = In elenco, perché non esiste un disegno «{ $name }»
+viz-note-listed-units = Dati in elenco perché le unità di misura sono diverse
+viz-note-listed-times = Dati in elenco perché le unità di tempo sono diverse
+viz-note-no-such-kind = Dati in elenco perché il tipo di visualizzazione «{ $name }» non è supportato
 viz-note-values = Valori: { $what }
 viz-note-trend-not-drawn = Impossibile disegnare l’andamento di «{ $name }»
 viz-note-trend-last = L’andamento di «{ $name }» mostra gli ultimi { $count } valori
@@ -289,7 +289,7 @@ viz-note-events-no-start = { $count ->
 viz-note-lanes = Le sue { $count } corsie non sono mostrate
 viz-note-event-off-axis = «{ $name }» non è mostrato: «{ $time }» non è sull’asse
 viz-note-events-off-axis = { $count } eventi non sono sull’asse
-viz-note-end-first = «{ $name }» aveva la fine prima dell’inizio
+viz-note-end-first = Per «{ $name }» la fine precede l’inizio
 viz-note-same-name = Due riquadri si chiamano «{ $name }»: le frecce portano a «{ $label }»
 viz-note-arrow-one-end = Una freccia indica un solo estremo: «{ $name }»
 viz-note-arrows-one-end = { $count ->
@@ -303,12 +303,12 @@ viz-note-toggle = «{ $name }» non è né attivo né disattivato: «{ $text }»
 viz-note-progress = Una barra di avanzamento non ha una percentuale
 viz-note-placeholders = Le immagini di un mockup sono segnaposto
 viz-note-beginning = È mostrato solo l’inizio
-viz-note-cut-off = Interrotto a metà, quindi manca la fine
+viz-note-cut-off = Contenuto troncato
 viz-note-too-deep = Ciò che è annidato troppo in profondità non è mostrato
 viz-note-more-text = Attorno c’era altro testo
 viz-note-not-shown = Non mostrati: { $names }
 viz-note-name = «{ $name }»
 viz-note-more = altri { $count }
-viz-note-left-out = Altre { $count } cose sono state tralasciate
+viz-note-left-out = Altri { $count } elementi omessi
 viz-note-empty = Questo blocco è vuoto
 viz-note-no-data = Questo blocco non ha dati

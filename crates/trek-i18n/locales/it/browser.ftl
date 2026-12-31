@@ -58,7 +58,7 @@ browser-capture-too-large = immagine troppo grande
 browser-capture-nothing = Niente da catturare.
 browser-capture-failed = Impossibile catturare la pagina: { $error }
 browser-capture-closed = La pagina si è chiusa prima della cattura.
-browser-capture-blank = Impossibile catturare la pagina: non è stata disegnata.
+browser-capture-blank = Impossibile acquisire lo screenshot. La pagina non è ancora visibile.
 browser-downloading = Download di { $name } in corso…
 browser-downloaded = { $name } scaricato in { $folder }
 browser-downloaded-unnamed = File scaricato
@@ -103,7 +103,7 @@ browser-error-offline = { -os.kind ->
     [windows] Questo PC
    *[other] Questo computer
 } non è connesso a Internet.
-browser-error-certificate = Il certificato di { $host } non è valido, quindi la connessione potrebbe essere di qualcun altro. Anche { $browser } ti avviserebbe.
+browser-error-certificate = Il certificato di { $host } non è valido. Potresti essere connesso a un altro server. Anche { $browser } mostrerebbe un avviso.
 browser-error-certificate-date = Il certificato di { $host } è scaduto o non è ancora valido. Controlla data e ora di { -this-computer }.
 browser-error-no-tls = Non è stato possibile stabilire una connessione sicura con { $host }.
 browser-error-unreadable = { $host } ha inviato una risposta che il browser non è riuscito a leggere.
@@ -133,19 +133,19 @@ browser-start-links = Link rapidi
 
 browser-agent-using = L’agente sta usando il browser
 browser-agent-used = L’agente ha usato il browser
-browser-agent-stop-tip = Riprendi il browser: i tool del browser dell’agente si fermano per questo turno
-browser-agent-taken = Il browser è tuo
+browser-agent-stop-tip = Riprendi il controllo del browser e disattiva i relativi tool dell’agente per il resto del turno
+browser-agent-taken = Hai il controllo del browser
 browser-agent-taken-note = L’agente potrà usarlo di nuovo dal prossimo turno
-browser-agent-hand-back = Restituisci
+browser-agent-hand-back = Restituisci il controllo
 browser-agent-waiting = In attesa della tua approvazione…
 browser-agent-opening = Apertura di una pagina…
 browser-agent-reading = Lettura della pagina…
 browser-agent-clicking = Clic in corso…
 browser-agent-typing = Scrittura in corso…
-browser-agent-signing-in = Compilazione di un accesso…
+browser-agent-signing-in = Inserimento delle credenziali…
 browser-agent-pressing = Pressione di un tasto…
 browser-agent-choosing = Scelta di un’opzione…
-browser-agent-pointing = Puntamento in corso…
+browser-agent-pointing = Spostamento del puntatore…
 browser-agent-scrolling = Scorrimento in corso…
 browser-agent-waiting-page = In attesa della pagina…
 browser-agent-screenshot = Cattura di uno screenshot…
@@ -182,10 +182,10 @@ browser-allow-download = Scaricare un file da { $site }
 browser-allow-download-note = L’agente vuole fare clic su { $element }, che scarica { $file }.
 browser-allow-form = Inviare un modulo da { $from } a { $to }
 browser-allow-form-click = Il clic dell’agente su { $element } invia un modulo di { $page } a { $action } (un altro sito).
-browser-allow-form-space = La barra spaziatrice premuta dall’agente su { $element } invia un modulo di { $page } a { $action } (un altro sito).
-browser-allow-form-enter = Invio premuto dall’agente in { $element } invia un modulo di { $page } a { $action } (un altro sito).
-browser-allow-script-buys = Qualcosa in questa pagina serve ad acquistare o pagare e uno script potrebbe attivarlo, quindi Trek chiede ogni volta.
-browser-allow-script-may-buy = Trek non ha potuto controllare tutta la pagina in cerca di qualcosa che serva ad acquistare o pagare e che uno script potrebbe attivare, quindi chiede.
+browser-allow-form-space = Premendo la barra spaziatrice su { $element }, l’agente invierà un modulo da { $page } a { $action }, un altro sito.
+browser-allow-form-enter = Premendo Invio in { $element }, l’agente invierà un modulo da { $page } a { $action }, un altro sito.
+browser-allow-script-buys = Uno script potrebbe avviare un acquisto o un pagamento da questa pagina. Trek chiede conferma ogni volta.
+browser-allow-script-may-buy = Trek chiede conferma perché non ha potuto verificare su tutta la pagina se uno script possa avviare un acquisto o un pagamento.
 browser-allow-purchase = Procedere con un acquisto su { $site }
 browser-allow-purchase-click = L’agente vuole fare clic su { $element } su { $site }. Potrebbe effettuare un ordine o un pagamento, quindi Trek chiede ogni volta.
 browser-allow-purchase-enter = L’agente vuole premere Invio in { $element } su { $site }. Potrebbe effettuare un ordine o un pagamento, quindi Trek chiede ogni volta.
@@ -233,18 +233,18 @@ browser-allow-passkey-use-note = Una pagina nel browser ({ $page }) l’ha chies
 browser-password-offer = Compila con una password salvata in Trek per { $site }
 browser-password-unlock = Sblocca il portachiavi del computer per usare le password salvate in Trek
 browser-password-framed-site = { $site } in un frame su { $page }
-browser-password-framed-note = Questo accesso è un frame di { $site } nella pagina su { $page }.
+browser-password-framed-note = Il modulo di accesso appartiene a { $site } ed è incorporato in { $page }.
 browser-password-fill = Compila
 browser-password-fill-saved-for = Su { $site }: compilare con l’account «{ $account }», salvato per { $saved }?
 browser-password-fill-account = Su { $site }: compilare con l’account «{ $account }»?
-browser-password-fill-which = Su { $site }: con quale password compilare?
+browser-password-fill-which = Quale password vuoi inserire su { $site }?
 browser-password-fill-frame-note = Trek compila solo quel frame, con una password salvata per { $sites }. { $confirms }
 browser-password-fill-other-note = È una password salvata per { $sites }. { $confirms }
 browser-password-fill-note = { -os.kind ->
     [linux] Conferma con la password del computer.
    *[other] Conferma con Touch ID o la tua password.
 }
-browser-password-fill-admin = Prima Trek fa chiedere al sistema la password di un amministratore.
+browser-password-fill-admin = Trek chiederà al sistema di verificare prima la password di un amministratore.
 browser-password-fill-lately = Hai inserito da poco la password del computer, quindi non viene chiesta di nuovo.
 browser-password-save-account = Su { $site }: salvare «{ $account }»?
 browser-password-update-account = Su { $site }: aggiornare «{ $account }»?
@@ -263,8 +263,8 @@ browser-password-reload = Su { $site }: ricarica la pagina, poi compila
 browser-password-reload-note = Un agente ha eseguito uno script in questa pagina o in un’altra scheda di questo sito e potrebbe leggere una password inserita da Trek. Ricarica per ripartire da zero, poi usa l’icona della chiave per compilare.
 browser-password-reload-frame-note = Un agente ha eseguito uno script in questa pagina o in un’altra scheda del sito { $site } e potrebbe leggere una password inserita da Trek. Ricarica per ripartire da zero, poi usa l’icona della chiave per compilare.
 browser-password-confirm = Su { $site }: conferma la tua identità
-browser-password-confirm-desktop = La password del computer, nella finestra del sistema, se la chiede.
-browser-password-confirm-admin = La password di un amministratore, nella finestra del sistema, se la chiede.
+browser-password-confirm-desktop = Se il sistema lo richiede, inserisci la password del computer nella finestra di sistema.
+browser-password-confirm-admin = Se il sistema lo richiede, inserisci la password di un amministratore nella finestra di sistema.
 browser-password-saved = Password salvata
 browser-password-updated = Password aggiornata
 browser-password-reason = inserire la password di { $account } su { $site }
@@ -367,10 +367,10 @@ browser-extension-unnamed = Estensione { $id }
 ## Updating an extension
 
 browser-extension-manifest-changes = modifiche al suo manifest: { $keys }
-browser-extension-update-waits = La versione { $version } è disponibile e chiede altro: { $asks }. Per consentirlo, installala di nuovo dallo store.
+browser-extension-update-waits = La versione { $version } richiede nuove autorizzazioni: { $asks }. Per concederle, reinstalla l’estensione dallo store.
 browser-extension-folder-gone = La sua cartella non esiste più.
 browser-extension-unreadable = WebKit non è riuscito a leggerla.
-browser-extension-translated-part = Il suo manifest contiene un testo tradotto per «{ $part }»: è ammesso solo in ciò che viene mostrato.
+browser-extension-translated-part = Il manifest usa un testo tradotto per «{ $part }». Sono traducibili solo i testi visibili nell’interfaccia.
 browser-extension-background-outside = Il suo script in background è fuori dalla sua cartella.
 browser-extension-background-unreadable = Il suo script in background non è leggibile ({ $error }).
 browser-extension-background-odd = Il suo script in background non si avvia come previsto da Trek. Rimuovi l’estensione e installala di nuovo.
@@ -401,7 +401,7 @@ browser-package-archive = L’archivio del pacchetto è danneggiato.
 
 browser-download-cut = Il download è incompleto.
 browser-download-not-package = Il file scaricato non è il pacchetto di un’estensione.
-browser-download-version = I pacchetti di estensioni della versione { $version } non sono supportati.
+browser-download-version = Formato dei pacchetti di estensioni non supportato (versione { $version }).
 browser-download-damaged = Il pacchetto dell’estensione è danneggiato.
 browser-download-no-manifest = Il pacchetto non contiene manifest.json.
 browser-store-not-sent = Lo store non ha inviato l’estensione ({ $error }).
@@ -415,7 +415,7 @@ browser-extension-gone = L’estensione non esiste più.
 browser-extension-from-store = { $name } proviene da uno store di estensioni. Per installarla da qui, prima rimuovila.
 browser-extensions-no-view = Apri prima una pagina nel browser.
 browser-extensions-none-here = Questo browser non supporta le estensioni.
-browser-extensions-summary = Estensioni del Chrome Web Store nel browser. Le trovi, installi e gestisci nella pagina «{ settings-extensions }» (anche dal menu ⋯ del browser).
+browser-extensions-summary = Puoi cercare, installare e gestire le estensioni del Chrome Web Store in «{ settings-extensions }», anche dal menu ⋯ del browser.
 browser-extensions-count = { $count ->
     [one] { $count } installata
    *[other] { $count } installate

@@ -9,13 +9,13 @@ bot-is-paused = { $bot } è in pausa.
 
 ## The platforms a bot can live on
 
-bot-platform-trek = Un ruolo e istruzioni permanenti, su qualsiasi agente o modello che Trek esegue, con una pianificazione se vuoi.
+bot-platform-trek = Scegli un agente o un modello di Trek, assegnagli un ruolo e dagli istruzioni permanenti. Puoi anche pianificarne l’esecuzione.
 bot-platform-telegram = Raggiungi uno dei tuoi bot di Trek da Telegram: gli scrivi dal telefono, lui lavora su questo computer e ti risponde lì.
-bot-platform-openai = Un modello con istruzioni sulla tua chiave API di OpenAI. OpenAI conserva la conversazione.
-bot-platform-xai = Un modello Grok con istruzioni sulla tua chiave API di xAI. xAI conserva la conversazione.
-bot-platform-manus = I tuoi agenti Manus: scrivi loro e leggi quello che dicono, con una chiave API di Manus.
+bot-platform-openai = Dai istruzioni a un modello e usa la tua chiave API di OpenAI. OpenAI conserva la conversazione.
+bot-platform-xai = Dai istruzioni a un modello Grok e usa la tua chiave API di xAI. xAI conserva la conversazione.
+bot-platform-manus = Scambia messaggi con i tuoi agenti Manus usando una chiave API di Manus.
 bot-platform-grok = Avvia da Trek una routine di Grok Bot con il suo webhook. Con le risposte attive, la risposta torna qui.
-bot-platform-mausbot = I tuoi bot di MausBot su questo computer: scrivi loro e leggi quello che dicono, dopo aver consentito l’accesso a Trek in MausBot.
+bot-platform-mausbot = Autorizza Trek in MausBot per scambiare messaggi con i bot di MausBot su questo computer.
 bot-platform-muse = Il tuo Muse, con i suoi connettori, le approvazioni e i file. Accedi una volta, sulla sua pagina.
 bot-platform-custom = Qualsiasi bot dietro un endpoint compatibile con OpenAI: il gateway di OpenClaw, la Model API di Meta, un server locale.
 bot-credential-telegram = Token del bot da @BotFather
@@ -28,10 +28,10 @@ bot-credential-custom = Token bearer (facoltativo)
 bot-endpoint-custom = URL di base (https://…/v1)
 bot-endpoint-grok = URL «POST to» della routine
 bot-pause-trek = La pausa ferma la sua pianificazione. Puoi comunque scrivergli.
-bot-pause-manus = La pausa ferma l’esecuzione in corso in Manus e Trek smette di leggerlo. Un messaggio lo fa riprendere.
-bot-pause-telegram = In pausa Trek non lo legge. I messaggi aspettano su Telegram finché non lo riprendi.
-bot-pause-mausbot = La pausa ferma quello che sta facendo in MausBot e Trek non lo legge finché non lo riprendi.
-bot-pause-other = In pausa Trek non gli invia messaggi e non lo legge.
+bot-pause-manus = La pausa interrompe l’esecuzione in corso su Manus e la lettura dei messaggi da parte di Trek. Invia un messaggio per riprendere.
+bot-pause-telegram = Durante la pausa Trek non legge i messaggi. Restano in attesa su Telegram finché non riattivi il bot.
+bot-pause-mausbot = La pausa interrompe l’attività del bot in MausBot. Trek riprende a leggere i messaggi quando riattivi il bot.
+bot-pause-other = Durante la pausa Trek non invia messaggi al bot e non ne legge le risposte.
 bot-role-career = Carriera
 bot-role-own = Personalizzato
 ## What a platform refused, or what went wrong with it
@@ -61,7 +61,7 @@ bot-account-models = La chiave funziona ({ $count ->
     [one] 1 modello
    *[other] { $count } modelli
 }). { $platform } non ha bot da importare: creane uno con un modello e istruzioni.
-bot-no-such-model = Questa chiave non ha un modello chiamato «{ $model }».
+bot-no-such-model = Il modello «{ $model }» non è disponibile con questa chiave.
 bot-manus-refused = Manus ha rifiutato la chiave.
 bot-account-manus = Account Manus
 bot-manus-no-agents = Questo account non ha ancora agenti: creane uno in Manus.
@@ -70,7 +70,7 @@ bot-manus-no-task = Trek non conosce l’attività principale di questo agente: 
 bot-manus-held = Manus trattiene il messaggio finché il proprietario dell’attività non lo controlla.
 bot-mausbot-closed = MausBot non è in esecuzione. Aprilo, poi riprova.
 bot-mausbot-missing = MausBot non è su questo computer. Installalo da mausbot.com, aprilo, poi riprova.
-bot-mausbot-old = Questo MausBot è troppo vecchio per far accedere Trek: aggiornalo, poi riprova.
+bot-mausbot-old = Questa versione di MausBot non supporta l’accesso da Trek. Aggiorna MausBot e riprova.
 bot-mausbot-ended = MausBot ha interrotto l’accesso prima che fosse consentito. Riprova.
 bot-mausbot-denied = L’accesso è stato negato in MausBot.
 bot-mausbot-signed-out = MausBot ha chiuso l’accesso di Trek. Connetti di nuovo MausBot (Nuovo bot › Connetti).
@@ -87,7 +87,7 @@ bot-custom-no-message = Il bot ha risposto senza un messaggio (manca choices[0].
 bot-grok-url = Incolla l’URL «POST to» della routine: inizia con https://.
 bot-grok-key = Incolla anche la chiave della routine.
 bot-account-grok = Routine di Grok Bot
-bot-grok-note = Salvato senza prova: controllarlo avvierebbe un’esecuzione. Lo controlla il primo «Esegui ora». Attiva le risposte nelle sue impostazioni perché tornino qui.
+bot-grok-note = Bot salvato. Per verificarlo serve un’esecuzione, quindi la verifica avverrà la prima volta che premi «Esegui ora». Per ricevere qui le risposte, attivale nelle impostazioni del bot.
 bot-grok-no-note = Scrivi la nota con cui eseguirlo.
 bot-grok-refused = Grok Bot ha rifiutato la chiave della routine.
 bot-grok-not-started = Grok Bot non ha avviato un’esecuzione (HTTP { $status })
@@ -102,7 +102,7 @@ bot-line-quiet = dal collegamento non arriva più nulla
 bot-line-closed = il Worker ha chiuso il collegamento
 bot-muse-worker-refused = Il Worker non accetta ancora la chiave di Muse.
 bot-muse-worker-status = Il Worker ha risposto HTTP { $status }.
-bot-muse-worker-odd = La risposta del Worker non è quella del Worker di Trek.
+bot-muse-worker-odd = La risposta non corrisponde a quella prevista per il Worker di Trek.
 bot-muse-worker-silent = Non ha risposto.
 ## A bot's settings: what it may do
 
@@ -113,10 +113,10 @@ bot-access-changed-ok = Ho capito
 bot-level-held-career = Un bot che può leggere la tua posta, il tuo CV o il tuo profilo chiede prima di ogni modifica e comando.
 bot-level-held-mail = Un bot che può leggere la tua posta chiede prima di ogni modifica e comando.
 bot-level-note = { $level } «{ palette-full }» non è disponibile per i bot.
-bot-connection-had = Prima lo aveva. Restituiscilo qui.
+bot-connection-had = Il bot aveva già accesso. Puoi ripristinarlo qui.
 bot-connection-trek = Tool di Trek, con le proprie approvazioni
-bot-connection-mail-account = { $account } · legge la posta e scrive bozze, non invia mai
-bot-connection-mail = Legge la posta e scrive bozze, non invia mai
+bot-connection-mail-account = { $account } · legge la posta e prepara bozze senza mai inviarle
+bot-connection-mail = Legge la posta e prepara bozze senza mai inviarle
 bot-connection-read = { $connection }: ogni chiamata viene prima controllata
 bot-connection-account = { $account } · tramite Trek: ogni chiamata viene prima controllata
 bot-connection-yours = Una tua connessione, tramite Trek: ogni chiamata viene prima controllata
@@ -127,9 +127,9 @@ bot-connection-every-now = { $count ->
 } e quelli che aggiungerai
 bot-connection-every-later = Ora nessuno. Vale per quelli che aggiungerai
 bot-connections-none = In Trek non è ancora attivo nessun tool né alcuna connessione (Impostazioni › { settings-page-connections }).
-bot-connections-note = I connettori propri dell’agente (quelli di claude.ai, la sua configurazione MCP) non sono mai nei thread di un bot, e nemmeno i subagenti.
+bot-connections-note = Nei thread dei bot non sono disponibili i subagenti né i connettori dell’agente, compresi quelli di claude.ai e quelli della sua configurazione MCP.
 bot-rules = Regole solo per questo bot
-bot-rules-note = Valgono prima delle tue regole in Impostazioni › { settings-page-permissions }, solo per i suoi thread. Una regola Nega vale a ogni livello. Una regola Consenti non supera mai l’elenco delle azioni che richiedono sempre conferma.
+bot-rules-note = Solo nei thread di questo bot, queste regole hanno la precedenza su quelle in Impostazioni › { settings-page-permissions }. «Nega» vale a ogni livello. «Consenti» non esonera dalla conferma per le azioni che la richiedono sempre.
 bot-secrets = Segreti che può usare senza chiedere
 bot-secrets-note = Nelle tue chat con lui e nelle esecuzioni pianificate. Nei gruppi, nei compiti dello staff, nei lavori chiesti da Muse e nelle chat in cui ha scritto un’app di chat o un plugin, Trek chiede ogni volta.
 bot-phone-means = Tutto il tuo iPhone, senza chiederti prima: può aprire qualsiasi app, leggere i tuoi messaggi e inviare SMS
@@ -140,11 +140,11 @@ bot-tool-feeds = Feed di calendario
 bot-tool-cv = CV e bozze
 ## What changed for a bot from before access was its own
 
-bot-access-moved = Ora l’accesso è proprio del bot: { $lost }. Puoi restituirgli ciò che vuoi in { bot-access }, nelle sue impostazioni.
-bot-access-lost-level = il suo livello ora è { $level } (i suoi thread avevano copiato { $before } dal composer)
-bot-access-lost-connections = non ha più { $connections }
-bot-access-lost-connectors = i connettori propri dell’agente (claude.ai, la sua configurazione MCP) restano fuori
-bot-access-now-asks = inviare messaggi o moduli, eliminare, spendere e condividere ora richiedono ogni volta la tua conferma
+bot-access-moved = Ora ogni bot ha permessi propri. Per questo bot è cambiato quanto segue: { $lost }. Puoi regolare i permessi nelle impostazioni del bot, in { bot-access }.
+bot-access-lost-level = il livello di accesso è passato da «{ $before }» (ereditato dal composer) a «{ $level }»
+bot-access-lost-connections = il bot non ha più accesso a { $connections }
+bot-access-lost-connectors = i connettori dell’agente (claude.ai e la sua configurazione MCP) sono esclusi
+bot-access-now-asks = ora serve la tua conferma ogni volta che il bot vuole inviare messaggi o moduli, eliminare dati, spendere o condividere contenuti
 ## A bot's activity
 
 bot-activity-looks = { $count } chiamate che non hanno cambiato nulla
@@ -157,8 +157,8 @@ bot-pair-title = Abbina { $app }
 bot-pair-note = Inquadra questo codice con il telefono o apri il link dove c’è { $app }. Poi premi Avvia.
 bot-pair-code = Oppure invia questo codice a { $bot }. Funziona una sola volta. Scade: { $time }.
 bot-pair-open = Apri { $app }
-bot-hello-paired = Abbinato a { $person }. Scrivi a { $bot } in { $app }: { $answers } fa il lavoro qui e risponde lì.
-bot-hello-answered = Scrivi a { $bot } da { $app }: { $answers } fa il lavoro su questo computer e risponde lì.
+bot-hello-paired = Abbinato a { $person }. Scrivi a { $bot } in { $app }. { $answers } esegue il lavoro qui e risponde nell’app.
+bot-hello-answered = Scrivi a { $bot } da { $app }. { $answers } esegue il lavoro su questo computer e risponde nell’app.
 bot-hello-unanswered = Scegli quale dei tuoi bot risponde per { $bot }. Fino ad allora i messaggi compaiono qui e rispondi tu come bot.
 bot-answered-by = Risponde
 bot-this-chat = questa chat
@@ -200,7 +200,7 @@ bot-cv-replace = Sostituisci…
 bot-cv-choose = Scegli un file…
 bot-cv = Il tuo CV
 bot-cv-none = Non ancora aggiunto
-bot-cv-none-note = Markdown o testo semplice. Ogni fatto in una bozza viene da qui o da ciò che dici al bot.
+bot-cv-none-note = Markdown o testo semplice. Per le bozze il bot usa solo le informazioni del CV e quelle che gli dai tu.
 bot-criteria = Il lavoro che cerchi
 bot-drafts = Bozze · { $count }
 bot-drafts-none = Chiedine una a { $bot } e la trovi qui.
@@ -234,7 +234,7 @@ bot-wears-plain = Senza accessori
 bot-memory = Memoria · { $count }
 bot-memory-note = Quello che { $bot } ha imparato, conservato solo su questo computer. { $bot } lo riceve all’inizio di ogni thread, prima le note fissate, con qualsiasi agente o modello.
 bot-memory-none = Ancora niente. Quando { $bot } scrive in una risposta una riga che inizia con «Remember:», la trovi qui.
-bot-memory-unpin = Non fissare più
+bot-memory-unpin = Rimuovi dai fissati
 bot-memory-pin = Fissa: letta sempre per prima
 bot-memory-learned = Imparata: { $when }
 bot-memory-added = Aggiunta: { $when }
@@ -251,17 +251,17 @@ bot-muse-refused = Il Worker ha un’altra chiave. Pubblicalo di nuovo.
 bot-muse-locked = macOS ha bisogno del tuo permesso per leggere le sue chiavi.
 bot-muse-not-there = A quell’indirizzo non c’è il Worker di Trek.
 bot-muse-unreachable = Impossibile raggiungere il Worker: { $why }.
-bot-muse-replaced = Un altro Trek è connesso con queste chiavi.
+bot-muse-replaced = Un’altra istanza di Trek è già connessa con queste chiavi.
 bot-muse-control = Permetti a Muse di usare Trek
 bot-muse-step-deploy = 1. Pubblica il Worker
 bot-muse-step-deploy-note = Collega Muse a Trek dal tuo account Cloudflare.
 bot-muse-step-check = 2. Controlla l’indirizzo
-bot-muse-step-address = 2. L’indirizzo che mostra
+bot-muse-step-address = 2. Indirizzo visualizzato
 bot-muse-worker = Indirizzo del Worker
 bot-muse-turn-on = Attiva
 bot-muse-turn-off = Disattiva
 bot-muse-message = Messaggio per Muse
-bot-muse-message-note = Invialo nella chat di Muse, e di nuovo dopo «{ managers-key-replace }». Chiede a Muse di aggiungere Trek al posto di uno precedente.
+bot-muse-message-note = Invialo nella chat di Muse per collegare Trek e sostituire l’eventuale collegamento precedente. Invialo di nuovo dopo «{ managers-key-replace }».
 bot-muse-key-note = Incollala solo dove Muse la chiede in modo sicuro, mai nella chat.
 bot-muse-always = Consenti sempre questo sito
 bot-muse-always-note = Sceglilo quando Muse chiede di contattare il tuo indirizzo, altrimenti chiede ogni volta. Vale solo per quell’indirizzo.
@@ -271,8 +271,8 @@ bot-muse-testing = Chiamata a Trek in corso…
 bot-muse-test-took = Funziona: { $ms } ms tra andata e ritorno.
 bot-muse-may = Muse può
 bot-muse-may-read = Non cambia nulla in Trek.
-bot-muse-may-ask = Tutto quello che vuole fare aspetta il tuo sì.
-bot-muse-may-run = Le azioni di tutti i giorni avvengono subito, anche avviare e fermare thread. Quasi tutte hanno «{ toast-undo }» in { managers-activity }. Quelle più rischiose aspettano il tuo sì.
+bot-muse-may-ask = Muse ti chiede conferma prima di ogni azione.
+bot-muse-may-run = Muse esegue subito le azioni di routine, inclusi l’avvio e l’interruzione dei thread. Puoi annullarne quasi tutte con «{ toast-undo }» in { managers-activity }. Per le azioni più rischiose ti chiede conferma.
 bot-muse-reads = Muse può leggere
 bot-muse-reads-note = I thread e le loro modifiche, nei progetti attivati. Anche utilizzo, bot, connessioni e impostazioni, senza chiavi.
 bot-muse-all-projects-note = Anche quelli che aggiungerai. Ciò che Muse legge arriva a Meta.
@@ -281,22 +281,22 @@ bot-muse-notes-note = Quello che tieni nelle note di Trek.
 
 bot-event-error = Un errore si verifica troppo spesso
 bot-event-email = Un’email che aspetti
-bot-event-deadline = Qualcosa scade entro 48 ore
-bot-event-clash = Due cose sono alla stessa ora
+bot-event-deadline = Una scadenza si avvicina (entro 48 ore)
+bot-event-clash = Due impegni si sovrappongono
 bot-event-own-calendars = i suoi calendari
 bot-event-error-note = Trek conta gli errori aperti di un progetto Sentry.
-bot-event-email-note = Ogni 15 minuti Trek controlla da solo una casella di posta e legge chi ha scritto, l’oggetto e quando. Non apre le email e non cambia nulla.
+bot-event-email-note = Ogni 15 minuti Trek controlla una casella di posta e legge solo mittente, oggetto e orario di arrivo. Non apre né modifica le email.
 bot-event-deadline-note = Trek legge { $places }.
 bot-event-clash-note = Trek legge { $places } per i prossimi 7 giorni.
-bot-event-which-named = da qualcuno o su qualcosa che indico io
+bot-event-which-named = da un mittente o su un argomento specifico
 bot-event-which-bill = che sembra una fattura
 bot-event-which-invitation = che sembra un invito
-bot-event-which-recruiter = che sembra di un recruiter
+bot-event-which-recruiter = che sembra provenire da un recruiter
 bot-events = Si avvia da solo
-bot-events-note = Quando succede una di queste cose, { $bot } avvia un thread suo e fa quello che hai scritto qui. Lì ti chiede prima di ogni modifica e comando. Ciò che è successo prima che tu ne attivi una non conta.
+bot-events-note = Quando si verifica uno di questi eventi, { $bot } avvia un nuovo thread e segue le istruzioni che scrivi qui. Ti chiede conferma prima di ogni modifica e di ogni comando. Gli eventi precedenti all’attivazione non contano.
 bot-events-most = Si avvia al massimo
-bot-events-a-day = al giorno, a un’ora di distanza.
-bot-events-between = Quello che succede nel frattempo diventa un unico lavoro.
+bot-events-a-day = al giorno, a distanza di almeno un’ora.
+bot-events-between = Il bot gestisce insieme gli eventi che si verificano nel frattempo.
 bot-event-then = Poi { $bot } fa questo:
 bot-event-ask = Che cosa fa il bot
 bot-event-projects-unlisted = Impossibile elencare i tuoi progetti: { $why }
@@ -308,7 +308,7 @@ bot-event-no-project = Nessun progetto trovato
 bot-event-choose-project = Scegli il progetto
 bot-event-look-projects = Cerca i tuoi progetti
 bot-event-an-email = Un’email
-bot-event-names-empty = Compila uno dei due campi e il bot si avvierà con quelle.
+bot-event-names-empty = Compila uno dei due campi. Il bot si avvierà all’arrivo delle email corrispondenti.
 bot-event-from = Da
 bot-event-about = O su
 bot-event-choose-inbox = Scegli la casella di posta
@@ -318,7 +318,7 @@ bot-event-times = { $count ->
    *[other] { $count } volte
 }
 bot-event-last = Ultimo avvio: { $when }. { $what }.
-bot-event-next-waits = Il prossimo aspetta che finisca.
+bot-event-next-waits = La prossima esecuzione inizierà al termine di quella in corso.
 bot-event-next = Può avviarsi di nuovo { $when }.
 bot-event-school-calendars = i suoi feed di calendario
 bot-event-apple-calendar = Calendario di Apple
@@ -333,20 +333,20 @@ bot-event-bill-came = Un’email sembra una fattura
 bot-event-bills-came = Email che sembrano fatture: { $many }
 bot-event-invitation-came = Un’email sembra un invito
 bot-event-invitations-came = Email che sembrano inviti: { $many }
-bot-event-recruiter-came = Un’email sembra di un recruiter
-bot-event-recruiters-came = Email che sembrano di recruiter: { $many }
-bot-event-deadlines-came = Cose che scadono entro 48 ore: { $many }
-bot-event-clash-came = Due impegni nel calendario sono alla stessa ora
-bot-event-clashes-came = Coppie di impegni alla stessa ora nel calendario: { $many }
+bot-event-recruiter-came = Un’email sembra provenire da un recruiter
+bot-event-recruiters-came = Email che sembrano provenire da recruiter: { $many }
+bot-event-deadlines-came = Scadenze entro 48 ore: { $many }
+bot-event-clash-came = Due impegni si sovrappongono nel calendario
+bot-event-clashes-came = Coppie di impegni sovrapposti nel calendario: { $many }
 ## Why it stopped looking
 
-bot-event-too-many-errors = Così tanti errori superano quel numero che Trek non sa quali sono nuovi. Scegline uno più alto.
-bot-event-too-many = Ce ne sono così tanti che Trek non sa quali sono nuovi.
-bot-event-other-account = È stato rifatto l’accesso a questa casella, oppure è stata rimossa, quindi Trek ha smesso di guardarci. Riattiva questa voce per la casella che vuoi.
+bot-event-too-many-errors = Troppi errori superano la soglia perché Trek possa distinguere quelli nuovi. Alza la soglia.
+bot-event-too-many = Troppi risultati perché Trek possa distinguere quelli nuovi.
+bot-event-other-account = Trek ha smesso di controllare la casella dopo un nuovo accesso o la sua rimozione. Riattiva il controllo per la casella che vuoi usare.
 ## A bot and the user's day: contacts, calendars, reminders, texts and school
 
 bot-day-contacts = Trova una persona per nome, numero o email. Non può modificare i tuoi contatti.
-bot-day-calendar = Legge i calendari di Calendario di Apple, iCloud compreso. Ti chiede conferma per ogni modifica.
+bot-day-calendar = Legge i calendari nell’app Calendario di Apple, inclusi quelli di iCloud. Ti chiede conferma per ogni modifica.
 bot-day-reminders = Legge Promemoria di Apple. Ti chiede conferma per ogni modifica.
 bot-day-texts = Invia un SMS da Messaggi a una persona. Ogni volta vedi prima a chi va e tutto il testo. Non può leggere i tuoi messaggi.
 bot-day-school = Legge i calendari dal loro indirizzo, ad esempio quelli di una classe o di un’associazione, e ti ricorda le scadenze. Non può modificarli.
@@ -357,18 +357,18 @@ bot-day-messages = Messaggi
 bot-day-page-automation = Privacy e sicurezza › Automazione
 bot-day-ask-messages = macOS ti chiede una sola volta se «{ $trek }» può controllare { bot-day-messages }.
 bot-day-ask = macOS ti chiede una sola volta se «{ $trek }» può usare { $app }.
-bot-day-denied-messages = macOS ha già ricevuto un no e non lo chiederà più. In { $page }, attiva { bot-day-messages } sotto { $trek }.
-bot-day-denied-calendar = macOS ha già ricevuto un no e non lo chiederà più. In { $page }, dai a { $trek } l’accesso completo.
-bot-day-denied = macOS ha già ricevuto un no e non lo chiederà più. In { $page }, attiva { $trek }.
+bot-day-denied-messages = Hai già negato il permesso e macOS non te lo chiederà di nuovo. In { $page }, attiva { bot-day-messages } sotto { $trek }.
+bot-day-denied-calendar = Hai già negato il permesso e macOS non te lo chiederà di nuovo. In { $page }, concedi a { $trek } l’accesso completo.
+bot-day-denied = Hai già negato il permesso e macOS non te lo chiederà di nuovo. In { $page }, attiva { $trek }.
 bot-day-restricted = Questo Mac non permette a nessuna app di usare { $app }: lo impedisce un profilo di una scuola o di un’azienda.
-bot-day-routes = Gli account che raggiunge tramite { $connections } sono esclusi da qui, così nessun evento compare due volte.
+bot-day-routes = Per evitare eventi duplicati, qui sono esclusi gli account già accessibili tramite { $connections }.
 bot-day = La tua giornata
-bot-day-unsigned = Questa copia di Trek non è firmata, quindi macOS non può farle usare Contatti, Calendario, Promemoria o Messaggi. Con la versione di Trek che si scarica è possibile.
+bot-day-unsigned = Questa copia di Trek non è firmata, quindi macOS le impedisce di usare Contatti, Calendario, Promemoria e Messaggi. Per accedervi, usa la versione scaricabile di Trek.
 bot-day-asking = Richiesta in corso…
 bot-day-open-settings = Apri Impostazioni di Sistema
 bot-feed-deadlines = Scadenze
 bot-feed-events = Eventi
-bot-feed-remind = Ricordamelo una settimana, due giorni e la sera prima di una scadenza
+bot-feed-remind = Avvisami una settimana prima della scadenza, due giorni prima e la sera prima
 bot-feed-another = Aggiungi un altro calendario
 bot-feed-note = Dove vedi il calendario, cerca «Feed del calendario», «Iscriviti» o «iCal» e copia l’indirizzo. Resta { -credential-store(case: "in") } e il bot non lo vede mai.
 bot-feed-add = Aggiungi calendario
@@ -380,7 +380,7 @@ bot-digest-asked = Solo quando lo chiedo
 bot-post-open = Apri il post su { $place }
 bot-place-open = Apri { $place }
 bot-digest-your-bot = il tuo bot
-bot-digest-note = Come va il tuo prodotto, perché { $who } ci lavori. Trek lo legge su questo computer e toglie i nomi, gli indirizzi e le chiavi che riconosce.
+bot-digest-note = Un riepilogo sull’andamento del prodotto per { $who }. Trek legge i dati su questo computer e rimuove i nomi, gli indirizzi e le chiavi che riconosce.
 bot-digest-reads = Che cosa legge
 bot-digest-when = Quando
 bot-digest-one = Creane uno
@@ -410,7 +410,7 @@ bot-digest-choose-repo = Scegli il repository
 bot-digest-look-apps = Cerca le tue app
 bot-digest-look-repos = Cerca i tuoi repository
 bot-someone = Un bot
-bot-posts-full = { $bot } ha scritto più post di quanti ce ne stiano. Sono nella sua risposta. Premi «{ settings-setup-done }» sugli altri per fare posto.
+bot-posts-full = Non c’è spazio per tutti i post di { $bot }. Li trovi nella sua risposta. Per fare spazio, premi «{ settings-setup-done }» sugli altri post.
 bot-posts-new = { $count ->
     [one] { $bot } ha scritto un post da farti vedere
    *[other] { $bot } ha scritto { $count } post da farti vedere
@@ -420,12 +420,12 @@ bot-posts-new = { $count ->
 bot-staff-paused = Lo staff è in pausa.
 bot-digest-no-reader = Per riceverlo, dai a un bot dello staff il ruolo { $role }. Il coordinatore non può averlo.
 bot-digest-no-replies = Attiva prima «{ bot-replies }» nelle impostazioni di { $bot }.
-bot-digest-reads-nothing = Attiva qualcosa da leggere.
-bot-digest-waits-for-you = L’ultimo aspetta il tuo OK, in { managers-activity-requests }.
-bot-digest-still-read = { $bot } sta ancora leggendo l’ultimo.
+bot-digest-reads-nothing = Attiva almeno una fonte di dati.
+bot-digest-waits-for-you = L’ultimo riepilogo attende la tua conferma in { managers-activity-requests }.
+bot-digest-still-read = { $bot } sta ancora leggendo l’ultimo riepilogo.
 ## How the last digest went
 
-bot-digest-put-back = L’ultimo non è stato inviato. Il prossimo contiene anche quello che diceva.
+bot-digest-put-back = Il prossimo riepilogo includerà anche il contenuto dell’ultimo, che non è stato inviato.
 bot-digest-unread = Non è stato possibile leggere nulla.
 bot-digest-retry = Trek riprova tra mezz’ora.
 bot-digest-nothing-new = Niente di nuovo, quindi non è stato inviato nulla.
@@ -455,43 +455,43 @@ bot-digest-connection-off = La connessione { $source } non c’è più o è disa
 bot-digest-connection-gone = La connessione non c’è più.
 ## A bot's activity: what it starts by itself
 
-bot-log-inbox-gone = Ha smesso di cercare email: è stato rifatto l’accesso alla casella, oppure è stata rimossa
-bot-log-events-stopped = Interrotto ciò che aveva avviato da solo: { $why }
+bot-log-inbox-gone = Controllo della posta interrotto dopo un nuovo accesso alla casella o la sua rimozione
+bot-log-events-stopped = Esecuzione automatica interrotta: { $why }
 bot-log-event-error-on = Attivato: si avvia per gli errori che superano una soglia
 bot-log-event-error-off = Disattivato: non si avvia più per gli errori che superano una soglia
 bot-log-event-email-on = Attivato: si avvia per le email
 bot-log-event-email-off = Disattivato: non si avvia più per le email
 bot-log-event-deadline-on = Attivato: si avvia per le scadenze
 bot-log-event-deadline-off = Disattivato: non si avvia più per le scadenze
-bot-log-event-clash-on = Attivato: si avvia per due cose alla stessa ora
-bot-log-event-clash-off = Disattivato: non si avvia più per due cose alla stessa ora
-bot-log-mail-missed = La sua casella aveva più email nuove di quante Trek ne legga in una volta: le più vecchie non sono state guardate
+bot-log-event-clash-on = Attivato: il bot si avvia quando due impegni si sovrappongono
+bot-log-event-clash-off = Disattivato: il bot non si avvia più quando due impegni si sovrappongono
+bot-log-mail-missed = Le nuove email superavano il limite per singolo controllo. Trek ha saltato le più vecchie
 bot-log-started-itself = Si è avviato da solo: { $what }
 bot-event-not-saved = { $what }, ma Trek non è riuscito a prenderne nota, quindi non si è avviato: { $why }
 bot-feed-not-yet = Non è stato ancora letto.
 bot-feed-unread = Impossibile leggere «{ $feed }»: { $why }
-bot-feed-earlier = Quello che c’è qui viene da una lettura precedente.
+bot-feed-earlier = I dati mostrati risalgono a un controllo precedente.
 ## What went wrong with the user's day or a school calendar
 
 bot-day-not-allowed = macOS non permette ancora a Trek Bots di usare { $app }. Il proprietario lo consente nelle impostazioni di questo bot › { bot-access }.
 bot-day-allow-first = macOS non permette ancora a Trek Bots di usare { $app }. Consentilo in { bot-day }.
 bot-day-changed = È cambiato mentre veniva chiesta la conferma, quindi non è stato fatto nulla. Va letto di nuovo prima di richiederla.
-bot-day-gone = Non c’è più. Va elencato di nuovo.
+bot-day-gone = L’elemento non esiste più. Aggiorna l’elenco.
 bot-day-not-trek = Questa copia di Trek non è firmata, quindi macOS qui non può dare il permesso a Trek Bots.
 bot-day-failed = Non ha funzionato: { $why }
-bot-day-other-answer = Trek Bots ha risposto qualcos’altro.
+bot-day-other-answer = Risposta inattesa da Trek Bots.
 bot-feed-most = Un bot ha al massimo { $most } calendari.
 bot-feed-not-address = Non è l’indirizzo di un calendario. Inizia con https:// o webcal://.
 bot-feed-http = La connessione a quell’indirizzo non è protetta (http). Usa quello che inizia con https.
 bot-feed-refused = Trek non può leggere un calendario da lì.
 bot-feed-not-started = Trek non è riuscito ad avviare la richiesta.
-bot-feed-too-slow = Ci ha messo troppo a rispondere.
+bot-feed-too-slow = Tempo di risposta scaduto.
 bot-feed-unreachable = Trek non è riuscito a raggiungerlo.
 bot-feed-dead = L’indirizzo non funziona più. Prendine uno nuovo dalla pagina del calendario della tua scuola.
 bot-feed-error = Ha risposto con un errore ({ $status }).
-bot-feed-partway = Si è interrotto a metà.
+bot-feed-partway = Download interrotto.
 bot-feed-too-big = È troppo grande da leggere.
-bot-feed-no-calendar = Quell’indirizzo non dà un calendario.
+bot-feed-no-calendar = Nessun calendario all’indirizzo indicato.
 bot-feed-no-address = Il suo indirizzo non è su questo computer. Aggiungilo di nuovo.
 bot-feed-not-kept = Trek non è riuscito a conservare l’indirizzo { -credential-store(case: "in") }.
 ## Reminders of what's due at school
@@ -549,7 +549,7 @@ bot-card-to = A: { $to }
 bot-card-known = Nei tuoi { bot-tool-contacts } come { $names }
 bot-card-or = { $some } o { $last }
 bot-card-unknown = Non è nei tuoi { bot-tool-contacts }
-bot-card-cant-say = Trek non può dire di chi è: Trek Bots non ha il permesso di guardare in { bot-tool-contacts }
+bot-card-cant-say = Trek non può identificare il destinatario perché Trek Bots non ha accesso a { bot-tool-contacts }
 bot-card-sent-as = Inviato come: { $kind }
 bot-card-whole-text = Il testo completo:
 bot-card-title = Titolo: { $title }
@@ -563,8 +563,8 @@ bot-card-others = { $count ->
     [one] Partecipa un’altra persona, che potrebbe ricevere un avviso.
    *[other] Partecipano altre { $count } persone, che potrebbero ricevere un avviso.
 }
-bot-card-series = Si ripete, e questa è l’intera serie: tutte le volte.
-bot-card-once = Si ripete: riguarda solo questa singola volta.
+bot-card-series = L’azione riguarda tutte le occorrenze dell’evento ricorrente.
+bot-card-once = L’azione riguarda solo questa occorrenza dell’evento ricorrente.
 bot-card-nothing = (niente)
 bot-card-changes = Che cosa cambia:
 bot-card-event-now = L’evento ora:
@@ -576,7 +576,7 @@ bot-card-done = Segnato come completato
 bot-card-not-done = Segnato come non completato
 bot-card-reminder-now = Il promemoria ora:
 bot-card-cut-short = { $text }… (il resto è tagliato)
-bot-card-unread = Trek non può dire chi altro partecipa a questo evento, né se riguarda una sola volta o tutte. Altre persone potrebbero ricevere un avviso.
+bot-card-unread = Trek non riesce a verificare chi altro partecipa all’evento né se l’azione riguarda una sola occorrenza o l’intera serie. Altre persone potrebbero ricevere un avviso.
 bot-log-did = Eseguito { $tool }
 bot-log-failed = { $tool } non ha funzionato: { $why }
 bot-log-feed = Ha ricevuto il calendario { $feed }
@@ -597,47 +597,47 @@ bot-schedule-shape = Scrivi una pianificazione come «daily 09:00», «weekdays 
 bot-runs-there = Si avvia { $when } su { $computer }
 bot-runs-on-pick = Scegli un computer
 bot-runs-on-back-first = Prima riportalo qui
-bot-runs-on-unread = Trek non riesce a leggere dove viene eseguito, quindi nessun computer lo esegue.
-bot-there-telling = Comunicazione a { $computer } in corso…
-bot-there-will-pause = { $computer } non è raggiungibile. La pausa inizia lì quando torna raggiungibile.
-bot-there-will-resume = { $computer } non è raggiungibile. Riprende lì quando torna raggiungibile.
+bot-runs-on-unread = Trek non riesce a stabilire a quale computer è assegnato il bot. L’esecuzione è sospesa.
+bot-there-telling = Connessione a { $computer } in corso…
+bot-there-will-pause = { $computer } non è raggiungibile. Il bot andrà in pausa appena si ristabilirà la connessione.
+bot-there-will-resume = { $computer } non è raggiungibile. Il bot riprenderà appena si ristabilirà la connessione.
 bot-there-held = In pausa su { $computer }. Riprendilo lì.
 bot-there-paused = In pausa su { $computer }.
-bot-there-due = L’esecuzione prevista { $when } aspetta { $computer }, e avviene una volta sola quando torna raggiungibile.
+bot-there-due = L’esecuzione prevista { $when } partirà una sola volta, appena { $computer } sarà di nuovo raggiungibile.
 bot-there-starting = Avvio su { $computer } in corso…
-bot-there-next = Prossima esecuzione: { $when }. Se { $computer } è spento, aspetta e avviene lì più tardi.
+bot-there-next = Prossima esecuzione: { $when }. Se { $computer } è spento, l’esecuzione partirà alla riaccensione.
 bot-there-runs = Si avvia { $when }.
-bot-move-asking = In attesa di un sì su { $computer }. Fino ad allora viene eseguito qui.
+bot-move-asking = In attesa di conferma su { $computer }. Nel frattempo il bot continua a funzionare qui.
 bot-move-going = Spostamento su { $computer } in corso…
-bot-move-going-stuck = { $computer } non ha ancora risposto. Fino ad allora non viene eseguito nulla.
+bot-move-going-stuck = Esecuzioni sospese in attesa di una risposta da { $computer }.
 bot-move-returning = Ritorno da { $computer } in corso…
-bot-move-returning-stuck = Torna qui quando { $computer } risponde. Fino ad allora qui non viene eseguito nulla.
+bot-move-returning-stuck = Il bot tornerà qui quando { $computer } risponderà. Fino ad allora non verrà eseguito qui.
 bot-move-shut-out = Questo computer non può più connettersi a { $computer }, che forse lo esegue ancora. Scegli «{ machine-this-computer }» per eseguirlo qui.
-bot-move-lost = { $computer } non lo esegue più, quindi nessun computer lo esegue. Scegli «{ machine-this-computer }» per eseguirlo qui.
-bot-from-ending = Se ne va quando finisce la sua ultima esecuzione.
+bot-move-lost = { $computer } ha smesso di eseguire il bot. Per riavviarlo qui, scegli «{ machine-this-computer }».
+bot-from-ending = Il bot verrà rimosso al termine dell’ultima esecuzione.
 bot-from-going = Sta tornando a { $computer }.
 bot-from-next = Da { $computer }. Prossima esecuzione: { $when }.
 bot-from-runs = Da { $computer }. Si avvia { $when }.
 bot-here-now = Eseguilo qui adesso
 bot-here-title = Eseguirlo qui adesso?
-bot-here-note = Forse lo esegue ancora anche { $computer }, finché non viene a sapere che è qui.
-bot-here-note-unknown = Forse lo esegue ancora anche un altro computer, finché non viene a sapere che è qui.
+bot-here-note = Anche { $computer } potrebbe continuare a eseguire il bot finché non riceve la conferma del trasferimento.
+bot-here-note-unknown = Anche un altro computer potrebbe continuare a eseguire il bot finché non riceve la conferma del trasferimento.
 bot-here-run = Eseguilo qui
 bot-send-title = Eseguirlo su { $computer }?
-bot-send-note = Porta con sé istruzioni, note e regole dei permessi, e le sue esecuzioni sono thread su { $computer }. Se { $computer } è spento, un’esecuzione aspetta e avviene lì più tardi.
+bot-send-note = Le istruzioni, le note e le regole dei permessi vengono trasferite su { $computer }. Ogni esecuzione apre un thread su quel computer. Se è spento, l’esecuzione partirà alla riaccensione.
 bot-send-run = Esegui su { $computer }
 bot-forget-title = Dimenticare { $computer }?
-bot-forget-note = Esegue la pianificazione di { $bots }, e continua finché questo computer non viene rimosso lì. Per eseguirla qui, prima riportala qui.
+bot-forget-note = Il computer remoto continuerà a eseguire le attività pianificate di { $bots } finché non rimuovi questo computer dall’elenco su quello remoto. Per eseguirle qui, trasferisci prima la pianificazione.
 bot-ask-title = Eseguire qui le pianificazioni di { $computer }?
-bot-ask-note = «{ $bot }» si avvierebbe { $when } in { $project } con { $agent }. { bot-access }: { $access }. Un sì vale per ogni pianificazione che { $computer } invia con quell’accesso o uno più limitato.
-bot-stays-no-schedule = Prima dagli una pianificazione e qualcosa da fare.
+bot-ask-note = «{ $bot }» si avvierà { $when } in { $project } con { $agent }. { bot-access }: { $access }. La conferma vale per tutte le pianificazioni inviate da { $computer } con permessi uguali o più limitati.
+bot-stays-no-schedule = Prima imposta una pianificazione e assegna un compito al bot.
 bot-stays-no-project = Solo un bot che lavora in un progetto può essere eseguito su un altro computer.
 bot-stays-staff = Viene eseguito solo qui: fa parte dello staff.
 bot-stays-group = Viene eseguito solo qui: fa parte di un gruppo.
 bot-stays-chat = Viene eseguito solo qui: risponde alle persone in un’app di chat.
 bot-stays-connections = Viene eseguito solo qui: usa delle connessioni.
-bot-stays-events = Viene eseguito solo qui: si avvia quando succede qualcosa.
-bot-stays-own = Viene eseguito solo qui: si occupa delle tue cose.
+bot-stays-events = Viene eseguito solo qui perché si avvia in risposta a un evento.
+bot-stays-own = Viene eseguito solo qui perché gestisce dati personali.
 bot-schedule-no-reach = Non raggiungibile
 bot-schedule-needs-newer = Richiede un Trek più recente
 bot-schedule-no-agent = { $agent } non è configurato lì
@@ -645,8 +645,8 @@ bot-schedule-not-on = { $project } non è su { $computer }
 bot-schedule-no-project = Non ha un progetto.
 bot-schedule-missing = Non ha una pianificazione.
 bot-schedule-no-zone = Trek non riesce a determinare il fuso orario di questo computer, quindi un altro non può rispettarlo.
-bot-schedule-on-its-way = La sua pianificazione è già in viaggio.
-bot-schedule-refused = { $computer } ha detto di no.
+bot-schedule-on-its-way = Trasferimento della pianificazione già in corso.
+bot-schedule-refused = Richiesta rifiutata da { $computer }.
 bot-schedule-not-gone = L’invio non è riuscito.
 bot-schedule-not-saved = Trek non è riuscito a salvarlo: { $error }
 bot-schedule-learned-not-saved = Trek non è riuscito a salvare ciò che ha imparato su { $computer }: { $error }
@@ -656,8 +656,8 @@ bot-schedule-say-where = Prima indica dove viene eseguito.
 bot-schedule-away = Viene eseguito su { $computer }. Riportalo qui per modificarlo.
 bot-schedule-held = È stato messo in pausa su { $computer }. Riprendilo lì.
 bot-schedule-stops-there = { $computer } smette di eseguirlo quando torna raggiungibile.
-bot-schedule-shut-out = Questo computer non può più connettersi a { $computer }, che eseguiva la sua pianificazione. Indica dove viene eseguito nelle sue impostazioni.
-bot-schedule-dropped = { $computer } non esegue più la sua pianificazione. Indica dove viene eseguito nelle sue impostazioni.
+bot-schedule-shut-out = Trek non riesce più a connettersi a { $computer }, che eseguiva le attività pianificate del bot. Scegli un computer nelle impostazioni del bot.
+bot-schedule-dropped = { $computer } non esegue più le attività pianificate del bot. Scegli un computer nelle impostazioni del bot.
 bot-schedule-still-here = La sua pianificazione viene ancora eseguita qui. { $computer }: { $why }
 bot-schedule-stays-here = La sua pianificazione resta qui. { $computer }: { $why }
 bot-schedules-unread = Trek non riesce ancora a leggere le sue pianificazioni.
@@ -665,17 +665,17 @@ bot-schedule-bot-unread = Trek ora non riesce a leggere il suo bot.
 bot-log-schedule-there = La sua pianificazione ora viene eseguita su { $computer }
 bot-log-schedule-here = La sua pianificazione viene di nuovo eseguita qui
 bot-log-schedule-came = La sua pianificazione è arrivata da { $computer }
-bot-log-schedule-ended = Non ha più una pianificazione da { $computer }. Ciò che ha imparato qui è nella sua memoria.
+bot-log-schedule-ended = La pianificazione ricevuta da { $computer } è stata rimossa. Il bot conserva in memoria ciò che ha imparato qui.
 ## A group of bots
 
 bot-group-too-few = Scegli almeno due bot.
 bot-group-too-many = Un gruppo ha al massimo { $most } bot.
 bot-group-lead-outside = Il coordinatore deve essere uno dei bot del gruppo.
 bot-group-nobody-named = Nessun bot è stato menzionato e il gruppo non ha un coordinatore: scrivi @ e il nome di un bot.
-bot-group-held-report = Non passato a { $bot }: un resoconto chiude il suo giro. Fai una nuova richiesta per iniziarne un altro.
-bot-group-held-loop = Non passato a { $bot }: ha affidato lui questo lavoro, quindi il lavoro girerebbe in tondo.
-bot-group-held-deep = Non passato a { $bot }: i passaggi di mano arrivano al massimo a { $most } bot.
-bot-group-held-often = Non passato a { $bot }: una richiesta passa di mano al massimo { $most } volte.
+bot-group-held-report = Richiesta non inoltrata a { $bot }. Il resoconto conclude il ciclo di lavoro. Invia una nuova richiesta per avviarne un altro.
+bot-group-held-loop = Richiesta non inoltrata a { $bot }. È il bot che ha assegnato il compito e lo riceverebbe di nuovo.
+bot-group-held-deep = Richiesta non inoltrata a { $bot }. Può passare al massimo per { $most } bot.
+bot-group-held-often = Richiesta non inoltrata a { $bot }. Può essere inoltrata al massimo { $most } volte.
 bot-group-no-answer = (nessuna risposta)
 bot-group-failed = { $bot } non ha risposto: { $why }
 bot-group-settings = Impostazioni del gruppo
@@ -688,7 +688,7 @@ bot-group-reported = { $bot } ha riferito
 bot-group-answered = Risposta a { $names }
 bot-group-open-thread = Apri il thread di { $bot }
 bot-group-stopped = { $bot } si è fermato prima di rispondere
-bot-group-next = { $bot } è il prossimo: sta finendo quello che gli era stato dato prima
+bot-group-next = { $bot } si occuperà della richiesta appena avrà terminato il compito precedente
 bot-group-needs-you = { $bot } richiede il tuo intervento: { $ask }
 bot-group-approval = un’approvazione
 bot-group-doing = { $bot } è al lavoro: { $doing }
@@ -713,7 +713,7 @@ bot-group-label = { $new ->
 }
 bot-group-size = { $count } bot
 bot-group-size-lead = { $count } bot · coordina { $lead }
-bot-group-composer = { $count } bot · @ e un nome affida il compito a uno
+bot-group-composer = { $count } bot · Digita @ e il nome di un bot per assegnargli il compito
 bot-group-picked = { $bot }, nel gruppo
 bot-group-said = { $who }: { $text }
 ## The staff: what it can't do now, and what Trek didn't carry between its bots
@@ -726,17 +726,17 @@ bot-digest-still-out = L’ultimo riepilogo è ancora in sospeso.
 bot-digest-nobody = Nessuno nello staff ha il ruolo { $role }.
 bot-refused-over = Quella richiesta è conclusa. La prossima la avvia il proprietario.
 bot-refused-self = Un bot non può affidare lavoro a sé stesso.
-bot-refused-loop = Si andrebbe in circolo: il lavoro arriva da lì. Rispondi, e la tua risposta torna al coordinatore.
-bot-refused-not-lead = Solo il coordinatore affida il lavoro. Rispondi, e indica chi altro serve.
-bot-refused-unknown = Nello staff non c’è un bot così. staff_status elenca chi ne fa parte.
+bot-refused-loop = Il compito tornerebbe a chi l’ha assegnato. Rispondi qui per inviare la risposta al coordinatore.
+bot-refused-not-lead = Solo il coordinatore può assegnare compiti. Indica nella risposta chi altro deve intervenire.
+bot-refused-unknown = Questo bot non fa parte dello staff. Usa staff_status per vedere l’elenco dei membri.
 bot-refused-paused = Il proprietario ha messo in pausa lo staff. Concludi il tuo turno: riprenderai quando lo farà ripartire.
 bot-refused-empty = Scrivi il compito.
 bot-refused-long = Un compito ha al massimo { $count } caratteri, perché il proprietario possa leggerlo tutto. Accorcialo.
-bot-refused-many = Questa richiesta ha già avuto i suoi { $count } compiti. Riferisci al proprietario con quello che hai.
+bot-refused-many = Hai raggiunto il limite di { $count } compiti per questa richiesta. Comunica al proprietario i risultati disponibili.
 bot-refused-repeat = Quel bot ha ricevuto lo stesso compito negli ultimi dieci minuti. Aspetta la sua risposta, o chiedi altro.
 bot-refused-quote = Quel compito ripete la risposta di un altro bot («{ $text }»). Una risposta è solo per te, perché può contenere parole di altri: scrivi quello che ti serve con parole tue, senza i suoi link.
 bot-staff-not-sent = Il proprietario non l’ha inviato.
-bot-staff-request-stopped = La richiesta è stata fermata.
+bot-staff-request-stopped = La richiesta è stata interrotta.
 ## The staff at work: why it waits, what its trail and its alerts say
 
 bot-log-you-for-muse = Tu, su richiesta di Muse
@@ -763,20 +763,20 @@ bot-starts-nothing-locked = Non avvia nulla da solo finché { -credential-store 
 bot-spent-all-today = I tuoi bot hanno speso { $spent } di { $limit } oggi. Gli eventi potranno avviare di nuovo il lavoro domani.
 bot-spent-today = { $bot } ha speso { $spent } di { $limit } oggi. Gli eventi potranno avviare di nuovo il lavoro domani.
 bot-starts-nothing-changed = Non avvia nulla da solo finché non guardi che cosa è stato modificato fuori da Trek.
-bot-staff-some-wait = Alcuni bot dello staff aspettano te: di’ prima se sono tuoi.
-bot-staff-spent-all = Lo staff ha speso { $spent } di { $limit } oggi. Continua domani, o quando ne concedi altri.
-bot-staff-spent = { $bot } ha speso { $spent } di { $limit } oggi. Continua domani, o quando ne concedi altri.
+bot-staff-some-wait = Conferma prima che i bot dello staff in attesa di verifica siano tuoi.
+bot-staff-spent-all = Oggi lo staff ha speso { $spent } su { $limit }. Riprenderà domani o quando aumenterai il limite.
+bot-staff-spent = Oggi { $bot } ha speso { $spent } su { $limit }. Riprenderà domani o quando aumenterai il limite.
 bot-staff-reached-all = Lo staff ha raggiunto { $limit } per oggi e si è fermato
 bot-staff-reached = { $bot } ha raggiunto { $limit } per oggi e si è fermato
 bot-staff-near-all = Lo staff ha speso { $spent } di { $limit } oggi
 bot-staff-near = { $bot } ha speso { $spent } di { $limit } oggi
 bot-open-staff = Apri Staff
-bot-staff-you-stopped = L’hai fermata tu.
+bot-staff-you-stopped = L’hai interrotta tu.
 bot-staff-skipped = Il proprietario è andato avanti senza.
 bot-staff-bot-paused = { $bot } è in pausa. Riprendilo per continuare.
-bot-staff-leaves = Aspetta il tuo OK prima di uscire da Trek
+bot-staff-leaves = L’invio del compito fuori da Trek richiede la tua conferma
 bot-staff-grok-hour = In quest’ora sono già state avviate { $count } esecuzioni di Grok Bot. Parte tra { $minutes } min.
-bot-staff-digest-ready = Un riepilogo del prodotto è pronto da guardare
+bot-staff-digest-ready = Il riepilogo del prodotto è pronto per la revisione
 bot-staff-wants-to-send = { $lead } vuole inviare un compito a { $bot }
 bot-staff-bot-gone = Non è più in Trek.
 bot-staff-not-trek = Non è uno dei bot di Trek.
@@ -799,33 +799,33 @@ bot-log-refused = Ha provato ad affidare del lavoro: Trek l’ha rifiutato
 bot-refused-only-lead = Solo il coordinatore ha questi tool.
 bot-refused-no-name = Nello staff nessuno si chiama «{ $name }». staff_status elenca chi ne fa parte.
 bot-refused-two-names = Due bot dello staff hanno quel nome: il proprietario può rinominarne uno.
-bot-elsewhere = I tuoi bot funzionano nell’altro Trek aperto. Scrivi loro e modificali lì.
+bot-elsewhere = I bot sono attivi in un’altra finestra di Trek. Usa quella finestra per scrivere ai bot o modificarli.
 ## The staff's page
 
 bot-ask-bot = Chiedi a { $bot }
 bot-ask-staff = Chiedi allo staff
 bot-staff-pitch = Fai lavorare insieme i tuoi bot
-bot-waiting-on-you = In attesa di te
+bot-waiting-on-you = Serve il tuo intervento
 bot-staff-nothing-asked = Ancora nessuna richiesta
 bot-staff-nothing-yet = Ancora niente
 bot-staff-row = { bot-staff }, { $words }
 bot-staff = Staff
 bot-staff-headline = Chiedi a un bot. Gli altri aiutano.
-bot-staff-how = Scegli un coordinatore. Divide quello che chiedi in parti per gli altri bot, legge le loro risposte e ti riferisce. Ognuno mantiene il proprio accesso, e tu vedi ogni messaggio che si scambiano.
-bot-staff-hello = Chiedi a { $lead } qui sotto. Affida a { $bots } le loro parti e ti riferisce.
+bot-staff-how = Scegli un coordinatore. Distribuisce i compiti agli altri bot, legge le risposte e ti riferisce i risultati. Ogni bot mantiene i propri permessi e puoi vedere tutti i messaggi che si scambiano.
+bot-staff-hello = Scrivi qui sotto a { $lead }. Assegnerà i compiti a { $bots } e ti riferirà i risultati.
 bot-staff-leads = { $lead } coordina { $count ->
     [one] un bot
    *[other] { $count } bot
 }
 bot-staff-no-lead = Nessun coordinatore
-bot-staff-waiting = { $count } in attesa di te
+bot-staff-waiting = { $count } in attesa di una tua risposta
 bot-trail = Registro
 bot-digest = Riepilogo
 bot-staff-resume = Riprendi lo staff
 bot-staff-pause = Metti in pausa lo staff
 bot-staff-settings = Chi ne fa parte e i limiti
 bot-staff-altered = Il file dello staff è stato modificato fuori da Trek, quindi lo staff è in pausa e nessun limite è aumentato. Controlla chi ne fa parte e che cosa aspetta prima di riprendere.
-bot-staff-paused-note = Lo staff è in pausa. Tutti i suoi bot si sono fermati, e quello che facevano aspetta «{ bot-staff-resume }».
+bot-staff-paused-note = Lo staff è in pausa. Per far riprendere ai bot le attività interrotte, premi «{ bot-staff-resume }».
 bot-staff-allow-more = Concedi altri { $amount } per oggi
 bot-request-fold = { $request }: comprimi
 bot-request-unfold = { $request }: espandi
@@ -880,7 +880,7 @@ bot-trail-changed-outside = Modificato fuori da Trek
 ## Choosing the staff
 
 bot-staff-current = Lo staff
-bot-staff-choose-note = Le richieste le fai al coordinatore, uno dei bot di Trek. Può solo leggere: non modifica file e non esegue comandi, e solo lui può chiedere agli altri. Ognuno degli altri mantiene l’accesso che ha.
+bot-staff-choose-note = Rivolgi le richieste al coordinatore, un bot di Trek con accesso in sola lettura. Non può modificare file né eseguire comandi. Solo il coordinatore può assegnare compiti agli altri bot, che mantengono i propri permessi.
 bot-staff-needs-two = Uno staff ha almeno due bot. Creane un altro con «{ bot-new }».
 bot-staff-routine = Una routine di Grok Bot: i suoi compiti escono da Trek
 bot-staff-on-it = { $bot }, nello staff
@@ -894,7 +894,7 @@ bot-role-digest = Riepilogo del prodotto
 bot-role-writing = Scrittura
 bot-role-research = Ricerca
 bot-role-everyday = Attività quotidiane
-bot-staff-role-own = Scrivilo tu…
+bot-staff-role-own = Scegli un nome…
 bot-staff-role-use = Usa
 bot-staff-lead-left = Il suo coordinatore ha lasciato lo staff.
 bot-staff-left = Ha lasciato lo staff.
@@ -915,7 +915,7 @@ bot-task-done = Risposta ricevuta
 bot-task-failed = Nessuna risposta: { $why }
 bot-task-unfinished = Non finito
 bot-task-cut-off = Interrotto alla chiusura di Trek
-bot-task-next = Il prossimo, dopo quello che sta facendo ora
+bot-task-next = In coda dopo il compito in corso
 bot-task-on-grok = In esecuzione su Grok Bot
 bot-task-doing = Al lavoro: { $doing }
 ## The bots page: its fields
@@ -930,7 +930,7 @@ bot-field-role = Il suo compito, ad es. Riepilogo settimanale
 bot-field-staff-role = ad es. Assistenza
 bot-field-schedule = daily 09:00, weekdays 08:30 o every 4h (vuoto: nessuna)
 bot-field-routine = Che cosa fa quando si avvia da solo
-bot-field-group = Note di lancio
+bot-field-group = Note di rilascio
 bot-field-memory = Aggiungi una nota, ad es. Le note di rilascio restano sotto le 200 parole
 bot-field-rule = tool mcp__github__* o command git push
 bot-field-vendor = Per download e ricavi
@@ -986,12 +986,12 @@ bot-board-note = Il bot che hai scelto e quelli più attivi di recente
 
 bot-replies = Risposte
 bot-replies-on = Le risposte arrivano qui
-bot-replies-on-note = Tramite { $relay }. Ogni esecuzione porta con sé dove rispondere e il token di risposta di questo bot. Trek accetta solo risposte firmate con quel token, come testo semplice.
+bot-replies-on-note = Tramite { $relay }. Ogni esecuzione include l’indirizzo a cui rispondere e il token di risposta del bot. Trek accetta solo risposte in testo semplice firmate con quel token.
 bot-replies-why = Trek non ha modo di leggere in Grok Bot la risposta di un’esecuzione, quindi il bot la invia a un tuo relay, che Trek legge. Trek non gestisce server propri.
 bot-relay = Relay
 bot-relay-note = Il relay è un piccolo Worker di Cloudflare nel tuo account (docs/bot-replies.md): qui va il suo indirizzo. Conserva le risposte perché Trek le legga, e non può falsificarle.
 bot-replies-turn-on = Attiva le risposte
-bot-replies-paste = Incolla questo nelle istruzioni della routine (in Grok Bot, chiedigli di modificarla). Non contiene segreti: dove rispondere arriva con ogni esecuzione.
+bot-replies-paste = Chiedi a Grok Bot di modificare la routine e incolla questo testo nelle istruzioni. Il testo non contiene segreti. L’indirizzo a cui rispondere viene fornito a ogni esecuzione.
 ## A bot's settings
 
 bot-of-trek = Uno dei bot di Trek
@@ -1014,15 +1014,15 @@ bot-lead-note = In una chat di gruppo riceve quello che scrivi senza @, e divide
 bot-run-now = Esegui ora
 bot-run-now-replies = Avvia la routine in Grok Bot. La risposta arriva nella chat.
 bot-run-now-grok = Avvia la routine in Grok Bot. La risposta compare lì.
-bot-run-now-trek = Fa subito quello che fa secondo la pianificazione.
+bot-run-now-trek = Esegue subito l’attività pianificata.
 bot-take-over-webhook = Rimuove il webhook del bot, così i suoi messaggi arrivano a Trek.
 bot-take-over-other = Ferma prima l’altro programma. Poi Trek legge i messaggi del bot.
 bot-open-grok = Apri in Grok Bot
 bot-open-grok-note = La chat, la pianificazione e quello che fa la routine.
-bot-remove-trek = Trek dimentica questo bot. I suoi thread restano, come tutti i thread.
-bot-remove-told = Trek dimentica questo bot. { $what }
-bot-remove-muse = Trek dimentica questo bot e chiude qui la sua sessione. Muse resta com’è.
-bot-remove-other = Trek dimentica questo bot ed elimina le sue credenziali { -credential-store(case: "da") }. Il bot resta sulla sua piattaforma.
+bot-remove-trek = Trek rimuove il bot e conserva i suoi thread.
+bot-remove-told = Trek rimuove il bot. { $what }
+bot-remove-muse = Trek rimuove il bot e chiude la sessione locale. Muse resta invariato.
+bot-remove-other = Trek rimuove il bot ed elimina le sue credenziali { -credential-store(case: "da") }. Il bot resta disponibile sulla sua piattaforma.
 bot-remove-sure = Rimuovere davvero?
 bot-shuffle = A caso
 bot-picture-yours = La tua immagine
@@ -1082,8 +1082,8 @@ bot-mausbot-get = Scarica MausBot
 bot-mausbot-kept = Solo chat. L’accesso resta { -credential-store(case: "in") }, mai in un file o in un log.
 bot-mausbot-connect = Connetti a MausBot
 bot-mausbot-allow = Premi Consenti in MausBot
-bot-mausbot-code = MausBot mostra una scheda che chiede di far entrare Trek, con questo codice. Controlla che corrisponda, poi premi Consenti.
-bot-mausbot-waiting = In attesa di Consenti
+bot-mausbot-code = MausBot mostra questo codice nella richiesta di accesso per Trek. Verifica che i codici coincidano e premi «Consenti».
+bot-mausbot-waiting = In attesa di autorizzazione
 bot-back-to-new = Torna a { bot-new }
 bot-connect = Connetti un bot
 bot-connect-note = Scegli dove si trova. La sua chiave va { -credential-store(case: "in") } e da nessun’altra parte.
@@ -1183,7 +1183,7 @@ bot-key-not-saved = Impossibile salvare la sua chiave: { $error }
 bot-file-kept = Trek non è riuscito a leggere ciò che ha salvato per i tuoi bot. Riapri Trek, poi riprova.
 bot-agent-cant-run = Il suo agente, { $agent }, ora non può essere eseguito. Accedi o attivalo in Impostazioni, oppure scegli un altro agente per questo bot.
 bot-run-waits = La sua esecuzione è in attesa: { $why }
-bot-run-not-written = È l’ora della sua esecuzione, ma Trek non è riuscito a registrarlo, quindi aspetta: { $error }
+bot-run-not-written = Esecuzione in attesa. Trek non è riuscito a registrare l’avvio previsto: { $error }
 bot-name-needed = Dai un nome al bot.
 bot-no-credential-needed = I bot di Trek non hanno bisogno di credenziali.
 bot-not-here = Quel bot non è più qui.
@@ -1191,7 +1191,7 @@ bot-key-needed = Incolla prima la sua chiave.
 bot-log-connected-again = Riconnesso
 bot-log-added = Aggiunto
 bot-log-added-from = Aggiunto da { $platform }
-bot-agent-refused = I bot non possono usare { $agent }: usa anche le connessioni delle proprie impostazioni, e Trek non può limitarlo a quelle date al bot. Scegli Claude Code o Codex per il bot.
+bot-agent-refused = { $agent } usa anche le connessioni configurate nelle proprie impostazioni. Trek non può limitarne l’accesso alle sole connessioni autorizzate per il bot. Scegli Claude Code o Codex.
 bot-log-made = Creato in Trek
 bot-log-key-again = Credenziali fornite di nuovo
 bot-log-task = Ha ricevuto un compito
@@ -1255,12 +1255,12 @@ bot-group-thread-failed = il suo thread non è riuscito.
 ## The card for a bot's call to a connection, and what its Activity keeps of it
 
 asks-always-bot = ciò che un bot invia, rende definitivo, elimina, compra o condivide
-bot-card-who-unsaid = Questa chiamata non dice a chi arriva.
+bot-card-who-unsaid = La chiamata non specifica il destinatario.
 bot-card-address-out = L’indirizzo viene inviato all’esterno: controlla che non contenga nulla di tuo.
 bot-wants-open-address = { $bot } vuole aprire un indirizzo con { $server }
 bot-wants-change-shared-event = { $bot } vuole modificare un evento con altre persone
 bot-wants-send = { $bot } vuole inviare qualcosa che arriva a un’altra persona
-bot-wants-submit = { $bot } vuole inviare un modulo o rendere definitivo qualcosa
+bot-wants-submit = { $bot } vuole inviare un modulo o confermare un’operazione definitiva
 bot-wants-delete = { $bot } vuole eliminare qualcosa
 bot-wants-spend = { $bot } vuole spendere denaro
 bot-wants-share = { $bot } vuole cambiare chi può vedere o fare qualcosa
@@ -1275,14 +1275,14 @@ bot-log-you-silent = Non hai risposto a { $tool }
 ## The cards of a bot with the Career template
 
 bot-wants-read-cv = { $bot } vuole leggere il tuo CV e le tue bozze
-bot-card-cv-started = Si è avviato da solo, in base alle parole di qualcun altro, e ciò che legge qui può finire in ciò che scrive. Consenti solo se questo lavoro ha bisogno del tuo CV.
-bot-card-cv-chat = Sta rispondendo a qualcuno in una chat, e ciò che legge qui può finire lì. Consenti solo se sei tu, o qualcuno a cui mostreresti il tuo CV.
+bot-card-cv-started = Il bot si è avviato automaticamente in risposta a un messaggio altrui. Potrebbe includere nei suoi testi i dati che legge qui. Autorizza l’accesso solo se il compito richiede il tuo CV.
+bot-card-cv-chat = Il bot potrebbe includere i dati che legge qui nella risposta in chat. Autorizza l’accesso solo se il destinatario sei tu o una persona a cui mostreresti il tuo CV.
 bot-wants-open-page = { $bot } vuole aprire una pagina
 bot-card-page = Trek legge questa pagina per il bot, senza accedere. L’indirizzo viene inviato a { $site }: controlla che non contenga nulla di tuo.
 bot-wants-profile-pr = { $bot } vuole aprire una pull request sul tuo profilo GitHub
 bot-card-profile-pr = Apre una pull request su { $repository }. Tutti possono vederla, e sul tuo profilo non cambia nulla finché non esegui il merge.
 bot-card-profile-file = { $file } (− tolto, + aggiunto):
-bot-card-profile-endings = Anche i suoi fine riga diventano tutti uguali.
+bot-card-profile-endings = Anche i caratteri di fine riga verranno uniformati.
 bot-card-description = Descrizione: { $description }
 bot-log-read-page = Ha letto una pagina su { $site }
 bot-log-opened = Ha aperto { $address }
@@ -1321,28 +1321,28 @@ bot-muse-list-projects = Elencare i progetti
 bot-muse-list-threads = Elencare i thread
 bot-muse-read-thread = Leggere un thread
 bot-muse-read-transcript = Leggere una trascrizione
-bot-muse-look-files = Guardare i file modificati
+bot-muse-look-files = Visualizzare i file modificati
 bot-muse-read-diff = Leggere un diff
-bot-muse-look-sub-agents = Guardare i subagenti
-bot-muse-look-background = Guardare le attività in background
+bot-muse-look-sub-agents = Consultare l’elenco dei subagenti
+bot-muse-look-background = Consultare le attività in background
 bot-muse-list-needs-you = Elencare ciò che richiede il tuo intervento
 bot-muse-see-new = Vedere le novità
 bot-muse-search = Cercare nei thread
-bot-muse-look-usage = Guardare l’utilizzo
-bot-muse-look-basecamp = Guardare { sidebar-basecamp }
+bot-muse-look-usage = Controllare l’utilizzo
+bot-muse-look-basecamp = Aprire { sidebar-basecamp }
 bot-muse-read-notes = Leggere le note
-bot-muse-look-bots = Guardare i bot
-bot-muse-look-staff = Guardare lo staff
-bot-muse-look-settings = Guardare le impostazioni
+bot-muse-look-bots = Consultare l’elenco dei bot
+bot-muse-look-staff = Consultare i dati dello staff
+bot-muse-look-settings = Consultare le impostazioni
 bot-muse-list-models = Elencare i modelli
-bot-muse-look-connections = Guardare le connessioni
+bot-muse-look-connections = Consultare le connessioni
 bot-muse-search-catalog = Cercare nel catalogo
 bot-muse-list-computers = Elencare i computer
 bot-muse-list-requests = Elencare le sue richieste
 bot-muse-start-thread = Avviare un thread
 bot-muse-send-message = Inviare un messaggio
 bot-muse-message-bot = Scrivere a un bot
-bot-muse-stop-thread = Fermare un thread
+bot-muse-stop-thread = Interrompere un thread
 bot-muse-change-thread = Modificare un thread
 bot-muse-change-setting = Modificare un’impostazione
 bot-muse-write-note = Scrivere una nota
@@ -1355,7 +1355,7 @@ bot-muse-change-access = Modificare l’accesso
 bot-muse-act-thread = Intervenire su un thread
 bot-muse-use-git = Usare git
 bot-muse-change-connection = Modificare una connessione
-bot-muse-hire-bot = Assumere un bot
+bot-muse-hire-bot = Aggiungere un bot
 bot-muse-change-bot = Modificare un bot
 bot-muse-ask-staff = Chiedere allo staff
 bot-muse-answer-for-bot = Rispondere al posto di un bot
@@ -1399,19 +1399,19 @@ bot-deed-wake = { $how ->
    *[does] Riattivare { $name }
 }
 bot-deed-at-reset = { $how ->
-    [wants] Muse vuole far continuare { $name } all’azzeramento del limite
-    [did] { $name } continua all’azzeramento del limite.
-   *[does] Far continuare { $name } all’azzeramento del limite
+    [wants] Muse vuole far continuare { $name } al ripristino del limite
+    [did] { $name } continua al ripristino del limite.
+   *[does] Far continuare { $name } al ripristino del limite
 }
 bot-deed-not-at-reset = { $how ->
-    [wants] Muse vuole lasciare { $name } in attesa anche dopo l’azzeramento del limite
-    [did] { $name } resta in attesa anche dopo l’azzeramento del limite.
-   *[does] Lasciare { $name } in attesa anche dopo l’azzeramento del limite
+    [wants] Muse vuole lasciare { $name } in attesa anche dopo il ripristino del limite
+    [did] { $name } resta in attesa anche dopo il ripristino del limite.
+   *[does] Lasciare { $name } in attesa anche dopo il ripristino del limite
 }
 bot-deed-try-again = { $how ->
-    [wants] Muse vuole far riprovare ora { $name }
-    [did] Fatto riprovare { $name }.
-   *[does] Far riprovare ora { $name }
+    [wants] Muse vuole riprovare subito nel thread { $name }
+    [did] Nuovo tentativo avviato nel thread { $name }.
+   *[does] Riprovare subito nel thread { $name }
 }
 bot-deed-resume = { $how ->
     [wants] Muse vuole riprendere { $name }
@@ -1474,14 +1474,14 @@ bot-deed-fork = { $how ->
    *[does] Creare una diramazione di { $name }
 }
 bot-deed-stop-background = { $how ->
-    [wants] Muse vuole fermare un’attività in background di { $name }
-    [did] Fermata un’attività in background di { $name }.
-   *[does] Fermare un’attività in background di { $name }
+    [wants] Muse vuole interrompere un’attività in background di { $name }
+    [did] Interrotta un’attività in background di { $name }.
+   *[does] Interrompere un’attività in background di { $name }
 }
 bot-deed-stop-sub-agent = { $how ->
-    [wants] Muse vuole fermare un subagente di { $name }
-    [did] Fermato un subagente di { $name }.
-   *[does] Fermare un subagente di { $name }
+    [wants] Muse vuole interrompere un subagente di { $name }
+    [did] Interrotto un subagente di { $name }.
+   *[does] Interrompere un subagente di { $name }
 }
 bot-deed-send-checks = { $how ->
     [wants] Muse vuole inviare i controlli non riusciti a { $name }
@@ -1499,9 +1499,9 @@ bot-deed-new-access = { $how ->
    *[does] Avviare ogni nuovo thread con «{ $level }»
 }
 bot-deed-access = { $how ->
-    [wants] Muse vuole dare «{ $level }» a { $name }
-    [did] Dato «{ $level }» a { $name }.
-   *[does] Dare «{ $level }» a { $name }
+    [wants] Muse vuole impostare il livello di accesso di { $name } su «{ $level }»
+    [did] Livello di accesso di { $name } impostato su «{ $level }».
+   *[does] Impostare il livello di accesso di { $name } su «{ $level }»
 }
 bot-deed-answer = { $how ->
     [wants] Muse vuole rispondere a { $name }
@@ -1584,9 +1584,9 @@ bot-deed-remove-bot = { $how ->
    *[does] Rimuovere il bot { $bot }
 }
 bot-deed-hire-bot = { $how ->
-    [wants] Muse vuole assumere il bot { $bot }
-    [did] Assunto il bot { $bot }.
-   *[does] Assumere il bot { $bot }
+    [wants] Muse vuole aggiungere il bot { $bot }
+    [did] Aggiunto il bot { $bot }.
+   *[does] Aggiungere il bot { $bot }
 }
 bot-deed-tell-bot = { $how ->
     [wants] Muse vuole inviare un messaggio al bot { $bot }
@@ -1604,39 +1604,39 @@ bot-deed-resume-staff = { $how ->
    *[does] Riprendere lo staff
 }
 bot-deed-ask-staff = { $how ->
-    [wants] Muse vuole chiedere qualcosa allo staff
-    [did] Chiesto allo staff.
-   *[does] Chiedere qualcosa allo staff
+    [wants] Muse vuole inviare una richiesta allo staff
+    [did] Richiesta inviata allo staff.
+   *[does] Inviare una richiesta allo staff
 }
 bot-deed-staff-more = { $how ->
-    [wants] Muse vuole far spendere allo staff altri { $amount } oggi
-    [did] Concessi allo staff altri { $amount } oggi.
-   *[does] Far spendere allo staff altri { $amount } oggi
+    [wants] Muse vuole aumentare di { $amount } il limite di spesa di oggi per lo staff
+    [did] Limite di spesa di oggi per lo staff aumentato di { $amount }.
+   *[does] Aumentare di { $amount } il limite di spesa di oggi per lo staff
 }
 bot-deed-bot-more = { $how ->
-    [wants] Muse vuole far spendere a { $bot } altri { $amount } oggi
-    [did] Concessi a { $bot } altri { $amount } oggi.
-   *[does] Far spendere a { $bot } altri { $amount } oggi
+    [wants] Muse vuole aumentare di { $amount } il limite di spesa di oggi per { $bot }
+    [did] Limite di spesa di oggi per { $bot } aumentato di { $amount }.
+   *[does] Aumentare di { $amount } il limite di spesa di oggi per { $bot }
 }
 bot-deed-staff-stop = { $how ->
-    [wants] Muse vuole fermare una richiesta a cui lo staff sta lavorando
-    [did] Fermata la richiesta allo staff.
-   *[does] Fermare una richiesta a cui lo staff sta lavorando
+    [wants] Muse vuole interrompere una richiesta a cui lo staff sta lavorando
+    [did] Interrotta la richiesta allo staff.
+   *[does] Interrompere una richiesta a cui lo staff sta lavorando
 }
 bot-deed-staff-go-on = { $how ->
     [wants] Muse vuole far riprendere allo staff una richiesta interrotta
-    [did] Lo staff la riprende.
+    [did] Lo staff ha ripreso la richiesta interrotta.
    *[does] Far riprendere allo staff una richiesta interrotta
 }
 bot-deed-part-send = { $how ->
-    [wants] Muse vuole inviare a { $bot } la sua parte
-    [did] Inviata a { $bot } la sua parte.
-   *[does] Inviare a { $bot } la sua parte
+    [wants] Muse vuole inviare il compito a { $bot }
+    [did] Compito inviato a { $bot }.
+   *[does] Inviare il compito a { $bot }
 }
 bot-deed-part-refuse = { $how ->
-    [wants] Muse vuole dire di no a una parte per { $bot }
-    [did] Detto di no alla parte per { $bot }.
-   *[does] Dire di no a una parte per { $bot }
+    [wants] Muse vuole rifiutare l’invio di un compito a { $bot }
+    [did] Invio del compito a { $bot } rifiutato.
+   *[does] Rifiutare l’invio di un compito a { $bot }
 }
 bot-deed-part-skip = { $how ->
     [wants] Muse vuole far continuare lo staff senza { $bot }
@@ -1649,9 +1649,9 @@ bot-deed-staff-set-up = { $how ->
    *[does] Configurare lo staff
 }
 bot-deed-staff-change = { $how ->
-    [wants] Muse vuole cambiare chi fa parte dello staff
-    [did] Cambiato chi fa parte dello staff.
-   *[does] Cambiare chi fa parte dello staff
+    [wants] Muse vuole modificare la composizione dello staff
+    [did] Composizione dello staff modificata.
+   *[does] Modificare la composizione dello staff
 }
 bot-deed-connection-off = { $how ->
     [wants] Muse vuole disattivare { $name }
@@ -1670,12 +1670,12 @@ bot-deed-connection-fill = { $how ->
 }
 bot-deed-connection-sign-in = { $how ->
     [wants] Muse vuole accedere a { $name }
-    [did] Aperto l’accesso a { $name }.
+    [did] Avviato l’accesso a { $name }.
    *[does] Accedere a { $name }
 }
 bot-deed-connection-sign-out = { $how ->
     [wants] Muse vuole uscire da { $name }
-    [did] Uscito da { $name }.
+    [did] Disconnessione da { $name } effettuata.
    *[does] Uscire da { $name }
 }
 bot-deed-connection-remove = { $how ->
@@ -1699,9 +1699,9 @@ bot-deed-rule-remove = { $how ->
    *[does] Rimuovere una regola: { $rule }
 }
 bot-deed-reset = { $how ->
-    [wants] Muse vuole usare un azzeramento del limite di { $agent }
-    [did] Usato un azzeramento del limite di { $agent }.
-   *[does] Usare un azzeramento del limite di { $agent }
+    [wants] Muse vuole usare un ripristino del limite di { $agent }
+    [did] Usato un ripristino del limite di { $agent }.
+   *[does] Usare un ripristino del limite di { $agent }
 }
 bot-deed-default-agent = { $how ->
     [wants] Muse vuole avviare i nuovi thread con { $agent }
@@ -1709,14 +1709,14 @@ bot-deed-default-agent = { $how ->
    *[does] Avviare i nuovi thread con { $agent }
 }
 bot-deed-follow-steer = { $how ->
-    [wants] Muse vuole usare i messaggi a un thread al lavoro per guidarlo
-    [did] I messaggi a un thread al lavoro ora lo guidano.
-   *[does] Usare i messaggi a un thread al lavoro per guidarlo
+    [wants] Muse vuole inviare i messaggi durante il turno in corso
+    [did] Ora l’agente riceve i messaggi durante il turno in corso.
+   *[does] Inviare i messaggi durante il turno in corso
 }
 bot-deed-follow-queue = { $how ->
-    [wants] Muse vuole mettere in coda i messaggi a un thread al lavoro
-    [did] I messaggi a un thread al lavoro ora vanno in coda.
-   *[does] Mettere in coda i messaggi a un thread al lavoro
+    [wants] Muse vuole mettere in coda i messaggi mentre l’agente lavora
+    [did] I messaggi ora vanno in coda mentre l’agente lavora.
+   *[does] Mettere in coda i messaggi mentre l’agente lavora
 }
 bot-deed-push-on = { $how ->
     [wants] Muse vuole attivare le notifiche sul tuo telefono
@@ -1749,19 +1749,19 @@ bot-deed-push-topic = { $how ->
    *[does] Sostituire l’indirizzo a cui arrivano le notifiche del tuo telefono
 }
 bot-deed-settle-never = { $how ->
-    [wants] Muse vuole che Trek non segni mai da solo i thread come conclusi
-    [did] Trek non segna mai da solo i thread come conclusi.
-   *[does] Far sì che Trek non segni mai da solo i thread come conclusi
+    [wants] Muse vuole impedire a Trek di segnare automaticamente i thread come conclusi
+    [did] Trek non segnerà più automaticamente i thread come conclusi.
+   *[does] Impedire a Trek di segnare automaticamente i thread come conclusi
 }
 bot-deed-interrupted-on = { $how ->
-    [wants] Muse vuole che Trek riprenda i thread interrotti dalla sua chiusura
-    [did] Trek riprende i thread interrotti dalla sua chiusura.
-   *[does] Far sì che Trek riprenda i thread interrotti dalla sua chiusura
+    [wants] Muse vuole attivare la ripresa automatica dei thread interrotti alla chiusura di Trek
+    [did] Trek riprenderà automaticamente i thread interrotti alla chiusura.
+   *[does] Attivare la ripresa automatica dei thread interrotti alla chiusura di Trek
 }
 bot-deed-interrupted-off = { $how ->
-    [wants] Muse vuole che Trek non riprenda i thread interrotti dalla sua chiusura
-    [did] Trek non riprende i thread interrotti dalla sua chiusura.
-   *[does] Far sì che Trek non riprenda i thread interrotti dalla sua chiusura
+    [wants] Muse vuole disattivare la ripresa automatica dei thread interrotti alla chiusura di Trek
+    [did] Trek non riprenderà automaticamente i thread interrotti alla chiusura.
+   *[does] Disattivare la ripresa automatica dei thread interrotti alla chiusura di Trek
 }
 bot-deed-accounts-on = { $how ->
     [wants] Muse vuole far continuare i thread con un altro account quando raggiungono un limite
@@ -1782,7 +1782,7 @@ bot-deed-snooze = { $how ->
     [hours] di tre ore
     [tomorrow] a domattina
     [week] di una settimana
-    [reset] all’azzeramento del limite
+    [reset] al ripristino del limite
    *[time] a { $time }
 }{ $how ->
     [did] .
@@ -1800,9 +1800,9 @@ bot-deed-merge = { $how ->
    *[other] {""}
 }
 bot-deed-conflicts = { $how ->
-    [wants] Muse vuole che un agente risolva i conflitti e faccia il push, per
-    [did] Un agente risolve i conflitti e fa il push, per
-   *[does] Affidare a un agente la risoluzione dei conflitti e il push, per
+    [wants] Muse vuole affidare a un agente la risoluzione dei conflitti e il push per
+    [did] Un agente si occupa di risolvere i conflitti e fare il push per
+   *[does] Affidare a un agente la risoluzione dei conflitti e il push per
 } { $kind ->
     [pr] la pull request
    *[run] l’esecuzione
@@ -1863,7 +1863,7 @@ bot-deed-clone = { $how ->
    *[other] {""}
 }{ $told ->
     [shared] {" "}È condiviso con Muse, come tutti i progetti.
-    [not-shared] {" "}Non è condiviso con Muse finché non lo condividi tu.
+    [not-shared] {" "}Per consentire a Muse di accedervi, devi condividerlo.
    *[no] {""}
 }
 bot-deed-settle-after = { $how ->
@@ -1896,20 +1896,20 @@ bot-muse-rule = { $verdict ->
 } { $kind ->
     [command] il comando
     [edit] le modifiche a
-    [fetch] la lettura di
+    [fetch] la richiesta web a
    *[tool] il tool
 } { $pattern }
 bot-muse-wants-start = Muse vuole avviare questo thread
 bot-muse-wants-send = Muse vuole inviare questo messaggio
-bot-muse-wants-stop = Muse vuole fermare questo thread
-bot-log-muse-yes = { $what }: lo hai consentito
-bot-log-muse-yes-hour = { $what }: lo hai consentito, con altri messaggi lì per un’ora
-bot-log-muse-no = { $what }: hai detto di no
+bot-muse-wants-stop = Muse vuole interrompere questo thread
+bot-log-muse-yes = { $what }: hai dato il consenso
+bot-log-muse-yes-hour = { $what }: hai autorizzato anche i messaggi successivi nella stessa conversazione per un’ora
+bot-log-muse-no = { $what }: hai rifiutato
 bot-log-muse-not-done = { $what }: non eseguito. { $why }
 bot-log-muse-with-yes = Lo hai consentito tu.
 bot-log-muse-sent = Inviato un messaggio a { $name }.
 bot-log-muse-hour = Hai consentito i messaggi per un’ora.
-bot-log-muse-stopped = Fermato { $name }.
+bot-log-muse-stopped = Interrotto { $name }.
 ## The lines of Muse's cards
 
 bot-muse-card-project = Progetto: { $project }
@@ -1934,9 +1934,9 @@ bot-muse-card-commit = Ultimo commit: { $commit }
 bot-muse-card-into = { $head } in { $base }
 bot-muse-card-merged = Il suo branch viene eliminato dopo il merge.
 bot-muse-card-branch = Branch: { $branch }
-bot-muse-card-branch-stays = Branch: { $branch }, che rimane
+bot-muse-card-branch-stays = Branch: { $branch } (verrà mantenuto)
 bot-muse-card-no-branch = nessun branch
-bot-muse-card-branch-new = Lì il branch è nuovo.
+bot-muse-card-branch-new = Il branch verrà creato sulla destinazione.
 bot-muse-card-from = Da: { $from }
 bot-muse-card-goes-to = Verso: { $to }
 bot-muse-card-into-line = In: { $into }
@@ -1951,26 +1951,26 @@ bot-muse-card-files-more = - e { $count ->
     [one] 1 altro
    *[other] altri { $count }
 }
-bot-muse-card-bot-goes = I suoi messaggi e ciò che conserva vengono eliminati da Trek. L’azione non può essere annullata.
-bot-muse-card-bot-leaves = Lascia il tuo staff e interrompe ciò che fa lì.
+bot-muse-card-bot-goes = Trek eliminerà definitivamente i messaggi e i dati salvati dal bot.
+bot-muse-card-bot-leaves = Il bot lascerà lo staff e interromperà i compiti assegnati dallo staff.
 bot-muse-card-role = Ruolo: { $role }
 bot-muse-card-runs = Pianificazione: { $schedule }
 bot-muse-card-routine = Che cosa fa ogni volta:
 bot-muse-card-instructions = Le sue istruzioni:
 bot-muse-card-on = Su: { $platform }
 bot-muse-card-uses = Può usare: { $connections }
-bot-muse-card-staff-stops = Tutti i suoi bot si fermano e non avviano nulla finché non lo riprendi.
+bot-muse-card-staff-stops = Tutti i bot dello staff si fermano. Per avviare altre attività, riattiva lo staff.
 bot-muse-card-its-request = Richiesta di Muse: { $request }
 bot-muse-card-request = Richiesta: { $request }
-bot-muse-card-staff-to = Va a { $bot }, che coordina lo staff e può affidare parti a:
+bot-muse-card-staff-to = La richiesta viene inviata a { $bot }, che coordina lo staff e può assegnare compiti a:
 bot-muse-card-bot-as = { $bot } come { $role }
 bot-muse-card-bot-leads = { $bot } lo coordina
-bot-muse-card-bot-new = { $bot }. Nuovo: { $can }
-bot-muse-card-staff-gone = Fuori dallo staff, interrompono ciò che fanno lì: { $bots }
-bot-muse-card-staff-resumes = I suoi bot continuano ciò che era in corso, e tornano a ricevere messaggi e a seguire le loro pianificazioni.
-bot-muse-card-limit = Limite di oggi ora: { $amount }
-bot-muse-card-request-ends = I suoi bot si fermano, e la richiesta non si può riprendere.
-bot-muse-card-leaves = { $agent }. La sua parte esce da questo computer.
+bot-muse-card-bot-new = { $bot } (nuovo membro). Permessi: { $can }
+bot-muse-card-staff-gone = Questi bot lasceranno lo staff e interromperanno i compiti in corso per lo staff: { $bots }
+bot-muse-card-staff-resumes = I bot riprendono le attività interrotte, tornano a ricevere messaggi e seguono di nuovo le pianificazioni.
+bot-muse-card-limit = Nuovo limite per oggi: { $amount }
+bot-muse-card-request-ends = I bot si fermeranno e non sarà possibile riprendere la richiesta.
+bot-muse-card-leaves = { $agent }. Il compito verrà inviato fuori da questo computer.
 bot-muse-card-address = Indirizzo: { $address }
 bot-muse-card-runs-here = Viene eseguito su questo computer: { $command }
 bot-muse-card-sign-in = L’accesso si apre nel browser di Trek.
@@ -1978,12 +1978,12 @@ bot-muse-card-keys-go = Vengono rimosse anche le sue chiavi e il suo accesso.
 bot-muse-card-next-session = I tuoi agenti possono usarla dalla loro prossima sessione.
 bot-muse-card-key-read = { $field }: { $reference }, letta da Trek
 bot-muse-card-key-sent = La chiave viene inviata a { $host }.
-bot-muse-card-clone-runs = Ciò che contiene può essere eseguito appena vi parte un agente.
+bot-muse-card-clone-runs = Il codice del progetto potrebbe essere eseguito appena un agente inizia a lavorarci.
 bot-muse-card-clone-shared = È condiviso con Muse, come tutti i progetti.
 bot-muse-card-rule-holds = Vale per ogni agente, in ogni progetto.
 bot-muse-card-rule-held = Valeva per ogni agente, in ogni progetto.
-bot-muse-card-reset-spent = Si consuma e non si può riavere.
-bot-muse-card-push-says = Dicono che cosa stanno facendo i tuoi agenti.
+bot-muse-card-reset-spent = Il ripristino verrà consumato e non potrai recuperarlo.
+bot-muse-card-push-says = Le notifiche indicano cosa stanno facendo i tuoi agenti.
 bot-muse-card-push-new = Il nuovo indirizzo va inserito nell’app ntfy.
 ## Why a change of Muse's can't be undone
 
@@ -2019,10 +2019,10 @@ bot-role-reviewer = Revisione del codice
 bot-role-reviewer-note = Cerca bug reali in diff e pull request.
 bot-role-reviewer-short = Cerca bug reali in diff e pull request
 bot-role-issues = Smistamento delle issue
-bot-role-issues-note = Legge le nuove issue, le riproduce e prepara bozze di risposta.
-bot-role-issues-short = Riproduce le nuove issue e prepara bozze di risposta
+bot-role-issues-note = Legge le nuove issue, riproduce i problemi segnalati e prepara bozze di risposta.
+bot-role-issues-short = Riproduce i problemi segnalati e prepara bozze di risposta
 bot-role-release = Controllo dei rilasci
-bot-role-release-note = Controlla i merge e le esecuzioni non riuscite, a orari pianificati.
+bot-role-release-note = Controlla i merge e le esecuzioni non riuscite agli orari previsti.
 bot-role-release-short = Controlla i merge e le esecuzioni non riuscite
 bot-role-flaky = Correzione dei test instabili
 bot-role-flaky-note = Ogni settimana trova un test che ogni tanto fallisce e ne corregge la causa.
@@ -2038,8 +2038,8 @@ bot-role-study-note = Ti fa da tutor come { palette-study }, anche dal telefono.
 bot-role-study-short = Ti fa da tutor, anche dal telefono
 bot-role-career-note = Prepara bozze dal tuo CV, tiene aggiornati i tuoi profili e cerca offerte di lavoro. L’invio e le candidature restano a te.
 bot-role-career-short = Prepara bozze dal tuo CV e cerca offerte di lavoro
-bot-role-own-note = Un ruolo e istruzioni scritti da te.
-bot-role-own-short = Un ruolo e istruzioni scritti da te
+bot-role-own-note = Scegli il ruolo e scrivi le istruzioni.
+bot-role-own-short = Ruolo e istruzioni personalizzati
 ## What a bot can be given, by name
 
 bot-tool-iphone = iPhone
