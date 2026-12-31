@@ -1079,7 +1079,11 @@ struct Session {
     /// Those of a step that's over: Codex tells the model of them as its next step begins. With no
     /// next step they start a turn (`wake`), as Codex never starts one by itself.
     untold: Vec<String>,
-    /// The last turn ended well, and no Stop came since: a command's end may start another.
+    /// A normal turn can request one follow-up. A follow-up never arms another.
+    wake_request: Option<i64>,
+    /// Commands still running when a model step ended. A foreground command that
+    /// finishes in the step that launched it cannot justify another turn.
+    across_steps: HashSet<String>,
     may_wake: bool,
     /// Windows (a field so both platforms' behaviour is tested on either).
     windows: bool,
@@ -1154,6 +1158,8 @@ impl Session {
             ended: vec![],
             untold: vec![],
             may_wake: false,
+            wake_request: None,
+            across_steps: HashSet::new(),
             windows: cfg!(windows),
             sandbox_told: false,
         }
@@ -1183,6 +1189,7 @@ impl Session {
 
     /// Command `id` is no longer running: off the list of those in the background.
     fn command_gone(&mut self, id: &str, out: &mut Out) {
+        self.across_steps.remove(id);
         self.commands.remove(id);
         self.processes.remove(id);
         if let Some(ix) = self.background.iter().position(|b| b == id) {
@@ -1204,15 +1211,32 @@ impl Session {
         });
     }
 
-    /// Codex is between turns: the commands whose end the model hasn't been told of start one,
-    /// given as a tool's output. The next turn tells of them anyway, so nothing is kept where one
-    /// may not start: after a Stop or a failure, or while a plan waits, which it would answer.
+    /// The workspace decides after it has applied pauses, queued messages and shutdowns.
+    /// Completions arriving before the answer share a single request.
     fn wake(&mut self, out: &mut Out) {
-        let ended = std::mem::take(&mut self.untold);
-        let plan_waits = self.pending.values().any(|p| matches!(p, Pending::Plan));
-        if ended.is_empty() || !self.may_wake || plan_waits {
+        if self.untold.is_empty()
+            || !self.may_wake
+            || self.busy()
+            || !self.pending.is_empty()
+            || self.wake_request.is_some()
+        {
             return;
         }
+        self.next_id += 1;
+        self.wake_request = Some(self.next_id);
+        out.events.push(AgentEvent::BackgroundWake(self.next_id));
+    }
+
+    fn wake_allowed(&mut self, request: i64, out: &mut Out) {
+        if self.wake_request != Some(request)
+            || !self.may_wake
+            || self.busy()
+            || !self.pending.is_empty()
+            || self.untold.is_empty()
+        {
+            return;
+        }
+        let ended = std::mem::take(&mut self.untold);
         let mut m = self.turn_start(json!([]));
         m["params"]["toolOutput"] =
             json!({ "name": "background_command", "output": ended.join("\n") });
@@ -1277,6 +1301,10 @@ impl Session {
         self.turn_error = None;
         self.proposed = None;
         self.drafting = None;
+        // Only a normal prompt can arm a follow-up. Tool output has no user input.
+        self.may_wake = p["input"].as_array().is_some_and(|items| !items.is_empty());
+        self.wake_request = None;
+        self.across_steps.clear();
         self.ended.clear();
         self.untold.clear();
         // A plan offered after the last turn is answered by this message instead.
@@ -1374,6 +1402,8 @@ impl Session {
             Command::Prompt { text, images }
                 if text.trim() == "/compact" && images.is_empty() && self.turn == Turn::Idle =>
             {
+                self.may_wake = false;
+                self.wake_request = None;
                 self.turn = Turn::Starting;
                 self.turn_error = None;
                 let m = self.request(
@@ -1407,6 +1437,7 @@ impl Session {
                     out.send.push(m);
                 }
             }
+            Command::WakeBackground(request) => self.wake_allowed(request, &mut out),
             Command::Interrupt => match self.turn.clone() {
                 Turn::Running(id) => {
                     self.cut_short = None;
@@ -1899,6 +1930,11 @@ impl Session {
 
     fn notification(&mut self, method: &str, p: &Value, out: &mut Out) {
         let ev = match method {
+            "thread/closed" | "thread/archived" => {
+                self.may_wake = false;
+                self.wake_request = None;
+                None
+            }
             "turn/started" => {
                 if let Some(id) = p["turn"]["id"].as_str() {
                     self.running(id.to_string(), out);
@@ -1959,6 +1995,7 @@ impl Session {
                 let main = self.thread_id.clone();
                 self.count_tokens(&main, p, out);
                 // Reported as each step ends, its tool calls included.
+                self.across_steps = self.commands.keys().cloned().collect();
                 self.untold.append(&mut self.ended);
                 context_event(p)
             }
@@ -2109,7 +2146,11 @@ impl Session {
             });
         }
         let failed = error.is_some();
-        self.may_wake = !failed;
+        self.may_wake &= turn["status"] == "completed"
+            && !limited
+            && !self.stopped.as_ref().is_some_and(|id| turn["id"] == *id);
+        // A completion can follow the last token update, just before turn/completed.
+        self.untold.append(&mut self.ended);
         // Whatever became of it, the turn is in the thread's history: one to cut back to.
         if let Some(id) = turn["id"].as_str().filter(|id| !id.is_empty()) {
             out.events.push(AgentEvent::Mark(id.to_string()));
@@ -2346,7 +2387,11 @@ impl Session {
             Some("commandExecution") => {
                 // Not one the user stopped.
                 let stopping = |c: &Call| matches!(c, Call::Terminate(stopped) if *stopped == id);
-                let tell = self.commands.contains_key(&id) && !self.calls.values().any(stopping);
+                let tell = self.may_wake
+                    && status != "declined"
+                    && (self.background.contains(&id) || self.across_steps.contains(&id))
+                    && self.commands.contains_key(&id)
+                    && !self.calls.values().any(stopping);
                 self.command_gone(&id, out);
                 let output = item["aggregatedOutput"]
                     .as_str()
@@ -5825,6 +5870,7 @@ mod tests {
     /// A session whose turn `u` ended as `status` with commands `a` and `b` left running.
     fn resting(status: &str) -> Session {
         let mut s = session("t", false);
+        s.command(prompt("start"));
         let lines = [
             turn_event("turn/started", "u", "inProgress"),
             left_running("item/started", "a", None),
@@ -5837,6 +5883,15 @@ mod tests {
         let out = feed(&mut s, &lines);
         assert!(out.send.is_empty(), "{:?}", out.send);
         s
+    }
+
+    /// Play the workspace granting a request after processing the event batch.
+    fn grant(s: &mut Session, out: Out) -> Out {
+        assert!(out.send.is_empty());
+        let Some(AgentEvent::BackgroundWake(request)) = out.events.last() else {
+            panic!("{out:?}")
+        };
+        s.command(Command::WakeBackground(*request))
     }
 
     /// What a turn started for commands that ended says of them.
@@ -5855,7 +5910,7 @@ mod tests {
         let mut s = resting("completed");
         let out = feed(&mut s, &[left_running("item/completed", "a", Some(3))]);
         assert_eq!(
-            woken(&out),
+            woken(&grant(&mut s, out)),
             "The command left running in session a has ended with exit code 3: build a"
         );
         let mut unnamed = left_running("item/completed", "a", None);
@@ -5898,7 +5953,9 @@ mod tests {
         };
         let ended = || left_running("item/completed", "a", Some(0));
         let writing = [step_over(), begun("agentMessage"), ended()];
-        assert!(woken(&feed(&mut s, &turn(&writing))).ends_with("exit code 0: build a"));
+        s.command(prompt("start"));
+        let out = feed(&mut s, &turn(&writing));
+        assert!(woken(&grant(&mut s, out)).ends_with("exit code 0: build a"));
         // Over by the time the step begins, though its first item came after.
         let mut s = session("t", false);
         let thinking = [
@@ -5907,16 +5964,30 @@ mod tests {
             begun("reasoning"),
             begun("agentMessage"),
         ];
-        woken(&feed(&mut s, &turn(&thinking)));
+        s.command(prompt("start"));
+        let out = feed(&mut s, &turn(&thinking));
+        woken(&grant(&mut s, out));
         // One that was waited for, or whose end a later step told of, is known.
         let mut s = session("t", false);
         let waited = [ended(), step_over(), begun("agentMessage")];
-        assert!(feed(&mut s, &turn(&waited)).send.is_empty());
+        s.command(prompt("start"));
+        assert!(
+            !feed(&mut s, &turn(&waited))
+                .events
+                .iter()
+                .any(|e| matches!(e, AgentEvent::BackgroundWake(_)))
+        );
         // A turn that reports no steps leaves it unsaid.
         let mut s = session("t", false);
         let mut silent = turn(&[ended(), begun("agentMessage")]);
         silent.retain(|l| *l != step_over());
-        assert!(feed(&mut s, &silent).send.is_empty());
+        s.command(prompt("start"));
+        assert!(
+            !feed(&mut s, &silent)
+                .events
+                .iter()
+                .any(|e| matches!(e, AgentEvent::BackgroundWake(_)))
+        );
     }
 
     #[test]
@@ -5926,6 +5997,11 @@ mod tests {
             let out = feed(s, &[ended()]);
             assert!(out.send.is_empty(), "{:?}", out.send);
             assert!(!out.events.contains(&AgentEvent::TurnBegan));
+            assert!(
+                !out.events
+                    .iter()
+                    .any(|e| matches!(e, AgentEvent::BackgroundWake(_)))
+            );
         };
         quiet(&mut resting("interrupted"));
         quiet(&mut resting("failed"));
@@ -5948,10 +6024,150 @@ mod tests {
             let out = feed(&mut s, &lines);
             assert!(out.send.is_empty(), "{:?}", out.send);
             // The other one still may.
-            woken(&feed(
+            let out = feed(&mut s, &[left_running("item/completed", "b", Some(0))]);
+            woken(&grant(&mut s, out));
+        }
+    }
+
+    #[test]
+    fn a_foreground_command_in_the_last_step_does_not_request_a_turn() {
+        let mut s = session("t", false);
+        s.command(prompt("start"));
+        let out = feed(
+            &mut s,
+            &[
+                turn_event("turn/started", "u", "inProgress"),
+                step_over(),
+                left_running("item/started", "a", None),
+                left_running("item/completed", "a", Some(0)),
+                step_over(),
+                turn_event("turn/completed", "u", "completed"),
+            ],
+        );
+        assert!(out.send.is_empty());
+        assert!(
+            !out.events
+                .iter()
+                .any(|e| matches!(e, AgentEvent::BackgroundWake(_)))
+        );
+    }
+
+    #[test]
+    fn a_background_wake_is_one_shot_and_uses_the_current_turn_policy() {
+        for level in HandHolding::ALL {
+            let mut s = resting("completed");
+            s.hand_holding = level;
+            s.reads = Some("project".into());
+            let out = feed(
                 &mut s,
-                &[left_running("item/completed", "b", Some(0))],
-            ));
+                &[
+                    left_running("item/completed", "a", Some(0)),
+                    left_running("item/completed", "b", Some(1)),
+                ],
+            );
+            assert!(out.send.is_empty());
+            let requests: Vec<_> = out
+                .events
+                .iter()
+                .filter_map(|e| match e {
+                    AgentEvent::BackgroundWake(n) => Some(*n),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(requests.len(), 1);
+            let started = s.command(Command::WakeBackground(requests[0]));
+            let text = woken(&started);
+            assert!(text.contains("session a") && text.contains("session b"));
+            let mut normal = session("t", false);
+            normal.hand_holding = level;
+            normal.reads = s.reads.clone();
+            let expected = normal.command(prompt("start"));
+            let mut params = started.send[0]["params"].clone();
+            params.as_object_mut().unwrap().remove("toolOutput");
+            params["input"] = expected.send[0]["params"]["input"].clone();
+            assert_eq!(params, expected.send[0]["params"]);
+            let out = feed(
+                &mut s,
+                &[
+                    turn_event("turn/started", "v", "inProgress"),
+                    left_running("item/started", "c", None),
+                    step_over(),
+                    turn_event("turn/completed", "v", "completed"),
+                    left_running("item/completed", "c", Some(0)),
+                ],
+            );
+            assert!(
+                !out.events
+                    .iter()
+                    .any(|e| matches!(e, AgentEvent::BackgroundWake(_)))
+            );
+            assert!(out.send.is_empty());
+            assert!(
+                s.command(Command::WakeBackground(requests[0]))
+                    .send
+                    .is_empty()
+            );
+        }
+    }
+
+    #[test]
+    fn a_late_completion_cannot_undo_stop_limit_or_close() {
+        for reason in ["stop", "limit", "thread/closed", "thread/archived", "ok"] {
+            let mut s = session("t", false);
+            s.command(prompt("start"));
+            feed(
+                &mut s,
+                &[
+                    turn_event("turn/started", "u", "inProgress"),
+                    left_running("item/started", "a", None),
+                    step_over(),
+                    begun("agentMessage"),
+                    step_over(),
+                    left_running("item/completed", "a", Some(0)),
+                ],
+            );
+            match reason {
+                "stop" => {
+                    s.command(Command::Interrupt);
+                }
+                "limit" => s.limited = true,
+                "ok" => {}
+                method => {
+                    s.incoming(&json!({"method":method, "params":{"threadId":"t"}}));
+                }
+            }
+            let out = feed(&mut s, &[turn_event("turn/completed", "u", "completed")]);
+            assert!(out.send.is_empty());
+            assert_eq!(
+                out.events
+                    .iter()
+                    .any(|e| matches!(e, AgentEvent::BackgroundWake(_))),
+                reason == "ok",
+                "{reason}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_pending_wake_lapses_on_stop_close_or_a_new_prompt() {
+        for reason in ["stop", "thread/closed", "prompt"] {
+            let mut s = resting("completed");
+            let out = feed(&mut s, &[left_running("item/completed", "a", Some(0))]);
+            let Some(AgentEvent::BackgroundWake(request)) = out.events.last() else {
+                panic!("{out:?}")
+            };
+            match reason {
+                "stop" => {
+                    s.command(Command::Interrupt);
+                }
+                "prompt" => {
+                    s.command(prompt("new"));
+                }
+                method => {
+                    s.incoming(&json!({"method":method, "params":{"threadId":"t"}}));
+                }
+            }
+            assert!(s.command(Command::WakeBackground(*request)).send.is_empty());
         }
     }
 
@@ -6256,7 +6472,15 @@ mod live {
             let deadline = tokio::time::Instant::now() + Duration::from_secs(90);
             while let Ok(ev) = tokio::time::timeout_at(deadline, session.events.recv()).await {
                 println!("{ev:?}");
-                seen.push(ev.expect("open"));
+                let ev = ev.expect("open");
+                if let AgentEvent::BackgroundWake(request) = &ev {
+                    session
+                        .commands
+                        .send(Command::WakeBackground(*request))
+                        .await
+                        .unwrap();
+                }
+                seen.push(ev);
                 let over = |e: &&AgentEvent| matches!(e, AgentEvent::TurnComplete { .. });
                 if seen.iter().filter(over).count() == 2 {
                     break;

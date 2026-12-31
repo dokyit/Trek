@@ -1472,6 +1472,7 @@ pub async fn run(
             | Command::MakeWay
             | Command::ReadNow
             | Command::Respond { .. }
+            | Command::WakeBackground(_)
             | Command::Replying
             | Command::Answer { .. } => {}
         }
@@ -2321,6 +2322,7 @@ impl Session {
             Ok(
                 Command::SetModel { .. }
                 | Command::Respond { .. }
+                | Command::WakeBackground(_)
                 | Command::Replying
                 | Command::Answer { .. },
             ) => {}

@@ -735,6 +735,8 @@ pub enum Command {
         text: String,
         images: Vec<PathBuf>,
     },
+    /// The workspace has applied the turn's outcome and permits this pending follow-up.
+    WakeBackground(i64),
     Interrupt,
     /// The user's message has waited long enough behind the step the agent is on (`STEER_GRACE`):
     /// let the agent read it, if that can be done with nothing cut short. Claude Code moves the
@@ -1021,6 +1023,8 @@ pub enum AgentEvent {
     /// too of the message a turn had begun with that failed before the agent did anything, once it
     /// has gone on to one behind it. Claude Code says so.
     Kept(String),
+    /// Ask the workspace whether this session may continue after a background command.
+    BackgroundWake(i64),
     /// The agent has begun a turn, for a message or by itself: a sub-agent of its own wrote or
     /// reported back, a background command ended, a prompt it had scheduled came due. Its first
     /// output may be a while; what's sent to it from now on goes into this turn. Claude Code says

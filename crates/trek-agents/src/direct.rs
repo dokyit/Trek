@@ -2320,6 +2320,7 @@ async fn session(
                             | Command::Interrupt
                             | Command::MakeWay
                             | Command::ReadNow
+                            | Command::WakeBackground(_)
                             | Command::Replying
                             | Command::Respond { .. }
                             | Command::ReadTask { .. }
@@ -2358,6 +2359,7 @@ async fn session(
             Command::Interrupt
             | Command::MakeWay
             | Command::ReadNow
+            | Command::WakeBackground(_)
             | Command::Replying
             | Command::Respond { .. }
             | Command::ReadTask { .. }
