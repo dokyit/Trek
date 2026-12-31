@@ -843,6 +843,7 @@ impl Board {
         };
         let past = at.x;
         (frame.x, frame.y) = (at.x + at.w + GAP, at.y);
+        frame.group = frame.group.or_else(|| at.group.clone());
         self.make_room(frame, past, Some(from));
     }
 
@@ -858,6 +859,7 @@ impl Board {
         };
         let past = at.x;
         (frame.x, frame.y) = (at.x, at.y);
+        frame.group = frame.group.or_else(|| at.group.clone());
         self.make_room(frame, past, None);
     }
 
@@ -1075,8 +1077,10 @@ mod tests {
     #[test]
     fn a_copy_stands_beside_its_page_and_only_what_must_moves() {
         let mut b = board();
+        b.frames[1].group = Some("Museum".into());
         b.put_beside("home", frame("copy", 0., 0., (1440., 900.)));
         assert_eq!(at(&b, "copy"), (2100., 0.));
+        assert_eq!(b.frame("copy").unwrap().group.as_deref(), Some("Museum"));
         assert_eq!(at(&b, "views"), (3675., 0.));
         for (id, was) in [
             ("today", 0.),
