@@ -8772,7 +8772,13 @@ impl Workspace {
                             // A background sub-agent's tool call returns at once; it's done when its task is.
                             if !live.tasks.iter().any(|t| t.id == tid && t.done.is_none()) {
                                 // The user saying no is a denial, not a failure.
-                                *status = ToolStatus::ended(ok, &output);
+                                // Nor is a sub-agent they stopped.
+                                let stopped = (live.tasks.iter())
+                                    .any(|t| t.id == tid && t.state() == TaskState::Cancelled);
+                                *status = match stopped {
+                                    true => ToolStatus::Interrupted,
+                                    false => ToolStatus::ended(ok, &output),
+                                };
                             }
                             *o = output;
                         }
