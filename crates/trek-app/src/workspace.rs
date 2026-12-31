@@ -7926,14 +7926,12 @@ impl Workspace {
         };
         let dir = dir.clone();
         self.spare_chat = SpareChat::None;
-        trek_core::paths::remove_unused_chat_dir(&dir);
         // Windows keeps a folder while a process is in it: the session's is just ending.
-        if cfg!(windows) && dir.exists() {
+        if trek_core::paths::remove_unused_chat_dir(&dir) {
             std::thread::spawn(move || {
                 for _ in 0..20 {
                     std::thread::sleep(Duration::from_millis(500));
-                    trek_core::paths::remove_unused_chat_dir(&dir);
-                    if !dir.exists() {
+                    if !trek_core::paths::remove_unused_chat_dir(&dir) {
                         break;
                     }
                 }

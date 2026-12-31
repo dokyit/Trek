@@ -325,8 +325,8 @@ pub fn new_chat_dir() -> std::io::Result<PathBuf> {
 }
 
 /// Take away a folder [`new_chat_dir`] made that no thread got: only one with nothing in it but
-/// the empty repository it was made with.
-pub fn remove_unused_chat_dir(dir: &std::path::Path) {
+/// the empty repository it was made with. True where it should have gone and couldn't.
+pub fn remove_unused_chat_dir(dir: &std::path::Path) -> bool {
     let only = |dir: &std::path::Path, names: &[&str]| {
         std::fs::read_dir(dir).is_ok_and(|mut all| {
             all.all(|e| e.is_ok_and(|e| names.iter().any(|n| e.file_name() == *n)))
@@ -342,9 +342,7 @@ pub fn remove_unused_chat_dir(dir: &std::path::Path) {
                 && only(&dir.join(".git/objects/info"), &[])
                 && only(&dir.join(".git/objects/pack"), &[])
                 && !dir.join(".git/index").exists()));
-    if untouched {
-        let _ = std::fs::remove_dir_all(dir);
-    }
+    untouched && std::fs::remove_dir_all(dir).is_err() && dir.exists()
 }
 
 /// `path` is (in) a folder for a thread without a project.
@@ -553,13 +551,13 @@ mod tests {
     #[test]
     fn only_a_chat_folder_nothing_was_put_in_is_taken_away() {
         let unused = super::new_chat_dir().unwrap();
-        super::remove_unused_chat_dir(&unused);
+        assert!(!super::remove_unused_chat_dir(&unused));
         assert!(!unused.exists());
 
         // As where there's no git, or part of it went already.
         let bare = super::new_chat_dir().unwrap();
         std::fs::remove_dir_all(bare.join(".git")).unwrap();
-        super::remove_unused_chat_dir(&bare);
+        assert!(!super::remove_unused_chat_dir(&bare));
         assert!(!bare.exists());
 
         // Something added, then its file deleted: git still has it.
@@ -567,20 +565,23 @@ mod tests {
         std::fs::write(added.join("a.txt"), "mine").unwrap();
         crate::worktree::git(&added, &["add", "."]).unwrap();
         std::fs::remove_file(added.join("a.txt")).unwrap();
-        super::remove_unused_chat_dir(&added);
+        assert!(!super::remove_unused_chat_dir(&added));
         assert!(added.exists());
         std::fs::remove_dir_all(&added).unwrap();
 
         let used = super::new_chat_dir().unwrap();
         std::fs::write(used.join("notes.txt"), "mine").unwrap();
-        super::remove_unused_chat_dir(&used);
+        assert!(
+            !super::remove_unused_chat_dir(&used),
+            "nothing to try again"
+        );
         assert!(used.join("notes.txt").exists());
         std::fs::remove_dir_all(&used).unwrap();
 
         // Not one of Trek's: left, empty or not.
         let other = std::env::temp_dir().join(format!("trek-not-a-chat-{}", std::process::id()));
         std::fs::create_dir_all(&other).unwrap();
-        super::remove_unused_chat_dir(&other);
+        assert!(!super::remove_unused_chat_dir(&other));
         assert!(other.exists());
         let _ = std::fs::remove_dir_all(&other);
     }
