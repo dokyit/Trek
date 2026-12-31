@@ -873,12 +873,17 @@ impl Board {
         let mut placed = vec![(frame.x, frame.y, frame.w, frame.h)];
         for i in along {
             let f = &mut self.frames[i];
-            let x = (placed.iter())
-                .filter(|(x, y, w, h)| {
-                    f.y < y + h && *y < f.y + f.h && f.x < x + w + GAP - 0.5 && *x < f.x + f.w
+            let mut x = f.x;
+            // Past one it may be in the way of the next, so it goes on until it's clear of all.
+            while let Some(past) = (placed.iter())
+                .filter(|(px, py, pw, ph)| {
+                    f.y < py + ph && *py < f.y + f.h && x < px + pw + GAP - 0.5 && *px < x + f.w
                 })
-                .map(|(x, _, w, _)| x + w + GAP)
-                .fold(f.x, f32::max);
+                .map(|(px, _, pw, _)| px + pw + GAP)
+                .reduce(f32::max)
+            {
+                x = past;
+            }
             if x > f.x {
                 f.x = x;
                 placed.push((f.x, f.y, f.w, f.h));
@@ -1086,6 +1091,24 @@ mod tests {
         b.put_beside("views", frame("last", 0., 0., (1440., 900.)));
         assert_eq!(b.frames[..before.frames.len()], before.frames[..]);
         assert_eq!(at(&b, "last"), (3675. + 1440. + GAP, 0.));
+    }
+
+    #[test]
+    fn two_that_are_in_the_way_move_past_each_other_too() {
+        let mut b = Board {
+            frames: vec![
+                frame("web", 0., 0., (1440., 900.)),
+                // Both begin before the copy ends, so both have to go past it.
+                frame("phone", 1520., 0., (390., 844.)),
+                frame("other", 1990., 0., (390., 844.)),
+            ],
+            ..Board::default()
+        };
+        b.put_beside("web", frame("copy", 0., 0., (1440., 900.)));
+        let copy = 1440. + GAP;
+        assert_eq!(at(&b, "copy").0, copy);
+        assert_eq!(at(&b, "phone").0, copy + 1440. + GAP);
+        assert_eq!(at(&b, "other").0, copy + 1440. + GAP + 390. + GAP);
     }
 
     #[test]
