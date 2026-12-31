@@ -1859,16 +1859,14 @@ fn the_agent_s_own_sub_agent_reads_as_a_transcript_and_takes_stop_and_a_message(
                 .iter()
                 .any(|i| matches!(i, Item::User { text, .. } if text == "Count the doc tests too."))
         }));
-        // Stop: it ends, failed, and its parent carries on to the end of its turn.
+        // Stop: it ends, stopped, and its parent carries on to the end of its turn.
         trek.update(cx, |ws, cx| ws.stop_sub_agent(&id, &call, cx))
             .unwrap();
         trek.wait_done(cx, &id, RunState::Idle).await;
         let c = call.clone();
-        assert!(
-            trek.items(cx, &id).iter().any(
-                |i| matches!(i, Item::Tool { id, status: ToolStatus::Failed, .. } if *id == c)
-            )
-        );
+        assert!(trek.items(cx, &id).iter().any(
+            |i| matches!(i, Item::Tool { id, status: ToolStatus::Interrupted, .. } if *id == c)
+        ));
         assert!(
             trek.answers(cx, &id).contains("stopped before it finished"),
             "{}",
