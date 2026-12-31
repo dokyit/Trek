@@ -911,6 +911,8 @@ enum Call {
     Account,
     /// `thread/backgroundTerminals/terminate` for the command run by item `0`.
     Terminate(String),
+    /// `thread/backgroundTerminals/list`: which terminals the commands left running are in.
+    Terminals,
     /// `turn/steer` (or with `stop`, `turn/interrupt`) into the turn of a sub-agent's own thread.
     SubAgent {
         stop: bool,
@@ -1590,6 +1592,20 @@ impl Session {
             (Call::Terminate(id), None) if v["result"]["terminated"] == true => {
                 self.command_ended(&id, out)
             }
+            (Call::Terminals, None) => {
+                let mut found = false;
+                for t in v["result"]["data"].as_array().into_iter().flatten() {
+                    if let (Some(id), Some(process)) =
+                        (t["itemId"].as_str(), t["processId"].as_str())
+                        && self.background.iter().any(|b| b == id)
+                    {
+                        found |= (self.processes).insert(id.into(), process.into()).is_none();
+                    }
+                }
+                if found {
+                    out.events.push(self.background_event());
+                }
+            }
             (Call::Terminate(_), None) => out.events.push(AgentEvent::Notice(said!(
                 "notice-codex-command-no-terminal"
             ))),
@@ -2088,6 +2104,15 @@ impl Session {
         if !left.is_empty() {
             self.background.extend(left);
             out.events.push(self.background_event());
+            // One Codex asked about first had no terminal yet when it said that it started.
+            if (self.background.iter()).any(|id| !self.processes.contains_key(id)) {
+                let m = self.request(
+                    "thread/backgroundTerminals/list",
+                    json!({ "threadId": self.thread_id }),
+                    Call::Terminals,
+                );
+                out.send.push(m);
+            }
         }
         if !goes_on {
             out.events.push(AgentEvent::TurnComplete { error });
@@ -5789,6 +5814,35 @@ mod tests {
         let mut s = session("t", false);
         s.windows = false;
         assert_eq!(notices(&feed(&mut s, &[done("e7", "failed", said)])), 0);
+    }
+
+    #[test]
+    fn a_command_codex_asked_about_can_be_stopped_in_the_background_too() {
+        // Recorded (Codex 0.180.0): it's said to start before it's approved, in no terminal yet.
+        let item = |id: &str, process: Value| json!({"method":"item/started","params":{"threadId":"t","turnId":"u","item":{"type":"commandExecution","id":id,"command":"npm run dev","cwd":"/tmp","processId":process,"source":"agent","status":"inProgress","commandActions":[]}}});
+        let over = json!({"method":"turn/completed","params":{"threadId":"t","turn":{"id":"u","status":"completed","items":[]}}});
+        let stoppable = |out: &Out| match out.events.first() {
+            Some(AgentEvent::Background(b)) => b.iter().map(|b| b.stoppable).collect(),
+            _ => vec![],
+        };
+        let mut s = session("t", false);
+        let out = feed(&mut s, &[item("e1", Value::Null), over.clone()]);
+        let [ask] = &out.send[..] else {
+            panic!("{:?}", out.send)
+        };
+        assert_eq!(ask["method"], "thread/backgroundTerminals/list");
+        // One that isn't in the background is none of the list's business.
+        let list = json!({ "id": ask["id"], "result": { "data": [
+            { "itemId": "e1", "processId": "84360" }, { "itemId": "other", "processId": "1" }
+        ] } });
+        assert_eq!(stoppable(&feed(&mut s, &[list])), [true]);
+        let stop = s.command(Command::StopTask { id: "e1".into() });
+        assert_eq!(stop.send[0]["params"]["processId"], "84360");
+        assert!(!s.processes.contains_key("other"));
+        // Codex isn't asked where it had said.
+        let mut s = session("t", false);
+        let out = feed(&mut s, &[item("e2", json!("7")), over]);
+        assert!(out.send.is_empty(), "{:?}", out.send);
     }
 
     #[test]
