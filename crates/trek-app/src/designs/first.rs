@@ -196,6 +196,7 @@ impl DesignsView {
         // As large as they're drawn, or as there's room for, down to where they say nothing.
         let foot = super::chrome::FLOATS + self.floor(cx) + space::XXL;
         let tall = h - super::float::UNDER_TOOLS - foot - WORDS;
+        // scale: ok, a share, not a size
         let k = ((w - 2. * space::SECTION) / ACROSS)
             .min(tall / SHOWN)
             .clamp(0.3, 1.); // scale: ok, a share, not a size
@@ -230,13 +231,13 @@ impl DesignsView {
                     .child(
                         h_flex()
                             .items_start()
-                            .pt(px(44. * k))
+                            .pt(px(44. * k)) // scale: ok, the empty board's own room, which shrinks with it
                             .gap(px(BETWEEN * k))
                             .children(each),
                     )
                     .child(
                         div()
-                            .pt(px(48. * k))
+                            .pt(px(48. * k)) // scale: ok, the same
                             .text_size(to_rems(text::BODY))
                             .text_color(muted)
                             .child(t!("designs-start-others")),

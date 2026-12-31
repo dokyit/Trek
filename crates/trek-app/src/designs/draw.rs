@@ -36,7 +36,7 @@ pub fn kind_name(kind: &Kind) -> String {
 
 /// The ground's dots: how far apart on the board, and never closer than this on screen.
 const DOTS: f32 = 24.;
-const DOT_WIDE: f32 = 1.75;
+const DOT_WIDE: f32 = 1.75; // scale: ok, a dot's width
 /// From a group's name to the label under it.
 const OVER_LABEL: f32 = 8.;
 const GROUP_LINE: f32 = 16.;
@@ -251,6 +251,7 @@ impl DesignsView {
                     origin: bounds.origin + point(place(x), place(y)),
                     size: size(px(DOT_WIDE), px(DOT_WIDE)),
                 };
+                // scale: ok, half its width: it's round
                 window.paint_quad(fill(dot, color).corner_radii(px(DOT_WIDE / 2.)));
                 x += apart;
             }
