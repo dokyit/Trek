@@ -7091,7 +7091,6 @@ mod tests {
             )
         );
         assert_eq!(click["window"]["app"], "Safari");
-        #[cfg(unix)]
         let _ = std::fs::remove_file(path);
     }
 
@@ -7105,7 +7104,6 @@ mod tests {
         let said = c.call("screenshot", &json!({"window_id": 7})).unwrap_err();
         assert!(said.starts_with(trek_ipc::COMPUTER_TAKEN_BACK), "{said}");
         assert_eq!(trek.join().unwrap()[0].0, trek_ipc::COMPUTER_STOPPED);
-        #[cfg(unix)]
         let _ = std::fs::remove_file(path);
     }
 

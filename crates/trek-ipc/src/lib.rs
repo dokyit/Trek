@@ -1036,19 +1036,13 @@ mod tests {
                 .unwrap_err()
                 .contains("isn't reachable")
         );
-        let _ = std::fs::remove_dir_all(dir);
-    }
 
-    /// A Trek that doesn't answer isn't taken to say the computer may be used; one that has gone
-    /// can't have been told to stop it.
-    #[cfg(unix)]
-    #[test]
-    fn no_answer_about_the_computer_isnt_a_yes() {
-        let path = std::env::temp_dir().join(format!("trek-silent-{}.sock", std::process::id()));
-        let _ = std::fs::remove_file(&path);
-        let silent = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        // A Trek that doesn't answer isn't taken to say the computer may be used; one that has
+        // gone can't have been told to stop it.
+        let quiet = dir.join("quiet.sock");
+        let silent = UnixListener::bind(&quiet).unwrap();
         let mut asks = UserWrote::new(Some(Client {
-            socket: path.clone(),
+            socket: quiet.clone(),
             token: "t".into(),
             session: "s".into(),
         }));
@@ -1058,8 +1052,9 @@ mod tests {
             "the next click is asked about too"
         );
         drop(silent);
-        let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_file(quiet);
         assert_eq!(asks.took_computer(), Some(false));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// One ask that fails isn't the last: the watcher asks again, though not at once.
