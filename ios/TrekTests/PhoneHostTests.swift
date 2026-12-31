@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 import UIKit
 @testable import Trek
@@ -139,6 +140,53 @@ struct PhoneHostTests {
         #expect(h.provider.asked.count == asked)
         #expect(h.provider.readied.first == h.provider.told.last)
         #expect(h.provider.readied.allSatisfy { !$0.contains("closures") })
+    }
+
+    /// A server the user added may start a machine they pay for when it's reached.
+    @Test func aServerTheUserAddedHearsNothingWhileTheyType() {
+        let h = Harness()
+        h.host.mayShare = { _ in true }
+        let s = CustomServer(name: "Lab", baseURL: "https://models.example.com/v1", typed: ["m"])
+        CustomServers.save(s)
+        defer { _ = CustomServers.remove(s) }
+        h.host.getReady(s.agentKey)
+        #expect(h.provider.readied.isEmpty)
+        h.host.getReady(agent.key)
+        #expect(h.provider.readied.count == 1)
+    }
+
+    /// What opens a provider's connection early: no key, no words, nothing asked for.
+    @Test func theEarlyConnectionCarriesNoKeyAndNoWords() async throws {
+        let host = "early-\(UUID().uuidString.lowercased()).example.com"
+        let key = "made-up-\(UUID().uuidString)", system = "the instructions"
+        let got = OSAllocatedUnfairLock<[URLRequest]>(initialState: [])
+        StubWeb.on(host) { req, web in
+            got.withLock { $0.append(req) }
+            web.respond(body: "")
+        }
+        let web = StubWeb.session(), url = URL(string: "https://\(host)/v1")!
+        var openAI = PhoneCatalog.provider("deepseek")!
+        openAI.baseURL = url.absoluteString
+        let all: [PhoneProvider] = [
+            AnthropicProvider(key: key, endpoint: url, session: web),
+            OpenAIChatProvider(provider: openAI, key: key, session: web),
+            ResponsesProvider(account: "made-up", endpoint: url, token: { _ in key }, session: web),
+        ]
+        for (i, provider) in all.enumerated() {
+            provider.getReady(system: system)
+            for _ in 0..<200 where got.withLock({ $0.count }) <= i { try await Task.sleep(for: .milliseconds(20)) }
+        }
+        let requests = got.withLock { $0 }
+        #expect(requests.count == all.count)
+        for r in requests {
+            #expect(r.httpMethod == "HEAD" && r.httpBody == nil && r.httpBodyStream == nil)
+            let said = "\(r.url!) \(r.allHTTPHeaderFields ?? [:])"
+            #expect(!said.contains(key) && !said.contains(system) && !said.lowercased().contains("authorization"), "\(said)")
+        }
+        // Without TLS there's nothing to get ready.
+        web.connect(to: URL(string: "http://\(host)/v1")!)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(got.withLock { $0.count } == all.count)
     }
 
     @Test func onlyAMessageCountsAsTypingAndOnlyNowAndThen() {

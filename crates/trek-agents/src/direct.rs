@@ -6885,7 +6885,12 @@ pub async fn direct_provider_models(
 ) -> Result<Vec<ModelInfo>> {
     let provider =
         direct_provider(provider_id).with_context(|| format!("unknown provider {provider_id}"))?;
-    let key = api_key.or_else(|| secrets::api_key(&provider.key_account()));
+    // OpenRouter's list answers anyone, and may be asked for while a message is typed (`session`):
+    // no key goes with it.
+    let key = match provider.id {
+        "openrouter" => None,
+        _ => api_key.or_else(|| secrets::api_key(&provider.key_account())),
+    };
 
     if provider.needs_key() && provider.id != "openrouter" && key.is_none() {
         return Ok(vec![]);
