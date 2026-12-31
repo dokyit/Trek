@@ -359,6 +359,113 @@ fn queue_while_offline(trek: &Trek, cx: &mut TestAppContext, id: &str, text: &st
     });
 }
 
+/// A message from another thread's agent that never got through goes again only while that agent may
+/// still write here. Otherwise it's a row, and with nothing else to go on with the thread rests.
+#[test]
+fn what_another_threads_agent_sent_goes_again_only_while_it_may_write_here() {
+    run(async |cx| {
+        let trek = open(cx);
+        test_clock(&trek, cx);
+        connection(&trek, cx, true);
+        let (from, id) = (trek.quiet_thread(cx), trek.quiet_thread(cx));
+        trek.update(cx, |ws, cx| {
+            ws.settings.permissions.other_threads = trek_core::settings::OtherThreads::Project;
+            ws.send_to_thread(&from, &id, Some("mock:offline fix the parser"), None, cx)
+        })
+        .expect("sent");
+        wait_offline(&trek, cx, &id).await;
+        let before = took(&trek, cx, &id).len();
+        trek.update(cx, |ws, cx| {
+            let level = trek_core::HandHolding::FullAccess;
+            ws.store
+                .update_thread(&id, |t| t.hand_holding = level)
+                .unwrap();
+            ws.reload(cx);
+            ws.retry_offline_now(&id, cx);
+        });
+        cx.run_until_parked();
+        trek.read(cx, |ws, _| {
+            assert!(ws.pause(&id).is_none() && !ws.turn_running(&id));
+            let waits: Vec<&str> = ws.live[&id].queued.iter().map(|q| q.words()).collect();
+            assert_eq!(waits, ["mock:offline fix the parser"]);
+            assert!(ws.store.awaited_replies().unwrap().is_empty());
+        });
+        assert_eq!(took(&trek, cx, &id).len(), before);
+    });
+}
+
+/// Sent into a turn the user began, it's held by itself: the user's work goes on.
+#[test]
+fn a_turn_the_user_began_goes_on_without_what_is_held() {
+    run(async |cx| {
+        let trek = open(cx);
+        test_clock(&trek, cx);
+        connection(&trek, cx, true);
+        let from = trek.quiet_thread(cx);
+        let id = trek.quiet_thread(cx);
+        trek.send(cx, "mock:offline look at the bug");
+        wait_offline(&trek, cx, &id).await;
+        trek.update(cx, |ws, cx| {
+            ws.settings.permissions.other_threads = trek_core::settings::OtherThreads::Project;
+            let sender = trek_core::queue::Sender {
+                thread: from,
+                name: "Parser".into(),
+            };
+            let sent = trek_core::queue::Queued::from_peer(sender, "and the docs");
+            ws.store
+                .update_thread(&id, |t| {
+                    t.hand_holding = trek_core::HandHolding::FullAccess;
+                    let p = t.paused.as_mut().unwrap();
+                    p.take_unsent();
+                    p.send_again(vec![trek_core::queue::Unheard::new(
+                        vec![sent.clone()],
+                        sent,
+                    )]);
+                })
+                .unwrap();
+            ws.reload(cx);
+            ws.retry_offline_now(&id, cx);
+            assert!(ws.turn_running(&id));
+            let waits: Vec<&str> = ws.live[&id].queued.iter().map(|q| q.words()).collect();
+            assert_eq!(waits, ["and the docs"]);
+        });
+    });
+}
+
+/// The agent crashed before it showed it had the message its turn began with, which is held now:
+/// it isn't started again for nothing, and the message is a row once the thread goes on.
+#[test]
+fn a_crash_starts_no_agent_again_for_a_message_that_is_held() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (from, id) = (trek.quiet_thread(cx), trek.quiet_thread(cx));
+        trek.update(cx, |ws, cx| {
+            ws.settings.permissions.other_threads = trek_core::settings::OtherThreads::Project;
+            ws.send_to_thread(&from, &id, Some("mock:long 600s"), None, cx)
+                .expect("sent");
+            let level = trek_core::HandHolding::FullAccess;
+            ws.store
+                .update_thread(&id, |t| t.hand_holding = level)
+                .unwrap();
+            ws.reload(cx);
+            let error = "Mock exited unexpectedly".into();
+            let events = vec![
+                trek_agents::AgentEvent::Error(error),
+                trek_agents::AgentEvent::Exited,
+            ];
+            ws.apply_events(&id, events, cx);
+            assert!(!ws.turn_running(&id));
+        });
+        assert!(!said(&trek, cx, &id).iter().any(|m| m == CONTINUE));
+        trek.update(cx, |ws, cx| {
+            ws.send_to(&id, "explain the startup".into(), vec![], cx);
+            let waits: Vec<&str> = ws.live[&id].queued.iter().map(|q| q.words()).collect();
+            assert_eq!(waits, ["mock:long 600s"]);
+        });
+        trek.wait_done(cx, &id, RunState::Idle).await;
+    });
+}
+
 /// Codex refusing `turn/start` never has the message. Sent from the queue as the connection
 /// came back and refused again, it must still get there.
 #[test]

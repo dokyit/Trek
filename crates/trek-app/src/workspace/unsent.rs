@@ -41,7 +41,14 @@ struct KeptQueue {
     /// The user had stopped the thread: it still waits for them.
     #[serde(default)]
     stopped: bool,
+    /// `LiveThread::sent_to_peers`.
+    #[serde(default, skip_serializing_if = "none_sent")]
+    sent_to_peers: usize,
     queued: Vec<Queued>,
+}
+
+fn none_sent(n: &usize) -> bool {
+    *n == 0
 }
 
 /// What's known of the messages in progress.
@@ -306,6 +313,7 @@ impl Workspace {
                     let live = self.live.entry(id.to_string()).or_default();
                     live.queued = kept.queued;
                     live.stopped = kept.stopped;
+                    live.sent_to_peers = kept.sent_to_peers;
                     // Whatever it waited behind went with the last run.
                     live.left_behind = !live.queued.is_empty();
                 }
@@ -548,8 +556,9 @@ impl Workspace {
                     .chain(&live.queued)
                     .chain(&live.left_over)
                     .partition(|q| q.from_agent());
-            // With nothing waiting, that the user stopped it is still told whoever sends next.
-            if !theirs.is_empty() || live.stopped {
+            // With nothing waiting, that the user stopped it is still told whoever sends next, and
+            // what its own agent sent others still counts.
+            if !theirs.is_empty() || live.stopped || live.sent_to_peers > 0 {
                 let key = format!("{QUEUE_KEY}{id}");
                 let mut queued: Vec<Queued> = theirs.into_iter().cloned().collect();
                 for q in &mut queued {
@@ -557,6 +566,7 @@ impl Workspace {
                 }
                 let kept = KeptQueue {
                     stopped: live.stopped,
+                    sent_to_peers: live.sent_to_peers,
                     queued,
                 };
                 if let Ok(text) = serde_json::to_string(&kept) {

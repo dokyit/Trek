@@ -1822,6 +1822,7 @@ impl Workspace {
         }
         self.retire_ipc_session(child);
         let answer = self.task_json(child, true);
+        self.keep_from_muse_too(child, &parent, cx);
         let mut heard = false;
         for w in waiters {
             heard |= w.try_send(Reply::Done(Ok(answer.clone()))).is_ok();
@@ -2407,9 +2408,9 @@ fn still_parked(items: &[Item]) -> bool {
     let notice = items
         .iter()
         .rposition(|i| matches!(i, Item::Notice { text } if text.ends_with(PARKED_UNTIL)));
-    let user = items
-        .iter()
-        .rposition(|i| matches!(i, Item::User { text, aside: false, .. } if !orch::is_wake(text)));
+    let user = items.iter().rposition(
+        |i| matches!(i, Item::User { text, aside: false, .. } if super::lineage::is_users(text)),
+    );
     notice.is_some_and(|n| user.is_none_or(|u| u < n))
 }
 
@@ -2588,6 +2589,15 @@ mod tests {
         assert!(
             !still_parked(&[user("go"), notice.clone(), user("carry on")]),
             "picked up"
+        );
+        let from = trek_core::queue::Sender {
+            thread: "another".into(),
+            name: "Parser".into(),
+        };
+        let peers = trek_core::queue::Queued::from_peer(from, "carry on").text;
+        assert!(
+            still_parked(&[user("go"), notice.clone(), user(&peers)]),
+            "another thread's agent isn't the user"
         );
         assert!(
             still_parked(&[

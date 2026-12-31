@@ -95,16 +95,24 @@ impl Workspace {
                 Some(_) => {}
             }
         }
+        let others = target.is_some();
         let id = target.unwrap_or_else(|| caller.id.clone());
         let Some((path, _)) = self.transcript_log(&id, cx) else {
             return fail("This Trek keeps no transcript logs (its database is in memory).".into());
         };
+        if others {
+            self.keep_from_muse_too(&id, &caller.id, cx);
+        }
         let (method, params) = (call.method.clone(), call.params.clone());
-        // The log holds terminal output word for word. Once a thread has moved between agents,
-        // the one reading may be another vendor's: what looks like a secret stays here.
+        // The log holds terminal output word for word. In another thread, or once this one has
+        // moved between agents, the one reading may be another vendor's: what looks like a secret
+        // stays here.
         let moved = |i: &Item| matches!(i, Item::Handoff { .. });
         let live = self.live.get(&id).filter(|l| l.loaded);
-        let scrub = live.map(|l| l.items.iter().any(moved));
+        let scrub = match others {
+            true => Some(true),
+            false => live.map(|l| l.items.iter().any(moved)),
+        };
         let store = self.store.clone();
         // The search reads the whole log: off the main thread.
         cx.background_spawn(async move {

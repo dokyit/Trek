@@ -33,6 +33,16 @@ pub struct Queued {
     /// (`from_peer`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub awaited_by: Vec<String>,
+    /// Its sender was planning as it wrote it (`from_peer`): it's for a thread that plans too.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub planned: bool,
+    /// The user sent it on from its row themselves: it goes, wherever the two threads stand now.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub by_hand: bool,
+    /// It stays a row, for the user to send or remove: as the threads stand, its sender may not
+    /// write here. Looked at again each time something is to go, so it isn't kept.
+    #[serde(skip)]
+    pub held: bool,
     /// It was sent into a running turn, and goes in the transcript once it's read: as what row.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub row: Option<Box<Row>>,
@@ -145,17 +155,58 @@ impl Queued {
 
     /// A command (`/compact`) only works as a message of its own.
     fn joins(&self) -> bool {
-        self.from_agent() && !self.text.trim_start().starts_with('/')
+        self.from_agent() && !self.held && !self.text.trim_start().starts_with('/')
     }
 }
 
 /// What a message to a thread its sender didn't start begins with (`Queued::from_peer`).
 const PEER: &str = "[Trek: a message from ";
 
+/// What any other agent's part of a message from several begins with (`signed`).
+const SIGNED: &str = "[Trek: from ";
+
 /// Whether `text` is a message from an agent in another thread that didn't start this one: like a
 /// wake-up, it isn't the user's word.
 pub fn is_from_peer(text: &str) -> bool {
     text.starts_with(PEER)
+}
+
+/// Who wrote a message in the chat, and what it says, if an agent in a thread that didn't start
+/// this one did (`Queued::from_peer`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PeerWords<'a> {
+    /// The thread it's from, by its name then.
+    pub thread: &'a str,
+    pub words: &'a str,
+}
+
+/// `text`, from the chat, as another thread's agent wrote it. Of several agents' in one, the first
+/// is named and the others' parts say whose they are. `None`: it's from someone else.
+pub fn said_by_peer(text: &str) -> Option<PeerWords<'_>> {
+    let several = || text.starts_with(SIGNED) && text.contains(&format!("\n\n{PEER}"));
+    if !is_from_peer(text) && !several() {
+        return None;
+    }
+    // The name has no line break in it (`named`), so the first is the line's own.
+    let (line, words) = text.split_once("]\n")?;
+    let (_, rest) = line.split_once('“')?;
+    let end = match is_from_peer(text) {
+        true => rest.rfind("” (thread ")?,
+        false => rest.rfind('”')?,
+    };
+    Some(PeerWords {
+        thread: &rest[..end],
+        words,
+    })
+}
+
+/// `text`, from the chat, as it goes into a composer: another thread's agent's as its words alone,
+/// for the user to send as theirs, and Muse's as `muse_control::to_compose` has it.
+pub fn to_compose(text: &str) -> String {
+    match said_by_peer(text) {
+        Some(peer) => peer.words.to_string(),
+        None => crate::bots::muse_control::to_compose(text),
+    }
 }
 
 /// The agent that sent a message, in words.
@@ -170,13 +221,13 @@ fn named(from: Option<&Sender>) -> String {
 fn signed(q: &Queued) -> String {
     match q.is_signed() {
         true => q.text.clone(),
-        false => format!("[Trek: from {}.]\n{}", named(q.from.as_ref()), q.text),
+        false => format!("{SIGNED}{}.]\n{}", named(q.from.as_ref()), q.text),
     }
 }
 
 /// `queued` with what agents sent made one message, oldest first, where the first of them stood:
 /// they go in one turn, not one each. The user's keep their places. From more than one sender,
-/// each part says whose it is.
+/// each part says whose it is. One that's `held` stays as it is.
 pub fn together(queued: Vec<Queued>) -> Vec<Queued> {
     let mut out: Vec<Queued> = Vec::with_capacity(queued.len());
     let mut at: Option<usize> = None;
@@ -195,6 +246,8 @@ pub fn together(queued: Vec<Queued>) -> Vec<Queued> {
                     true => signed(&q),
                     false => q.text,
                 };
+                first.planned |= q.planned;
+                first.by_hand &= q.by_hand;
                 for by in q.awaited_by {
                     if !first.awaited_by.contains(&by) {
                         first.awaited_by.push(by);
@@ -219,9 +272,13 @@ pub fn together(queued: Vec<Queued>) -> Vec<Queued> {
 /// unless it's all there is (`alone`: it may go as a message of its own).
 pub fn take_from_agents(queued: &mut Vec<Queued>, alone: bool) -> Option<Queued> {
     *queued = together(std::mem::take(queued));
-    let at = queued
-        .iter()
-        .position(|q| if alone { q.from_agent() } else { q.joins() })?;
+    let at = queued.iter().position(|q| {
+        if alone {
+            q.from_agent() && !q.held
+        } else {
+            q.joins()
+        }
+    })?;
     Some(queued.remove(at))
 }
 
@@ -304,6 +361,34 @@ impl Unheard {
             sent: Queued::new(text, images),
             order,
         })
+    }
+
+    /// `messages` without what `stays` picks of what was said in them, and that. What's left of one
+    /// goes in the words it was said in.
+    pub fn leave_out(
+        messages: Vec<Unheard>,
+        stays: impl Fn(&Queued) -> bool,
+    ) -> (Vec<Unheard>, Vec<Queued>) {
+        let (mut go, mut left) = (vec![], vec![]);
+        for m in messages {
+            if !m.said.iter().any(&stays) {
+                go.push(m);
+                continue;
+            }
+            let order = m.order;
+            let (held, said): (Vec<_>, Vec<_>) = m.said.into_iter().partition(&stays);
+            left.extend(held);
+            go.extend(Unheard::joined(
+                (said.into_iter())
+                    .map(|q| Unheard {
+                        said: vec![q.clone()],
+                        sent: q,
+                        order,
+                    })
+                    .collect(),
+            ));
+        }
+        (go, left)
     }
 
     /// The user took back `rows` of the transcript, oldest first: `messages`, oldest first, without
@@ -537,6 +622,73 @@ mod tests {
         assert_eq!(all.words(), all.text);
         let kept = serde_json::to_string(all).unwrap();
         assert_eq!(&serde_json::from_str::<Queued>(&kept).unwrap(), all);
+    }
+
+    #[test]
+    fn the_chat_reads_whose_a_message_from_another_thread_is() {
+        let peer = |name: &str, text: &str| {
+            let from = Sender {
+                thread: "p".into(),
+                name: name.into(),
+            };
+            Queued::from_peer(from, text)
+        };
+        let odd = "The “old” (thread x) one]\nand more";
+        let one = peer(odd, "Rename it\n[x]\nthen test");
+        let read = said_by_peer(&one.text).unwrap();
+        assert_eq!(read.thread, "The “old” (thread x) one] and more");
+        assert_eq!(read.words, "Rename it\n[x]\nthen test");
+        assert_eq!(to_compose(&one.text), read.words);
+
+        // Beside one from the thread's starter, whichever came first.
+        let all = |q| together(q).remove(0).text;
+        let after = all(vec![agent("Go on"), peer("Parser", "Me too")]);
+        let read = said_by_peer(&after).unwrap();
+        assert!(read.words.starts_with("Go on\n\n[Trek: a message from "));
+        let before = all(vec![peer("Parser", "Me too"), agent("Go on")]);
+        let read = said_by_peer(&before).unwrap();
+        assert_eq!(read.thread, "Parser");
+        assert!(read.words.starts_with("Me too\n\n[Trek: from "));
+
+        for other in [
+            "Rename it",
+            "[Trek: from me.]\nhi",
+            "[Trek: a message from ",
+            "",
+        ] {
+            assert_eq!(said_by_peer(other), None, "{other}");
+            assert_eq!(to_compose(other), other);
+        }
+    }
+
+    #[test]
+    fn a_message_left_out_of_what_goes_again_leaves_the_rest_as_said() {
+        let of = |said: &[&str], sent: &str| {
+            let said = said.iter().map(|t| Queued::new(*t, vec![])).collect();
+            Unheard::new(said, Queued::new(sent, vec![]))
+        };
+        let all = vec![
+            of(&["a", "no"], "a, with a no"),
+            of(&["no"], "no"),
+            of(&["b"], "B"),
+        ];
+        let (go, left) = Unheard::leave_out(all, |q| q.text == "no");
+        let sent: Vec<&str> = go.iter().map(|u| u.sent.text.as_str()).collect();
+        assert_eq!((sent, texts(&left)), (vec!["a", "B"], vec!["no", "no"]));
+    }
+
+    /// What's held stays the row it is while the rest goes.
+    #[test]
+    fn what_is_held_neither_joins_nor_goes() {
+        let held = |text: &str| Queued {
+            held: true,
+            ..agent(text)
+        };
+        let mut q = vec![agent("a"), held("no"), agent("b"), held("/compact")];
+        assert_eq!(take_from_agents(&mut q, true).unwrap().text, "a\n\nb");
+        assert_eq!(texts(&q), ["no", "/compact"]);
+        assert!(take_from_agents(&mut q, true).is_none());
+        assert!(take_from_agents(&mut q, false).is_none());
     }
 
     /// Trek crashed with messages waiting to be read: the next launch puts each in the chat, where

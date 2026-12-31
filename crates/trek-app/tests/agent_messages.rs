@@ -15,7 +15,9 @@ use std::time::Duration;
 use trek_agents::{AgentEvent, Decision, Prompt};
 use trek_app::workspace::{Clock, Route, STOP_GRACE, UndoAction, WorkspaceEvent};
 use trek_core::limit::RESUME_GRACE_MS;
-use trek_core::settings::{FollowUp, Settings};
+use trek_core::lineage::MAX_PER_REQUEST;
+use trek_core::permission_rules::{PermissionRule, RuleAction, RuleKind};
+use trek_core::settings::{FollowUp, OnUsageLimit, OtherThreads, Settings};
 use trek_core::store::{Item, Store, ToolStatus, Unsent, now_ms};
 use trek_core::{AgentId, Effort, HandHolding, RunState};
 
@@ -987,6 +989,308 @@ fn after_a_restart_the_sender_still_hears_of_the_users_stop() {
         again.wait_done(cx, &id, RunState::Idle).await;
         let third = run_.relaunch(cx, again, &id);
         assert!(!user_stopped(&third, cx, &id));
+    });
+}
+
+// ---------- from a thread that didn't start this one ----------
+
+fn set_reach(trek: &Trek, cx: &mut TestAppContext, others: OtherThreads) {
+    trek.update(cx, |ws, _| ws.settings.permissions.other_threads = others);
+}
+
+fn set_level(trek: &Trek, cx: &mut TestAppContext, id: &str, level: HandHolding) {
+    trek.update(cx, |ws, cx| {
+        ws.store
+            .update_thread(id, |t| t.hand_holding = level)
+            .expect("its level");
+        ws.reload(cx);
+    });
+}
+
+fn set_plan(trek: &Trek, cx: &mut TestAppContext, id: &str, plan: bool) {
+    trek.update(cx, |ws, _| {
+        ws.live.entry(id.to_string()).or_default().plan = plan
+    });
+}
+
+/// What waits in `id`, without the line that says whose it is.
+fn waiting_words(trek: &Trek, cx: &TestAppContext, id: &str) -> Vec<String> {
+    trek.read(cx, |ws, _| {
+        let queued = ws.live.get(id).map(|l| l.queued.iter());
+        queued
+            .into_iter()
+            .flatten()
+            .map(|q| q.words().to_string())
+            .collect()
+    })
+}
+
+fn running(trek: &Trek, cx: &TestAppContext, id: &str) -> bool {
+    trek.read(cx, |ws, _| ws.turn_running(id))
+}
+
+/// A thread at work on the user's prompt, on screen, and one that may write there without having
+/// started it.
+async fn peers(trek: &Trek, cx: &mut TestAppContext) -> (String, String) {
+    set_reach(trek, cx, OtherThreads::Project);
+    let from = trek.quiet_thread(cx);
+    name(trek, cx, &from, SENDER);
+    let id = trek.quiet_thread(cx);
+    trek.send(cx, "mock:long 600s");
+    let tid = id.clone();
+    trek.wait(cx, "its turn", move |ws| ws.turn_running(&tid))
+        .await;
+    (from, id)
+}
+
+/// A message waits for the turn's end, and what its sender may do there is looked at again then:
+/// where it may no longer write, it's a row the user sends or removes.
+#[test]
+fn what_waited_goes_only_where_its_sender_may_still_write() {
+    type Change = fn(&Trek, &mut TestAppContext, &str, &str);
+    let changes: [(&str, Change, Change); 4] = [
+        (
+            "more access there",
+            |t, cx, _, id| set_level(t, cx, id, HandHolding::FullAccess),
+            |t, cx, _, id| set_level(t, cx, id, HandHolding::Auto),
+        ),
+        (
+            "less access here",
+            |t, cx, from, _| set_level(t, cx, from, HandHolding::Supervised),
+            |t, cx, from, _| set_level(t, cx, from, HandHolding::Auto),
+        ),
+        (
+            "the plan approved",
+            |t, cx, _, id| set_plan(t, cx, id, false),
+            |t, cx, _, id| set_plan(t, cx, id, true),
+        ),
+        (
+            "the setting off",
+            |t, cx, _, _| set_reach(t, cx, OtherThreads::Off),
+            |t, cx, _, _| set_reach(t, cx, OtherThreads::Project),
+        ),
+    ];
+    run(async |cx| {
+        let trek = open(cx);
+        for (what, change, back) in changes {
+            let (from, id) = peers(&trek, cx).await;
+            let planned = what == "the plan approved";
+            for t in [&from, &id] {
+                set_plan(&trek, cx, t, planned);
+            }
+            let how = tell(
+                &trek,
+                cx,
+                (&from, &id),
+                "Skip the docs.",
+                Some("after_turn"),
+            );
+            assert_eq!(how, "waits_for_turn_end");
+            // It was planning as it wrote that.
+            set_plan(&trek, cx, &from, false);
+            change(&trek, cx, &from, &id);
+            end_turn(&trek, cx, &id, vec![]);
+            assert!(!running(&trek, cx, &id), "{what}");
+            assert_eq!(waiting_words(&trek, cx, &id), ["Skip the docs."], "{what}");
+            // Nor along with the user's next message, after which it still waits.
+            trek.update(cx, |ws, cx| {
+                ws.send_to(&id, "explain the startup".into(), vec![], cx)
+            });
+            end_turn(&trek, cx, &id, vec![]);
+            assert!(!running(&trek, cx, &id), "{what}");
+            assert!(
+                !said(&trek, cx, &id)
+                    .iter()
+                    .any(|m| m.contains("Skip the docs."))
+            );
+            assert_eq!(waiting_words(&trek, cx, &id), ["Skip the docs."], "{what}");
+            // As things were again, it goes after the next turn.
+            back(&trek, cx, &from, &id);
+            trek.update(cx, |ws, cx| {
+                ws.send_to(&id, "mock:long 600s".into(), vec![], cx)
+            });
+            end_turn(&trek, cx, &id, vec![]);
+            heard(&trek, cx, &id, "Skip the docs.").await;
+            assert!(waiting_words(&trek, cx, &id).is_empty(), "{what}");
+        }
+    });
+}
+
+/// The rest of the queue doesn't wait for one that's held, and the user's Send is their word on it:
+/// it goes, its sender hears the answer, and the chat says whose it was.
+#[test]
+fn one_that_is_held_goes_when_the_user_sends_it() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (from, id) = peers(&trek, cx).await;
+        tell(
+            &trek,
+            cx,
+            (&from, &id),
+            "Skip the docs.",
+            Some("after_turn"),
+        );
+        set_level(&trek, cx, &id, HandHolding::FullAccess);
+        trek.update(cx, |ws, _| {
+            let mine = trek_core::queue::Queued::new("explain the startup", vec![]);
+            ws.live.get_mut(&id).unwrap().queued.push(mine);
+        });
+        for _ in 0..2 {
+            end_turn(&trek, cx, &id, vec![]);
+        }
+        assert!(!running(&trek, cx, &id));
+        assert!(said(&trek, cx, &id).contains(&"explain the startup".to_string()));
+        assert_eq!(waiting_words(&trek, cx, &id), ["Skip the docs."]);
+
+        assert!(offers(&trek, cx, "queue-send", 0));
+        trek.click(cx, ("queue-send", 0usize));
+        heard(&trek, cx, &id, "Skip the docs.").await;
+        assert!(waiting_words(&trek, cx, &id).is_empty());
+        end_turn(&trek, cx, &id, vec![]);
+        let waits = from.clone();
+        trek.wait(cx, "its sender to hear", move |ws| {
+            let items = ws.live.get(&waits).map(|l| l.items.to_vec());
+            items.is_some_and(|all| {
+                all.iter().any(|i| matches!(i, Item::User { text, .. } if trek_core::orchestrate::is_thread_wake(text)))
+            })
+        })
+        .await;
+        trek.render(cx);
+        let ix = trek
+            .items(cx, &id)
+            .iter()
+            .position(
+                |i| matches!(i, Item::User { text, .. } if trek_core::queue::is_from_peer(text)),
+            )
+            .expect("in the chat");
+        assert!(trek.visible(cx, ("message-from", ix)));
+        assert!(
+            !trek.visible(cx, ("message-from", 0usize)),
+            "the user's own"
+        );
+        // Taken back, it's words for the user to send as theirs.
+        end_turn(&trek, cx, &id, vec![]);
+        let back = trek.update(cx, |ws, cx| {
+            let item = ws.live[&id].items.id_at(ix).unwrap().to_string();
+            ws.rewind(&id, &item, false, cx)
+        });
+        assert_eq!(back.expect("taken back").0, "Skip the docs.");
+    });
+}
+
+/// `id`, paused at a usage limit, with a message waiting there whose sender may no longer write as
+/// the limit resets. `asked`: the user asked for the thread to go on then.
+async fn held_at_the_reset(cx: &mut TestAppContext, asked: bool) -> (Trek, String) {
+    let trek = open_with(cx, |s| s.general.on_usage_limit = OnUsageLimit::Ask);
+    test_clock(&trek, cx);
+    set_reach(&trek, cx, OtherThreads::Project);
+    let from = trek.quiet_thread(cx);
+    let id = trek.quiet_thread(cx);
+    trek.send(cx, "mock:limit 5s");
+    let tid = id.clone();
+    trek.wait(cx, "the limit to pause it", move |ws| {
+        ws.pause(&tid).is_some() && !ws.turn_running(&tid)
+    })
+    .await;
+    let how = tell(&trek, cx, (&from, &id), "Skip the docs.", None);
+    assert_eq!(how, "waits_for_limit_reset");
+    if asked {
+        trek.update(cx, |ws, cx| ws.resume_at_reset(&id, cx));
+    }
+    set_level(&trek, cx, &id, HandHolding::FullAccess);
+    let session = trek
+        .read(cx, |ws, _| ws.thread(&id).and_then(|t| t.native_id.clone()))
+        .unwrap();
+    trek_agents::mock::lift_limit(&session);
+    for _ in 0..60 {
+        cx.executor().advance_clock(Duration::from_secs(5));
+        cx.run_until_parked();
+    }
+    trek.read(cx, |ws, _| {
+        assert!(ws.pause(&id).is_none());
+        assert!(ws.store.awaited_replies().unwrap().is_empty());
+    });
+    assert_eq!(waiting_words(&trek, cx, &id), ["Skip the docs."]);
+    (trek, id)
+}
+
+/// The same for one that waited out a usage limit. The user hadn't asked the thread to go on by
+/// itself, so with that message held it doesn't.
+#[test]
+fn what_waited_for_a_limits_reset_is_looked_at_again_too() {
+    run(async |cx| {
+        let (trek, id) = held_at_the_reset(cx, false).await;
+        assert!(!running(&trek, cx, &id));
+        assert_eq!(said(&trek, cx, &id), ["mock:limit 5s"]);
+    });
+}
+
+#[test]
+fn a_resume_the_user_asked_for_goes_on_without_what_is_held() {
+    run(async |cx| {
+        let (trek, id) = held_at_the_reset(cx, true).await;
+        heard(&trek, cx, &id, trek_core::limit::CONTINUE).await;
+    });
+}
+
+/// A thread another computer's agent started keeps to that computer's rules: it writes only where
+/// they hold too.
+#[test]
+fn a_thread_with_another_computers_rules_writes_only_where_they_hold() {
+    run(async |cx| {
+        let run_ = Run::new("agents-rules");
+        let store = run_.store();
+        let thread = |f: &dyn Fn(&mut trek_core::store::Thread)| {
+            let made = store.create_thread(
+                Some(&run_.project),
+                mock(),
+                None,
+                Effort::Medium,
+                HandHolding::Auto,
+            );
+            let mut t = made.expect("thread");
+            f(&mut t);
+            store.save_thread(&t).expect("save");
+            t.id
+        };
+        let rule = PermissionRule::new(RuleKind::Command, "rm", RuleAction::Deny);
+        let start = json!({ "depth": 1, "rules": [rule] }).to_string();
+        let (from, plain, bound) = (thread(&|_| {}), thread(&|_| {}), thread(&|_| {}));
+        for id in [&from, &bound] {
+            store.set_machine_start(id, Some(&start)).unwrap();
+        }
+        let kid = thread(&|t| t.started_by = Some(bound.clone()));
+        drop(store);
+        let trek = run_.launch(cx, |s| s.permissions.other_threads = OtherThreads::Project);
+        let why = try_tell(&trek, cx, (&from, &plain), "hi", None).unwrap_err();
+        assert!(why.contains("another computer's rules"), "{why}");
+        for to in [&bound, &kid] {
+            try_tell(&trek, cx, (&from, to), "explain the startup", None).expect("they hold there");
+        }
+        try_tell(&trek, cx, (&plain, &bound), "explain the startup", None).expect("fewer rules");
+    });
+}
+
+/// How many messages an agent may send is counted from the user's last word there, whatever
+/// restarts come between.
+#[test]
+fn after_a_restart_what_an_agent_sent_still_counts() {
+    run(async |cx| {
+        let run_ = Run::new("agents-count");
+        let trek = run_.launch(cx, |_| {});
+        let (from, id) = peers(&trek, cx).await;
+        for _ in 0..MAX_PER_REQUEST {
+            tell(&trek, cx, (&from, &id), "more", Some("after_turn"));
+        }
+        let again = run_.relaunch(cx, trek, &from);
+        set_reach(&again, cx, OtherThreads::Project);
+        let why = try_tell(&again, cx, (&from, &id), "more", None).unwrap_err();
+        assert!(why.contains("since the user's last message"), "{why}");
+        again.send(cx, "explain the startup");
+        again.wait_done(cx, &from, RunState::Idle).await;
+        let third = run_.relaunch(cx, again, &from);
+        set_reach(&third, cx, OtherThreads::Project);
+        try_tell(&third, cx, (&from, &id), "more", None).expect("the user has written since");
     });
 }
 

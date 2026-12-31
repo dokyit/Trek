@@ -11,8 +11,10 @@
 //!
 //! The same tools reach the user's other threads where `Permissions::other_threads` allows it: the
 //! project's, or every one's (`reach`). An agent writes only where nobody has more access than
-//! it has (`may_message`), under its own thread's name (`Queued::from_peer`), and hears how the
-//! turn its message went to ends (`awaited_by`), beside whoever else waits for that thread.
+//! it would give a thread it started there (`may_message`), under its own thread's name
+//! (`Queued::from_peer`), and hears how the turn its message went to ends (`awaited_by`), beside
+//! whoever else waits for that thread. A message that waits goes only if that still holds then
+//! (`is_held`).
 
 pub(super) mod from_machines;
 mod on_machines;
@@ -167,7 +169,13 @@ impl Workspace {
             }),
             "list_threads" => self.list_threads(caller, &call.params),
             "thread_status" if remote => return self.machine_read(call, &id, false, cx),
-            "thread_status" => self.thread_status(caller, &id),
+            "thread_status" => {
+                let status = self.thread_status(caller, &id);
+                if status.is_ok() {
+                    self.keep_from_muse_too(&id, caller, cx);
+                }
+                status
+            }
             "read_thread" => {
                 let wait = call.params.get("wait").and_then(Value::as_bool) == Some(true);
                 // Not on a machine that can't be reached: it's answered with how it was last heard of.
@@ -747,8 +755,8 @@ impl Workspace {
         })
     }
 
-    /// Whether `caller`'s agent may write to `t`, which it didn't start: never where that would do
-    /// more than it may itself, nor time after time with no word from the user.
+    /// Whether `caller`'s agent may send `t`, which it didn't start, a message now: where it may
+    /// write (`may_write`), and not time after time with no word from the user.
     fn may_message(&self, caller: &str, t: &Thread) -> Result<(), String> {
         // One it handed off to.
         if self.settings.permissions.other_threads == OtherThreads::Off {
@@ -757,8 +765,14 @@ impl Workspace {
             ));
         }
         let me = self.may_spawn(caller, "message other threads")?;
-        if t.parent_id.is_some() || t.side_of.is_some() || t.editor_chat {
-            return Err("That's a sub-agent, a side chat or one of the editor's: it takes no messages from other threads.".into());
+        if me.editor_chat || me.for_board {
+            return Err(
+                "This is one of the editor's chats or a design's: it sends no messages to other threads."
+                    .into(),
+            );
+        }
+        if t.parent_id.is_some() || t.side_of.is_some() || t.editor_chat || t.for_board {
+            return Err("That's a sub-agent, a side chat, one of the editor's or a design's: it takes no messages from other threads.".into());
         }
         // As for another computer (`machine_start`): there, nothing would tell Muse's words from
         // the user's work.
@@ -767,25 +781,74 @@ impl Workspace {
                 "Muse had a say in this thread, so it can't send messages to other threads.".into(),
             );
         }
-        if t.hand_holding > me.hand_holding {
-            return Err(format!(
-                "That thread has more access ({}) than this one ({}), so only the user can write there.",
-                t.hand_holding.label(),
-                me.hand_holding.label()
-            ));
-        }
-        let plans = |id: &str| self.live.get(id).is_some_and(|l| l.plan);
-        if plans(caller) && !plans(&t.id) {
-            return Err("This thread is in plan mode and that one isn't: a message there could change things. Leave it for the user.".into());
-        }
+        self.may_write(&me, t, self.plans(caller))?;
         // Its answer would wake this thread by itself (`trek_core::google`).
         google::check(&me.agent, me.cwd.as_deref(), Driver::Orchestrator)?;
+        // Whatever turn its agent has taken on its own since (`follow_ups`).
+        if self.live.get(&t.id).is_some_and(|l| l.stopped) {
+            return Err("The user stopped that thread, and it stays so until they write there. Tell them what you'd have sent.".into());
+        }
         if self.live.get(caller).map_or(0, |l| l.sent_to_peers) >= MAX_PER_REQUEST {
             return Err(format!(
                 "You've sent {MAX_PER_REQUEST} messages to other threads since the user's last message, the most Trek allows. Report what you have and let the user decide what's next."
             ));
         }
         Ok(())
+    }
+
+    /// Whether `me`'s agent may write to `t`, which it didn't start, as the setting and the two
+    /// threads stand: only in reach, and where its words lead to no more than it may do itself.
+    /// `planned`: it plans, or did as it wrote.
+    fn may_write(&self, me: &Thread, t: &Thread, planned: bool) -> Result<(), String> {
+        if self.settings.permissions.other_threads == OtherThreads::Off {
+            return Err(OTHERS_OFF.into());
+        }
+        if !self.within_reach(me, t) {
+            return Err(OUT_OF_REACH.into());
+        }
+        // As for a thread it starts there.
+        let level = started_level(me.hand_holding, !same_project(me, t));
+        if t.hand_holding > level {
+            return Err(match level == me.hand_holding {
+                true => format!(
+                    "That thread has more access ({}) than this one ({}), so only the user can write there.",
+                    t.hand_holding.label(),
+                    level.label()
+                ),
+                false => format!(
+                    "That thread is in another project and has more access ({}) than this one has there ({}), so only the user can write there.",
+                    t.hand_holding.label(),
+                    level.label()
+                ),
+            });
+        }
+        if planned && !self.plans(&t.id) {
+            return Err("This thread is in plan mode and that one isn't: a message there could change things. Leave it for the user.".into());
+        }
+        let brought = self.rules_from_machines(&me.id);
+        if !brought.is_empty() {
+            let theirs = self.rules_from_machines(&t.id);
+            if brought.iter().any(|r| !theirs.contains(r)) {
+                return Err("This thread keeps to another computer's rules, which that one doesn't have, so only the user can write there.".into());
+            }
+        }
+        Ok(())
+    }
+
+    fn plans(&self, id: &str) -> bool {
+        self.live.get(id).is_some_and(|l| l.plan)
+    }
+
+    /// Whether `q`, waiting in `id`, stays there for the user to send: an agent it's from didn't
+    /// start the thread and may not write there now, or its own thread is gone.
+    pub(super) fn is_held(&self, id: &str, q: &Queued) -> bool {
+        let may = |by: &String| {
+            let (Some(me), Some(t)) = (self.thread(by), self.thread(id)) else {
+                return false;
+            };
+            self.may_write(me, t, q.planned || self.plans(by)).is_ok()
+        };
+        !q.by_hand && !q.awaited_by.iter().all(may)
     }
 
     /// Where thread `id` stands.
@@ -858,6 +921,17 @@ impl Workspace {
         if let Err(e) = self.store.await_reply(id, by) {
             tracing::warn!("keep that {by} awaits {id}: {e:#}");
         }
+    }
+
+    /// `by`'s message to `id` didn't go after all: it waits for no answer.
+    pub(super) fn stop_awaiting_for(&mut self, id: &str, by: &str) {
+        if let Some(waiting) = self.awaited_by.get_mut(id) {
+            waiting.retain(|w| w != by);
+            if waiting.is_empty() {
+                self.awaited_by.remove(id);
+            }
+        }
+        self.stop_awaiting_reply(id, by);
     }
 
     fn stop_awaiting_reply(&self, id: &str, by: &str) {
@@ -1206,6 +1280,7 @@ impl Workspace {
                         && t.parent_id.is_none()
                         && t.side_of.is_none()
                         && !t.editor_chat
+                        && !t.for_board
                         && self.thread_bot(&t.id).is_none()
                 })
                 .filter(|t| match scope {
@@ -1449,6 +1524,9 @@ impl Workspace {
             })?,
             None => When::default(),
         };
+        if peer && when == When::StopFirst {
+            return Err("stop_first is only for a thread you started: another's turn may be the user's own. Send it with when now or after_turn.".into());
+        }
         // Held, it would wait for good: no turn can start in a folder that isn't there.
         if super::worktree_missing(&t) {
             return Err(format!(
@@ -1463,7 +1541,10 @@ impl Workspace {
             true => {
                 (self.live.entry(caller.to_string()).or_default()).sent_to_peers += 1;
                 self.keep_from_muse_too(caller, id, cx);
-                Queued::from_peer(from, prompt)
+                Queued {
+                    planned: self.plans(caller),
+                    ..Queued::from_peer(from, prompt)
+                }
             }
             false => {
                 // The agent that sent it hears how this goes, as it heard of the thread's first
@@ -1475,12 +1556,16 @@ impl Workspace {
             }
         };
         let delivery = self.send_from_agent(id, message, when, cx);
+        if peer {
+            // How many it has sent is kept with what waits.
+            self.keep_agents_queue();
+        }
         let mut v = self.thread_json(id, false);
         v["delivery"] = json!(delivery.key());
         v["note"] = json!(match peer {
             true => format!(
                 "{} Trek wakes you with its answer once the turn that takes it ends: end yours rather than poll.",
-                delivery.note()
+                delivery.note_to_peer()
             ),
             false => delivery.note().to_string(),
         });
@@ -1560,11 +1645,22 @@ impl Workspace {
     }
 
     /// What `from` said goes to thread `to`: what isn't Muse's to know of stays so there. Not for
-    /// another computer's thread, whose starter here is as it was.
-    fn keep_from_muse_too(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
+    /// another computer's thread, whose starter here is as it was. `to`'s own sub-agents and side
+    /// chats are kept only as what's in them is: Muse has no business with those by themselves.
+    pub(super) fn keep_from_muse_too(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
+        let stored = || self.store.thread(from).ok().flatten();
         let kept = !crate::machines::is_remote(from)
-            && self.thread(from).is_some_and(|t| self.kept_from_muse(t));
-        if kept && self.thread(to).is_some_and(|t| !t.kept_from_muse) {
+            && (self.thread(from).cloned().or_else(stored)).is_some_and(|t| {
+                let own = [&t.parent_id, &t.side_of]
+                    .iter()
+                    .any(|l| l.as_deref() == Some(to));
+                t.kept_from_muse || (!own && self.kept_from_muse(&t))
+            });
+        // A bot's threads are never Muse's.
+        if kept
+            && self.bot_of_thread(to).is_none()
+            && self.thread(to).is_some_and(|t| !t.kept_from_muse)
+        {
             self.mutate_thread(to, cx, |t| t.kept_from_muse = true);
         }
     }
@@ -1771,6 +1867,7 @@ impl Workspace {
         if let Err(e) = self.store.hold_report(&parent, &report) {
             tracing::warn!("keep the thread's report: {e:#}");
         }
+        self.keep_from_muse_too(id, &parent, cx);
         self.wake(&parent, report, away, cx);
     }
 

@@ -619,7 +619,7 @@ pub fn tools() -> Vec<(&'static str, &'static str, Value)> {
                 "properties": {
                     "id": { "type": "string", "description": "The thread's id, from start_thread or list_threads." },
                     "prompt": { "type": "string", "description": "The message." },
-                    "when": { "type": "string", "enum": ["now", "after_turn", "stop_first"], "description": "If it's working: now (default) joins the running turn; after_turn waits for its end, for separate work to do next; stop_first stops the turn, then sends: for \"stop doing that\"." }
+                    "when": { "type": "string", "enum": ["now", "after_turn", "stop_first"], "description": "If it's working: now (default) joins the running turn; after_turn waits for its end, for separate work to do next; stop_first, for a thread you started, stops the turn, then sends: for \"stop doing that\"." }
                 },
                 "required": ["id", "prompt"]
             }),

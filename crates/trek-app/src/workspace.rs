@@ -589,7 +589,8 @@ pub struct LiveThread {
     left_behind: bool,
     /// The running turn was told to stop for an agent's message, which goes as it has.
     stop_first: bool,
-    /// Messages its agent sent to threads it didn't start since the user last wrote here.
+    /// Messages its agent sent to threads it didn't start since the user last wrote here. Kept
+    /// over a restart (`unsent`).
     sent_to_peers: usize,
     /// The turn running is a wake-up Trek sent while `queued` was left over from a turn that
     /// failed or stopped: those were written for that turn and don't follow this one out. They
@@ -7064,6 +7065,9 @@ impl Workspace {
             from,
             mixed,
             awaited_by,
+            planned,
+            by_hand,
+            held: _,
             row: _,
         } = message;
         // The user's own typing, not a message Trek or another agent is sending (`send_typed`).
@@ -7139,6 +7143,9 @@ impl Workspace {
                 from,
                 mixed,
                 awaited_by,
+                planned,
+                by_hand,
+                held: false,
                 row: None,
             };
             self.queue_push(&id, held, cx);
@@ -7226,6 +7233,9 @@ impl Workspace {
             from,
             mixed,
             awaited_by,
+            planned,
+            by_hand,
+            held: false,
             row: None,
         };
         let message = match running {
@@ -7248,7 +7258,8 @@ impl Workspace {
         // What the turn is made of, should its agent never get it.
         let mut said: Vec<Queued> = waited.iter().cloned().collect();
         said.push(message.clone());
-        for by in said.iter().flat_map(|q| &q.awaited_by) {
+        let awaits: Vec<String> = said.iter().flat_map(|q| q.awaited_by.clone()).collect();
+        for by in &awaits {
             self.await_reply(&id, by);
         }
         let Queued {
@@ -7300,9 +7311,7 @@ impl Workspace {
         let live = self.live.entry(id.clone()).or_default();
         live.drop_after_turn();
         live.warmed();
-        if asked_anew {
-            live.sent_to_peers = 0;
-        }
+        let counted = asked_anew && std::mem::take(&mut live.sent_to_peers) > 0;
         // What was sent into the turn before and wasn't read goes ahead of this one.
         if !running
             && live.steers_turn_begins()
@@ -7381,7 +7390,7 @@ impl Workspace {
         }
         live.last_active = Some(cx.background_executor().now());
         live.revision += 1;
-        if was_stopped {
+        if was_stopped || counted {
             self.unsent_changed();
         }
         if let Some(folder) = gone {
@@ -7408,7 +7417,15 @@ impl Workspace {
         let carried = (self.live.get_mut(&id))
             .filter(|l| !running && quiet.is_none() && (by_user || !l.carry_left))
             .filter(|_| !text.starts_with('/'))
-            .and_then(|l| l.carry.take());
+            .and_then(|l| l.carry.take())
+            .and_then(|c| {
+                let goes = self.leave_held(&id, vec![c]).pop();
+                // An older message of a sender's may have stayed: this one's answer is due still.
+                for by in &awaits {
+                    self.await_reply(&id, by);
+                }
+                goes
+            });
         let text = match carried {
             Some(c) => {
                 images.splice(0..0, c.sent.images);
@@ -11236,6 +11253,11 @@ impl Workspace {
         });
         self.messages_taken_back(id, &taken_back, cx);
         self.run_git(id, cx);
+        // Another thread's agent's goes back as words for the user to send as theirs.
+        let text = match queue::said_by_peer(&text) {
+            Some(peer) => peer.words.to_string(),
+            None => text,
+        };
         Some((text, images.into_iter().map(PathBuf::from).collect()))
     }
 
@@ -11480,7 +11502,7 @@ impl Workspace {
                     pos,
                     Some(resume.clone()),
                     Some((
-                        trek_core::bots::muse_control::to_compose(text),
+                        queue::to_compose(text),
                         images.iter().map(PathBuf::from).collect::<Vec<_>>(),
                     )),
                 )
