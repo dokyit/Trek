@@ -3916,7 +3916,14 @@ fn item_body(
             aside,
             ..
         } => tr::ItemBody::User {
-            text: clip_text(&trek_core::bots::muse_control::to_compose(text)),
+            text: clip_text(&match trek_core::queue::said_by_peer(text) {
+                Some(peer) => format!(
+                    "{}:\n\n{}",
+                    t!("composer-queued-from", name = peer.thread),
+                    peer.words
+                ),
+                None => trek_core::bots::muse_control::to_compose(text),
+            }),
             images: images.len() as u32,
             aside: *aside,
             // What the Mac plays under the message (`video::AttachedVideos`).

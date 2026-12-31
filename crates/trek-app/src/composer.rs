@@ -49,6 +49,7 @@ pub use machine_chip::reach_dot;
 mod machine_upload;
 pub mod pickers;
 mod queue;
+pub(crate) use queue::sender_label;
 mod switch_bar;
 pub mod voice;
 

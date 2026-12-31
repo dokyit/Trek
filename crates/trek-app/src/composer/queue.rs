@@ -64,7 +64,7 @@ struct Row {
 }
 
 /// Whose a message is that the user didn't write: the thread its sender was, by its name then.
-pub(super) fn sender_label(id: impl Into<ElementId>, name: &str, muted: Hsla) -> AnyElement {
+pub(crate) fn sender_label(id: impl Into<ElementId>, name: &str, muted: Hsla) -> AnyElement {
     div()
         .id(id)
         .test_support()
