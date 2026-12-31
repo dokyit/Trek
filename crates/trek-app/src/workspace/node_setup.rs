@@ -137,6 +137,9 @@ impl Workspace {
     ) {
         self.account_setup_finished(command, cx);
         self.login_finished(command, cx);
+        cx.emit(WorkspaceEvent::SetupFinished {
+            command: command.to_string(),
+        });
         let line = command.strip_prefix(BREW_NODE).unwrap_or(command).trim();
         self.setup_ended
             .insert(line.to_string(), std::time::Instant::now());

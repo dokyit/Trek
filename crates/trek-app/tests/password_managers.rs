@@ -12,6 +12,7 @@ mod common;
 
 use common::{Trek, open_with, run};
 use gpui_kit::TestAppContext;
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::test::TestWindowExt as _;
 use serde_json::{Value, json};
 #[cfg(unix)]
@@ -728,6 +729,101 @@ fn no_programs() {
     std::fs::create_dir_all(&dir).unwrap();
     // SAFETY: tests here run one at a time (`one_at_a_time`), and nothing reads it elsewhere.
     unsafe { std::env::set_var(trek_core::secrets::providers::TEST_BIN_ENV, &dir) };
+}
+
+/// A stand-in `bw` that's logged out until there's a file `in` beside it; that file.
+fn stand_in_bw() -> PathBuf {
+    let dir = common::data_dir().join(format!("secrets-bin-{}", made_up_value()));
+    std::fs::create_dir_all(&dir).unwrap();
+    #[cfg(unix)]
+    {
+        let bw = dir.join("bw");
+        std::fs::write(
+            &bw,
+            "#!/bin/sh\nif [ -e \"$(dirname \"$0\")/in\" ]; then echo '{\"status\":\"locked\",\"userEmail\":\"pat@example.com\"}'; else echo '{\"status\":\"unauthenticated\"}'; fi\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&bw, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    #[cfg(windows)]
+    std::fs::write(
+        dir.join("bw.cmd"),
+        "@echo off\r\nif exist \"%~dp0in\" (\r\n  echo {\"status\":\"locked\",\"userEmail\":\"pat@example.com\"}\r\n) else (\r\n  echo {\"status\":\"unauthenticated\"}\r\n)\r\n",
+    )
+    .unwrap();
+    // SAFETY: tests here run one at a time (`one_at_a_time`), and nothing reads it elsewhere.
+    unsafe { std::env::set_var(trek_core::secrets::providers::TEST_BIN_ENV, &dir) };
+    dir.join("in")
+}
+
+/// Bitwarden's **Log in…** runs in the terminal with nothing over it, and the sheet comes back
+/// by itself once the login took: not after one that failed, nor over another screen.
+#[test]
+fn bitwardens_login_makes_way_for_the_terminal_and_the_sheet_comes_back() {
+    let _one = one_at_a_time();
+    run(async |cx| {
+        let logged_in = stand_in_bw();
+        let trek = open_with(cx, |s| s.secrets.bitwarden = true);
+        let runs = common::runs(&trek, cx);
+        let sheet_up = |trek: &Trek, cx: &mut TestAppContext| {
+            trek.window(cx, |window, cx| window.has_active_dialog(cx))
+        };
+        // Each round: whether the login takes, whether the user goes elsewhere meanwhile, and
+        // whether the sheet is back.
+        for (n, (takes, leaves, back)) in [
+            (false, false, false),
+            (true, true, false),
+            (true, false, true),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let _ = std::fs::remove_file(&logged_in);
+            passwords_page(&trek, cx).await;
+            trek.click(cx, "secrets-bitwarden-setup");
+            trek.wait_until(cx, "Log in…", |trek, cx| {
+                trek.render(cx);
+                trek.visible(cx, "secrets-bitwarden-login")
+            })
+            .await;
+            trek.click(cx, "secrets-bitwarden-login");
+            cx.run_until_parked();
+            trek.render(cx);
+            assert_eq!(runs.borrow().len(), n + 1);
+            assert_eq!(runs.borrow()[n].0, "bw login");
+            assert!(
+                !sheet_up(&trek, cx),
+                "round {n}: the sheet covers the terminal"
+            );
+            assert!(trek.read(cx, |ws, _| !matches!(ws.route, Route::Settings(_))));
+
+            if takes {
+                std::fs::write(&logged_in, "").unwrap();
+            }
+            if leaves {
+                trek.update(cx, |ws, cx| ws.navigate(Route::Basecamp, cx));
+            }
+            trek.update(cx, |ws, cx| ws.setup_finished("bw login", "", cx));
+            if back {
+                trek.wait_until(cx, "the sheet", |trek, cx| sheet_up(trek, cx))
+                    .await;
+                trek.wait_until(cx, "the master password's step", |trek, cx| {
+                    trek.render(cx);
+                    trek.visible(cx, "secrets-bitwarden-password")
+                        && !trek.visible(cx, "secrets-bitwarden-login")
+                })
+                .await;
+            } else {
+                // Long enough for the stand-in to have answered.
+                let until = std::time::Instant::now() + Duration::from_secs(2);
+                while std::time::Instant::now() < until {
+                    cx.run_until_parked();
+                    assert!(!sheet_up(&trek, cx), "round {n}: the sheet came back");
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            }
+        }
+    });
 }
 
 /// Passwords & Keys, open in a window tall enough for all of it, its order settled.

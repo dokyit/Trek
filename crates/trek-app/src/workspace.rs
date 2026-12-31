@@ -2207,7 +2207,11 @@ pub enum WorkspaceEvent {
         command: String,
         cwd: Option<PathBuf>,
     },
-    /// The same for one of the user's project actions, which the shell they chose runs.
+    /// A command of `RunInTerminal`'s ended, however it went.
+    SetupFinished {
+        command: String,
+    },
+    /// `RunInTerminal` for one of the user's project actions, which the shell they chose runs.
     RunProjectAction {
         command: String,
         cwd: Option<PathBuf>,
