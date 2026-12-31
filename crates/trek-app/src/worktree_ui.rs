@@ -9,8 +9,10 @@ use crate::workspace::Workspace;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::dialog::{DialogAction, DialogClose, DialogFooter};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use trek_core::worktree::{BRANCH_PREFIX, Removal, Worktree};
+use trek_i18n::{Said, said, t};
 
 /// A thread's worktree branch: small and neutral, in the full ink once its folder is gone.
 pub fn branch_chip(id: impl Into<ElementId>, wt: &Worktree, cx: &App) -> AnyElement {
@@ -27,14 +29,14 @@ pub fn branch_chip_up_to(
     let theme = cx.theme();
     let missing = wt.is_missing();
     let label = if missing {
-        "Worktree missing".to_string()
+        t!("composer-worktree-missing")
     } else {
         wt.branch.trim_start_matches(BRANCH_PREFIX).to_string()
     };
     let tip = if missing {
-        format!("{}: its folder is gone", wt.branch)
+        t!("worktree-folder-gone", branch = &wt.branch)
     } else {
-        format!("{}, in a worktree off {}", wt.branch, wt.base)
+        t!("worktree-off", branch = &wt.branch, base = &wt.base)
     };
     h_flex()
         .id(id)
@@ -60,82 +62,59 @@ pub fn branch_chip_up_to(
         .into_any_element()
 }
 
-fn plural(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
-}
-
 /// The lines of a confirmation: plain, or a warning (the full ink).
-fn body(lines: Vec<(String, bool)>, cx: &App) -> AnyElement {
+fn body(lines: &[(Said, bool)], cx: &App) -> AnyElement {
     v_flex()
         .gap_2()
         .text_size(to_rems(text::LABEL))
-        .children(lines.into_iter().map(|(text, warn)| {
+        .children(lines.iter().map(|(text, warn)| {
             div()
-                .text_color(if warn {
+                .text_color(if *warn {
                     palette::caution(cx)
                 } else {
                     cx.theme().muted_foreground
                 })
-                .child(text)
+                .child(text.shown().into_owned())
         }))
         .into_any_element()
 }
 
 /// What goes with the worktree, in words: uncommitted work (lost) and the branch (kept with its
 /// unmerged commits, or deleted).
-pub fn losses(wt: &Worktree, r: &Removal, delete_unmerged: Option<bool>) -> Vec<(String, bool)> {
+pub fn losses(wt: &Worktree, r: &Removal, delete_unmerged: Option<bool>) -> Vec<(Said, bool)> {
     let mut out = vec![];
     if r.missing {
-        out.push(("Its worktree folder is already gone.".to_string(), false));
+        out.push((said!("worktree-already-gone"), false));
     }
     if r.uncommitted > 0 {
-        out.push((
-            format!(
-                "{} in the worktree would be lost.",
-                plural(r.uncommitted, "uncommitted change", "uncommitted changes")
-            ),
-            true,
-        ));
+        out.push((said!("worktree-loses-changes", count = r.uncommitted), true));
     }
-    match (r.unmerged, delete_unmerged) {
-        (0, _) => out.push((
-            format!(
-                "{} has nothing {} doesn't, so it goes too.",
-                wt.branch, wt.base
-            ),
-            false,
-        )),
-        (n, None) => out.push((
-            format!(
-                "{} keeps its {} that {} doesn't have.",
-                wt.branch,
-                plural(n, "commit", "commits"),
-                wt.base
-            ),
-            false,
-        )),
-        (n, Some(_)) => out.push((
-            format!(
-                "{} has {} that {} doesn't have.",
-                wt.branch,
-                plural(n, "commit", "commits"),
-                wt.base
-            ),
-            false,
-        )),
-    }
+    let (branch, base) = (&wt.branch, &wt.base);
+    let branch_goes = match (r.unmerged, delete_unmerged) {
+        (0, _) => said!("worktree-branch-goes", branch = branch, base = base),
+        (n, None) => said!(
+            "worktree-branch-stays",
+            branch = branch,
+            count = n,
+            base = base
+        ),
+        (n, Some(_)) => said!(
+            "worktree-branch-has",
+            branch = branch,
+            count = n,
+            base = base
+        ),
+    };
+    out.push((branch_goes, false));
     out
 }
 
-/// The other threads working in `id`'s worktree, named: “Title”, or “Title” and 2 more.
-fn sharer_names(ws: &Entity<Workspace>, id: &str, cx: &App) -> Option<String> {
+/// The other threads working in `id`'s worktree: the first one's title, and how many more.
+fn sharers(ws: &Entity<Workspace>, id: &str, cx: &App) -> Option<(String, usize)> {
     let ws = ws.read(cx);
     let others = ws.worktree_sharers(id);
     let first = ws.thread(others.first()?)?.title.clone();
-    Some(match others.len() {
-        1 => format!("“{first}”"),
-        n => format!("“{first}” and {}", plural(n - 1, "more", "more")),
-    })
+    Some((first, others.len() - 1))
 }
 
 /// A footer button that closes the dialog and runs `f`.
@@ -144,7 +123,12 @@ fn action(button: Button, f: impl Fn(&mut App) + 'static) -> DialogAction {
 }
 
 fn cancel() -> DialogClose {
-    DialogClose::new().child(Button::new("wt-cancel").small().ghost().label("Cancel"))
+    DialogClose::new().child(
+        Button::new("wt-cancel")
+            .small()
+            .ghost()
+            .label(t!("connections-cancel")),
+    )
 }
 
 /// How a thread in a worktree leaves the sidebar.
@@ -173,37 +157,51 @@ pub fn confirm_leave(
     else {
         return;
     };
-    if let Some(other) = sharer_names(&ws, &id, cx) {
+    if let Some((other, more)) = sharers(&ws, &id, cx) {
         let verb_past = if leave == Leave::Archive {
             "archived"
         } else {
             "deleted"
         };
-        let sub_agents = ws
-            .read(cx)
-            .leave_note(&id, verb_past)
-            .map(|n| format!(" {}", n.shown()))
-            .unwrap_or_default();
+        let stays = said!("worktree-stays", title = other, more = more);
+        let sub_agents = ws.read(cx).leave_note(&id, verb_past);
+        let asks = sub_agents.is_some();
+        let stays = match sub_agents {
+            Some(note) => stays.and(" ", note),
+            None => stays,
+        };
         match leave {
             // Nothing to ask unless sub-agents go with it.
-            Leave::Archive if sub_agents.is_empty() => ws.update(cx, |ws, cx| ws.archive(&id, cx)),
+            Leave::Archive if !asks => ws.update(cx, |ws, cx| ws.archive(&id, cx)),
             Leave::Archive => window.open_alert_dialog(cx, move |alert, _, _| {
                 let (ws, id) = (ws.clone(), id.clone());
                 alert
-                    .title(format!("Archive “{title}”?"))
-                    .description(format!("Its worktree stays: {other} works in it too.{sub_agents}"))
-                    .footer(DialogFooter::new().child(cancel()).child(action(Button::new("wt-leave").small().with_variant(ButtonVariant::Primary).label("Archive"), move |cx| {
-                        ws.update(cx, |ws, cx| ws.archive(&id, cx))
-                    })))
+                    .title(t!("thread-archive-title", title = &title))
+                    .description(stays.shown().into_owned())
+                    .footer(
+                        DialogFooter::new().child(cancel()).child(action(
+                            Button::new("wt-leave")
+                                .small()
+                                .with_variant(ButtonVariant::Primary)
+                                .label(t!("thread-archive-confirm")),
+                            move |cx| ws.update(cx, |ws, cx| ws.archive(&id, cx)),
+                        )),
+                    )
             }),
             Leave::Delete => window.open_alert_dialog(cx, move |alert, _, _| {
                 let (ws, id) = (ws.clone(), id.clone());
                 alert
-                    .title(format!("Delete “{title}”?"))
-                    .description(format!("The thread and its transcript are deleted from Trek. This can't be undone. Its worktree stays: {other} works in it too.{sub_agents}"))
-                    .footer(DialogFooter::new().child(cancel()).child(action(Button::new("wt-leave").small().with_variant(ButtonVariant::Danger).label("Delete"), move |cx| {
-                        ws.update(cx, |ws, cx| ws.delete_thread(&id, cx))
-                    })))
+                    .title(t!("thread-delete-title", title = &title))
+                    .description(format!("{} {}", t!("thread-delete-note"), stays.shown()))
+                    .footer(
+                        DialogFooter::new().child(cancel()).child(action(
+                            Button::new("wt-leave")
+                                .small()
+                                .with_variant(ButtonVariant::Danger)
+                                .label(t!("connections-delete")),
+                            move |cx| ws.update(cx, |ws, cx| ws.delete_thread(&id, cx)),
+                        )),
+                    )
             }),
         }
         return;
@@ -213,21 +211,43 @@ pub fn confirm_leave(
         .spawn(cx, async move |cx| {
             let Some(r) = check.await else { return };
             let _ = cx.update(|window, cx| {
-                let (verb, intro) = match leave {
-                    Leave::Archive => ("Archive", "Its worktree can go with it, or stay for later."),
-                    Leave::Delete => ("Delete", "The thread and its transcript are deleted from Trek, and its worktree with them. This can't be undone."),
+                let (title, button, intro) = match leave {
+                    Leave::Archive => (
+                        said!("thread-archive-title", title = title),
+                        said!("thread-archive-confirm"),
+                        said!("worktree-archive-note"),
+                    ),
+                    Leave::Delete => (
+                        said!("thread-delete-title", title = title),
+                        said!("connections-delete"),
+                        said!("worktree-delete-note"),
+                    ),
                 };
-                let mut lines = vec![(intro.to_string(), false)];
-                let verb_past = if leave == Leave::Archive { "archived" } else { "deleted" };
+                let mut lines = vec![(intro, false)];
+                let verb_past = if leave == Leave::Archive {
+                    "archived"
+                } else {
+                    "deleted"
+                };
                 if let Some(note) = ws.read(cx).leave_note(&id, verb_past) {
-                    lines.push((note.shown().into_owned(), false));
+                    lines.push((note, false));
                 }
                 lines.extend(losses(&wt, &r, None));
-                let remove_variant = if r.uncommitted > 0 || leave == Leave::Delete { ButtonVariant::Danger } else { ButtonVariant::Primary };
-                let (keep_ws, remove_ws, keep_id, remove_id) = (ws.clone(), ws.clone(), id.clone(), id.clone());
+                let remove_variant = if r.uncommitted > 0 || leave == Leave::Delete {
+                    ButtonVariant::Danger
+                } else {
+                    ButtonVariant::Primary
+                };
+                let (keep_ws, remove_ws, keep_id, remove_id) =
+                    (ws.clone(), ws.clone(), id.clone(), id.clone());
                 let discard = r.uncommitted;
                 window.open_alert_dialog(cx, move |alert, _, cx| {
-                    let (keep_ws, remove_ws, keep_id, remove_id) = (keep_ws.clone(), remove_ws.clone(), keep_id.clone(), remove_id.clone());
+                    let (keep_ws, remove_ws, keep_id, remove_id) = (
+                        keep_ws.clone(),
+                        remove_ws.clone(),
+                        keep_id.clone(),
+                        remove_id.clone(),
+                    );
                     let remove = move |cx: &mut App| {
                         let id = remove_id.clone();
                         remove_ws.update(cx, |ws, cx| match leave {
@@ -237,16 +257,37 @@ pub fn confirm_leave(
                     };
                     let footer = DialogFooter::new().child(cancel());
                     let footer = if r.missing || leave == Leave::Delete {
-                        footer.child(action(Button::new("wt-leave").small().with_variant(remove_variant).label(verb), remove))
+                        footer.child(action(
+                            Button::new("wt-leave")
+                                .small()
+                                .with_variant(remove_variant)
+                                .label(button.shown().into_owned()),
+                            remove,
+                        ))
                     } else {
                         footer
-                            .child(action(Button::new("wt-keep").small().outline().label("Archive, keep worktree"), move |cx| {
-                                let id = keep_id.clone();
-                                keep_ws.update(cx, |ws, cx| ws.archive(&id, cx))
-                            }))
-                            .child(action(Button::new("wt-remove").small().with_variant(remove_variant).label("Archive and remove it"), remove))
+                            .child(action(
+                                Button::new("wt-keep")
+                                    .small()
+                                    .outline()
+                                    .label(t!("worktree-archive-keep")),
+                                move |cx| {
+                                    let id = keep_id.clone();
+                                    keep_ws.update(cx, |ws, cx| ws.archive(&id, cx))
+                                },
+                            ))
+                            .child(action(
+                                Button::new("wt-remove")
+                                    .small()
+                                    .with_variant(remove_variant)
+                                    .label(t!("worktree-archive-remove")),
+                                remove,
+                            ))
                     };
-                    alert.title(format!("{verb} “{title}”?")).description(body(lines.clone(), cx)).footer(footer)
+                    alert
+                        .title(title.shown().into_owned())
+                        .description(body(&lines, cx))
+                        .footer(footer)
                 });
             });
         })
@@ -259,24 +300,22 @@ pub fn confirm_remove(ws: Entity<Workspace>, id: String, window: &mut Window, cx
     let Some(wt) = ws.read(cx).thread(&id).and_then(|t| t.worktree.clone()) else {
         return;
     };
-    let others = sharer_names(&ws, &id, cx);
+    let others = sharers(&ws, &id, cx);
     let check = ws.update(cx, |ws, cx| ws.worktree_removal(&id, cx));
     window
         .spawn(cx, async move |cx| {
             let Some(r) = check.await else { return };
             let _ = cx.update(|window, cx| {
                 let mut lines = vec![(
-                    format!(
-                        "Removes {}. The thread runs in the project folder afterwards.",
-                        trek_core::paths::tildify(&wt.path)
+                    said!(
+                        "worktree-removes",
+                        path = trek_core::paths::tildify(&wt.path)
                     ),
                     false,
                 )];
-                if let Some(other) = &others {
+                if let Some((other, more)) = &others {
                     lines.push((
-                        format!(
-                            "{other} works in it too, and moves to the project folder as well."
-                        ),
+                        said!("worktree-moves-too", title = other, more = *more),
                         false,
                     ));
                 }
@@ -297,7 +336,9 @@ pub fn confirm_remove(ws: Entity<Workspace>, id: String, window: &mut Window, cx
                                 Button::new("wt-remove-keep")
                                     .small()
                                     .outline()
-                                    .label("Remove, keep branch"),
+                                    // The branch keeps its commits; uncommitted work is lost.
+                                    .when(discard > 0, |b| b.destructive())
+                                    .label(t!("worktree-remove-keep-branch")),
                                 move |cx| {
                                     let id = id1.clone();
                                     ws1.update(cx, |ws, cx| {
@@ -309,7 +350,7 @@ pub fn confirm_remove(ws: Entity<Workspace>, id: String, window: &mut Window, cx
                                 Button::new("wt-remove-all")
                                     .small()
                                     .with_variant(ButtonVariant::Danger)
-                                    .label("Remove with branch"),
+                                    .label(t!("worktree-remove-with-branch")),
                                 move |cx| {
                                     let id = id2.clone();
                                     ws2.update(cx, |ws, cx| {
@@ -322,7 +363,7 @@ pub fn confirm_remove(ws: Entity<Workspace>, id: String, window: &mut Window, cx
                             Button::new("wt-remove")
                                 .small()
                                 .with_variant(danger)
-                                .label("Remove worktree"),
+                                .label(t!("worktree-remove")),
                             move |cx| {
                                 let id = id1.clone();
                                 ws1.update(cx, |ws, cx| {
@@ -332,8 +373,8 @@ pub fn confirm_remove(ws: Entity<Workspace>, id: String, window: &mut Window, cx
                         ))
                     };
                     alert
-                        .title("Remove this thread's worktree?")
-                        .description(body(lines.clone(), cx))
+                        .title(t!("worktree-remove-title"))
+                        .description(body(&lines, cx))
                         .footer(footer)
                 });
             });
@@ -365,12 +406,10 @@ mod tests {
             },
             None,
         );
+        assert_eq!((clean.len(), clean[0].1), (1, false));
         assert_eq!(
-            clean,
-            [(
-                "trek/fix has nothing main doesn't, so it goes too.".to_string(),
-                false
-            )]
+            clean[0].0,
+            "trek/fix has nothing main doesn't, so it goes too."
         );
         let dirty = losses(
             &wt(),
@@ -381,12 +420,10 @@ mod tests {
             },
             None,
         );
+        assert!(dirty[0].1);
         assert_eq!(
-            dirty[0],
-            (
-                "2 uncommitted changes in the worktree would be lost.".to_string(),
-                true
-            )
+            dirty[0].0,
+            "2 uncommitted changes in the worktree would be lost."
         );
         assert_eq!(
             dirty[1].0,

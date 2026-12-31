@@ -3,6 +3,10 @@
     {
       "idiom": "universal",
       "filename": "paper.png"
+    },
+    {
+      "idiom": "ipad",
+      "filename": "paper-ipad.png"
     }
   ],
   "info": {

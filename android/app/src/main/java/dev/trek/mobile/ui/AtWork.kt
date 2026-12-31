@@ -5,8 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.shape.CircleShape
@@ -106,11 +104,11 @@ fun AtWorkPill(agents: List<SubAgent>, background: Int, earlier: Int, waiting: B
             }
         }
         if (background > 0) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            Icon(painterResource(R.drawable.ic_apple_terminal), null, tint = c.muted, modifier = Modifier.size(sym(12f)))
+            Icon(painterResource(TrekSymbol.background), null, tint = c.muted, modifier = Modifier.size(sym(12f)))
             Text("$background", style = style, color = c.text)
         }
         if (agents.isEmpty() && background == 0 && earlier > 0) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Icon(painterResource(R.drawable.ic_person_2), null, tint = c.muted, modifier = Modifier.size(sym(12f, 1.37f)))
+            Icon(painterResource(TrekSymbol.subAgents), null, tint = c.muted, modifier = Modifier.size(sym(12f)))
             Text("$earlier", style = style, color = c.text)
         }
     }
@@ -191,7 +189,7 @@ fun AtWorkSheet(
                         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Icon(painterResource(R.drawable.ic_apple_terminal), null, tint = c.muted, modifier = Modifier.size(sym(15f)))
+                        Icon(painterResource(TrekSymbol.background), null, tint = c.muted, modifier = Modifier.size(sym(15f)))
                         Text(title, style = TrekType.mono(15f), color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -251,12 +249,8 @@ private fun AtWorkRow(s: SubAgent, now: Long, onOpen: (() -> Unit)?, onStop: (()
             modifier = Modifier.align(Alignment.CenterVertically).size(sym(12f)),
         )
     }
-    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = c.raised, shape = RoundedCornerShape(14.dp)) {
-        DropdownMenuItem(
-            text = { Text("Stop sub-agent", style = TrekType.body, color = c.failed) },
-            leadingIcon = { Icon(painterResource(R.drawable.ic_stop_fill), null, tint = c.failed, modifier = Modifier.size(sym(15f))) },
-            onClick = { menu = false; onStop?.invoke() },
-        )
+    TrekMenu(menu, { menu = false }) {
+        MenuRow("Stop sub-agent", TrekSymbol.stop, danger = true) { menu = false; onStop?.invoke() }
     }
     }
 }

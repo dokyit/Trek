@@ -19,7 +19,7 @@ struct RulesView: View {
     private var editable: Bool { list?.editable ?? false }
 
     var body: some View {
-        Form {
+        CardForm {
             Section {
                 if let list {
                     if list.rules.isEmpty {
@@ -71,7 +71,7 @@ struct RulesView: View {
             } else if list != nil {
                 Section {
                     Label("Adding and removing rules from this \(ThisDevice.noun) is off on your Mac. Turn it on there in Settings › Phone, or change them on the Mac.",
-                          systemImage: "lock")
+                          symbol: TrekSymbol.supervised)
                         .font(.ui(.footnote))
                         .foregroundStyle(Trek.muted)
                 }
@@ -104,7 +104,7 @@ struct RulesView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle("Permission rules")
         .navigationSubtitle(link?.name ?? "")
         .task { model.loadRules(on: link) { list = $0 } }
@@ -167,14 +167,14 @@ struct RuleRow: View {
     var body: some View {
         HStack(spacing: 10) {
             Text(rule.action.label)
-                .font(.ui(.caption).weight(.semibold))
+                .font(.ui(.footnote).weight(.semibold))
                 .foregroundStyle(tint)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: Trek.corner(6), style: .continuous))
+                .background(tint.opacity(0.12), in: SoftCorners(.small))
             VStack(alignment: .leading, spacing: 2) {
                 Text(rule.pattern).font(.code(.subheadline)).foregroundStyle(Trek.foreground).lineLimit(2)
-                Text(rule.kind.label).font(.ui(.caption)).foregroundStyle(Trek.muted)
+                Text(rule.kind.label).font(.ui(.footnote)).foregroundStyle(Trek.muted)
             }
         }
         .accessibilityElement(children: .combine)
@@ -197,14 +197,14 @@ struct AlwaysAllowSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            CardForm {
                 Section {
                     Text(request.detail)
                         .font(.code(.footnote))
                         .foregroundStyle(Trek.muted)
                         .lineLimit(4)
                 } header: {
-                    Text(ApprovalCard.heading(agentName, request))
+                    Text(ApprovalCard.sentence(agentName, request))
                 }
                 Section {
                     TextField(draft.kind.placeholder, text: $pattern, axis: .vertical)
@@ -219,15 +219,16 @@ struct AlwaysAllowSheet: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(Trek.grouped)
+            .background(PageGround(color: Trek.grouped))
             .navigationTitle("Always allow")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }.plainInBar()
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Add rule and allow", action: add)
                         .disabled(pattern.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy)
                 }
+                .plainInBar()
             }
         }
         .presentationDetents([.medium, .large])

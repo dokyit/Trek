@@ -1,93 +1,64 @@
 import SwiftUI
 
-/// Where the bars at the foot of the screen begin, from the top of the window: the top edge of
-/// the "New thread" pill, measured where it is drawn. On iOS 26 and later the tab bar folds into a
-/// small pill of its own beside a floating "New thread" while a list scrolls down, lower on the
-/// screen than the full bar, and the bottom safe area needn't follow it (on an iPhone on iOS 27.2
-/// rows read under and around the folded bars), so the fade hangs from this edge where there is
-/// one, and from the safe area where there isn't.
-@MainActor @Observable
-final class BottomBars {
-    static let shared = BottomBars()
-    /// The pill's top edge in the window, while it is on screen.
-    var accessoryTop: CGFloat?
-}
-
-/// The foot of a tab's list: rows fade out above the "New thread" pill and the tab bar and stay
-/// hidden under their glass (as the transcript does under the composer), and the last row scrolls
-/// clear of the fade. The fade follows the bars as they fold and unfold (`BottomBars`).
+/// The foot of a tab's list: rows fade out above the tab bar and stay hidden under its glass (as
+/// the transcript does under the composer), and the last row scrolls clear of the fade.
 struct BottomBarsFade: ViewModifier {
     /// The screen's own background, which the rows fade into.
     var color: Color = Trek.background
     /// How tall the fade is.
     static let fade: CGFloat = 32
-    /// The solid ground the fade ends on, above the bars' top edge: nothing readable, a section
-    /// header held at the foot included, sits right over the pill (on an iPhone on iOS 27.2 a
-    /// "Direct" header still read through the foot of a fade that ended at the pill).
+    /// The solid ground the fade ends on, above the bar's top edge: nothing readable, a section
+    /// header held at the foot included, sits right over the bar (on an iPhone on iOS 27.2 a
+    /// "Direct" header still read through the foot of a fade that ended at the bar's edge).
     static let lift: CGFloat = 10
     /// How much room the last row gets below it, to scroll clear of the fade.
     static var clearance: CGFloat { fade + lift }
-    /// The most the bars' top edge is believed to sit above the list's foot: a pill measured
-    /// higher than any bar is tall (or before it was laid out) is not believed.
-    static let maxRise: CGFloat = 160
-    /// The most it is believed to sit below the list's foot: folded, the bars drop by less than
-    /// this (63 pt on an iPhone 16 while the safe area catches up); a pill further down is
-    /// behind something else that ends the list, the keyboard, and the fade stays above that.
-    static let maxDrop: CGFloat = 100
+    /// The same under an iPhone's round "New thread" button, which stands higher than the fade.
+    static func clearance(underButton: Bool) -> CGFloat {
+        underButton ? max(clearance, NewThreadButton.room) : clearance
+    }
 
-    /// The bottom safe area: the tab bar and the pill over it (or the keyboard). The list's own
-    /// frame ends where it begins.
+    /// The bottom safe area: the tab bar (or the keyboard). The list's own frame ends where it
+    /// begins.
     @State private var bars: CGFloat = 0
-    /// The list's foot, from the top of the window.
-    @State private var foot: CGFloat = 0
+    @Environment(\.underNewThreadButton) private var underButton
 
     func body(content: Content) -> some View {
-        let rise = Self.rise(listFoot: foot, bars: bars, barsTop: BottomBars.shared.accessoryTop)
         content
-            .contentMargins(.bottom, Self.clearance + max(0, rise), for: .scrollContent)
-            // The bars' own scroll edge effect is a blur that rows still read through; the fade
+            .contentMargins(.bottom, Self.clearance(underButton: underButton), for: .scrollContent)
+            // The bar's own scroll edge effect is a blur that rows still read through; the fade
             // below covers that ground.
             .scrollEdgeEffectHidden(true, for: .bottom)
             .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bars = $0 }
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { foot = $0 }
             .overlay(alignment: .bottom) {
-                // Hung from the bars' top edge down to the screen's foot. An overlay on the list
+                // Hung from the bar's top edge down to the screen's foot. An overlay on the list
                 // covers everything in it, the pinned section headers too.
-                Self.cover(color: color, fade: Self.fade, bars: max(0, bars + rise) + Self.lift)
+                Self.cover(color: color, fade: Self.fade, bars: bars + Self.lift)
                     .offset(y: bars)
-                    .animation(.smooth(duration: 0.25), value: rise)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
     }
 
-    /// How far above the list's foot (`listFoot`, from the top of the window, with `bars` of safe
-    /// area below it) the bars' top edge is: none without a measured one, negative where the bars
-    /// have folded down below the safe area's edge, positive where they stand above it.
-    static func rise(listFoot: CGFloat, bars: CGFloat, barsTop: CGFloat?) -> CGFloat {
-        guard let top = barsTop, listFoot > 0, top > listFoot - maxRise,
-              top < listFoot + min(bars, maxDrop) else { return 0 }
-        return (listFoot - top).rounded()
-    }
-
-    /// Where the solid ground under the bars begins, from the top of the window: `lift` above
-    /// their top edge (measured, or the safe area's).
-    static func solidTop(listFoot: CGFloat, bars: CGFloat, barsTop: CGFloat?) -> CGFloat {
-        listFoot - rise(listFoot: listFoot, bars: bars, barsTop: barsTop) - lift
-    }
-
-    /// The fade, then the solid ground from `lift` above the bars down under them.
+    /// The fade, then the solid ground from `lift` above the bars down under them. The ground is
+    /// the screen's own, its art included (`PageGround`), so no band of plain colour cuts across
+    /// the picture.
     static func cover(color: Color, fade: CGFloat, bars: CGFloat) -> some View {
-        VStack(spacing: 0) {
-            // Eased: most of the way to solid by its middle, so what's in its lower half no
-            // longer reads.
-            LinearGradient(stops: [.init(color: color.opacity(0), location: 0),
-                                   .init(color: color.opacity(0.75), location: 0.55),
-                                   .init(color: color, location: 1)],
-                           startPoint: .top, endPoint: .bottom)
-                .frame(height: fade)
-            color.frame(height: bars)
-        }
+        PageGround(color: color)
+            .frame(height: fade + bars)
+            .mask {
+                VStack(spacing: 0) {
+                    // Eased: most of the way to solid by its middle, so what's in its lower half
+                    // no longer reads.
+                    LinearGradient(stops: [.init(color: .black.opacity(0), location: 0),
+                                           .init(color: .black.opacity(0.75), location: 0.55),
+                                           .init(color: .black, location: 1)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(height: fade)
+                    Color.black
+                }
+                .ignoresSafeArea()
+            }
     }
 }
 
@@ -245,8 +216,13 @@ enum TopBar {
     }
 }
 
+extension EnvironmentValues {
+    /// In a tab whose list has an iPhone's round "New thread" button over its foot.
+    @Entry var underNewThreadButton = false
+}
+
 extension View {
-    /// Rows fade out under the tab bar and the "New thread" pill; see `BottomBarsFade`.
+    /// Rows fade out above the tab bar; see `BottomBarsFade`.
     func fadesUnderBottomBars(_ color: Color = Trek.background) -> some View {
         modifier(BottomBarsFade(color: color))
     }
@@ -263,13 +239,6 @@ extension View {
         onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { head.wrappedValue.top = $0 }
             .onAppear { head.wrappedValue.shown = true }
             .onDisappear { head.wrappedValue.shown = false }
-    }
-
-    /// Reports this view's top edge in the window as the bars' (`BottomBars`): the "New thread"
-    /// pill, expanded or folded in beside the tab bar.
-    func reportsBottomBarsTop() -> some View {
-        onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { BottomBars.shared.accessoryTop = $0 }
-            .onDisappear { BottomBars.shared.accessoryTop = nil }
     }
 }
 

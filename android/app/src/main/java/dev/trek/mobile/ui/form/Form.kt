@@ -73,11 +73,14 @@ import dev.trek.mobile.ui.theme.TrekType
 /** Behind a form. */
 val TrekColors.formGround: Color get() = sidebar
 
-/** A row's own fill: the system's grouped fill, as on the iPhone, not one of the look's. */
-val TrekColors.rowGround: Color get() = if (dark) Color(0xFF1C1C1E) else Color.White
+/**
+ * A row's own fill, as on the iPhone: in the dark what Usage's and a bot's cards are drawn in, in
+ * light what stands out from the sidebar's colour behind it.
+ */
+val TrekColors.rowGround: Color get() = if (dark) surface else raised
 
-/** The system's hairline on that fill. */
-val TrekColors.hairline: Color get() = if (dark) Color(0xFF38383B) else Color(0xFFE8E8E8)
+/** The hairline on that fill. */
+val TrekColors.hairline: Color get() = border
 
 /** The system's own words, darker than the look's ink: a page's title, what's typed in a field. */
 val TrekColors.label: Color get() = if (dark) Color.White else Color.Black
@@ -255,6 +258,8 @@ fun FormPage(
     below: (@Composable () -> Unit)? = null,
     belowHeight: Dp = 0.dp,
     overlay: @Composable BoxScope.() -> Unit = {},
+    /** On a sheet of its own: closes it, in place of [onBack]. */
+    onClose: (() -> Unit)? = null,
     content: FormScope.() -> Unit,
 ) {
     val c = Trek.colors
@@ -289,7 +294,10 @@ fun FormPage(
         }
         TopGround(
             under = under, title = null, showTitle = false, below = belowHeight, ground = c.formGround, bar = true,
-            leading = { onBack?.let { GlassCircle(R.drawable.ic_chevron_left, "Back", it, Modifier.testTag("back")) } },
+            leading = {
+                onBack?.let { GlassCircle(R.drawable.ic_chevron_left, "Back", it, Modifier.testTag("back")) }
+                onClose?.let { GlassCircle(R.drawable.ic_xmark, "Close", it, Modifier.testTag("close")) }
+            },
             trailing = trailing, above = if (LocalInSheet.current) SheetBarGap else 0.dp,
         )
         if (!large || past) Column(

@@ -110,16 +110,17 @@ impl Workspace {
         &mut self,
         id: &str,
         wt: &Worktree,
-        result: Result<()>,
+        result: Result<Vec<String>>,
         cx: &mut Context<Self>,
     ) {
         let live = self.live.entry(id.to_string()).or_default();
         live.preparing = false;
         live.revision += 1;
         match result {
-            Ok(()) => {
+            Ok(left_out) => {
                 self.mutate_thread(id, cx, |t| t.run_state = RunState::Idle);
                 self.refresh_git_at(wt.path.clone(), cx);
+                self.say_left_out(id, &left_out, cx);
                 self.send_queued(id, cx);
                 self.deliver_wakes(id, cx);
             }
@@ -141,6 +142,27 @@ impl Workspace {
             }
         }
         cx.notify();
+    }
+
+    /// Say in `id`'s transcript which of the files to copy its new worktree didn't get
+    /// ([`trek_core::worktree::Copied::left_out`]).
+    pub(super) fn say_left_out(&mut self, id: &str, files: &[String], cx: &mut Context<Self>) {
+        const NAMED: usize = 3;
+        if files.is_empty() {
+            return;
+        }
+        self.ensure_loaded(id, cx);
+        let live = self.live.entry(id.to_string()).or_default();
+        live.items.push(Item::Notice {
+            text: said!(
+                "notice-worktree-left-out",
+                files = files[..files.len().min(NAMED)].join(", "),
+                more = files.len().saturating_sub(NAMED),
+                count = files.len()
+            ),
+        });
+        live.revision += 1;
+        self.persist_items(id, cx);
     }
 
     /// Stop using the thread's worktree: it runs in the project folder from now on, with a new

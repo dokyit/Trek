@@ -553,7 +553,7 @@ impl SettingsView {
             .and_then(|r| r.finds_note())
         {
             out.push(div().h(px(8.)).into_any_element());
-            out.push(Self::note(note, cx));
+            out.push(Self::note(&note, cx));
         }
         // Windows Firewall keeping phones out on a network this PC is on, which nothing else says
         // (`remote::firewall`): read when the page opens, and again on Check again. Only for a
@@ -677,6 +677,11 @@ impl SettingsView {
             } else {
                 seen
             };
+            let seen = if d.pair_again {
+                t!("mobile-pair-again", seen = seen)
+            } else {
+                seen
+            };
             let ws = self.workspace.clone();
             let id = d.device_id.clone();
             Self::row(
@@ -692,6 +697,7 @@ impl SettingsView {
                 Button::new(SharedString::from(format!("mobile-revoke-{}", d.device_id)))
                     .small()
                     .ghost()
+                    .destructive()
                     .label(t!("mobile-unpair"))
                     .on_click(move |_, _, cx| ws.update(cx, |ws, cx| ws.revoke_device(&id, cx))),
                 cx,
@@ -1164,7 +1170,7 @@ impl SettingsView {
             .loading(running)
             .on_click(move |_, window, cx| {
                 if let Err(e) = ws_entity.update(cx, |ws, cx| ws.update_phone(None, cx)) {
-                    crate::toast::push(window, e.as_str(), cx);
+                    crate::toast::push(window, e.shown().into_owned(), cx);
                 }
             });
         let rows = vec![Self::row(title, line, button, cx)];
@@ -1193,13 +1199,14 @@ impl SettingsView {
                 // Where it stands: connected on which address, or since when it isn't, and
                 // why and what to do when Trek can tell.
                 let seen = match crate::machines::offline_note(m, &ws.machines.here) {
-                    None => match m.wake_advice().filter(|_| m.never_wakes()) {
-                        Some(advice) => format!(
+                    None => match (m.pair_again(), m.wake_advice().filter(|_| m.never_wakes())) {
+                        (Some(why), _) => why.shown().into_owned(),
+                        (None, Some(advice)) => format!(
                             "{}. {}",
                             t!("mobile-machine-connected", route = route),
                             t!("wake-advice-first", advice = advice.trim_end_matches('.'))
                         ),
-                        None => t!("mobile-machine-connected", route = route),
+                        (None, None) => t!("mobile-machine-connected", route = route),
                     },
                     Some(note) => note,
                 };
@@ -1253,6 +1260,7 @@ impl SettingsView {
                             Button::new(SharedString::from(format!("machine-forget-{id}")))
                                 .small()
                                 .ghost()
+                                .destructive()
                                 .label(t!("mobile-machine-forget"))
                                 .on_click(move |_, window, cx| {
                                     crate::bots::runs_on::forget(&ws, &host, window, cx)
@@ -1327,6 +1335,7 @@ mod tests {
             app_version: None,
             platform: platform.map(str::to_string),
             can: vec![],
+            pair_again: false,
         };
         let (phones, machines) = phones_then_machines(vec![
             device("iphone", Some("ios")),

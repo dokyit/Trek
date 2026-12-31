@@ -28,7 +28,7 @@ struct DiffSheet: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            List {
+            CardList {
                 Section {
                     ForEach(files) { f in
                         let viewed = marks && status?.isViewed(f.path) == true
@@ -67,7 +67,7 @@ struct DiffSheet: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(Trek.grouped)
+            .background(PageGround(color: Trek.grouped))
             .navigationTitle("Changed files")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: String.self) { p in
@@ -80,6 +80,7 @@ struct DiffSheet: View {
                     Button { dismiss() } label: { Image(systemName: "checkmark") }
                         .accessibilityLabel("Done")
                 }
+                .plainInBar()
             }
         }
         .modifier(DiffCommenting(target: target))
@@ -112,7 +113,7 @@ struct ChangedFileRow: View {
                 let dir = (file.path as NSString).deletingLastPathComponent
                 if !dir.isEmpty {
                     Text(dir)
-                        .font(.ui(.caption))
+                        .font(.ui(.footnote))
                         .foregroundStyle(Trek.muted)
                         .lineLimit(big ? 2 : 1)
                         .truncationMode(.middle)
@@ -155,7 +156,7 @@ struct DiffScreen: View {
             }
             .padding(.vertical, 14)
         }
-        .background(Trek.background)
+        .background(PageGround())
         .navigationTitle(file.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -171,6 +172,7 @@ struct DiffScreen: View {
                     }
                     .accessibilityLabel(viewed ? "Viewed" : "Mark viewed")
                 }
+                .plainInBar()
             }
             if files.count > 1, let at = files.firstIndex(where: { $0.path == file.path }) {
                 ToolbarItemGroup(placement: .topBarTrailing) {
@@ -181,6 +183,7 @@ struct DiffScreen: View {
                         .disabled(at == files.count - 1)
                         .accessibilityLabel("Next file")
                 }
+                .plainInBar()
             }
         }
         .task(id: status != nil) {
@@ -210,18 +213,18 @@ struct DiffScreen: View {
                 note("The diff is cut short here: it's longer than the Mac sends.", symbol: "scissors")
             }
         } else if let why {
-            note(why, symbol: "exclamationmark.triangle")
+            note(why, symbol: TrekSymbol.warning)
         } else if turn == nil && status != nil && !inStatus {
-            note("Git has no change to this file now: it was committed or changed back since.", symbol: "checkmark.circle")
+            note("Git has no change to this file now: it was committed or changed back since.", symbol: TrekSymbol.done)
         } else if gaveUp {
-            note("Couldn't load the diff.", symbol: "exclamationmark.triangle")
+            note("Couldn't load the diff.", symbol: TrekSymbol.warning)
         } else {
             ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
         }
     }
 
     private func note(_ text: String, symbol: String) -> some View {
-        Label(text, systemImage: symbol)
+        Label(text, symbol: symbol)
             .font(.ui(.subheadline))
             .foregroundStyle(Trek.muted)
             .padding(.horizontal, 16)
@@ -409,7 +412,7 @@ struct DiffText: View {
                         .accessibilityHint("Writes a comment on this line")
                     if let comment = comments.comment(path: path, row: line.id) {
                         Button { comments.compose(path: path, line: line) } label: {
-                            Label(comment.text, systemImage: "text.bubble")
+                            Label(comment.text, symbol: TrekSymbol.threads)
                                 .font(.ui(.footnote))
                                 .foregroundStyle(Trek.foreground)
                                 .frame(maxWidth: .infinity, alignment: .leading)

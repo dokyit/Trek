@@ -9,6 +9,7 @@
 use crate::workspace::Workspace;
 use gpui_kit::Context;
 use std::path::PathBuf;
+use trek_i18n::{Said, said};
 use trek_remote as tr;
 
 /// The phone updater, as this version of Trek has it.
@@ -306,9 +307,9 @@ impl Workspace {
         &mut self,
         version: Option<String>,
         cx: &mut Context<Self>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Said> {
         if !cfg!(target_os = "macos") {
-            return Err(trek_phone::setup::Missing::Mac.line().into());
+            return Err(trek_phone::setup::Missing::Mac.line());
         }
         // The script builds for and installs on whichever iPhone this Mac reaches: the user's.
         if trek_core::paths::isolated() {
@@ -326,7 +327,7 @@ impl Workspace {
                     let _ = tx.send_blocking(format!("@failed Couldn't start the update: {e}"));
                 }
             })
-            .map_err(|e| format!("Couldn't start the update: {e}"))?;
+            .map_err(|e| said!("mobile-update-not-started", error = e.to_string()))?;
         self.phone_update = PhoneUpdates {
             running: true,
             now: None,
@@ -519,6 +520,7 @@ mod tests {
                 app_version: version.map(str::to_string),
                 platform: Some(platform.into()),
                 can: vec![],
+                pair_again: false,
             };
         let devices = [
             device("Old iPhone", "ios", Some("0.4.20 (800)"), 1),

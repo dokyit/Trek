@@ -8,10 +8,17 @@ missing page, then (through `pages.py`) the docs, guides, features, comparisons,
 python3 script/site/ask/build.py && python3 script/site/stamp.py site
 ```
 
+- `home.py` is the home page: the first screen with its painting, download switcher and loop of
+  four captures, the measured comparison, and the three sections on handing work over, the Inbox and
+  a second computer. `build.py` holds what every page shares: the header (Features, Compare, Docs,
+  Support, Download), the closing "Start free." section and the footer.
+- `performance.json` is the one place for every measured figure on the site (memory, launch time,
+  idle agents), with the version, machine and dates they were measured on. `perf.py` reads it for the
+  home page's drawing (`site/assets/ask/figures.css`, written by the build), the compare pages' charts
+  and the `{{perf:…}}` marks in a content file. After a new measurement, change that file and build.
 - `handbook.py` renders `content/docs/*.html` in order. Section headings supply the outline and local search links.
-- `tour.py` renders the desktop and feature examples, agent marks from the iOS asset catalog
-  and the visible FAQ used for structured data.
-  Interactive examples use the shared `site/assets/ask/ask.js` and never call an agent.
+- `tour.py` renders the window of the app a compare page opens with and the part of the app each
+  feature page shows. They use the shared `site/assets/ask/ask.js` and never call an agent.
 - Each compare page is `content/compare-<slug>.md`: front matter, an "At a glance" table, then
   sections. Facts about the other product come from its own pages, listed under "Sources";
   facts about Trek go no further than the README.
@@ -30,7 +37,18 @@ python3 script/site/ask/build.py && python3 script/site/stamp.py site
 - After a push to main, `.github/workflows/indexnow.yml` waits until the pages it changed are live and
   sends their addresses to Bing and the other IndexNow engines (`script/site/indexnow.py`; the key is
   `site/<key>.txt`).
-- `data.json` holds the full feature list ("Everything Trek does") and the system icons.
+- `data.json` holds the one switch for the sponsor link in the footer.
+- `agents.json` holds the agents the home page names, each with its mark. The common questions are in
+  `home.py` (`QUESTIONS`); the build writes the same words as the page's FAQPage data, and a test
+  compares the two.
+- Stylesheets, in `site/assets/ask/`: `site.css` (every page: colours, header, paintings, the download
+  button, closing section, footer), `home.css` and `figures.css` (the home page), `ask.css` (every
+  other page, after `site.css`). Scripts, all deferred: `site.js` (every page: the visitor's system,
+  the download switcher, the newest release's file sizes, copy buttons), `home.js` (the loops),
+  `ask.js` (the other pages: explorable captures, the outline, docs search).
+- A page must not be held up by what nobody sees yet. Only the first screen's pictures load at once;
+  every other picture is `loading="lazy"`, a loop's later pictures keep their addresses in `data-src`
+  until the page has loaded, and the release lookup runs after the load event with a time limit.
 
 ## Where the captures come from
 
@@ -49,21 +67,18 @@ runs it; it needs Pillow, so set `TREK_SITE_PYTHON` if `python3` lacks it).
   `@1x` copies. Crop `approval` at (0,163) to 1260×212 and `subagents` at (364,84) to
   894×302 points. For `phone-*`, resize Trek to 576×1000 and capture the 359×487 chat at
   (209,35). The review, PR and terminal stills come from `script/site/masters.sh`.
-- The home page's pictures (`job-*`, `side-job-*`, `phone-job-*` and `detail-job-*`) come from one
-  scene. `script/site/scene.sh` stages it, plays it through and cuts the pictures (its header lists
-  the commands). What the agents say and do there is written in `script/site/scenes/*.scene`, which
-  the scripted agent plays line by line (`mock:scene <file>`), so new demo work needs no change to
-  the app. A sub-agent's title carries its identity the same way a thread's does:
-  `site:codex:<title>`, or `site:claude=claude-opus-5-5:<title>` to name the model (one the test
-  app's list doesn't have is shown as written, so `site:claude=Haiku 5.5:<title>`). The page the
-  agent opens in the Browser is `scenes/sign-in.html`.
-- The first screen's window (`FIRST` in `tour.py`) is four states of that scene in order. A phone
-  shows the sidebar first, then the chat at 576×1000, where it is 359 points wide. The ringed
-  controls (`SPOTS`) are in points from each picture's top left.
-- The home page examples in `examples.html` illustrate agent review, worktrees, picking a browser
-  element and a paired computer. They run locally. The extra sentence about starting a remote
-  thread from an agent stays behind the release check in `tour.py`. Study, Basecamp and Connections
-  show details from captures and link to the full windows.
+- The home page's pictures are in `site/assets/img/home/` and come from one scene.
+  `script/site/home.sh` stages it, plays it through and cuts the pictures (its header lists the
+  commands); `script/site/home_looks.py` then makes the phone's closer cuts, and
+  `build.py --prune` deletes the cuts no page names. What the agents say and do is written in
+  `script/site/scenes/home/*.scene`, which the scripted agent plays line by line
+  (`mock:scene <file>`), so new demo work needs no change to the app. A thread's or sub-agent's
+  title carries its identity: `site:codex:<title>`, or `site:claude=claude-opus-5-6:<title>` to name
+  the model (one the test app's list doesn't have is shown as written). The page the agent opens in
+  the Browser is `scenes/sign-in.html`. Model names in the captures follow Trek's catalog
+  (`crates/trek-core/src/catalog.rs`): check it before capturing again.
+- The paintings are in `site/assets/img/art/`, cut by `script/site/art/make_home.py` from two
+  public-domain paintings (`script/site/art/SOURCES.md`).
 - `worktree-paper.webp`, `worktree-night.webp` (and `@1x`): the "New thread runs in" menu, from the
   isolated app (`trek-dev start`, a demo Git project with three changed files, `control type x`,
   `control key "backspace shift-enter shift-enter shift-enter shift-enter shift-enter"` so the empty

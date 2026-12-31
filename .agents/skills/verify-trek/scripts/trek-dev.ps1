@@ -28,8 +28,9 @@ $Settings = @(
     '[mobile]', 'port = 7431'
 ) -join "`n"
 $Tools = @('git', 'explorer', 'terminal', 'browser', 'sidechat', 'simulator', 'iphone')
-$BasicRoutes = @('draft', 'no-project', 'basecamp', 'notes', 'study', 'bots', 'appearance', 'first', 'onboarding')
-$ControlVerbs = @('bots', 'connections', 'plugin', 'plugin-keys', 'browser', 'range', 'settled', 'glass', 'background', 'tint', 'theme', 'look', 'pace', 'wait', 'new', 'diff', 'tools', 'editor', 'ide', 'artifacts', 'scroll', 'reveal', 'reveal-in', 'click', 'rclick', 'hover', 'drag', 'dclick', 'sidebar', 'elements', 'key', 'note', 'background-use', 'terminal', 'type', 'pair', 'limits-demo', 'accounts-demo', 'models-demo', 'sign-in-demo', 'free-model-demo', 'media-demo', 'pr-demo', 'dictate', 'reading', 'dictate-file', 'dictate-demo', 'onboarding', 'compact-demo', 'phone', 'pair-phone', 'pair-self', 'power', 'machine-draft', 'heic-demo', 'open-link', 'file', 'private', 'second-launch', 'keep-working', 'freeze', 'show-main', 'badge', 'count-all', 'tray', 'programs', 'programs-ended', 'console-windows', 'native', 'self-contained', 'banners', 'renders', 'within', 'banner-permission', 'file-app', 'programs-stop', 'signed-out', 'motion', 'cloud-file', 'bonjour', 'close-main', 'update-demo', 'resume-demo', 'workers-demo', 'secret-demo', 'secret-use-demo', 'server-ask-demo', 'server-call', 'shop-demo', 'approve', 'deny', 'answer', 'import-demo', 'checks-demo', 'privacy-demo')
+$BasicRoutes = @('draft', 'no-project', 'basecamp', 'notes', 'designs', 'study', 'bots', 'appearance', 'first', 'onboarding')
+# The one list, in the driver next to this script: Trek itself answers for a verb a platform lacks.
+$ControlVerbs = [regex]::Matches((Select-String -LiteralPath "$PSScriptRoot/trek-dev" -Pattern '^CONTROL_VERBS = ').Line, '"([^"]+)"').ForEach({ $_.Groups[1].Value })
 $ValueFlags = @('--size', '--timeout', '--output', '--lines', '--grep')
 
 $script:Human = $args -contains '--human'
@@ -427,12 +428,17 @@ switch -Regex ($script:Cmd) {
     '^control$' {
         $pos = Rest-Positionals
         if (-not $pos) { Die 'Missing a control verb.' "choose one of: $($ControlVerbs -join ', ')" }
-        if ($ControlVerbs -notcontains $pos[0]) { Die "Unknown control verb '$($pos[0])'." "choose one of: $($ControlVerbs -join ', ')" }
-        $line = ($pos -join ' ').Trim()
+        # `//` between commands runs them as one batch: what one sets up is still so for the next.
+        $lines = @(($pos -join ' ') -split '(?:^| )//(?= |$)' | ForEach-Object { $_.Trim() })
+        foreach ($command in $lines) {
+            $verb = ($command -split ' ')[0]
+            if ($ControlVerbs -cnotcontains $verb) { Die "Unknown control verb '$verb'." "choose one of: $($ControlVerbs -join ', ')" }
+        }
+        $line = $lines -join ' // '
         if ($line -match '[\r\n]') { Die 'Control commands cannot contain line breaks.' }
         $timeout = 90; if ($v = Flag-Value '--timeout') { $timeout = [double]$v }
         if ($Rest -contains '--dry-run') { Dry @("send '$line' to isolated Trek") }
-        With-Lock { Send-Batch @($line) $timeout }
+        With-Lock { Send-Batch $lines $timeout }
         Out-Result @{ command_sent = $line }
     }
     '^screenshot$' {

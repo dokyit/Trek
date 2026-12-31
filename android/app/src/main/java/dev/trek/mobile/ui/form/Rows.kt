@@ -43,8 +43,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -91,7 +89,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.trek.mobile.R
+import dev.trek.mobile.ui.CheckRow
 import dev.trek.mobile.ui.Haptics
+import dev.trek.mobile.ui.TrekMenu
 import dev.trek.mobile.ui.reduceMotion
 import dev.trek.mobile.ui.theme.Trek
 import dev.trek.mobile.ui.theme.TrekType
@@ -114,15 +114,12 @@ fun LabelSymbol(icon: Int, tint: Color) {
     }
 }
 
-/** Drawn wider than the others: a little smaller, to look as they do on the iPhone. */
-private val WideInTile = setOf(R.drawable.lucide_graduation_cap, R.drawable.trek_bots)
-
 /** A row's symbol on a neutral tile: colour is kept for status, never for decoration. */
 @Composable
 fun SettingsTile(icon: Int, tint: Color? = null) {
     val c = Trek.colors
     Box(Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).background(c.text.copy(alpha = 0.07f)), contentAlignment = Alignment.Center) {
-        Icon(painterResource(icon), null, tint = tint ?: c.text, modifier = Modifier.size(if (icon in WideInTile) 16.5.dp else 18.dp))
+        Icon(painterResource(icon), null, tint = tint ?: c.text, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -287,20 +284,22 @@ fun Spinner(size: Dp = 20.dp, color: Color? = null) {
 
 /**
  * A field on a row, as a form's: the words themselves, no box. A secret one shows dots, asks for a
- * keyboard that learns nothing, and keeps its screen out of screenshots and Recents.
+ * keyboard that learns nothing, and keeps its screen out of screenshots and Recents. [said]: what a
+ * screen reader calls it, where [label] is only an example of what goes in it.
  */
 @Composable
 fun FormField(
     label: String, value: String, onValue: (String) -> Unit, modifier: Modifier = Modifier,
     secret: Boolean = false, plain: Boolean = secret, url: Boolean = false, minLines: Int = 1, maxLines: Int = 1,
     style: TextStyle = TrekType.body, tag: String? = null, email: Boolean = false, onDone: (() -> Unit)? = null,
+    enabled: Boolean = true, said: String? = null,
 ) {
     val c = Trek.colors
     if (secret) SecureScreen()
     BasicTextField(
         value, onValue,
-        modifier.fillMaxWidth().semantics { contentDescription = label }.then(if (tag != null) Modifier.testTag(tag) else Modifier),
-        textStyle = style.copy(color = c.label), cursorBrush = SolidColor(c.text),
+        modifier.fillMaxWidth().semantics { contentDescription = said ?: label }.then(if (tag != null) Modifier.testTag(tag) else Modifier),
+        enabled = enabled, textStyle = style.copy(color = c.label), cursorBrush = SolidColor(c.text),
         singleLine = maxLines == 1, minLines = minLines, maxLines = maxLines,
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = when {
@@ -343,17 +342,8 @@ fun <T> RowsScope.picker(
                 )
                 Icon(painterResource(R.drawable.ic_chevron_up_chevron_down), null, tint = c.text, modifier = Modifier.size(15.dp))
             }
-            DropdownMenu(open, { open = false }, containerColor = c.raised, shape = RoundedCornerShape(20.dp)) {
-                options.forEach { (value, words) ->
-                    DropdownMenuItem(
-                        text = { Text(words, style = TrekType.body, color = c.text) },
-                        leadingIcon = {
-                            if (value == selected) Icon(painterResource(R.drawable.ic_checkmark), "Chosen", tint = c.text, modifier = Modifier.size(18.dp))
-                            else Spacer(Modifier.size(18.dp))
-                        },
-                        onClick = { open = false; onPick(value) },
-                    )
-                }
+            TrekMenu(open, { open = false }) {
+                options.forEach { (value, words) -> CheckRow(words, value == selected) { open = false; onPick(value) } }
             }
         }
     }

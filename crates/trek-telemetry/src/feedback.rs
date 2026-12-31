@@ -8,6 +8,7 @@ use crate::event::{self, Platform};
 use crate::scrub::Scrubber;
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
+use trek_i18n::{Said, said};
 
 /// Lines from the end of Trek's log a report carries.
 pub const LOG_LINES: usize = 200;
@@ -72,21 +73,15 @@ pub enum NotSent {
     /// A test or the isolated verify profile, where nothing leaves.
     TestProfile,
     /// The network or PostHog.
-    Failed(String),
+    Failed(Said),
 }
 
 impl NotSent {
-    pub fn message(&self) -> String {
+    pub fn message(&self) -> Said {
         match self {
-            NotSent::NoKey => {
-                "This build of Trek has nowhere to send reports yet. Copy the report and email it, or report it on GitHub.".into()
-            }
-            NotSent::TestProfile => {
-                "This is a test profile, so nothing is sent. Copy the report instead.".into()
-            }
-            NotSent::Failed(why) => {
-                format!("Couldn't send it ({why}). Try again, or copy the report.")
-            }
+            NotSent::NoKey => said!("feedback-no-key"),
+            NotSent::TestProfile => said!("feedback-test-profile"),
+            NotSent::Failed(why) => said!("feedback-not-sent", why = why),
         }
     }
 }

@@ -154,11 +154,11 @@ struct SettingsHeader: View {
                 Label("Threads run here; add a computer for coding agents", systemImage: ThisDevice.isPad ? "ipad" : "iphone")
                     .foregroundStyle(Trek.muted)
             } else if plain == 0 {
-                Label("Encrypted and pinned", systemImage: "lock.fill")
+                Label("Encrypted and pinned", symbol: TrekSymbol.supervised)
                     .foregroundStyle(Trek.done)
             } else {
                 Label(glances.count == 1 ? "Unencrypted connection" : "\(plain) of \(glances.count) unencrypted",
-                      systemImage: "lock.open.fill")
+                      symbol: TrekSymbol.fullAccess)
                     .foregroundStyle(Trek.caution)
             }
         }
@@ -179,7 +179,7 @@ struct SettingsHeader: View {
 struct SettingsLineLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 5) {
-            configuration.icon.font(.ui(.caption).weight(.semibold))
+            configuration.icon.font(.ui(.footnote).weight(.semibold))
             configuration.title
         }
     }
@@ -278,12 +278,12 @@ struct StorageView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        Form {
+        CardForm {
             Section {
                 SettingsValueRow {
                     Text(usage.map { PhoneStorage.count($0.threads, $0.threadBytes) } ?? "…")
                 } label: {
-                    SettingsLabel(title: "Threads", subtitle: "The last \(TranscriptCache.keepThreads) you opened, so they show at once", symbol: "text.bubble")
+                    SettingsLabel(title: "Threads", subtitle: "The last \(TranscriptCache.keepThreads) you opened, so they show at once", symbol: TrekSymbol.threads)
                 }
                 SettingsValueRow {
                     Text(usage.map { PhoneStorage.count($0.files, $0.fileBytes) } ?? "…")
@@ -311,7 +311,7 @@ struct StorageView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle("Storage")
         .navigationBarTitleDisplayMode(.inline)
         .task { usage = await PhoneStorage.measure() }
@@ -338,11 +338,11 @@ struct PushSettingsView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        Form {
+        CardForm {
             PhoneNotificationsSection(machine: link)
         }
         .scrollContentBackground(.hidden)
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle("Notifications")
         .navigationSubtitle(model.links.count > 1 ? link.name : "")
         .navigationBarTitleDisplayMode(.inline)

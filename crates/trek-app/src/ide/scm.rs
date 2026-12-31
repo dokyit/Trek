@@ -66,6 +66,13 @@ pub struct ScmFile {
     pub removed: i64,
 }
 
+impl ScmFile {
+    /// Whether discarding it loses its changes for good: a file new to git goes to the Trash.
+    fn discards_for_good(&self) -> bool {
+        self.status != 'U'
+    }
+}
+
 /// The repository's state, as read.
 #[derive(Debug, Clone, Default)]
 pub struct ScmState {
@@ -768,6 +775,7 @@ impl ScmView {
                         let _ = me.update(cx, |this, cx| f(this, window, cx));
                     })
                 };
+                let for_good = f3.discards_for_good();
                 let (open, changes, stage, discard) =
                     (f3.clone(), f3.clone(), f4.clone(), f4.clone());
                 let path = top.join(&f3.rel);
@@ -799,12 +807,15 @@ impl ScmView {
                             this.stage(vec![stage.rel.clone()], window, cx)
                         }),
                     ))
-                    .item(act(
-                        t!("scm-discard-changes"),
-                        Box::new(move |this, window, cx| {
-                            this.discard(vec![discard.clone()], window, cx)
-                        }),
-                    ))
+                    .item(
+                        act(
+                            t!("scm-discard-changes"),
+                            Box::new(move |this, window, cx| {
+                                this.discard(vec![discard.clone()], window, cx)
+                            }),
+                        )
+                        .when(for_good, |item| item.danger()),
+                    )
                 };
                 menu.separator()
                     .item(
@@ -1119,7 +1130,21 @@ impl ScmView {
 
 #[cfg(test)]
 mod status_tests {
-    use super::status_entries;
+    use super::{ScmFile, status_entries};
+
+    /// Red in the menu is for what can't be had back: a new file goes to the Trash.
+    #[test]
+    fn only_a_file_git_knows_loses_its_changes_for_good() {
+        for (status, for_good) in [('M', true), ('D', true), ('!', true), ('U', false)] {
+            let file = ScmFile {
+                rel: "a.rs".into(),
+                status,
+                added: 1,
+                removed: 0,
+            };
+            assert_eq!(file.discards_for_good(), for_good, "{status}");
+        }
+    }
 
     #[test]
     fn a_rename_from_a_short_path_does_not_swallow_the_next_entry() {

@@ -295,7 +295,7 @@ private struct MockChrome: View {
                         if browser {
                             Image(systemName: "chevron.left").font(.system(size: 12, weight: .medium)).foregroundStyle(look.muted.opacity(0.7))
                             HStack(spacing: 6) {
-                                Image(systemName: "lock.fill").font(.system(size: 9))
+                                Image(symbol: TrekSymbol.supervised).font(.system(size: 9))
                                 Text(node.text ?? "app").font(.system(size: 11.5)).lineLimit(1)
                             }
                             .foregroundStyle(look.muted)

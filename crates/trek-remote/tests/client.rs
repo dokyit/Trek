@@ -493,13 +493,13 @@ async fn a_file_goes_up_in_pieces_and_comes_out_whole() {
     std::fs::write(&path, &bytes).unwrap();
     let mut heard = vec![];
     let up = client
-        .upload_file(&path, "T-Book", false, |done, total| {
+        .upload_file(&path, "W-Desk", false, |done, total| {
             heard.push((done, total))
         })
         .await
         .unwrap();
     assert!(valid_upload_id(&up.upload_id));
-    assert_eq!(up.path, "/kept/T-Book clip.mov");
+    assert_eq!(up.path, "/kept/W-Desk clip.mov");
     let total = bytes.len() as u64;
     assert_eq!(
         heard,
@@ -529,7 +529,7 @@ async fn a_file_goes_up_in_pieces_and_comes_out_whole() {
         assert!(kept == &bytes, "the bytes came out as they went in");
         assert_eq!(
             (name.as_str(), from.as_str(), *image),
-            ("clip.mov", "T-Book", false)
+            ("clip.mov", "W-Desk", false)
         );
     }
 
@@ -537,21 +537,21 @@ async fn a_file_goes_up_in_pieces_and_comes_out_whole() {
     let png = dir.join("shot.png");
     std::fs::write(&png, b"\x89PNG\r\n\x1a\nrest").unwrap();
     let up = client
-        .upload_file(&png, "T-Book", true, |_, _| {})
+        .upload_file(&png, "W-Desk", true, |_, _| {})
         .await
         .unwrap();
     assert!(m.host.uploads.lock().unwrap()[&up.upload_id].3);
     let empty = dir.join("empty.txt");
     std::fs::write(&empty, b"").unwrap();
     let up = client
-        .upload_file(&empty, "T-Book", false, |_, _| {})
+        .upload_file(&empty, "W-Desk", false, |_, _| {})
         .await
         .unwrap();
     assert!(m.host.uploads.lock().unwrap()[&up.upload_id].0.is_empty());
 
     // A file that isn't there is said to be unreadable, before anything is sent.
     let gone = client
-        .upload_file(&dir.join("gone.mov"), "T-Book", false, |_, _| {})
+        .upload_file(&dir.join("gone.mov"), "W-Desk", false, |_, _| {})
         .await
         .unwrap_err();
     assert!(
@@ -1139,11 +1139,18 @@ async fn silent_route() -> (tokio::net::TcpListener, String) {
 async fn a_route_that_never_answers_doesnt_hold_up_the_next() {
     let m = machine().await;
     let (_held, silent) = silent_route().await;
+    // The silent route is given four times as long as `next` waits: were the machine's dialled only
+    // after it, no event would come in time. How long the machine's own takes (TLS, pairing) is
+    // up to how busy this computer is, so only `next`'s limit for a hang applies to it.
     let options = ClientOptions {
-        connect_timeout: Duration::from_secs(8),
+        connect_timeout: Duration::from_secs(60),
         ..quick()
     };
-    let started = std::time::Instant::now();
+    assert!(
+        options.stagger < Duration::from_secs(1),
+        "dialled close behind the silent one: {:?}",
+        options.stagger
+    );
     let client = Client::connect_with(
         vec![silent.clone(), m.handle.local_addr().to_string()],
         &m.identity.fingerprint,
@@ -1158,11 +1165,6 @@ async fn a_route_that_never_answers_doesnt_hold_up_the_next() {
     })
     .await;
     assert_eq!(route, m.handle.local_addr().to_string());
-    assert!(
-        started.elapsed() < Duration::from_secs(3),
-        "dialled alongside the silent one, not after its timeout: {:?}",
-        started.elapsed()
-    );
 }
 
 #[tokio::test]

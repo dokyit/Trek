@@ -7,7 +7,7 @@ use super::is_trek_command;
 use crate::composer::{
     arena_own_picks, consult_split, consultant, find_model, model_name, restate_command, same_model,
 };
-use crate::workspace::{BUILTIN_COMMANDS, Scope, Workspace};
+use crate::workspace::{BUILTIN_COMMANDS, Scope, Workspace, builtin_about};
 use trek_core::orchestrate::{Consult, Style};
 use trek_core::store::Thread;
 use trek_core::{AgentId, Effort};
@@ -189,7 +189,7 @@ impl Workspace {
             consult.judge =
                 trek_core::orchestrate::pick_judge((agent, &main), &consult.consultants, &options);
             if let Some(why) = trek_core::orchestrate::arena_problem(&consult) {
-                return Err(tr::HostError::bad_request(format!("{why}.")));
+                return Err(tr::HostError::bad_request(why.to_string()));
             }
         }
         if consult.consultants.is_empty() {
@@ -215,19 +215,22 @@ impl Workspace {
         let t = self
             .thread(id)
             .ok_or_else(|| tr::HostError::not_found("No such thread"))?;
-        let trek: Vec<&str> = BUILTIN_COMMANDS.iter().map(|(n, _)| *n).collect();
         Ok(self
             .slash_commands(&Scope::Thread(id.to_string()), &t.agent)
             .into_iter()
             .map(|c| tr::CommandInfo {
-                trek: trek.contains(&c.name.as_str()),
+                trek: BUILTIN_COMMANDS.contains(&c.name.as_str()),
                 kind: match c.kind {
                     trek_agents::CommandKind::Command => tr::CommandKind::Command,
                     trek_agents::CommandKind::Skill => tr::CommandKind::Skill,
                     trek_agents::CommandKind::Agent => tr::CommandKind::Agent,
                 },
+                // A phone is told in English what Trek's own do.
+                description: match builtin_about(&c.name) {
+                    Some(about) => about.into(),
+                    None => c.description,
+                },
                 name: c.name,
-                description: c.description,
             })
             .collect())
     }

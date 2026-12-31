@@ -25,7 +25,12 @@ struct AnswerField: View {
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Trek.muted)
                         .frame(width: 28, height: 24)
-                        .contentShape(Rectangle())
+                        // A finger has 44 of it, though it takes 28 by 24 of the field.
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 10)
+                        .contentShape(.interaction, Rectangle())
+                        .padding(.horizontal, -8)
+                        .padding(.vertical, -10)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(shown ? "Hide the answer" : "Show the answer")

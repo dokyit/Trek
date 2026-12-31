@@ -45,11 +45,11 @@ struct UpdateCard: View {
             case .asking?, .building?, .installing?, .unknown?:
                 ProgressView().controlSize(.small)
             case .installed?:
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(Trek.done)
+                Image(symbol: TrekSymbol.done).foregroundStyle(Trek.done)
             case .failed?:
-                Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Trek.failed)
+                Image(symbol: TrekSymbol.alert).foregroundStyle(Trek.failed)
             case nil:
-                Image(systemName: "arrow.down.circle.fill").foregroundStyle(Trek.link)
+                Image(symbol: TrekSymbol.update).foregroundStyle(Trek.link)
             }
         }
         .frame(width: 20)

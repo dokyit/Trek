@@ -28,8 +28,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
@@ -90,6 +88,8 @@ fun ThreadChips(
     onNotice: (String) -> Unit,
     /** Threads on this phone have no folder, tools or plan mode of their own. */
     onPhone: Boolean = false,
+    /** The computer serves fast mode. */
+    servesFast: Boolean = false,
 ) {
     val c = Trek.colors
     var modelOpen by remember { mutableStateOf(false) }
@@ -122,13 +122,13 @@ fun ThreadChips(
             if (thread.plan) "Plan mode on" else "Plan mode off", "chip-plan", selected = thread.plan,
             onClick = { onPrefs(ClientMessage.SetPrefs("", plan = !thread.plan)) },
         ) {
-            Icon(painterResource(R.drawable.lucide_list_checks_semibold), null, tint = if (thread.plan) c.plan else c.muted, modifier = Modifier.requiredSize(lucide(12f)))
+            Icon(painterResource(TrekSymbol.planSemibold), null, tint = if (thread.plan) c.plan else c.muted, modifier = Modifier.requiredSize(sym(12f)))
             if (words >= 4) ChipWords("Plan")
         }
         if (canConsult) {
             val on = consult.with.isNotEmpty()
             Chip(if (on) "Consult: on" else "Consult", "chip-consult", selected = on, onClick = { consultOpen = true }) {
-                Icon(painterResource(R.drawable.lucide_messages_square_semibold), null, tint = if (on) c.accent else c.muted, modifier = Modifier.requiredSize(lucide(12f)))
+                Icon(painterResource(TrekSymbol.consultSemibold), null, tint = if (on) c.accent else c.muted, modifier = Modifier.requiredSize(sym(12f)))
             }
         }
     }
@@ -148,6 +148,8 @@ fun ThreadChips(
         agents, thread.agent.key, thread.model, thread.effort,
         onModel = { a, m -> onPrefs(ClientMessage.SetPrefs("", agent = a.takeIf { it != thread.agent.key }, model = m)) },
         onEffort = { onPrefs(ClientMessage.SetPrefs("", effort = it)) }, onDismiss = { modelOpen = false },
+        // With a move to another agent waiting, the next message is that agent's.
+        fast = thread.fast, onFast = if (servesFast && thread.pending_switch == null) { on -> onPrefs(ClientMessage.SetPrefs("", fast = on)) } else null,
     )
     if (consultOpen) ConsultSheet(agents, consult, onConsult, onDismiss = { consultOpen = false })
 }
@@ -204,12 +206,12 @@ private fun Chip(description: String, tag: String, selected: Boolean = false, on
     )
 }
 
-/** The access levels' Lucide icons, as the iPhone's `TrekSymbol` (the Mac's `hand_icon`): [semibold] in a chip. */
+/** The access levels' Lucide icons, as the desktop's `hand_icon` has them: [semibold] in a chip. */
 internal fun accessIcon(a: Access, semibold: Boolean = false) = when (a) {
-    Access.Supervised -> if (semibold) R.drawable.lucide_lock_semibold else R.drawable.lucide_lock
-    Access.AcceptEdits -> if (semibold) R.drawable.lucide_file_pen_semibold else R.drawable.lucide_file_pen
-    Access.Auto -> if (semibold) R.drawable.lucide_route_semibold else R.drawable.lucide_route
-    Access.Full -> if (semibold) R.drawable.lucide_lock_open_semibold else R.drawable.lucide_lock_open
+    Access.Supervised -> if (semibold) TrekSymbol.supervisedSemibold else TrekSymbol.supervised
+    Access.AcceptEdits -> if (semibold) TrekSymbol.editsSemibold else TrekSymbol.edits
+    Access.Auto -> if (semibold) TrekSymbol.autoSemibold else TrekSymbol.auto
+    Access.Full -> if (semibold) TrekSymbol.fullAccessSemibold else TrekSymbol.fullAccess
 }
 
 /** How freely the agent acts. Full access asks the phone's owner first, and only where the computer allows it. */
@@ -223,42 +225,29 @@ private fun AccessChip(
     val scope = rememberCoroutineScope()
     Box {
         Chip("Access: ${access.label}", "chip-access", onClick = { open = true }) {
-            Icon(painterResource(accessIcon(access, semibold = true)), null, tint = if (access == Access.Full) c.caution else c.muted, modifier = Modifier.requiredSize(lucide(12f)))
+            Icon(painterResource(accessIcon(access, semibold = true)), null, tint = if (access == Access.Full) c.caution else c.muted, modifier = Modifier.requiredSize(sym(12f)))
             if (label != null) ChipWords(label)
             Icon(painterResource(R.drawable.ic_chevron_down), null, tint = c.muted, modifier = Modifier.size(sym(9f)))
         }
-        DropdownMenu(open, { open = false }, shape = RoundedCornerShape(16.dp), containerColor = c.raised) {
+        TrekMenu(open, { open = false }) {
             for (a in Access.entries) {
                 val locked = a == Access.Full && !allowed
-                DropdownMenuItem(
-                    text = {
-                        Column(Modifier.padding(vertical = 2.dp)) {
-                            Text(a.label, style = TrekType.body, color = if (locked) c.muted else c.text)
-                            Text(if (locked) "Locked on your computer" else a.help, style = TrekType.footnote, color = c.muted)
+                CheckRow(
+                    a.label, a == access, accessIcon(a), Modifier.testTag("access-${a.wire}"),
+                    about = if (locked) "Locked on your computer" else a.help, enabled = !locked,
+                ) {
+                    open = false
+                    if (a == access) return@CheckRow
+                    if (a != Access.Full) return@CheckRow onPick(a)
+                    val act = activity ?: return@CheckRow
+                    scope.launch {
+                        when (val r = DeviceOwner.confirm(act, "Let $agentName run with no prompts and no sandbox")) {
+                            DeviceOwner.Result.Confirmed -> onPick(a)
+                            DeviceOwner.Result.Cancelled -> Unit
+                            is DeviceOwner.Result.Refused -> onNotice(r.message)
                         }
-                    },
-                    leadingIcon = {
-                        Icon(
-                            painterResource(if (a == access) R.drawable.ic_checkmark else accessIcon(a)), null,
-                            tint = if (locked) c.muted else c.text, modifier = Modifier.requiredSize(if (a == access) sym(15f) else lucide(15f)),
-                        )
-                    },
-                    enabled = !locked,
-                    onClick = {
-                        open = false
-                        if (a == access) return@DropdownMenuItem
-                        if (a != Access.Full) return@DropdownMenuItem onPick(a)
-                        val act = activity ?: return@DropdownMenuItem
-                        scope.launch {
-                            when (val r = DeviceOwner.confirm(act, "Let $agentName run with no prompts and no sandbox")) {
-                                DeviceOwner.Result.Confirmed -> onPick(a)
-                                DeviceOwner.Result.Cancelled -> Unit
-                                is DeviceOwner.Result.Refused -> onNotice(r.message)
-                            }
-                        }
-                    },
-                    modifier = Modifier.testTag("access-${a.wire}"),
-                )
+                    }
+                }
             }
         }
     }
@@ -389,12 +378,8 @@ private fun ConsultRow(a: AgentOption, m: ModelOption, picked: String?, onToggle
                 Text(effortLabel(effort), style = TrekType.inter(13f, FontWeight.Medium), color = c.text)
                 Icon(painterResource(R.drawable.ic_chevron_up_chevron_down), null, tint = c.muted, modifier = Modifier.size(sym(9f)))
             }
-            DropdownMenu(open, { open = false }, shape = RoundedCornerShape(16.dp), containerColor = c.raised) {
-                for (e in m.efforts) DropdownMenuItem(
-                    text = { Text(effortLabel(e), style = TrekType.body, color = c.text) },
-                    trailingIcon = if (e == effort) { { Icon(painterResource(R.drawable.ic_checkmark), null, tint = c.text, modifier = Modifier.size(sym(15f))) } } else null,
-                    onClick = { open = false; onEffort(e) },
-                )
+            TrekMenu(open, { open = false }) {
+                for (e in m.efforts) CheckRow(effortLabel(e), e == effort) { open = false; onEffort(e) }
             }
         }
     }

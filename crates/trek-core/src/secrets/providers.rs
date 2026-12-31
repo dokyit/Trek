@@ -29,6 +29,7 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+use trek_i18n::{Said, said};
 use zeroize::Zeroizing;
 
 /// The Keychain's name for a Trek secret's value (`keychain://NAME`).
@@ -188,19 +189,15 @@ pub fn installer(provider: Provider) -> Option<Installer> {
 
 /// Install `provider`'s CLI with its package manager ([`installer`]), and say why not when it
 /// didn't go: Homebrew's or winget's own last line.
-pub fn install(provider: Provider) -> Result<(), String> {
+pub fn install(provider: Provider) -> Result<(), Said> {
     let Some(how) = installer_on(std::env::consts::OS, provider) else {
-        return Err(format!(
-            "Trek can't install {}'s CLI here: get it from {}'s page.",
-            provider.name(),
-            provider.name()
-        ));
+        return Err(said!("managers-err-no-install", name = provider.name()));
     };
     if how.download.is_some() {
         return super::tools::install(provider);
     }
     let Some(program) = crate::detect::which_now(how.program) else {
-        return Err(format!("{} isn't on this computer.", how.name));
+        return Err(said!("managers-err-no-installer", installer = how.name));
     };
     cli(
         &program,
@@ -216,10 +213,10 @@ pub fn install(provider: Provider) -> Result<(), String> {
     .map(|_| ())
     .and_then(|()| match program_of(provider) {
         Some(_) => Ok(()),
-        None => Err(format!(
-            "{} finished, but {} isn't on the PATH yet. Restart Trek, then check again.",
-            how.name,
-            provider.program().unwrap_or_default()
+        None => Err(said!(
+            "managers-err-not-on-path",
+            installer = how.name,
+            program = provider.program().unwrap_or_default()
         )),
     })
 }
@@ -236,12 +233,12 @@ pub(super) struct Alone {
 }
 
 impl Alone {
-    pub(super) fn new(what: &str) -> Result<Alone, String> {
+    pub(super) fn new(what: &str) -> Result<Alone, Said> {
         let root = crate::paths::data_dir().join("session-secrets");
         let home = root.join(format!("{what}-{}", uuid::Uuid::new_v4().simple()));
         trek_private::create_dir(&root)
             .and_then(|()| trek_private::create_dir(&home))
-            .map_err(|e| format!("Trek couldn't make a private folder ({}).", e.kind()))?;
+            .map_err(|e| said!("managers-err-folder", error = e.kind().to_string()))?;
         Ok(Alone { home })
     }
 
@@ -257,9 +254,9 @@ impl Alone {
         args: &[&str],
         env: &[(&str, &str)],
         timeout: Duration,
-    ) -> Result<Zeroizing<String>, String> {
+    ) -> Result<Zeroizing<String>, Said> {
         if !super::tools::still_whole(program) {
-            return Err("Trek's copy of it was changed, so Trek removed it: the user installs it again in Settings › Passwords & Keys.".into());
+            return Err(said!("managers-err-copy-changed"));
         }
         let mut command = crate::procs::command(program);
         for (name, _) in std::env::vars_os() {
@@ -291,7 +288,7 @@ fn cli(
     args: &[&str],
     env: &[(&str, &str)],
     timeout: Duration,
-) -> Result<Zeroizing<String>, String> {
+) -> Result<Zeroizing<String>, Said> {
     started(crate::procs::command(program), program, args, env, timeout)
 }
 
@@ -301,7 +298,7 @@ fn started(
     args: &[&str],
     env: &[(&str, &str)],
     timeout: Duration,
-) -> Result<Zeroizing<String>, String> {
+) -> Result<Zeroizing<String>, Said> {
     command
         .args(args)
         .env("PATH", crate::detect::login_path())
@@ -311,9 +308,13 @@ fn started(
     for (k, v) in env {
         command.env(k, v);
     }
-    let mut child = command
-        .spawn()
-        .map_err(|e| format!("Trek couldn't start {}: {e}", program.display()))?;
+    let mut child = command.spawn().map_err(|e| {
+        said!(
+            "managers-err-not-started",
+            program = program.display().to_string(),
+            error = e.to_string()
+        )
+    })?;
     // Each stream on its own thread: one that fills its pipe can't hold up the other.
     let drain = |stream: Option<Box<dyn std::io::Read + Send>>| {
         std::thread::spawn(move || {
@@ -344,14 +345,14 @@ fn started(
             Ok(None) if started.elapsed() > timeout => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(format!(
-                    "{} didn't answer within {} seconds.",
-                    name_of(program),
-                    timeout.as_secs()
+                return Err(said!(
+                    "managers-err-silent",
+                    program = name_of(program),
+                    seconds = timeout.as_secs()
                 ));
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(40)),
-            Err(e) => return Err(e.to_string()),
+            Err(e) => return Err(e.to_string().into()),
         }
     };
     let (o, e) = (
@@ -363,15 +364,18 @@ fn started(
         return Ok(stdout);
     }
     Err(
-        said(&String::from_utf8_lossy(&e), &stdout).unwrap_or_else(|| {
-            format!(
-                "{} stopped with {}.",
-                name_of(program),
-                status
-                    .code()
-                    .map_or("a signal".to_string(), |c| format!("code {c}"))
-            )
-        }),
+        match (
+            its_words(&String::from_utf8_lossy(&e), &stdout),
+            status.code(),
+        ) {
+            (Some(words), _) => words.into(),
+            (None, Some(code)) => said!(
+                "managers-err-stopped",
+                program = name_of(program),
+                code = code
+            ),
+            (None, None) => said!("managers-err-stopped-signal", program = name_of(program)),
+        },
     )
 }
 
@@ -384,7 +388,7 @@ fn name_of(program: &std::path::Path) -> String {
 
 /// A CLI's error in its own words, on one line: `op`'s `[ERROR] 2026/12/10 17:35:05 ` prefix
 /// and colour codes gone, and anything Trek knows to be secret taken out.
-fn said(stderr: &str, stdout: &str) -> Option<String> {
+fn its_words(stderr: &str, stdout: &str) -> Option<String> {
     let text = if stderr.trim().is_empty() {
         stdout
     } else {
@@ -456,9 +460,9 @@ pub(super) fn value_of(mut text: Zeroizing<String>) -> Zeroizing<String> {
 pub fn keychain_save(name: &str, value: &str) -> anyhow::Result<()> {
     anyhow::ensure!(
         crate::session_secrets::valid_name(name),
-        "A name is a variable's: letters, digits and _, not starting with a digit."
+        said!("managers-err-key-name")
     );
-    anyhow::ensure!(!value.is_empty(), "There's no value to save.");
+    anyhow::ensure!(!value.is_empty(), said!("managers-err-key-empty"));
     crate::keychain::write(&keychain_account(name), value)
 }
 
@@ -483,10 +487,10 @@ pub fn keychain_has(name: &str) -> Option<bool> {
 pub enum OnePassword {
     NotInstalled,
     /// `op` is here, with a service account's token in Trek: whether 1Password took it.
-    ServiceAccount(Result<String, String>),
+    ServiceAccount(Result<Said, Said>),
     /// `op` is here, and the accounts its desktop-app integration offers (none: it's off, or the
     /// app isn't set up).
-    DesktopApp(Vec<String>),
+    DesktopApp(Vec<Said>),
     /// The token is in the Keychain but another build saved it.
     TokenLocked,
 }
@@ -511,11 +515,10 @@ pub fn one_password() -> OnePassword {
             )
             .and_then(|out| {
                 let v: serde_json::Value = serde_json::from_str(&out)
-                    .map_err(|_| "1Password's answer wasn't JSON.".to_string())?;
+                    .map_err(|_| said!("managers-err-not-json", name = "1Password"))?;
                 Ok(v["url"]
                     .as_str()
-                    .map(str::to_string)
-                    .unwrap_or_else(|| "a service account".into()))
+                    .map_or_else(|| said!("managers-service-account"), Said::from))
             });
             return OnePassword::ServiceAccount(who);
         }
@@ -536,9 +539,9 @@ pub fn one_password() -> OnePassword {
         let url = a["url"].as_str().unwrap_or_default();
         match (email.is_empty(), url.is_empty()) {
             (true, true) => None,
-            (false, false) => Some(format!("{email} on {url}")),
-            (false, true) => Some(email.to_string()),
-            (true, false) => Some(url.to_string()),
+            (false, false) => Some(said!("managers-account-on", email = email, server = url)),
+            (false, true) => Some(email.into()),
+            (true, false) => Some(url.into()),
         }
     })
     .collect();
@@ -546,12 +549,18 @@ pub fn one_password() -> OnePassword {
 }
 
 /// Keep a 1Password service account's token, after 1Password takes it.
-pub fn one_password_save_token(token: &str) -> Result<(), String> {
+pub fn one_password_save_token(token: &str) -> Result<(), Said> {
     let token = token.trim();
     if !token.starts_with("ops_") {
-        return Err("A service account's token starts with ops_.".into());
+        return Err(said!("managers-err-1password-token"));
     }
-    let op = program(Provider::OnePassword).ok_or("1Password's CLI (op) isn't installed.")?;
+    let op = program(Provider::OnePassword).ok_or_else(|| {
+        said!(
+            "managers-err-no-program",
+            name = "1Password",
+            program = "op"
+        )
+    })?;
     super::remember_value("OP_SERVICE_ACCOUNT_TOKEN", token);
     cli(
         &op,
@@ -559,8 +568,8 @@ pub fn one_password_save_token(token: &str) -> Result<(), String> {
         &[("OP_SERVICE_ACCOUNT_TOKEN", token)],
         STATUS_TIMEOUT,
     )
-    .map_err(|e| format!("1Password didn't take it: {e}"))?;
-    crate::keychain::write(OP_TOKEN, token).map_err(|e| e.to_string())
+    .map_err(|e| said!("managers-err-not-taken", name = "1Password", why = e))?;
+    crate::keychain::write(OP_TOKEN, token).map_err(|e| Said::of(&*e))
 }
 
 pub fn one_password_forget_token() {
@@ -580,7 +589,7 @@ pub enum Bitwarden {
     /// Logged in as this address, and locked (to Trek: unlocked only by the user, for this run).
     Locked(String),
     Unlocked(String),
-    Problem(String),
+    Problem(Said),
 }
 
 pub fn bitwarden() -> Bitwarden {
@@ -599,7 +608,7 @@ pub fn bitwarden() -> Bitwarden {
     // Its first line of JSON (bw may print an update notice before it).
     let json = out.lines().find(|l| l.trim_start().starts_with('{'));
     let Some(v) = json.and_then(|l| serde_json::from_str::<serde_json::Value>(l).ok()) else {
-        return Bitwarden::Problem("Bitwarden's status wasn't JSON.".into());
+        return Bitwarden::Problem(said!("managers-err-bitwarden-status"));
     };
     let email = v["userEmail"].as_str().unwrap_or_default().to_string();
     match v["status"].as_str() {
@@ -610,16 +619,22 @@ pub fn bitwarden() -> Bitwarden {
             *BW_SESSION.lock().unwrap_or_else(|e| e.into_inner()) = None;
             Bitwarden::Locked(email)
         }
-        None => Bitwarden::Problem("Bitwarden didn't say where it stands.".into()),
+        None => Bitwarden::Problem(said!("managers-err-bitwarden-unclear")),
     }
 }
 
 /// Unlock Bitwarden for this run of Trek with the master password: the session key stays in
 /// Trek's memory, the password goes as soon as `bw` has it.
-pub fn bitwarden_unlock(master_password: Zeroizing<String>) -> Result<(), String> {
-    let bw = program(Provider::Bitwarden).ok_or("Bitwarden's CLI (bw) isn't installed.")?;
+pub fn bitwarden_unlock(master_password: Zeroizing<String>) -> Result<(), Said> {
+    let bw = program(Provider::Bitwarden).ok_or_else(|| {
+        said!(
+            "managers-err-no-program",
+            name = "Bitwarden",
+            program = "bw"
+        )
+    })?;
     if master_password.is_empty() {
-        return Err("Type your master password.".into());
+        return Err(said!("managers-err-bitwarden-empty"));
     }
     let key = bw_unlock(&bw, &master_password, &crate::paths::data_dir())?;
     crate::session_secrets::remember("BW_SESSION", &key);
@@ -636,7 +651,7 @@ fn bw_unlock(
     bw: &std::path::Path,
     password: &str,
     data: &std::path::Path,
-) -> Result<Zeroizing<String>, String> {
+) -> Result<Zeroizing<String>, Said> {
     struct Gone(PathBuf);
     impl Drop for Gone {
         fn drop(&mut self) {
@@ -649,7 +664,12 @@ fn bw_unlock(
     trek_private::create_dir(&root)
         .and_then(|()| trek_private::create_dir(&dir.0))
         .and_then(|()| trek_private::write(&file, password.as_bytes()))
-        .map_err(|e| format!("Trek couldn't hand Bitwarden the password ({}).", e.kind()))?;
+        .map_err(|e| {
+            said!(
+                "managers-err-bitwarden-password",
+                error = e.kind().to_string()
+            )
+        })?;
     let path = file.to_string_lossy();
     let key = cli(
         bw,
@@ -663,11 +683,11 @@ fn bw_unlock(
         &[],
         STATUS_TIMEOUT,
     )
-    .map_err(|e| format!("Bitwarden didn't unlock: {e}"))?;
+    .map_err(|e| said!("managers-err-bitwarden-locked", why = e))?;
     drop(dir);
     let key = Zeroizing::new(key.trim().to_string());
     if key.is_empty() {
-        return Err("Bitwarden didn't hand over a session.".into());
+        return Err(said!("managers-err-bitwarden-session"));
     }
     Ok(key)
 }
@@ -681,9 +701,9 @@ pub fn bitwarden_lock() {
 
 /// A server's address as the user typed it: `https://host[:port][/path]`, without a slash at its
 /// end. Nothing but https: a token goes there.
-pub(super) fn server(text: &str) -> Result<String, String> {
+pub(super) fn server(text: &str) -> Result<String, Said> {
     let text = text.trim().trim_end_matches('/');
-    let bad = || "A server's address looks like https://secrets.example.com.".to_string();
+    let bad = || said!("managers-err-server");
     let url = reqwest::Url::parse(text).map_err(|_| bad())?;
     let here = cfg!(test) && url.host_str() == Some("127.0.0.1");
     if (url.scheme() != "https" && !here)
@@ -962,26 +982,26 @@ mod tests {
     fn a_clis_error_is_its_own_words_on_one_line() {
         let op = "Using configuration at non-standard location \"/x\"\n[ERROR] 2026/12/10 17:35:05 connecting to desktop app: 1Password CLI couldn't connect to the 1Password desktop app.\n";
         assert_eq!(
-            said(op, "").as_deref(),
+            its_words(op, "").as_deref(),
             Some(
                 "connecting to desktop app: 1Password CLI couldn't connect to the 1Password desktop app."
             )
         );
         assert_eq!(
-            said("\u{1b}[31mInvalid master password.\u{1b}[39m\n", "").as_deref(),
+            its_words("\u{1b}[31mInvalid master password.\u{1b}[39m\n", "").as_deref(),
             Some("Invalid master password.")
         );
-        assert_eq!(said("", "").as_deref(), None);
+        assert_eq!(its_words("", "").as_deref(), None);
         let bws = "Error: \n   0: \u{1b}[91mMissing access token\u{1b}[0m\n\nLocation:\n   crates/bws/src/main.rs:71\n";
-        assert_eq!(said(bws, "").as_deref(), Some("Missing access token"));
+        assert_eq!(its_words(bws, "").as_deref(), Some("Missing access token"));
         let infisical = "Request: GET https://app.infisical.com/api/v4/secrets\nResponse Code: 403 Forbidden\nMessage: The provided access token is malformed.\nContext: \n\nIf this issue continues, get support at https://infisical.com/slack\n";
         assert_eq!(
-            said(infisical, "").as_deref(),
+            its_words(infisical, "").as_deref(),
             Some("The provided access token is malformed.")
         );
         let doppler = "Using DOPPLER_CONFIG_DIR from the environment. To disable this, use --no-read-env.\nUnable to fetch secrets\nDoppler Error: Invalid Auth token\n";
         assert_eq!(
-            said(doppler, "").as_deref(),
+            its_words(doppler, "").as_deref(),
             Some("Doppler Error: Invalid Auth token")
         );
     }

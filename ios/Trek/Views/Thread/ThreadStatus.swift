@@ -1,12 +1,14 @@
 import SwiftUI
 
-/// Under the thread's title: how full its context is and what it cost, and who's at work for it
-/// (sub-agents and background tasks). Glass chips, each opening the details; nothing when the Mac
-/// hasn't said yet.
+/// Under the thread's title: how full its context is, and who's at work for it (sub-agents and
+/// background tasks). Each is its words and opens the details; nothing when the Mac hasn't said
+/// yet. What the thread cost is not here: it's in the details the ring opens, and in the thread's
+/// menu (`ThreadMenu`).
 struct ThreadStatusStrip: View {
     var thread: ThreadSummary
+    /// A side chat has no menu to hold its cost: there the cost stands here when no ring opens it.
+    var hasMenu = true
     @Environment(AppModel.self) private var model
-    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showingCost = false
     @State private var showingWork = false
     @Namespace private var growing
@@ -23,44 +25,45 @@ struct ThreadStatusStrip: View {
     var body: some View {
         let earlier = earlier
         let waiting = thread.waitsInBackground
-        if thread.context != nil || thread.cost != nil || !agents.isEmpty || !background.isEmpty || earlier > 0 || waiting {
-            GlassEffectContainer(spacing: GlassLook.gap) {
-                HStack(spacing: GlassLook.gap) {
-                    if thread.context != nil || thread.cost != nil {
-                        Button { showingCost = true } label: {
-                            ContextCostLabel(context: thread.context, cost: thread.cost)
-                        }
-                        .buttonStyle(.plain)
-                        .glassEffect(.regular.interactive(), in: Capsule())
-                        .glassRim(Capsule())
-                        .popover(isPresented: $showingCost) {
-                            ContextCostDetail(context: thread.context, cost: thread.cost, threadID: thread.id)
-                                // Solid: over a busy transcript, its muted lines read against what
-                                // showed through. At the accessibility sizes it needs the width.
-                                .presentationBackground(Trek.elevated)
-                                .presentationDragIndicator(.visible)
-                                .presentationCompactAdaptation(typeSize.isAccessibilitySize ? .sheet : .popover)
-                        }
-                        .accessibilityLabel(ContextCostLabel.spoken(thread.context, thread.cost))
-                        .accessibilityHint("Shows context and cost")
+        if Self.shows(thread, earlier: earlier, menu: hasMenu) {
+            HStack(spacing: 4) {
+                if let context = thread.context {
+                    Button { showingCost = true } label: {
+                        ContextLabel(context: context)
                     }
-                    if !agents.isEmpty || !background.isEmpty || earlier > 0 || waiting {
-                        Button { showingWork = true } label: {
-                            AtWorkLabel(agents: agents, background: background.count, earlier: earlier, waiting: waiting)
-                        }
-                        .buttonStyle(.plain)
-                        .glassEffect(.regular.interactive(), in: Capsule())
-                        .glassRim(Capsule())
-                        .growsSheet(.work, in: growing)
-                        .sheet(isPresented: $showingWork) {
-                            AtWorkSheet(threadID: thread.id).grows(from: .work, in: growing)
-                        }
-                        .accessibilityLabel(AtWorkLabel.spoken(agents, background.count, earlier: earlier, waiting: waiting))
-                        .accessibilityHint("Lists them")
+                    .buttonStyle(QuietButton())
+                    .popover(isPresented: $showingCost) { costDetail }
+                    .accessibilityLabel(ContextLabel.spoken(context, thread.cost))
+                    .accessibilityHint(thread.cost == nil ? "Shows what fills it" : "Shows what fills it, and the cost")
+                } else if !hasMenu, let cost = thread.cost {
+                    Button { showingCost = true } label: {
+                        Text(cost.label)
+                            .font(.ui(.footnote).weight(.medium))
+                            .foregroundStyle(Trek.muted)
+                            .lineLimit(1)
+                            .barText()
                     }
-                    Spacer(minLength: 0)
+                    .buttonStyle(QuietButton())
+                    .popover(isPresented: $showingCost) { costDetail }
+                    .accessibilityLabel(ContextLabel.spoken(nil, cost))
+                    .accessibilityHint("Shows how it's billed")
                 }
+                if !agents.isEmpty || !background.isEmpty || earlier > 0 || waiting {
+                    Button { showingWork = true } label: {
+                        AtWorkLabel(agents: agents, background: background.count, earlier: earlier, waiting: waiting)
+                    }
+                    .buttonStyle(QuietButton())
+                    .growsSheet(.work, in: growing)
+                    .sheet(isPresented: $showingWork) {
+                        AtWorkSheet(threadID: thread.id).grows(from: .work, in: growing)
+                    }
+                    .accessibilityLabel(AtWorkLabel.spoken(agents, background.count, earlier: earlier, waiting: waiting))
+                    .accessibilityHint("Lists them")
+                }
+                Spacer(minLength: 0)
             }
+            // Its first mark stands on the text's edge, as the controls in the message box do.
+            .padding(.horizontal, -8)
             .onAppear {
                 switch Launch.sheet {
                 case "context": showingCost = true
@@ -69,6 +72,35 @@ struct ThreadStatusStrip: View {
                 }
             }
         }
+    }
+
+    /// Whether there's anything to say under the title. A cost alone isn't, where the thread has
+    /// a menu (`menu`): it's there.
+    static func shows(_ thread: ThreadSummary, earlier: Int, menu: Bool = true) -> Bool {
+        thread.context != nil || (!menu && thread.cost != nil) || !(thread.subAgents ?? []).isEmpty
+            || !(thread.background ?? []).isEmpty || earlier > 0 || thread.waitsInBackground
+    }
+
+    private var costDetail: some View {
+        ContextCostDetail(context: thread.context, cost: thread.cost, threadID: thread.id).asCostPopover()
+    }
+}
+
+extension View {
+    /// How the context's and the cost's details come up, from the ring or from the thread's menu.
+    func asCostPopover() -> some View { modifier(CostPopover()) }
+}
+
+private struct CostPopover: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    func body(content: Content) -> some View {
+        content
+            // Solid: over a busy transcript, its muted lines read against what showed through.
+            // At the accessibility sizes it needs the width.
+            .presentationBackground(Trek.elevated)
+            .presentationDragIndicator(.visible)
+            .presentationCompactAdaptation(typeSize.isAccessibilitySize ? .sheet : .popover)
     }
 }
 
@@ -110,43 +142,19 @@ struct ContextRing: View {
     }
 }
 
-/// The chip: the ring and its percent, then the cost worded as the Mac words it.
-struct ContextCostLabel: View {
-    var context: ContextUse?
-    var cost: Cost?
+/// Under the title: the ring and its percent. What the thread cost is in what this opens.
+struct ContextLabel: View {
+    var context: ContextUse
 
     var body: some View {
-        // The cache's share too, where there's room for it (it's in the details either way).
-        ViewThatFits(in: .horizontal) {
-            line(cached: true)
-            line(cached: false)
+        HStack(spacing: 6) {
+            ContextRing(percent: context.percent, size: 14, line: 2)
+            Text("\(context.percent)%")
+                .monospacedDigit()
+                .foregroundStyle(context.percent >= 75 ? ContextRing.color(context.percent) : Trek.foreground)
         }
         .font(.ui(.footnote).weight(.medium))
-        .padding(.horizontal, 11)
-        .frame(height: 30)
-        .contentShape(Capsule())
         .barText()
-    }
-
-    private func line(cached: Bool) -> some View {
-        HStack(spacing: 6) {
-            if let context {
-                ContextRing(percent: context.percent, size: 14, line: 2)
-                Text("\(context.percent)%")
-                    .monospacedDigit()
-                    .foregroundStyle(context.percent >= 75 ? ContextRing.color(context.percent) : Trek.foreground)
-            }
-            if context != nil, cost != nil {
-                Text("·").foregroundStyle(Trek.muted.opacity(0.7))
-            }
-            if let cost {
-                Text(cost.label).foregroundStyle(Trek.muted).lineLimit(1).truncationMode(.tail)
-            }
-            if cached, let text = cost?.cached {
-                Text("·").foregroundStyle(Trek.muted.opacity(0.7))
-                Text(text).foregroundStyle(Trek.muted).lineLimit(1).fixedSize()
-            }
-        }
     }
 
     static func spoken(_ context: ContextUse?, _ cost: Cost?) -> String {
@@ -154,7 +162,8 @@ struct ContextCostLabel: View {
     }
 }
 
-/// What the chip opens: tokens used of the window, and the cost with how it's billed.
+/// What the ring opens, and the menu's Cost row: tokens used of the window, and the cost with how
+/// it's billed.
 struct ContextCostDetail: View {
     var context: ContextUse?
     var cost: Cost?
@@ -194,7 +203,7 @@ struct ContextCostDetail: View {
                             if let billing = cost.billing, billing != .unknown {
                                 row(Self.billingLabel(billing), symbol: Self.billingSymbol(billing))
                             }
-                            if let plan = cost.plan { row(plan, symbol: "person.crop.circle") }
+                            if let plan = cost.plan { row(plan, symbol: TrekSymbol.agents) }
                             if let detail = cost.detail {
                                 Text(detail).font(.ui(.footnote)).foregroundStyle(Trek.muted).fixedSize(horizontal: false, vertical: true)
                             }
@@ -220,7 +229,7 @@ struct ContextCostDetail: View {
     }
 
     private func row(_ text: String, symbol: String) -> some View {
-        Label(text, systemImage: symbol).font(.ui(.subheadline)).foregroundStyle(Trek.foreground.opacity(0.9))
+        Label(text, symbol: symbol).font(.ui(.subheadline)).foregroundStyle(Trek.foreground.opacity(0.9))
     }
 
     static func billingLabel(_ b: Billing) -> String {
@@ -236,7 +245,7 @@ struct ContextCostDetail: View {
         switch b {
         case .plan: "checkmark.seal"
         case .metered: "creditcard"
-        case .local: "desktopcomputer"
+        case .local: TrekSymbol.computer
         case .unknown: "questionmark.circle"
         }
     }
@@ -244,8 +253,8 @@ struct ContextCostDetail: View {
 
 // MARK: Sub-agents and background tasks
 
-/// The at-work pill, as the Mac's: one logo per agent with how many it runs, then the background
-/// tasks.
+/// Who's at work, as the Mac says it: one logo per agent with how many it runs, then the
+/// background tasks.
 struct AtWorkLabel: View {
     var agents: [SubAgent]
     var background: Int
@@ -281,22 +290,19 @@ struct AtWorkLabel: View {
             }
             if background > 0 {
                 HStack(spacing: 3) {
-                    Image(systemName: "apple.terminal").font(.system(size: 12, weight: .medium)).foregroundStyle(Trek.muted)
+                    Image(symbol: TrekSymbol.background).font(.system(size: 12, weight: .medium)).foregroundStyle(Trek.muted)
                     Text("\(background)").monospacedDigit()
                 }
             }
             if agents.isEmpty, background == 0, earlier > 0 {
                 HStack(spacing: 4) {
-                    Image(systemName: "person.2").font(.system(size: 12, weight: .medium)).foregroundStyle(Trek.muted)
+                    Image(symbol: TrekSymbol.subAgents).font(.system(size: 12, weight: .medium)).foregroundStyle(Trek.muted)
                     Text("\(earlier)").monospacedDigit()
                 }
             }
         }
         .font(.ui(.footnote).weight(.semibold))
         .foregroundStyle(Trek.foreground)
-        .padding(.horizontal, 11)
-        .frame(height: 30)
-        .contentShape(Capsule())
         .barText()
     }
 
@@ -324,7 +330,7 @@ struct AtWorkSheet: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            List {
+            CardList {
                 let agents = thread?.subAgents ?? []
                 let background = thread?.background ?? []
                 let live = Set(agents.compactMap(\.threadId))
@@ -365,7 +371,7 @@ struct AtWorkSheet: View {
                             Label {
                                 Text(title).font(.code(.subheadline)).lineLimit(2)
                             } icon: {
-                                Image(systemName: "apple.terminal").foregroundStyle(Trek.muted)
+                                Image(symbol: TrekSymbol.background).foregroundStyle(Trek.muted)
                             }
                         }
                     } header: {
@@ -380,7 +386,7 @@ struct AtWorkSheet: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(Trek.grouped)
+            .background(PageGround(color: Trek.grouped))
             .navigationTitle("At work")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: String.self) { BackgroundTaskView(threadID: threadID, taskID: $0) }
@@ -390,6 +396,7 @@ struct AtWorkSheet: View {
                     Button { dismiss() } label: { Image(systemName: "checkmark") }
                         .accessibilityLabel("Done")
                 }
+                .plainInBar()
             }
         }
         .presentationDetents([.medium, .large])
@@ -404,7 +411,7 @@ struct AtWorkSheet: View {
             Button { open(kid) } label: {
                 HStack(spacing: 8) {
                     SubAgentRow(sub: s, now: now)
-                    Image(systemName: "chevron.right").font(.ui(.caption).weight(.semibold)).foregroundStyle(Trek.muted.opacity(0.7))
+                    Image(systemName: "chevron.right").font(.ui(.footnote).weight(.semibold)).foregroundStyle(Trek.muted.opacity(0.7))
                 }
                 .contentShape(Rectangle())
             }
@@ -412,20 +419,20 @@ struct AtWorkSheet: View {
             .accessibilityHint("Opens its thread")
             .swipeActions {
                 if s.state == .running || s.state == .needsYou {
-                    Button("Stop", systemImage: "stop.fill", role: .destructive) { model.interrupt(kid) }
+                    Button("Stop", symbol: TrekSymbol.stop, role: .destructive) { model.interrupt(kid) }
                 }
             }
             .contextMenu {
                 Button("Open", systemImage: "arrow.up.right") { open(kid) }
                 if s.state == .running || s.state == .needsYou {
-                    Button("Stop sub-agent", systemImage: "stop.fill", role: .destructive) { model.interrupt(kid) }
+                    Button("Stop sub-agent", symbol: TrekSymbol.stop, role: .destructive) { model.interrupt(kid) }
                 }
             }
         } else {
             // The chevron's room, kept: its state lines up with the rows that open.
             HStack(spacing: 8) {
                 SubAgentRow(sub: s, now: now)
-                Image(systemName: "chevron.right").font(.ui(.caption).weight(.semibold)).hidden()
+                Image(systemName: "chevron.right").font(.ui(.footnote).weight(.semibold)).hidden()
             }
         }
     }
@@ -470,10 +477,10 @@ struct SubAgentRow: View {
     private var look: StatusLook {
         switch sub.state {
         case .running: StatusLook(label: "Working", color: Trek.working, symbol: nil, pulses: true)
-        case .needsYou: StatusLook(label: "Needs you", color: Trek.needsYou, symbol: "hand.raised.fill", pulses: false, mark: Trek.ember)
+        case .needsYou: StatusLook(label: "Needs you", color: Trek.needsYou, symbol: TrekSymbol.needsYou, pulses: false, mark: Trek.ember)
         case .done: StatusLook(label: "Done", color: Trek.done, symbol: "checkmark", pulses: false)
-        case .failed: StatusLook(label: "Failed", color: Trek.failed, symbol: "exclamationmark.triangle.fill", pulses: false)
-        case .stopped: StatusLook(label: "Stopped", color: Trek.muted, symbol: "stop.fill", pulses: false)
+        case .failed: StatusLook(label: "Failed", color: Trek.failed, symbol: TrekSymbol.failed, pulses: false)
+        case .stopped: StatusLook(label: "Stopped", color: Trek.muted, symbol: TrekSymbol.stop, pulses: false)
         }
     }
 }

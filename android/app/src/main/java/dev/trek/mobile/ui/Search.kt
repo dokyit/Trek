@@ -257,7 +257,7 @@ private fun HitLine(row: HostThread, hit: SearchHit?, all: List<HostThread>, mod
     val parent = row.thread.parent_id
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         if (parent != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            Symbol(R.drawable.ic_person_2, 12f, c.muted)
+            Symbol(TrekSymbol.subAgents, 12f, c.muted)
             val of = all.firstOrNull { it.hostId == row.hostId && it.thread.id == parent }?.thread?.title
             Text(if (of != null) "Sub-agent of $of" else "Sub-agent", style = TrekType.caption, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

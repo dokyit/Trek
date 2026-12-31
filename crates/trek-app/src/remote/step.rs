@@ -3,7 +3,7 @@
 //! folder on this Mac. `activity::op` keeps the call's own text for the transcript; this is the
 //! line under a title on the Lock Screen.
 
-use crate::activity::{self, ToolKind};
+use crate::activity::{self, Doing, ToolKind};
 use trek_core::store::{Item, ToolStatus};
 use trek_remote::protocol as tr;
 
@@ -208,9 +208,9 @@ fn command_words(line: &str) -> String {
     if !phrase.is_empty() {
         return phrase;
     }
-    match activity::command_phrase(&words.join(" ")) {
-        "Exploring the project" => "Looking through the project".to_string(),
-        "Running commands" | "Running a script" => {
+    match activity::command_doing(&words.join(" ")) {
+        Doing::Exploring => "Looking through the project".to_string(),
+        Doing::Commands | Doing::Script => {
             // A script run by an interpreter goes by the script's name.
             let script = matches!(
                 program.as_str(),
@@ -221,7 +221,7 @@ fn command_words(line: &str) -> String {
             .map(|s| file_name(s).to_string());
             clip(&format!("Running {}", script.unwrap_or(program)))
         }
-        other => other.to_string(),
+        other => other.said().to_string(),
     }
 }
 

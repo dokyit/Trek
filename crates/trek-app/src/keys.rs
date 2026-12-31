@@ -356,11 +356,11 @@ pub enum Id {
     TerminalBiggerShift,
     TerminalSmaller,
     TerminalActualSize,
-    /// An attachment's preview: the image at actual pixels, or fit to the window.
-    PreviewActualPixels,
-    PreviewActualPixelsShift,
+    /// A picture's preview: the image larger, smaller, or fit to the window.
+    PreviewZoomIn,
+    PreviewZoomInShift,
+    PreviewZoomOut,
     PreviewFit,
-    PreviewFitMinus,
 }
 
 /// Which list of bindings a row goes into (each file binds its own).
@@ -1087,7 +1087,7 @@ static TABLE: LazyLock<Vec<Binding>> = LazyLock::new(|| {
         row(ResetZoom, App, "cmd-0", Same, None, act!(crate::ResetZoom)),
         // Where something has a size of its own, the same keys are its while it has the keys (a
         // binding in a deeper context wins), and the app's zoom everywhere else: the terminal's
-        // text, as in Windows Terminal; an image preview's actual pixels or fit.
+        // text, as in Windows Terminal; the picture in an image preview.
         row(
             TerminalBigger,
             App,
@@ -1121,20 +1121,20 @@ static TABLE: LazyLock<Vec<Binding>> = LazyLock::new(|| {
             act!(crate::TerminalActualSize),
         ),
         row(
-            PreviewActualPixels,
+            PreviewZoomIn,
             App,
             "cmd-=",
             Same,
             Some("AttachmentPreview"),
-            act!(crate::PreviewActualPixels),
+            act!(crate::PreviewZoomIn),
         ),
         row(
-            PreviewActualPixelsShift,
+            PreviewZoomInShift,
             App,
             "cmd-+",
             Same,
             Some("AttachmentPreview"),
-            act!(crate::PreviewActualPixels),
+            act!(crate::PreviewZoomIn),
         ),
         row(
             PreviewFit,
@@ -1145,12 +1145,12 @@ static TABLE: LazyLock<Vec<Binding>> = LazyLock::new(|| {
             act!(crate::PreviewFit),
         ),
         row(
-            PreviewFitMinus,
+            PreviewZoomOut,
             App,
             "cmd--",
             Same,
             Some("AttachmentPreview"),
-            act!(crate::PreviewFit),
+            act!(crate::PreviewZoomOut),
         ),
         // Not Trek's.
         row(Redo, System, "cmd-shift-z", Keys("ctrl-y"), None, None),
@@ -1282,6 +1282,13 @@ pub fn suspended() -> bool {
 impl Id {
     /// The name a change to it is saved under (`new-thread`): its own, in kebab case.
     pub fn name(self) -> String {
+        // Saved under what these keys did before they zoomed by steps.
+        match self {
+            Id::PreviewZoomIn => return "preview-actual-pixels".into(),
+            Id::PreviewZoomInShift => return "preview-actual-pixels-shift".into(),
+            Id::PreviewZoomOut => return "preview-fit-minus".into(),
+            _ => {}
+        }
         let debug = format!("{self:?}");
         let mut out = String::with_capacity(debug.len() + 4);
         for (i, c) in debug.chars().enumerate() {
@@ -1713,13 +1720,10 @@ const PAGE: &[(&str, &[(&str, Show)])] = &[
     (
         "keys-preview",
         &[
-            ("keys-preview-actual", Bound(Id::PreviewActualPixels)),
-            (
-                "keys-preview-actual-shift",
-                Bound(Id::PreviewActualPixelsShift),
-            ),
+            ("palette-zoom-in", Bound(Id::PreviewZoomIn)),
+            ("keys-zoom-in-shift", Bound(Id::PreviewZoomInShift)),
+            ("palette-zoom-out", Bound(Id::PreviewZoomOut)),
             ("keys-preview-fit", Bound(Id::PreviewFit)),
-            ("keys-preview-fit-minus", Bound(Id::PreviewFitMinus)),
         ],
     ),
     (

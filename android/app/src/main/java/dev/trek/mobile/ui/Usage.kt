@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -49,7 +50,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,6 +66,7 @@ import dev.trek.mobile.model.Clock
 import dev.trek.mobile.model.HeldUsage
 import dev.trek.mobile.model.HostUi
 import dev.trek.mobile.model.waitingWords
+import dev.trek.mobile.proto.AccountUsage
 import dev.trek.mobile.proto.Feature
 import dev.trek.mobile.proto.Limit
 import dev.trek.mobile.proto.Provider
@@ -94,17 +98,10 @@ fun UsageButton(model: AppModel, onGlass: Boolean = false, onClick: () -> Unit) 
     LaunchedEffect(host.hostId, host.connected) { if (host.connected) model.usages.load(host.hostId, quiet = true) }
     val peak = held[host.hostId]?.peak
     val used = peak ?: 0.0
-    val icon = when {
-        used >= 95 -> R.drawable.ic_gauge_with_dots_needle_100percent
-        used >= 60 -> R.drawable.ic_gauge_with_dots_needle_67percent
-        used >= 40 -> R.drawable.ic_gauge_with_dots_needle_50percent
-        used >= 15 -> R.drawable.ic_gauge_with_dots_needle_33percent
-        else -> R.drawable.ic_gauge_with_dots_needle_0percent
-    }
     GlassCircle(
         if (peak != null) "Usage, ${left(peak)} percent left on the tightest limit" else "Usage",
         onClick, Modifier.testTag("usage"), onGlass = onGlass,
-    ) { Symbol(icon, BarSymbol, if (used >= 95) c.failed else if (used >= 80) c.caution else c.text) }
+    ) { Symbol(TrekSymbol.usage, BarSymbol, if (used >= 95) c.failed else if (used >= 80) c.caution else c.text) }
 }
 
 /** What's left of a limit [percent] used, in whole percent. */
@@ -189,8 +186,13 @@ private fun UsageBody(model: AppModel, hostId: String?, sheet: Boolean, inView: 
                 }
                 Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (host != null) for (p in providers) key(host.hostId, p.agent.key) {
-                        ProviderCard(p, if (Feature.USE_RESET in host.features) now.spending else null) { model.usages.use(host.hostId, it) }
+                        ProviderCard(p, if (Feature.USAGE_ACCOUNTS in host.features) p.accounts else emptyList(), if (Feature.USE_RESET in host.features) now.spending else null) { model.usages.use(host.hostId, it) }
                     }
+                    val shown = providers.flatMap { p -> p.limits + if (host != null && Feature.USAGE_ACCOUNTS in host.features) p.accounts.flatMap { it.limits } else emptyList<Limit>() }
+                    if (shown.any { it.pace(System.currentTimeMillis()) != null }) Text(
+                        "The mark on a bar is an even pace: where you'd be if you used that limit steadily.",
+                        style = TrekType.footnote, color = c.muted, modifier = Modifier.padding(horizontal = 6.dp).testTag("usage-pace"),
+                    )
                     if (providers.isNotEmpty()) Text(
                         if (now.reply?.picked == true) "The providers you picked for the Usage card on your computer. Change them there."
                         else "The providers on your computer's Usage card, picked by Trek. Choose others there.",
@@ -229,7 +231,7 @@ private fun Nothing(host: HostUi?, now: HeldUsage, retry: () -> Unit) {
     val c = Trek.colors
     when {
         now.reply != null && !now.asking -> Unavailable(
-            R.drawable.ic_gauge_with_dots_needle_0percent, "No plan usage",
+            TrekSymbol.usage, "No plan usage",
             if (now.reply.picked) "No providers picked. Choose some on your computer's Usage card." else "None of the agents on your computer reported a plan.",
         )
         now.reply == null && host != null && !host.connected -> Text(host.waitingWords, style = TrekType.body, color = c.muted, textAlign = TextAlign.Center)
@@ -269,9 +271,12 @@ private fun BesideOrOver(gap: Dp, baseline: Boolean = false, end: (@Composable (
     }
 }
 
-/** One agent's plan: its logo and name, the plan, then each limit as a bar, and its resets. [spending]: null where they can't be used. */
+/**
+ * One agent's plan: its logo and name, the plan, then each limit as a bar, and its resets; its other
+ * [accounts] under it. [spending]: null where resets can't be used.
+ */
 @Composable
-private fun ProviderCard(p: Provider, spending: Set<String>?, onUse: (ResetCredit) -> Unit) {
+private fun ProviderCard(p: Provider, accounts: List<AccountUsage>, spending: Set<String>?, onUse: (ResetCredit) -> Unit) {
     val c = Trek.colors
     val figures = TrekType.tabular
     Panel(18.dp, Modifier.testTag("usage-${p.agent.key}"), gap = 14.dp) {
@@ -293,21 +298,45 @@ private fun ProviderCard(p: Provider, spending: Set<String>?, onUse: (ResetCredi
                 }
             }
         }
-        p.error?.let {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Symbol(R.drawable.ic_exclamationmark_triangle_fill, 13f, c.caution, Modifier.padding(top = 1.dp))
-                Text(it, style = TrekType.footnote, color = c.caution)
-            }
-        }
-        p.note?.let { Text(it, style = TrekType.subheadline, color = c.muted) }
-        if (p.saysNoLimits) Text("No usage limits on this plan.", style = TrekType.subheadline, color = c.muted)
-        for (l in p.limits) LimitRow(l)
-        if (p.limits.isEmpty()) p.today?.let { Text(it, style = TrekType.subheadline, color = c.muted) }
-        p.as_of?.let {
-            val ago = Clock.short(it)
-            Text(if (ago == "now") "As of just now" else "As of $ago ago", style = TrekType.caption, color = c.muted)
-        }
+        // With other accounts under it, whose limits these are.
+        if (accounts.isNotEmpty()) p.account?.let { AccountHeading(it, null) }
+        PlanSays(p.error, p.note, p.saysNoLimits, p.limits, p.today, p.as_of)
         if (spending != null && p.resets.isNotEmpty()) ResetCredits(p.resets, spending, onUse)
+        for (a in accounts) {
+            HorizontalDivider(thickness = 0.75.dp, color = c.border)
+            AccountHeading(a.label, a.plan)
+            PlanSays(a.error, a.note, a.saysNoLimits, a.limits, if (a.read) null else "Not read yet.", a.as_of)
+        }
+    }
+}
+
+/** An account's name in its agent's card, and its plan. */
+@Composable
+private fun AccountHeading(name: String, plan: String?) {
+    val c = Trek.colors
+    Row(Modifier.semantics(mergeDescendants = true) { heading() }, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(name, style = TrekType.inter(15f, FontWeight.SemiBold), color = c.label, modifier = Modifier.weight(1f, fill = false).alignByBaseline())
+        if (plan != null) Text(plan, style = TrekType.subheadline, color = c.muted, modifier = Modifier.weight(1f, fill = false).alignByBaseline())
+    }
+}
+
+/** What a plan says of itself: why it couldn't, its limits, and when that was read. */
+@Composable
+private fun PlanSays(error: String?, note: String?, noLimits: Boolean, limits: List<Limit>, today: String?, asOf: Long?) {
+    val c = Trek.colors
+    error?.let {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Symbol(TrekSymbol.warning, 13f, c.caution, Modifier.padding(top = 1.dp))
+            Text(it, style = TrekType.footnote, color = c.caution)
+        }
+    }
+    note?.let { Text(it, style = TrekType.subheadline, color = c.muted) }
+    if (noLimits) Text("No usage limits on this plan.", style = TrekType.subheadline, color = c.muted)
+    for (l in limits) LimitRow(l)
+    if (limits.isEmpty()) today?.let { Text(it, style = TrekType.subheadline, color = c.muted) }
+    asOf?.let {
+        val ago = Clock.short(it)
+        Text(if (ago == "now") "As of just now" else "As of $ago ago", style = TrekType.caption, color = c.muted)
     }
 }
 
@@ -315,7 +344,11 @@ private fun ProviderCard(p: Provider, spending: Set<String>?, onUse: (ResetCredi
 @Composable
 private fun LimitRow(l: Limit) {
     val c = Trek.colors
-    Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val pace = l.pace(System.currentTimeMillis())
+    Column(
+        Modifier.semantics(mergeDescendants = true) { if (pace != null) stateDescription = "At an even pace, ${(100 - pace * 100).roundToInt()} percent would be left" },
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
         BesideOrOver(8.dp, baseline = true, end = {
             Text("${l.left}% left", style = TrekType.subheadline.copy(fontFeatureSettings = TrekType.tabular), color = c.muted, maxLines = 1)
         }) {
@@ -329,7 +362,7 @@ private fun LimitRow(l: Limit) {
                 }
             }
         }
-        UsageBar(l.percent, height = 6.dp)
+        UsageBar(l.percent, height = 6.dp, pace = pace)
         l.resets_at?.let { Text("Resets ${untilReset(it)}", style = TrekType.caption, color = c.muted) }
     }
 }

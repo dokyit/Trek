@@ -77,7 +77,7 @@ fn alerts(trek: &Trek, cx: &mut TestAppContext) -> Rc<RefCell<Vec<String>>> {
     cx.update(|cx| {
         cx.subscribe(&trek.ws, move |_, event: &WorkspaceEvent, _| {
             if let WorkspaceEvent::Attention { message, .. } = event {
-                sink.borrow_mut().push(message.clone());
+                sink.borrow_mut().push(message.to_string());
             }
         })
         .detach()
@@ -420,8 +420,89 @@ fn several_background_tasks_fold_into_one_row_until_opened() {
         assert_eq!(rows.len(), 2, "{rows:?}");
         assert!(rows[1].starts_with("cargo watch -x test — "), "{rows:?}");
         assert!(trek.visible(cx, ("bg-task", 1usize)));
+        let output = |cx: &TestAppContext| {
+            cx.read(|cx| trek.root.read(cx).background_strip.read(cx).output_open())
+        };
+        assert_eq!(output(cx), None, "unfolding opens no task's output");
         trek.render(cx);
         assert!(trek.visible(cx, format!("live-line-at-work-{id}")));
+        trek.click(cx, "bg-toggle");
+        trek.render(cx);
+        assert_eq!(strip(&trek, cx).len(), 1);
+        assert_eq!(output(cx), None, "nor does folding");
+    });
+}
+
+#[test]
+fn pull_request_chip_clears_the_background_timer_in_each_window() {
+    use gpui_kit::{px, size};
+    use trek_app::pr_card::{self, Card, Check, CheckState, Kind, Phase};
+
+    run(async |cx| {
+        let trek = open(cx);
+        let other = trek.quiet_thread(cx);
+        trek.update(cx, |ws, cx| {
+            ws.navigate(
+                Route::Draft {
+                    project: Some(trek.project.clone()),
+                },
+                cx,
+            )
+        });
+        let id = trek.send(cx, "mock:server");
+        trek.wait_done(cx, &id, RunState::Idle).await;
+        trek.send(cx, "mock:watch 30s");
+        trek.wait_done(cx, &id, RunState::Idle).await;
+        trek.update(cx, |ws, cx| {
+            let live = ws.live.get_mut(&id).unwrap();
+            let card = Card {
+                kind: Kind::Pr,
+                number: Some(596),
+                phase: Phase::Checking,
+                checks: vec![Check {
+                    name: "Tests".into(),
+                    state: CheckState::Running,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            };
+            live.items.push(Item::Tool {
+                id: pr_card::row_id("timer"),
+                title: "Pull request".into(),
+                detail: serde_json::to_string(&card).unwrap(),
+                output: String::new(),
+                status: ToolStatus::Done,
+            });
+            live.revision += 1;
+            cx.notify();
+        });
+        let check = |cx: &mut TestAppContext, handle, width| {
+            cx.simulate_window_resize(handle, size(px(width), px(780.)));
+            trek.render_in(cx, handle);
+            cx.update_window(handle, |_, window, _| {
+                let chips = window.try_find("composer-chips").unwrap().bounds();
+                let strip = window.try_find("background-strip").unwrap().bounds();
+                assert!(chips.bottom() <= strip.top(), "{chips:?} over {strip:?}");
+                let stop = window.try_find(("bg-stop", 0usize)).unwrap().bounds();
+                assert!(chips.bottom() <= stop.top(), "{chips:?} over {stop:?}");
+            })
+            .unwrap();
+        };
+        check(cx, trek.window, 760.);
+        trek.click(cx, "bg-toggle");
+        check(cx, trek.window, 760.);
+        assert!(trek.visible(cx, ("bg-stop", 1usize)));
+        trek.click(cx, "bg-toggle");
+        cx.simulate_window_resize(trek.window, size(px(1040.), px(780.)));
+        trek.render(cx);
+        trek.update(cx, |ws, cx| {
+            ws.navigate(Route::Thread(other), cx);
+            ws.open_beside(&id, cx);
+        });
+        check(cx, trek.window, 1040.);
+        assert!(trek.visible(cx, "split-pane-right"));
+        let window = trek.open_thread_window(cx, &id);
+        check(cx, window, 480.);
     });
 }
 

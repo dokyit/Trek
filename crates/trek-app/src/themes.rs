@@ -167,11 +167,9 @@ fn colours(palette: &Palette, dark: bool) -> Map<String, Value> {
             "sidebar.accent.foreground",
             "tab.active.foreground",
             "group_box.foreground",
+            "slider.background",
         ] {
             set!(key, text);
-        }
-        if dark {
-            set!("slider.background", text);
         }
     }
     if let Some(muted) = palette.muted.map(opaque) {
@@ -242,6 +240,17 @@ fn colours(palette: &Palette, dark: bool) -> Map<String, Value> {
     let window = get(&colours, "background").unwrap_or(0x000000FF);
     let text = get(&colours, "foreground").unwrap_or(0xFFFFFFFF);
     let sidebar = get(&colours, "sidebar.background").unwrap_or(window);
+    // The veil behind a dialog darkens the page in the theme's own tone, as opaque as the base's.
+    let moved = palette.window.is_some() || palette.text.is_some();
+    if let Some(veil) = get(&colours, "overlay").filter(|_| moved) {
+        let light = |c: u32| core::contrast(c >> 8, 0x000000);
+        let tone = if light(text) < light(window) {
+            text
+        } else {
+            mix(window, 0x000000FF, 0.6)
+        };
+        set!("overlay", (tone & !0xFF) | (veil & 0xFF));
+    }
     if let Some(surface) = palette.surface.map(opaque) {
         let hover = mix(surface, text, 0.035);
         let pressed = mix(surface, text, 0.07);
@@ -1652,6 +1661,27 @@ mod tests {
         }
     }
 
+    /// The veil behind a dialog and a slider's bar are the theme's, not Trek's navy, dark and light.
+    #[test]
+    fn the_veil_and_the_slider_follow_the_theme() {
+        for t in core::built_in().into_iter().filter(|t| t.id != "trek") {
+            for dark in [true, false] {
+                let c = colours(t.palette(dark), dark);
+                let get = |k: &str| rgba(&c[k]).unwrap();
+                let who = format!("{} dark={dark}", t.id);
+                assert_eq!(c["slider.background"], c["foreground"], "{who}");
+                let shipped = rgba(&base(dark)["colors"]["overlay"]).unwrap();
+                let tone = if dark {
+                    mix(get("background"), 0x000000FF, 0.6)
+                } else {
+                    get("foreground")
+                };
+                assert_eq!(get("overlay") >> 8, tone >> 8, "{who}");
+                assert_eq!(get("overlay") & 0xFF, shipped & 0xFF, "{who}");
+            }
+        }
+    }
+
     #[test]
     fn colours_mix_in_srgb_with_their_alpha() {
         assert_eq!(mix(0x000000FF, 0xFFFFFFFF, 0.5), 0x808080FF);
@@ -1760,6 +1790,53 @@ mod tests {
                     let tint = mix(get(under) | 0xFF, get("danger.background") | 0xFF, 0.2);
                     let ratio = contrast(get("button.danger.foreground"), tint);
                     assert!(ratio >= 4.5, "{} dark {dark}, {under}: {ratio:.2}", t.id);
+                }
+            }
+        }
+    }
+
+    /// The red words of what deletes for good read on a page, in a menu or a dialog and on a diff's
+    /// comment, at rest, under the pointer and held down.
+    #[test]
+    fn the_red_words_of_what_deletes_read_in_every_look() {
+        use gpui_kit::component::face::{HELD, HOVERED};
+        for t in every_look() {
+            for dark in [true, false] {
+                let c = super::theme_colours(&t, dark);
+                let get = |k: &str| c.get(k).and_then(rgba).unwrap_or_else(|| panic!("{k}"));
+                // The kit's own fallback, for a theme with a red of its own.
+                let red = c
+                    .get("button.danger.foreground")
+                    .and_then(rgba)
+                    .unwrap_or_else(|| get("danger.background"));
+                let over =
+                    |under: u32, top: u32| mix(under, top | 0xFF, (top & 0xFF) as f32 / 255.);
+                let (page, menu) = (get("background") | 0xFF, get("popover.background") | 0xFF);
+                let ink = get("foreground") | 0xFF;
+                let step = |s: (f32, f32)| if dark { s.1 } else { s.0 };
+                let (hovered, held) = (step(HOVERED), step(HELD));
+                for (place, under) in [
+                    ("the page", page),
+                    ("a menu", menu),
+                    ("a button under the pointer", mix(page, ink, hovered)),
+                    (
+                        "a dialog's button under the pointer",
+                        mix(menu, ink, hovered),
+                    ),
+                    ("a button held down", mix(page, ink, held)),
+                    // `diff_review`: the card's fill, and its small control's over it.
+                    (
+                        "a comment's button under the pointer",
+                        mix(mix(page, ink, 0.045), ink, 0.08),
+                    ),
+                    ("a dialog's button held down", mix(menu, ink, held)),
+                    (
+                        "a menu's item under the pointer",
+                        over(menu, get("accent.background")),
+                    ),
+                ] {
+                    let ratio = contrast(red, under);
+                    assert!(ratio >= 4.5, "{} dark {dark}, {place}: {ratio:.2}", t.id);
                 }
             }
         }

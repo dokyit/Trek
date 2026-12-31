@@ -109,7 +109,10 @@ pub(crate) struct Away {
     pub at: i64,
 }
 
-fn in_english<S: serde::Serializer>(lost: &Option<Said>, to: S) -> Result<S::Ok, S::Error> {
+pub(super) fn in_english<S: serde::Serializer>(
+    lost: &Option<Said>,
+    to: S,
+) -> Result<S::Ok, S::Error> {
     lost.as_deref().serialize(to)
 }
 
@@ -378,6 +381,43 @@ pub(crate) fn named(paths: &[String], most: usize) -> Said {
     }
 }
 
+/// The words of the row that says a thread is back, saved in English (`carry_is_home`).
+const WORKED_ON: &str = "Worked on ";
+const FOLDER_CHANGED: &str = ", as the folder here changed meanwhile";
+const STAYED_THERE: &str = "Stayed there: ";
+const KEY_LEFT_OUT: &str = "A key in a waiting message was left out";
+
+/// That row's title and detail in the user's language. The list of what stayed there is as it
+/// was saved.
+pub(crate) fn home_words(title: &str, detail: &str) -> (Said, Said) {
+    let title = match title.strip_prefix(WORKED_ON) {
+        Some(name) => said!("carry-worked-on", machine = name),
+        None => title.into(),
+    };
+    let mut words: Vec<Said> = vec![];
+    let mut rest = detail;
+    if let Some((branch, more)) =
+        (rest.strip_prefix("in ")).and_then(|moved| moved.split_once(FOLDER_CHANGED))
+    {
+        words.push(said!("carry-home-in", branch = branch));
+        rest = more.strip_prefix(". ").unwrap_or(more);
+    }
+    let (left, key) = match rest.strip_suffix(KEY_LEFT_OUT) {
+        Some(left) => (left.strip_suffix(". ").unwrap_or(left), true),
+        None => (rest, false),
+    };
+    match left.strip_prefix(STAYED_THERE) {
+        Some(left) => words.push(said!("carry-stayed-there", left = left)),
+        None if left.is_empty() => {}
+        None => words.push(left.into()),
+    }
+    if key {
+        words.push(said!("carry-home-key-left-out"));
+    }
+    let detail = words.into_iter().reduce(|all, more| all.and(". ", more));
+    (title, detail.unwrap_or_default())
+}
+
 /// What didn't come along with `pack`, `most` of its files by name: for its agent, and the row
 /// that says it's back.
 fn left_there(pack: &tr::CarryPack, most: usize) -> String {
@@ -511,6 +551,8 @@ enum Came {
         place: Place,
         /// The end of the conversation there.
         talk: String,
+        /// The project's files its new worktree didn't get (`say_left_out`).
+        left_out: Vec<String>,
     },
     /// It's still there: `stay`, that computer is to hear so.
     Not {
@@ -1022,6 +1064,9 @@ impl Workspace {
             return not(why);
         }
         if let Some(why) = self.machine_unavailable_why(host) {
+            return not(why);
+        }
+        if let Some(why) = m.pair_again() {
             return not(why);
         }
         if !m.entry.paired.serves(tr::feature::CARRY) {
@@ -1674,8 +1719,14 @@ impl Workspace {
     fn carry_came(&mut self, id: &str, away: &Away, came: Came, cx: &mut Context<Self>) {
         self.carries.busy.remove(id);
         match came {
-            Came::Home { pack, place, talk } => {
-                return self.carry_is_home(id, away, *pack, place, talk, cx);
+            Came::Home {
+                pack,
+                place,
+                talk,
+                left_out,
+            } => {
+                self.carry_is_home(id, away, *pack, place, talk, cx);
+                return self.say_left_out(id, &left_out, cx);
             }
             Came::Not { why, stay } => {
                 cx.emit(WorkspaceEvent::Failure {
@@ -1710,19 +1761,18 @@ impl Workspace {
     ) {
         let mut detail = vec![];
         if let Place::Worktree(wt) = &place {
-            let moved = format!("in {}, as the folder here changed meanwhile", wt.branch);
-            detail.push(moved);
+            detail.push(format!("in {}{FOLDER_CHANGED}", wt.branch));
         }
         let left = left_there(&pack, 3);
         if !left.is_empty() {
-            detail.push(format!("Stayed there: {left}"));
+            detail.push(format!("{STAYED_THERE}{left}"));
         }
         if pack.keys {
-            detail.push("A key in a waiting message was left out".into());
+            detail.push(KEY_LEFT_OUT.into());
         }
         let row = Item::Tool {
             id: format!("{ROW}{}", away.move_id),
-            title: format!("Worked on {}", away.name),
+            title: format!("{WORKED_ON}{}", away.name),
             detail: detail.join(". "),
             output: talk,
             status: ToolStatus::Done,
@@ -2296,22 +2346,25 @@ async fn come(
     let (away, project) = (away.clone(), project.to_path_buf());
     let placed = bg
         .spawn(async move {
-            let place = place(&away, &project, &back, &bundle, busy, &title, &taken, &copy)?;
-            anyhow::Ok((place, tail_of(&talk, SHOWN).unwrap_or_default()))
+            let (place, left_out) =
+                place(&away, &project, &back, &bundle, busy, &title, &taken, &copy)?;
+            anyhow::Ok((place, tail_of(&talk, SHOWN).unwrap_or_default(), left_out))
         })
         .await;
     match placed {
-        Ok((place, talk)) => Came::Home {
+        Ok((place, talk, left_out)) => Came::Home {
             pack: Box::new(pack),
             place,
             talk,
+            left_out,
         },
         Err(e) => not(format!("{e:#}").into()),
     }
 }
 
 /// Put the work that came back in the folder it left, when that's as it was, and in a worktree of
-/// its own otherwise: nothing changed here meanwhile is written over.
+/// its own otherwise: nothing changed here meanwhile is written over. With what of `copy` that
+/// worktree didn't get.
 #[allow(clippy::too_many_arguments)]
 fn place(
     away: &Away,
@@ -2322,7 +2375,7 @@ fn place(
     title: &str,
     taken: &[Worktree],
     copy: &[String],
-) -> anyhow::Result<Place> {
+) -> anyhow::Result<(Place, Vec<String>)> {
     let repo = match away.dir.is_dir() {
         true => away.dir.as_path(),
         false => project,
@@ -2336,12 +2389,12 @@ fn place(
     };
     if landing != Landing::Changed {
         carry::put_back(&away.dir, &away.move_id, landing, &away.sent, back)?;
-        return Ok(Place::Same);
+        return Ok((Place::Same, vec![]));
     }
     let wt =
         trek_core::worktree::plan(&trek_core::worktree::worktrees_dir(), project, title, taken)?;
-    carry::check_out(project, &wt, back, copy)?;
-    Ok(Place::Worktree(wt))
+    let left_out = carry::check_out(project, &wt, back, copy)?;
+    Ok((Place::Worktree(wt), left_out))
 }
 
 fn work_out(w: &Work) -> tr::CarryWork {
@@ -2448,6 +2501,25 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_row_saved_when_a_thread_came_back_reads_as_it_was_saved() {
+        for detail in [
+            "",
+            "in trek/tides",
+            "in trek/tides, as the folder here changed meanwhile",
+            "Stayed there: a.pem, 1 stash",
+            "A key in a waiting message was left out",
+            "in trek/tides, as the folder here changed meanwhile. Stayed there: a. b, 2 stashes. \
+             A key in a waiting message was left out",
+        ] {
+            let (title, words) = home_words("Worked on Studio", detail);
+            assert_eq!(
+                (title.as_str(), words.as_str()),
+                ("Worked on Studio", detail)
+            );
+        }
+    }
 
     #[test]
     fn a_long_story_keeps_its_end_from_the_start_of_a_line() {

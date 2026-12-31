@@ -26,10 +26,14 @@ extension AppModel {
     func takeUnsent(_ tid: String, _ bare: String, from phone: PhoneHost, into c: ComposerState) {
         phone.takeUnsent(bare) { text, pictures in
             c.restore(text: text, photos: pictures.compactMap(UIImage.init(data:)).map(PickedPhoto.init(image:)), between: "\n\n")
-            drafts.set(tid, c.draft)
+            drafts.set(tid, c.unsent)
             drafts.flush()
         }
     }
+
+    /// Something typed in `tid` here was left unsent: its row has a pencil, as the computer's own
+    /// list marks what was left there. Not while a message is on its way.
+    func leftUnsent(_ tid: String) -> Bool { drafts.kept.contains(tid) && sending[tid, default: 0] == 0 }
 
     private func draftChanged(_ tid: String, _ text: String) {
         // Under a secret's card it may be the secret, typed in the wrong place: kept in the
@@ -58,7 +62,7 @@ extension AppModel {
     /// while the kept draft stays until the Mac has taken it (`send(…held:)` settles it).
     func takeComposed(_ tid: String) -> HeldMessage {
         let c = composer(tid)
-        let held = HeldMessage(text: c.draft, photos: c.photos, offDisk: offDisk.contains(tid))
+        let held = HeldMessage(text: c.unsent, photos: c.photos, offDisk: offDisk.contains(tid))
         sending[tid, default: 0] += 1
         c.cleared(after: c.draft)
         return held
@@ -75,7 +79,7 @@ extension AppModel {
         if held?.offDisk == true { offDisk.insert(tid) }
         if let held { c.restore(text: held.text, photos: held.photos) }
         guard !offDisk.contains(tid) else { return }
-        drafts.set(tid, c.draft)
+        drafts.set(tid, c.unsent)
     }
 
     // MARK: Seen

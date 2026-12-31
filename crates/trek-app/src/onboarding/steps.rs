@@ -1090,6 +1090,7 @@ impl Onboarding {
                             Button::new(SharedString::from(format!("ob-key-del-{id}")))
                                 .small()
                                 .ghost()
+                                .destructive()
                                 .label(t!("settings-remove"))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     let removed = this

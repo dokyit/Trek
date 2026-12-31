@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Above the composer: the follow-ups the Mac holds for this thread, after the running turn or
+/// In the message box: the follow-ups the Mac holds for this thread, after the running turn or
 /// for its usage limit's reset. Each can be sent now, changed in place, or taken back to the
 /// composer; one another thread's agent sent says whose it is, and isn't theirs to change.
 struct QueuedStrip: View {
@@ -14,7 +14,6 @@ struct QueuedStrip: View {
     private struct Editing: Identifiable {
         var index: Int
         var message: QueuedMessage
-        var text: String
         var id: String { "\(index)-\(message.reset ?? false)" }
     }
 
@@ -26,10 +25,12 @@ struct QueuedStrip: View {
             }
         }
         .padding(.vertical, 4)
-        .glassPanel()
+        .notice()
         .sheet(item: $editing) { e in
-            EditQueued(text: e.text, reset: e.message.reset ?? false) { text in
-                model.queueAction(threadID, index: e.index, e.message, edit: text)
+            // What it quotes stays ahead of the words.
+            let (quotes, words) = Quote.split(e.message.text)
+            EditQueued(text: words, quotes: !quotes.isEmpty, reset: e.message.reset ?? false) { text in
+                model.queueAction(threadID, index: e.index, e.message, edit: Quote.prepend(quotes, text))
             }
         }
     }
@@ -46,7 +47,7 @@ struct QueuedStrip: View {
 
     private func line(_ index: Int, _ q: QueuedMessage) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: "clock")
+            Image(symbol: TrekSymbol.paused)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Trek.muted)
                 .frame(width: 18)
@@ -56,33 +57,32 @@ struct QueuedStrip: View {
                     .foregroundStyle(Trek.foreground.opacity(0.9))
                     .lineLimit(1)
                 Text(Self.caption(q))
-                    .font(.ui(.caption))
+                    .font(.ui(.footnote))
                     .foregroundStyle(Trek.muted)
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
             Menu {
                 if q.reset != true, model.serves(.queueSend, on: threadID) {
-                    Button("Send now", systemImage: "paperplane") { model.queueSend(threadID, index: index, q) }
+                    Button("Send now", symbol: TrekSymbol.send) { model.queueSend(threadID, index: index, q) }
                 }
                 if q.from == nil {
-                    Button("Edit", systemImage: "pencil") { editing = Editing(index: index, message: q, text: q.text) }
+                    Button("Edit", symbol: TrekSymbol.rename) { editing = Editing(index: index, message: q) }
                 }
-                Button("Don't send", systemImage: "arrow.uturn.backward") {
+                Button("Don't send", systemImage: "xmark") {
                     model.queueAction(threadID, index: index, q) { takeBack($0) }
                 }
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Trek.muted)
-                    .frame(width: 36, height: 36)
+                    .frame(width: ControlLook.touch, height: ControlLook.touch)
                     .contentShape(Rectangle())
             }
             .accessibilityLabel("Queued message actions")
         }
+        // The menu's 44 is the row's height and its end.
         .padding(.leading, 12)
-        .padding(.trailing, 4)
-        .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
     }
 
@@ -93,20 +93,22 @@ struct QueuedStrip: View {
         return q.reset == true ? "From \(from) · \(when)" : "From \(from)"
     }
 
-    /// Its first line, or its photos when it has no words.
+    /// Its first line, or what it quotes, or its photos when it has no words.
     static func preview(_ q: QueuedMessage) -> String {
         preview(q.text, images: q.images)
     }
 
     static func preview(_ text: String, images: Int?) -> String {
-        let first = text.split(separator: "\n", omittingEmptySubsequences: true).first.map(String.init) ?? ""
+        let (quotes, words) = Quote.split(text)
+        let first = words.split(separator: "\n", omittingEmptySubsequences: true).first.map(String.init) ?? ""
         if !first.isEmpty { return first }
+        if let quote = quotes.first { return "“\(quote.line)”" }
         let n = images ?? 0
         return "\(n) image\(n == 1 ? "" : "s")"
     }
 }
 
-/// Above the composer: what was sent into the running turn and waits there to be read. Each says
+/// Rows at the message box's top: what was sent into the running turn and waits there to be read. Each says
 /// what it waits on, with Send now; once it's been read it says so, and goes.
 struct SteersStrip: View {
     var threadID: String
@@ -130,12 +132,12 @@ struct SteersStrip: View {
         .scrollBounceBehavior(.basedOnSize)
         .frame(maxHeight: Self.tallest)
         .fixedSize(horizontal: false, vertical: true)
-        .glassPanel()
+        .notice()
     }
 
     private func line(_ s: Steer) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: s.read == true ? "checkmark" : "clock")
+            Image(symbol: s.read == true ? "checkmark" : TrekSymbol.paused)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Trek.muted)
                 .frame(width: 18)
@@ -145,7 +147,7 @@ struct SteersStrip: View {
                     .foregroundStyle(Trek.foreground.opacity(0.9))
                     .lineLimit(1)
                 Text(s.says)
-                    .font(.ui(.caption))
+                    .font(.ui(.footnote))
                     .foregroundStyle(Trek.muted)
                     .lineLimit(2)
             }
@@ -180,6 +182,8 @@ private struct PanelDivider: View {
 /// A queued message's words, changed before it goes.
 private struct EditQueued: View {
     @State var text: String
+    /// It quotes something, which goes without words too.
+    var quotes: Bool
     var reset: Bool
     var save: (String) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -199,13 +203,15 @@ private struct EditQueued: View {
                     ToolbarItem(placement: .cancellationAction) {
                         Button(role: .cancel) { dismiss() }
                     }
+                    .plainInBar()
                     ToolbarItem(placement: .confirmationAction) {
                         Button(role: .confirm) {
                             save(text)
                             dismiss()
                         }
-                        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(!quotes && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
+                    .plainInBar()
                 }
                 .onAppear { focused = true }
         }

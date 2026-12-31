@@ -1,6 +1,6 @@
 # trekdesktop.com
 
-Trek's website: the home page, nine compare pages, guides, docs, a privacy page, a short terms page, a
+Trek's website: the home page, ten compare pages, guides, docs, a privacy page, a short terms page, a
 support page and a not-found page. Plain HTML, CSS and a little JavaScript. There is no framework and nothing to build
 before serving; the folder is served as it is.
 

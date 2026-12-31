@@ -132,7 +132,7 @@ fn wire_check(id: &str, c: &Check, ws: &Workspace) -> tr::BotCheck {
         check_id: id.to_string(),
         code: c.code.clone(),
         account: c.account.as_ref().map(|a| tr::BotAccount {
-            name: a.name.clone(),
+            name: a.name.to_string(),
             bots: a
                 .bots
                 .iter()
@@ -145,7 +145,7 @@ fn wire_check(id: &str, c: &Check, ws: &Workspace) -> tr::BotCheck {
                     }),
                 })
                 .collect(),
-            note: a.note.clone(),
+            note: a.note.clone().map(String::from),
             models: a.models.clone(),
         }),
         error: c.error.clone(),
@@ -184,9 +184,9 @@ impl Workspace {
                         missing_key_words(b.platform).to_string(),
                     )
                 } else if let Some(words) = conflict.clone() {
-                    (tr::BotState::Error, words)
+                    (tr::BotState::Error, words.into())
                 } else if let Some(e) = self.bots.errors.get(&b.id) {
-                    (tr::BotState::Error, e.clone())
+                    (tr::BotState::Error, e.to_string())
                 } else {
                     let state = match status {
                         Status::Paused => tr::BotState::Paused,
@@ -245,10 +245,10 @@ impl Workspace {
                 credential: p
                     .credential()
                     .filter(|_| p != Platform::MausBot)
-                    .map(str::to_string),
+                    .map(String::from),
                 credential_page: p.credential_page().map(str::to_string),
                 credential_optional: p == Platform::Custom,
-                endpoint: p.endpoint().map(str::to_string),
+                endpoint: p.endpoint().map(String::from),
                 signs_in: p == Platform::MausBot,
                 picks_model: p.capabilities().edit_model.yes(),
                 remote_id: (p == Platform::GrokBot)
@@ -259,8 +259,8 @@ impl Workspace {
         let roles = bots::plain_roles()
             .map(|r| tr::BotRole {
                 key: r.key.to_string(),
-                title: r.title.to_string(),
-                blurb: r.blurb.to_string(),
+                title: r.title().into(),
+                blurb: r.blurb().into(),
                 name: r.name.to_string(),
                 pal: r.pal,
                 instructions: r.instructions.to_string(),
@@ -379,7 +379,7 @@ impl Workspace {
         }
         if secret.is_empty() && platform != Platform::Custom {
             checks(|all| all.remove(&id));
-            let what = platform.credential().unwrap_or("credential");
+            let what = platform.credential().unwrap_or_else(|| "credential".into());
             let _ = reply.send(Err(bad(format!(
                 "Paste the {} first.",
                 what.to_lowercase()
@@ -579,15 +579,19 @@ impl Workspace {
             req.routine.trim().to_string(),
             None,
         );
+        // A kind that has to be given something is given what was picked, and nothing else.
+        let given = role.map_or(Ok(Default::default()), |r| self.phone_gives(r, &req))?;
+        project = given.project.or(project);
         // A Study partner starts from its guide and the study folder, with its daily nudge, as
-        // New bot fills them in; what the phone wrote instead wins.
+        // New bot fills them in; what the phone wrote instead wins. One that says what it does
+        // each time and not when has had its schedule cleared.
         if role.is_some_and(|r| r.key == bots::partner::KEY) {
             let t = crate::study_partner::template()
                 .map_err(|e| bad(format!("Couldn't set up the study folder: {e}")))?;
             if instructions.is_empty() {
                 instructions = t.instructions;
             }
-            if schedule.is_empty() {
+            if schedule.is_empty() && routine.is_empty() {
                 schedule = t.schedule;
             }
             if routine.is_empty() {
@@ -610,7 +614,7 @@ impl Workspace {
         let new = NewTrekBot {
             name: req.name,
             role: match role {
-                Some(r) if req.role.trim().is_empty() && r.key != "own" => r.title.to_string(),
+                Some(r) if req.role.trim().is_empty() && r.key != "own" => r.title().into(),
                 _ => req.role,
             },
             instructions,
@@ -622,20 +626,24 @@ impl Workspace {
             effort: None,
             schedule,
             routine,
-            // The companion sends the role's suggestion even without a user choice.
+            // A phone sends a kind's suggestion even without a user choice, and says when it's one;
+            // another bot may have been given it since the phone was told.
             avatar: pal.map(|n| {
-                if role.is_some_and(|r| r.pal == n) {
+                if !req.picked && role.is_some() {
                     Avatar::available(&self.bots.bots, n)
                 } else {
                     Avatar::pal(n)
                 }
             }),
             project,
-            worktree: false,
-            access: None,
-            career: false,
+            worktree: role.is_some_and(|r| r.uses == bots::Uses::Project),
+            access: given.access,
+            career: role.is_some_and(|r| r.uses == bots::Uses::Career),
         };
-        self.bot_add_trek(new, cx).map_err(bad)?;
+        let id = self.bot_add_trek(new, cx).map_err(bad)?;
+        if role.is_some_and(|r| r.uses == bots::Uses::Mail) {
+            self.bot_starts_on_mail(&id, &req.people, &req.about, cx);
+        }
         Ok(self.remote_bots(cx))
     }
 
@@ -862,10 +870,10 @@ impl Workspace {
             .map(|e| tr::CatalogEntry {
                 id: e.id.to_string(),
                 name: e.name.to_string(),
-                about: e.about.to_string(),
+                about: e.about().to_string(),
                 category: category_key(e.category),
                 url: e.url.to_string(),
-                note: e.note.map(str::to_string),
+                note: e.note().map(|n| n.to_string()),
                 docs: e.docs.to_string(),
                 access: match e.access {
                     Access::SignIn => tr::CatalogAccess::SignIn,
@@ -896,7 +904,7 @@ impl Workspace {
                     .asks
                     .iter()
                     .map(|a| tr::CatalogAsk {
-                        label: a.label.to_string(),
+                        label: a.label().to_string(),
                         hint: a.hint.to_string(),
                         secret: a.secret,
                         optional: a.optional,
@@ -1012,7 +1020,7 @@ impl Workspace {
                     .find(|(i, a)| !a.optional && values.get(*i).is_none_or(String::is_empty))
                     .map(|(_, a)| a)
                 {
-                    return Err(bad(format!("Fill in {} first.", ask.label)));
+                    return Err(bad(format!("Fill in {} first.", ask.label())));
                 }
                 if values.iter().any(|v| !v.is_empty()) {
                     let phone = phone.take();

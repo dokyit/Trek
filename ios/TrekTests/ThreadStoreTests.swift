@@ -349,4 +349,18 @@ struct WorkingLineTests {
         used.answered(goesAhead: false)
         #expect(!used.turnedDown)
     }
+
+    /// Whoever draws as the row is announced reads the new one: SwiftUI may draw right then, and is
+    /// told once.
+    @Test func aRowIsThereWhenItsChangeIsAnnounced() {
+        final class Seen: @unchecked Sendable { var title: String?? }
+        let store = ThreadStore(id: "demo:t", host: "demo", summary: nil), seen = Seen()
+        withObservationTracking { _ = store.summary } onChange: {
+            MainActor.assumeIsolated { seen.title = .some(store.summary?.title) }
+        }
+        store.setSummary(ThreadSummary(id: "demo:t", title: "Fix the map", project: nil, agent: AgentRef(key: "codex", name: "Codex"), model: nil, modelLabel: nil,
+                                       runState: .idle, needs: nil, section: .inbox, unseen: false, pinned: false, branch: nil, worktree: false,
+                                       activity: nil, workingSince: nil, updatedAt: 0, additions: 0, deletions: 0))
+        #expect(seen.title == .some("Fix the map"))
+    }
 }

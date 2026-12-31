@@ -470,6 +470,13 @@ impl Machine {
         self.reach == Reach::Connected && !self.asleep.is()
     }
 
+    /// Why it serves this computer as it does a phone, and what to do: the two were paired before
+    /// a device said what it is (`trek_remote::protocol::feature::PAIR_AGAIN`).
+    pub fn pair_again(&self) -> Option<Said> {
+        (self.entry.paired.serves(tr::feature::PAIR_AGAIN))
+            .then(|| said!("machine-pair-again", machine = &self.entry.name))
+    }
+
     /// Its rows as Trek's threads. A machine that can't be reached can't say what its threads
     /// are doing: each shows as it last was, but none as running (no spinner, no turn clock).
     fn refresh_threads(&mut self) {
@@ -846,7 +853,7 @@ impl Machines {
     }
 
     /// Where machine thread `id` is, as the sidebar names it out of its machine's group: its
-    /// project there and the machine ("trek on T-Book").
+    /// project there and the machine ("trek on W-Desk").
     pub fn place(&self, id: &str) -> Option<String> {
         let (host, _) = split_id(id)?;
         let m = self.get(host)?;
@@ -940,6 +947,7 @@ pub fn thread_of(host: &str, s: &tr::ThreadSummary) -> Thread {
         continued_from: None,
         notify_starter: false,
         editor_chat: false,
+        for_board: false,
         account: None,
         from_muse: false,
         kept_from_muse: false,
@@ -1058,9 +1066,8 @@ pub fn map_items(items: &[tr::Item], from: Source) -> Mapped {
                         parts::Attached::There(_) => None,
                     })
                     .collect();
-                let mut untold = 0;
                 if !from.pictures {
-                    untold = images.saturating_sub(here.len() as u32);
+                    message.untold = images.saturating_sub(here.len() as u32);
                     message
                         .pictures
                         .retain(|p| matches!(p, parts::Attached::Here(_)));
@@ -1068,13 +1075,8 @@ pub fn map_items(items: &[tr::Item], from: Source) -> Mapped {
                 if message != parts::Message::default() {
                     out.parts.messages.insert(it.id.clone(), message);
                 }
-                let text = files::shown_here(text, sent);
-                let text = match untold {
-                    0 => text,
-                    n => format!("{text}\n\n({})", t!("composer-images", count = n)),
-                };
                 Item::User {
-                    text,
+                    text: files::shown_here(text, sent),
                     images: here,
                     at: it.at,
                     resume: None,
@@ -1259,8 +1261,8 @@ pub fn map_items(items: &[tr::Item], from: Source) -> Mapped {
                 if *state == tr::ApprovalState::Pending {
                     out.requests.push(PendingPermission {
                         request_id: request_id.clone(),
-                        title: title.clone(),
-                        detail: detail.clone(),
+                        title: title.into(),
+                        detail: detail.into(),
                         prompt: None,
                         after_turn: false,
                         call: None,
@@ -1292,7 +1294,7 @@ pub fn map_items(items: &[tr::Item], from: Source) -> Mapped {
                     out.requests.push(PendingPermission {
                         request_id: request_id.clone(),
                         title: "Questions".into(),
-                        detail: String::new(),
+                        detail: Said::default(),
                         prompt: Some(trek_agents::Prompt::Questions(questions)),
                         after_turn: false,
                         call: None,
@@ -1309,7 +1311,7 @@ pub fn map_items(items: &[tr::Item], from: Source) -> Mapped {
                     out.requests.push(PendingPermission {
                         request_id: request_id.clone(),
                         title: "Plan".into(),
-                        detail: String::new(),
+                        detail: Said::default(),
                         prompt: Some(trek_agents::Prompt::Plan(markdown.clone())),
                         after_turn: false,
                         call: None,
@@ -1439,8 +1441,8 @@ fn secret_card(mapped: &mut Mapped, row: Option<&tr::ThreadSummary>, serves: boo
     mapped.rows.retain(|(id, _)| *id != notice);
     mapped.requests.push(PendingPermission {
         request_id: ask.request_id.clone(),
-        title: format!("Secret: {}", ask.name),
-        detail: String::new(),
+        title: said!("secret-card-name", name = &ask.name),
+        detail: Said::default(),
         prompt: Some(trek_agents::Prompt::Secret {
             name: ask.name.clone(),
             why: ask.why.clone(),
@@ -1481,7 +1483,7 @@ fn server_card(mapped: &mut Mapped, row: Option<&tr::ThreadSummary>, serves: boo
     mapped.requests.push(PendingPermission {
         request_id: ask.request_id.clone(),
         title: form.title(),
-        detail: String::new(),
+        detail: Said::default(),
         prompt: Some(trek_agents::Prompt::Server(form)),
         after_turn: false,
         call: None,
@@ -1506,7 +1508,7 @@ fn upsert(items: &mut Vec<tr::Item>, item: tr::Item) -> bool {
 
 /// This computer's name, as the machines it pairs with list it among their devices: the one the
 /// iPhone app pairs with too (`remote::computer_name`), so the two never name it apart (Windows'
-/// `COMPUTERNAME` is the upper-case NetBIOS name, "T-BOOK" for the PC called "T-Book").
+/// `COMPUTERNAME` is the upper-case NetBIOS name, "W-DESK" for the PC called "W-Desk").
 pub(crate) fn this_name() -> String {
     crate::remote::computer_name()
 }
@@ -1545,7 +1547,7 @@ pub fn tailnet_route(route: &str) -> bool {
     }
 }
 
-/// A name as Tailscale and Trek may each write it: `T-Book`, `t-book`, `T BOOK` alike.
+/// A name as Tailscale and Trek may each write it: `W-Desk`, `w-desk`, `W DESK` alike.
 fn plain_name(name: &str) -> String {
     name.chars()
         .filter(|c| c.is_alphanumeric())
@@ -2003,7 +2005,7 @@ impl Workspace {
         m.wake.heard();
         let mut touched: Vec<String> = vec![];
         // What to tell the user of: (thread, the alert's words).
-        let mut alerts: Vec<(String, String)> = vec![];
+        let mut alerts: Vec<(String, Said)> = vec![];
         let listed = matches!(msg, tr::ServerMessage::Thread { .. });
         // Transcripts sent again whose items aren't the ones their ids named (`rewritten`).
         let mut replaced: Vec<String> = vec![];
@@ -2182,7 +2184,7 @@ impl Workspace {
         }
         for (tid, message) in alerts {
             cx.emit(WorkspaceEvent::Attention {
-                message,
+                message: message.into(),
                 thread: local_id(host, &tid),
                 button: None,
             });
@@ -2798,6 +2800,8 @@ impl Workspace {
                 access: (prefs.hand_holding != before.hand_holding)
                     .then(|| access_of(prefs.hand_holding)),
                 plan: (prefs.plan != plan_before).then_some(prefs.plan),
+                // Not offered on another machine's threads.
+                fast: None,
                 // Another machine's thread moves when asked, as it always has.
                 hold: false,
             })
@@ -3048,6 +3052,7 @@ impl Workspace {
             effort: Some(prefs.effort.as_str().to_string()),
             access: Some(access_of(prefs.hand_holding)),
             plan: prefs.plan,
+            fast: false,
             images: uploaded,
             files,
             study: None,
@@ -3296,8 +3301,10 @@ impl Workspace {
             return;
         };
         // Out of reach, a clone would wait for the machine, "Cloning…" for as long as that takes,
-        // and start whenever it came back.
-        if let Some(why) = self.machine_unavailable_why(host) {
+        // and start whenever it came back. One that takes this computer for a phone takes no files
+        // from it: said before the clone is made, not after.
+        let no_files = || m.pair_again().filter(|_| !files.is_empty());
+        if let Some(why) = self.machine_unavailable_why(host).or_else(no_files) {
             self.machines.clone = Some(CloneRun {
                 host: host.into(),
                 folder,
@@ -3372,7 +3379,14 @@ impl Workspace {
                     }
                 };
                 if let Err(e) = client.put_files(&project_id, &uploads).await {
-                    return fail(&this, cx, said!("machine-clone-not-copied", why = e.said()));
+                    let again = this
+                        .update(cx, |ws, _| {
+                            ws.machines.get(&host).and_then(|m| m.pair_again())
+                        })
+                        .ok()
+                        .flatten();
+                    let why = again.unwrap_or_else(|| e.said());
+                    return fail(&this, cx, said!("machine-clone-not-copied", why = why));
                 }
             }
             let _ = this.update(cx, |ws, cx| {
@@ -3407,12 +3421,14 @@ impl Workspace {
         .detach();
     }
 
-    /// The machine's home folder, as it said (`machine_info`).
+    /// The machine's home folder, as it said (`machine_info`). One that takes this computer for a
+    /// phone leaves it empty.
     pub fn machine_home(&self, host: &str) -> Option<String> {
         self.machines
             .get(host)
             .and_then(|m| m.info.as_ref())
             .map(|i| i.home.clone())
+            .filter(|home| !home.is_empty())
     }
 
     /// Whether `scope` shows a thread living on another machine.

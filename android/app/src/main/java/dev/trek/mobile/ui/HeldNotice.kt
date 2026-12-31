@@ -57,7 +57,7 @@ fun HeldNotice(held: HeldSend, h: HostUi, room: Dp, onWake: (() -> Unit)?, onTry
             LineOrUnder(
                 mark = {
                     if (waking != null) Spinner(c.muted, Modifier.size(16.dp).clearAndSetSemantics {})
-                    else Symbol(if (held.stage == HeldSend.Stage.Asked && h.sleptAt != null) R.drawable.ic_moon_zzz else R.drawable.ic_wifi_exclamationmark, 16f, c.muted)
+                    else Symbol(if (held.stage == HeldSend.Stage.Asked && h.sleptAt != null) R.drawable.lucide_moon else R.drawable.ic_wifi_exclamationmark, 16f, c.muted)
                 },
                 words = { Text(words.title, style = TrekType.inter(16f, FontWeight.SemiBold), color = c.text) },
                 rest = waking?.let { { SoFar(it.since) } }, gap = 9.dp,

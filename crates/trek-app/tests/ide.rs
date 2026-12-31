@@ -2987,6 +2987,48 @@ fn an_image_opens_as_a_preview_and_the_status_bar_gives_its_size() {
 }
 
 #[test]
+fn an_image_tab_zooms_by_a_pinch_and_its_keys() {
+    run(async |cx| {
+        let trek = open(cx);
+        let png = trek.project.join("big.png");
+        image::RgbaImage::from_pixel(4000, 2600, image::Rgba([200, 80, 40, 255]))
+            .save(&png)
+            .unwrap();
+        editor_on_draft(&trek, cx);
+        trek.click(cx, png.display().to_string());
+        trek.render(cx);
+        trek.render(cx);
+        let wide = |cx: &mut TestAppContext| {
+            trek.render(cx);
+            let drawn = trek.bounds(cx, "ide-preview-image").expect("drawn");
+            drawn.size.width
+        };
+        let pixels = |cx: &TestAppContext| preview_state(&trek, cx).unwrap().0.1.unwrap();
+        let fit = wide(cx);
+        let at = trek.bounds(cx, "ide-preview-image").unwrap().center();
+        let pinch = gpui_kit::PinchEvent {
+            position: at,
+            delta: 0.5,
+            ..Default::default()
+        };
+        trek.window(cx, |window, cx| {
+            _ = window.dispatch_event(gpui_kit::InputEvent::to_platform_input(pinch), cx)
+        });
+        assert!((wide(cx) / fit - 1.5).abs() < 0.01);
+        assert!(pixels(cx).starts_with("4000 × 2600 · "), "{}", pixels(cx));
+        // A click gives it the keys, and fits it again.
+        trek.click(cx, "ide-preview");
+        assert_eq!(wide(cx), fit);
+        assert_eq!(pixels(cx), "4000 × 2600");
+        trek.press(cx, "secondary-=");
+        assert!((wide(cx) / fit - 1.25).abs() < 0.01);
+        trek.press(cx, "secondary-0");
+        assert_eq!(wide(cx), fit);
+        assert_eq!(cx.read(trek_app::zoom::current), 1.);
+    });
+}
+
+#[test]
 fn a_file_that_isnt_text_says_so_and_editing_keys_do_nothing_there() {
     run(async |cx| {
         let trek = open(cx);

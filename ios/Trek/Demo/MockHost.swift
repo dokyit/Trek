@@ -9,6 +9,10 @@ final class MockHost: Backend {
     var onState: ((ConnectionState) -> Void)?
 
     private var threads: [ThreadSummary] = []
+    /// Every thread it has, as it stands.
+    var all: [ThreadSummary] { threads }
+    /// `-TrekBasecampShows`: a quieter computer (`shown(_:as:)`).
+    var shows: String? = Launch.basecampShows
     /// The thread New thread made last: one of the demo's own bots takes it as its chat with its
     /// first message (MockHostBotChats.swift).
     var newestThread: String?
@@ -66,7 +70,7 @@ final class MockHost: Backend {
         silent = Launch.demoSilent && [name, id == "demo-mac" ? PairedMac.demo.hostId : id].contains(Launch.demoOffline)
     }
 
-    let projects: [ProjectSummary] = [
+    var projects: [ProjectSummary] = [
         MockHost.project("p-trek", "trek", hue: 272, branch: "main"),
         MockHost.project("p-api", "trek-api", hue: 175, branch: "main"),
         MockHost.project("p-atlas", "atlas-web", hue: 145, branch: "develop"),
@@ -76,15 +80,15 @@ final class MockHost: Backend {
 
     var agents: [AgentOption] = [
         AgentOption(key: "claude-code", name: "Claude Code", defaultModel: "claude-opus-5-5", models: [
-            ModelOption(id: "claude-opus-5-5", label: "Opus 5.5"), ModelOption(id: "claude-sonnet-5-5", label: "Sonnet 5.5"),
+            ModelOption(id: "claude-opus-5-5", label: "Opus 5.5", fast: true), ModelOption(id: "claude-sonnet-5-5", label: "Sonnet 5.5"),
             ModelOption(id: "claude-haiku-4-5", label: "Haiku 4.5")], logo: "claude-code"),
         AgentOption(key: "codex", name: "Codex", defaultModel: "gpt-6-astra", models: [
-            ModelOption(id: "gpt-6-astra", label: "GPT-6 Astra"), ModelOption(id: "gpt-5.6-sol", label: "GPT-5.6 Sol"),
+            ModelOption(id: "gpt-6-astra", label: "GPT-6 Astra", fast: true), ModelOption(id: "gpt-5.6-sol", label: "GPT-5.6 Sol"),
             ModelOption(id: "gpt-5.6-luna", label: "GPT-5.6 Luna")], logo: "codex"),
         AgentOption(key: "opencode", name: "OpenCode", defaultModel: "kimi-k3", models: [
             ModelOption(id: "kimi-k3", label: "Kimi K3"), ModelOption(id: "glm-5", label: "GLM 5")], logo: "opencode"),
-        AgentOption(key: "acp:cursor", name: "Cursor", defaultModel: "composer-2", models: [
-            ModelOption(id: "composer-2", label: "Composer 2")], logo: "cursor"),
+        AgentOption(key: "acp:cursor", name: "Grok Build", defaultModel: "composer-2", models: [
+            ModelOption(id: "composer-2", label: "Composer 2")], logo: "grok"),
     ]
 
     static func project(_ id: String, _ name: String, hue: Int, branch: String) -> ProjectSummary {
@@ -98,6 +102,57 @@ final class MockHost: Backend {
         case 0: return "·"
         case 1: return String(words[0].prefix(2)).uppercased()
         default: return "\(words[0].prefix(1))\(words[1].prefix(1))".uppercased()
+        }
+    }
+
+    // MARK: Quieter demos
+
+    /// A thread with everything behind it: settled, read, nothing asked and nothing running.
+    static func settled(_ thread: ThreadSummary) -> ThreadSummary {
+        var t = thread
+        t.section = .settled
+        t.runState = .idle
+        t.needs = nil
+        t.needsThread = nil
+        t.ask = nil
+        t.secret = nil
+        t.server = nil
+        t.unseen = false
+        t.pinned = false
+        t.activity = nil
+        t.workingSince = nil
+        t.subAgents = nil
+        t.background = nil
+        t.backgroundTasks = nil
+        t.busyInBackground = false
+        return t
+    }
+
+    /// `-TrekBasecampShows quiet`: a computer where nothing waits for the user (threads still
+    /// work, and finished ones are still unread). `idle`: nothing works or is unread either.
+    /// The threads themselves change, so every screen says the same: the list's "Needs you",
+    /// the count beside Basecamp, and Basecamp's own page.
+    static func shown(_ thread: ThreadSummary, as shows: String?) -> ThreadSummary {
+        switch shows {
+        case "idle": return settled(thread)
+        case "quiet":
+            var t = thread
+            if t.waitsOnYou || t.needs != nil {
+                t.needs = nil
+                t.needsThread = nil
+                if t.runState != .working { t.runState = .idle }
+            }
+            t.ask = nil
+            t.secret = nil
+            t.server = nil
+            // A sub-agent that waited works on.
+            t.subAgents = t.subAgents?.map { a in
+                var a = a
+                if a.state == .needsYou { a.state = .running }
+                return a
+            }
+            return t
+        default: return thread
         }
     }
 
@@ -131,27 +186,12 @@ final class MockHost: Backend {
             threads = []
             notes = []
         case "quiet":
-            threads = threads.map { t in
-                var t = t
-                t.section = .settled
-                t.runState = .idle
-                t.needs = nil
-                t.needsThread = nil
-                t.secret = nil
-                t.server = nil
-                t.unseen = false
-                t.pinned = false
-                t.activity = nil
-                t.workingSince = nil
-                t.subAgents = nil
-                t.background = nil
-                t.backgroundTasks = nil
-                t.busyInBackground = false
-                return t
-            }
+            threads = threads.map(Self.settled)
         default: break
         }
         seedBars()
+        // After the bars: they put a failing check on a thread, which waits for the user too.
+        threads = threads.map { Self.shown($0, as: shows) }
         deliver(.welcome(re: "auth", host: host, features: Self.features), after: 0.15)
         // The demo PC has Trek's own look, so two machines' looks can be told apart.
         deliver(.snapshot(snapshot(look: platform == "windows" ? MacLook(.trek, art: nil) : DemoMac.look)), after: 0.2)
@@ -295,6 +335,8 @@ final class MockHost: Backend {
             deliver(.pong(re: id))
         case .machineInfo:
             deliver(.machineInfo(re: id, MachineInfo(name: host.name, platform: platform)))
+        case .cloneProject(_, let folder, let name):
+            clone(name, into: folder, id: id)
         case .useReset, .queueAction, .queueSend, .attachment, .backgroundOutput, .stopBackground, .icon, .noteAsset, .addNoteImage, .noteFile:
             takeParity(message, id: id)
         case .cardAction(let tid, let key, let action):
@@ -334,7 +376,7 @@ final class MockHost: Backend {
             append(tid, .user(text: text, images: images.count))
             update(tid) { $0.runState = .working; $0.needs = nil; $0.workingSince = Self.now; $0.activity = "Thinking"; $0.section = $0.pinned ? .pinned : .working }
             if sideOf[tid] != nil { answerAside(tid) } else if studyThreads[tid] != nil { tutor(tid) } else { respond(in: tid, to: text) }
-        case .setPrefs(let tid, let agentKey, let model, let effort, let access, let plan):
+        case .setPrefs(let tid, let agentKey, let model, let effort, let access, let plan, let fast):
             ack(id)
             update(tid) { t in
                 if let agentKey, let a = self.agents.first(where: { $0.key == agentKey }) {
@@ -349,6 +391,7 @@ final class MockHost: Backend {
                 if let effort { t.effort = effort }
                 if let access { t.access = access }
                 if let plan { t.plan = plan }
+                if let fast { t.fast = fast }
             }
         case .threadAction(let tid, let action):
             if barThreadAction(tid, action, id: id) { return }
@@ -363,9 +406,9 @@ final class MockHost: Backend {
                 default: break
                 }
             }
-        case .newThread(_, let agentKey, let model, let typed, _, _, _, _, _, _, let study?):
+        case .newThread(_, let agentKey, let model, let typed, _, _, _, _, _, _, let study?, _):
             startStudy(id: id, kind: study, text: typed, agentKey: agentKey, model: model)
-        case .newThread(let pid, let agentKey, let model, let typed, let worktree, _, _, _, let images, let files, _):
+        case .newThread(let pid, let agentKey, let model, let typed, let worktree, _, _, _, let images, let files, _, let fast):
             let text = mentioning(typed, files)
             let tid = "t-new-\(Int(Date().timeIntervalSince1970))"
             let project = projects.first { $0.id == pid } ?? projects[0]
@@ -378,7 +421,7 @@ final class MockHost: Backend {
                                   section: .working, unseen: false, pinned: false,
                                   branch: worktree ? "trek/\(words.lowercased().split(separator: " ").prefix(3).joined(separator: "-"))" : project.branch,
                                   worktree: worktree, activity: "Thinking", workingSince: Self.now, updatedAt: Self.nowMs,
-                                  additions: 0, deletions: 0)
+                                  additions: 0, deletions: 0, fast: fast)
             threads.insert(t, at: 0)
             items[tid] = []
             newestThread = tid
@@ -503,6 +546,8 @@ final class MockHost: Backend {
             }
         case .bots, .botAction, .botCheck, .botAdd, .botHire, .connections, .connectionCatalog, .connectionAction, .phoneSignIn, .integrationIcon:
             takeIntegrations(message, id: id)
+        case .botKinds, .botEdit:
+            takeBotSetup(message, id: id)
         case .botChat, .botSend, .botSeen, .botPage:
             takeBotChats(message, id: id)
         case .wakePeers, .wake:
@@ -937,6 +982,24 @@ final class MockHost: Backend {
         DispatchQueue.main.asyncAfter(deadline: .now() + secs) { f() }
     }
 
+    /// A clone, as git tells it: some seconds of progress, then a project. One named "private"
+    /// fails, as a repository does that the computer isn't signed in to.
+    private func clone(_ name: String, into folder: String, id: String?) {
+        let lines = ["Cloning into '\(name)'...", "Receiving objects:  18% (412/2290)", "Receiving objects:  56% (1283/2290), 3.10 MiB | 2.06 MiB/s",
+                     "Receiving objects: 100% (2290/2290), 5.62 MiB | 2.21 MiB/s, done.", "Resolving deltas:  71% (902/1270)"]
+        for (i, line) in lines.enumerated() { deliver(.cloneProgress(folder: folder, line: line), after: 0.3 + Double(i) * 0.7) }
+        guard name != "private" else {
+            return deliver(.error(re: id, code: .cloneFailed, message: "Repository not found."), after: 1.2)
+        }
+        later(4) { [weak self] in
+            guard let self else { return }
+            let project = Self.project("p-clone-\(projects.count)", name, hue: 210, branch: "main")
+            projects.append(project)
+            deliver(.snapshot(snapshot(look: DemoMac.look)))
+            deliver(.cloned(re: id, projectId: project.id))
+        }
+    }
+
     /// Everything the demo Mac's inbox has, with its look.
     private func snapshot(look: MacLook) -> Snapshot {
         // Sub-agents' threads aren't listed: they come as unlisted rows.
@@ -1107,7 +1170,7 @@ final class MockHost: Backend {
             t("t-onboarding", "Onboarding copy pass", "p-field", "acp:cursor", "composer-2", .idle, section: .settled,
               branch: "main", ago: 60 * 24 * 4, add: 40, del: 37),
             // Failed, then settled: history, not something waiting on you.
-            t("t-crash", "A crash report too long to send", "p-trek", "codex", "gpt-6-astra", .failed,
+            t("t-crash", "A log too long to send", "p-trek", "codex", "gpt-6-astra", .failed,
               needs: Needs(kind: .failed, text: "Client error: Protocol error (invalid_argument)"), section: .settled,
               branch: "main", ago: 60 * 20),
             // Study sessions, in no project, titled as the Mac titles them (the Study page's past
@@ -1133,12 +1196,12 @@ final class MockHost: Backend {
             .tool(ToolCall(callId: UUID().uuidString, tool: kind, title: title, detail: detail, status: status, output: out, added: add, removed: del))
         }
 
-        // A crash report pasted whole: a message of a megabyte and more, with the underscores and
+        // A log pasted whole: a message of a megabyte and more, with the underscores and
         // backticks that make Markdown cut it into thousands of runs.
         let report = (0..<14_000).map { i in
-            "\(i % 60)   Trek  0x00000001\(String(format: "%08lx", i * 2654435761 % 0xFFFF_FFFF)) __CFRUNLOOP_IS_CALLING_OUT_TO_AN_OBSERVER_CALLBACK_FUNCTION__ + \(i % 97) `crates/trek-app/src/remote/usage.rs:\(i % 400)` _dispatch_main_queue_drain"
+            "\(i % 60)   tides  \(String(format: "%08lx", i * 2654435761 % 0xFFFF_FFFF)) __HARBOUR_\(i % 97)__ asked_for_the_next_page_of_the_tide_table_and_waited `src/tides/harbour_list.rs:\(i % 400)` _still_waiting_for_an_answer"
         }.joined(separator: "\n")
-        add("t-crash", .user(text: "I tried using a reset and clicking to use it. Trek crashed and struggled to reopen.\n-------------------------------------\nTranslated Report\n\n" + report, images: 0), at: now - 21 * 60 * m)
+        add("t-crash", .user(text: "The tide table stops loading after the third harbour. Here is the whole log.\nTide table, one line a request\n\n" + report, images: 0), at: now - 21 * 60 * m)
         add("t-crash", .error("Client error: Protocol error (invalid_argument): the request was too large"))
         add("t-study-ratios", .user(text: "Ratios and rates, for my maths exam on Friday", images: 0), at: now - 5 * 60 * m)
         add("t-study-ratios", .assistant(text: StudyDemo.first, streaming: false))
@@ -1165,7 +1228,8 @@ final class MockHost: Backend {
         add(id, tool(.edit, "Edit", "src/models/user.rs", add: 14, del: 2))
         add(id, .assistant(text: "Both edits are in. Migration 0042 is written but not applied, so I'd like to run `./migrate` on the development database. It applies 0042 and nothing else.", streaming: false))
         add(id, .approval(ApprovalRequest(requestId: "r-flaky", title: "Run command", detail: "./migrate", state: .pending,
-                                          alwaysAllow: RuleDraft(kind: .command, pattern: "./migrate"))))
+                                          alwaysAllow: RuleDraft(kind: .command, pattern: "./migrate"),
+                                          about: "Claude Code says: Apply migration 0042 to the development database")))
         if let i = threads.firstIndex(where: { $0.id == id }) {
             threads[i].ask = RowAsk(requestId: "r-flaky", detail: "./migrate")
         }
@@ -1545,6 +1609,16 @@ extension MockHost {
         add("t-profile-bench", .user(text: "Benchmark scrolling a 3,000-item transcript before and after caching row heights. Report frames dropped per second.", images: 0), at: now - 4 * m)
         add("t-profile-bench", tool(.read, "Read", "crates/trek-app/benches/transcript_scroll.rs"))
         add("t-profile-bench", .assistant(text: "The bench exists already. I'll run it on the current build first, for the baseline.", streaming: false))
+        // `-TrekDemoSignedOut 1`: a turn that failed because its agent's sign-in had ended.
+        if UserDefaults.standard.bool(forKey: "TrekDemoSignedOut"), let i = threads.firstIndex(where: { $0.id == "t-worktree" }) {
+            let hint = "Sign in to Codex again in Settings › Agents & Subscriptions."
+            threads[i].runState = .failed
+            threads[i].needs = Needs(kind: .failed, text: "Its sign-in has ended")
+            if let codex = threads.first(where: { $0.agent.key == "codex" })?.agent { threads[i].agent = codex }
+            threads[i].signIn = TurnSignIn(agent: "codex", label: "Sign in to Codex", hint: hint)
+            add("t-worktree", .user(text: "Which job removes a merged worktree?", images: 0), at: now - 3 * 60 * m)
+            add("t-worktree", .error("Unauthorized (401): the sign-in has ended. \(hint)"))
+        }
         // What it asks, for its parent's thread to show: an approval, or with `-TrekDemoSubAsk`
         // one that looks destructive (`risky`), a question or a plan.
         switch UserDefaults.standard.string(forKey: "TrekDemoSubAsk") {
@@ -1873,6 +1947,7 @@ extension MockHost {
             row("t-hazel", "This morning's reports", .needsYou, needs: Needs(kind: .approval, text: C.hazelAsks), ago: 5),
         ]
         rows += C.tasks.values.flatMap { $0 }.map { row($0.id, $0.title, $0.failed ? .failed : .idle, ago: $0.hoursAgo * 60) }
+        rows = rows.map { Self.shown($0, as: shows) }
         threads.append(contentsOf: rows)
         for t in rows { seq[t.id] = 0; items[t.id] = [] }
 
@@ -1926,6 +2001,7 @@ extension MockHost {
         var tests = row("t-split-tests", "Migration tests for old settings files", agent: "claude-code", model: "claude-sonnet-5-5",
                         .needsYou, needs: Needs(kind: .approval, text: "Run pnpm test settings"), ago: 5)
         tests.startedBy = lead
+        tests.ask = RowAsk(requestId: "r-split", detail: "pnpm test settings")
         var next = row("t-split-next", "Finish the settings migration", agent: "claude-code", model: "claude-opus-5-5", .idle, ago: 1)
         next.continuedFrom = lead
         let first = row(lead, "Split up the settings migration", agent: "claude-code", model: "claude-opus-5-5", .idle, ago: 2)

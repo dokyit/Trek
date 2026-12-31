@@ -9,6 +9,7 @@ use crate::composer::{
 use crate::workspace::{Scope, Workspace};
 use trek_core::Effort;
 use trek_core::orchestrate::{Consult, Consultant, Style};
+use trek_i18n::t;
 
 /// `/new` or `/clear`, alone.
 pub fn is_new_chat(text: &str) -> bool {
@@ -30,7 +31,7 @@ pub fn consult_command(
     }
     let agent = ws.prefs_in(scope).agent;
     if let Some(why) = ws.consult_unavailable(&agent) {
-        return Some(Err(format!("Can't consult: {why}.")));
+        return Some(Err(t!("composer-consult-refused", why = why.shown())));
     }
     let (targets, message) = match consult_split(rest) {
         Some((t, m)) => (t, Some(m.trim().to_string()).filter(|m| !m.is_empty())),
@@ -74,20 +75,16 @@ pub fn consult_command(
         }
         let query = words.join(" ");
         let Some((agent, model)) = find_model(ws, &query) else {
-            return Some(Err(format!(
-                "There's no model called “{query}” to consult."
-            )));
+            return Some(Err(t!("composer-consult-unknown", query = query)));
         };
         if let Some(why) = crate::composer::consult_refusal(&agent) {
-            return Some(Err(why));
+            return Some(Err(why.shown().into_owned()));
         }
         picked.push(consultant(agent, &model, effort));
     }
     let most = trek_core::orchestrate::MAX_RUNNING;
     if consult.style == Style::Arena && picked.len() > most {
-        return Some(Err(format!(
-            "An arena drafts {most} designs at most, all at once: name up to {most} models."
-        )));
+        return Some(Err(t!("composer-arena-name-up-to", most = most)));
     }
     if !picked.is_empty() {
         consult.consultants = picked;
@@ -99,19 +96,22 @@ pub fn consult_command(
         }
     }
     if consult.consultants.is_empty() {
-        return Some(Err(
-            "Name a model to consult: /consult sol high: your question".into(),
-        ));
+        return Some(Err(t!("composer-consult-name-one")));
     }
     Some(Ok((consult, message)))
 }
 
-/// "Sol · High": how a consultant is named to the agent and on the input's chip.
-pub fn consultant_name(ws: &Workspace, c: &Consultant) -> String {
+/// "Sol · High": how a consultant is named to the agent (its effort in English) and on the
+/// input's chip (in the user's language).
+pub fn consultant_name(
+    ws: &Workspace,
+    c: &Consultant,
+    effort: impl Fn(Effort) -> String,
+) -> String {
     format!(
         "{} · {}",
         model_name(&ws.models_for(&c.agent), &c.model),
-        c.effort.label()
+        effort(c.effort)
     )
 }
 
@@ -143,12 +143,12 @@ pub fn consult_prompt(
         );
     }
     if let Some(why) = trek_core::orchestrate::arena_problem(&consult) {
-        return Err(format!("{why}."));
+        return Err(why.shown().into_owned());
     }
     Ok(trek_core::orchestrate::consult_prompt(
         text,
         &consult,
-        |c| consultant_name(ws, c),
+        |c| consultant_name(ws, c, |e| e.label().to_string()),
     ))
 }
 

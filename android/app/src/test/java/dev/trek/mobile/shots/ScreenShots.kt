@@ -5,11 +5,14 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -119,6 +122,7 @@ class ScreenShots(private val name: String, private val mode: String) {
             Triple("notes", Tab.Notes, emptyList()),
             settingsTab("settings-top"), settingsTab("settings-2"), settingsTab("settings-3"), settingsTab("settings-end"),
             settingsTab("machine-top", place(Places.MACHINE, DemoHost.ID)), settingsTab("machine-end", place(Places.MACHINE, DemoHost.ID)),
+            settingsTab("machine-ntfy", place(Places.MACHINE, DemoHost.ID)),
             Triple("notes-empty", Tab.Notes, emptyList()),
             Triple("notes-menu", Tab.Notes, emptyList()),
             Triple("notes-none", Tab.Notes, emptyList()),
@@ -137,6 +141,7 @@ class ScreenShots(private val name: String, private val mode: String) {
             Triple("newthread-model", Tab.Threads, listOf(Screen.NewThread)),
             Triple("newthread-access", Tab.Threads, listOf(Screen.NewThread)),
             Triple("newthread-project-menu", Tab.Threads, listOf(Screen.NewThread)),
+            Triple("newthread-clone", Tab.Threads, listOf(Screen.NewThread)),
             Triple("newthread-study-menu", Tab.Threads, listOf(Screen.NewThread)),
             Triple("newthread-study", Tab.Threads, listOf(Screen.NewStudy("learn", DemoHost.ID))),
             note("note"), note("note-edit"), note("note-colours"), note("note-menu"), note("note-delete"), note("note-conflict"),
@@ -157,6 +162,7 @@ class ScreenShots(private val name: String, private val mode: String) {
             Triple("paused", Tab.Threads, thread("t-limit")),
             Triple("interrupted", Tab.Threads, thread("t-worktree")),
             Triple("failed-resume", Tab.Threads, thread("t-worktree")),
+            Triple("signed-out", Tab.Threads, thread("t-worktree")),
             Triple("linked", Tab.Threads, thread("t-split")),
             Triple("started-by", Tab.Threads, thread("t-split-docs")),
             Triple("failed", Tab.Threads, thread("t-vite")),
@@ -187,6 +193,8 @@ class ScreenShots(private val name: String, private val mode: String) {
             bots("bots-hazel", place(Places.BOT_CHAT, DemoHost.ID, "bot-hazel")),
             bots("bots-first", place(Places.BOT_CHAT, DemoHost.ID, "bot-lead")),
             bots("bots-new", place(Places.BOT_NEW, DemoHost.ID)),
+            bots("bots-form", place(Places.BOT_NEW, DemoHost.ID, "flaky")), bots("bots-form-end", place(Places.BOT_NEW, DemoHost.ID, "flaky")),
+            bots("bots-edit", place(Places.BOT_CHAT, DemoHost.ID, "bot-fern", "page")), bots("bots-edit-end", place(Places.BOT_CHAT, DemoHost.ID, "bot-fern", "page")),
             bots("bots-list-end"),
             bots("bots-detail", bot("bot-lead")),
             bots("bots-detail-paused", bot("bot-moss")),
@@ -260,6 +268,13 @@ class ScreenShots(private val name: String, private val mode: String) {
             "newthread-model" to { onNodeWithTag("pick-agent").performScrollTo().performClick(); waitForIdle(); onNodeWithTag("model-sheet").assertIsDisplayed() },
             "newthread-access" to { onNodeWithTag("pick-access").performScrollTo().performClick() },
             "newthread-project-menu" to { onNodeWithTag("pick-project").performClick() },
+            "newthread-clone" to {
+                onNodeWithTag("pick-project").performClick()
+                waitForIdle()
+                onNodeWithTag("clone-project").performScrollTo().performClick()
+                waitForIdle()
+                onNodeWithTag("clone-repository").performTextInput("octo/trail")
+            },
             "newthread-study-menu" to { onNodeWithTag("pick-study").performClick() },
             "search-hits" to { onNodeWithTag("search-field").performTextInput("rate") },
             "search-scrolled" to { onNodeWithTag("search-field").performTextInput("rate")
@@ -299,6 +314,7 @@ class ScreenShots(private val name: String, private val mode: String) {
             "settings-3" to { onNodeWithTag("form-list").performScrollToKey("approvals-top") },
             "settings-end" to { end() },
             "machine-end" to { end() },
+            "machine-ntfy" to { onNodeWithTag("form-list").performScrollToKey("push-top") },
             "appearance-2" to { onNodeWithTag("form-list").performScrollToKey("icon-top") },
             "appearance-3" to { onNodeWithTag("form-list").performScrollToKey("art-classic-top") },
             "appearance-end" to { onNodeWithTag("form-list").performScrollToKey("motion-top") },
@@ -317,6 +333,9 @@ class ScreenShots(private val name: String, private val mode: String) {
                 waitUntil(5_000) { onAllNodesWithTag("sign-in-code").fetchSemanticsNodes().isNotEmpty() }
             },
             "bots-remove" to { onNodeWithTag("remove-bot").performClick() },
+            "bots-form-end" to { onAllNodes(isRoot()).onLast().performTouchInput { swipeUp() } },
+            "bots-edit" to { onNodeWithTag("edit-bot").performClick() },
+            "bots-edit-end" to { onNodeWithTag("edit-bot").performClick(); waitForIdle(); onAllNodes(isRoot()).onLast().performTouchInput { swipeUp() } },
             "bots-muse-end" to { end() },
             "bots-hire" to { onNodeWithTag("role-lead").performClick() },
             "bots-hire-end" to { onNodeWithTag("role-lead").performClick(); end() },
@@ -325,7 +344,10 @@ class ScreenShots(private val name: String, private val mode: String) {
                 // The computer answers with the code in its own time.
                 waitUntil(5_000) { onAllNodesWithTag("allow-code").fetchSemanticsNodes().isNotEmpty() }
             },
-            "turn-confirm" to { onNodeWithTag("undo").performClick() },
+            "turn-confirm" to {
+                onAllNodesWithTag("turn-menu").onLast().performClick()
+                onNodeWithText("Undo this turn").performClick()
+            },
             "queued-menu" to { onAllNodesWithTag("queued-menu")[0].performClick() },
             "background-output" to { onNodeWithTag("background-task").performClick() },
         )
@@ -375,7 +397,7 @@ class ScreenShots(private val name: String, private val mode: String) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    @After fun stop() { scope.cancel(); dev.trek.mobile.demo.DemoSwitches.bots = null; dev.trek.mobile.demo.DemoSwitches.cut = null }
+    @After fun stop() { scope.cancel(); dev.trek.mobile.demo.DemoSwitches.bots = null; dev.trek.mobile.demo.DemoSwitches.cut = null; dev.trek.mobile.demo.DemoSwitches.signedOut = false }
 
     /** The services themselves are never asked: this answers for them, the second account at its limit. */
     private val services = OkHttpClient.Builder().addInterceptor { chain ->
@@ -417,7 +439,10 @@ class ScreenShots(private val name: String, private val mode: String) {
             "failed-resume" -> "failed"
             else -> null
         }
+        dev.trek.mobile.demo.DemoSwitches.signedOut = name == "signed-out"
         val model = demo()
+        // `TREK_SHOTS_LOOK=alpenglow`: every screen in that look, with its art.
+        System.getenv("TREK_SHOTS_LOOK")?.let { look -> settings["appearance-look-$look-thread"]?.forEach { (key, value) -> model.looks.set(key, value) } }
         settings[name]?.forEach { (key, value) -> model.looks.set(key, value) }
         // Dark as the phone is set dark: the logos and backdrops have night versions too.
         if (mode == "dark") RuntimeEnvironment.setQualifiers("+night")

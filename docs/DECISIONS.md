@@ -20,7 +20,7 @@ Accepted costs / risks:
   vendored GPUI Kit source is the reference for every API Trek calls.
 - GPUI is pre-1.0 with weekly breaking changes → pin exact versions, upgrade deliberately.
 - Web preview pane (wry) is an overlay with no clipping — keep it a fixed pane.
-- Terminal: build on `alacritty_terminal` (Apache-2.0). Do NOT copy Zed's `terminal`/`auto_update` crates (GPL).
+- Terminal: `portable-pty`, with `vt100` (vendored) for the screen. Do NOT copy Zed's `terminal`/`auto_update` crates (GPL).
 - Tokio: GPUI executors aren't tokio. One shared tokio runtime (`trek_core::runtime()`) for I/O;
   results are sent back to the UI over channels and applied on the foreground thread. Stream tokens are
   batched per frame, never `cx.notify()` per token. Keep every `Task` handle (dropping cancels).
@@ -44,8 +44,8 @@ Trek itself, stay in that device's Keychain, and the feature is free in Trek, wh
 
 | Kind | Used for | Transport |
 |---|---|---|
-| **Native CLI** | Claude Code, Codex, OpenCode, Factory Droid | `claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --permission-prompt-tool stdio`; `codex app-server` (JSON-RPC over stdio, types generated from `codex app-server generate-json-schema`); `opencode serve` (HTTP+SSE); `droid exec --input-format stream-jsonrpc --output-format stream-jsonrpc` |
-| **ACP** (Agent Client Protocol v1, crate `agent-client-protocol` 2.2) | Cursor (`agent acp`), Copilot (`copilot --acp`), Gemini (`gemini --acp`), Kimi, Qwen, Grok, Devin, Goose, Amp, Pi, + registry (~60 agents) | stdio JSON-RPC; registry at `cdn.agentclientprotocol.com/registry/v1/latest/registry.json` |
+| **Native CLI** | Claude Code, Codex | `claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --permission-prompt-tool stdio`; `codex app-server` (JSON-RPC over stdio, types generated from `codex app-server generate-json-schema`) |
+| **ACP** (Agent Client Protocol v1, crate `agent-client-protocol` 2.2) | OpenCode (`opencode acp`), Factory Droid (`droid exec --output-format acp`), Cursor (`cursor-agent acp`), Copilot (`copilot --acp`), Gemini (`gemini --acp`), Kimi, Qwen, Grok, Devin, Goose, Amp, Pi, + registry (~60 agents) | stdio JSON-RPC; registry at `cdn.agentclientprotocol.com/registry/v1/latest/registry.json` |
 | **Direct** (Trek's own agent loop + tools) | API keys (Anthropic, OpenAI, Google, OpenRouter, DeepSeek, xAI, Mistral, Groq, any OpenAI-compatible), local models (Ollama :11434, LM Studio :1234, llama.cpp/MLX :8080), later Sign in with ChatGPT | 3 thin wire adapters: Anthropic Messages, OpenAI Responses/Chat, Gemini; Ollama native |
 
 Model facts (context window, most output, tool support, reasoning levels, image input) come from
@@ -85,10 +85,21 @@ Trek's four modes, mapped per backend:
 
 | Trek mode | Meaning | Claude Code | Codex | ACP / Direct |
 |---|---|---|---|---|
-| **Supervised** | Ask before edits and commands | `default` | `read-only` + `on-request`, reviewer=user (a command that fits the read-only sandbox, no writes and no network, runs without a card: Codex asks only for what the sandbox blocks) | ask every tool |
+| **Supervised** | Ask before edits and commands | `default` | `read-only` + `on-request`, reviewer=user (a command that only reads the project, with no writes and no network, runs without a card: Codex asks for what its sandbox blocks, which on a Mac and Linux includes files outside the project, but for the system's and tools' folders and any the session is given to read, `codex_reads`; a Codex that doesn't take that profile starts without it, may read any file, and a notice says so; on Windows its sandbox reads any file) | ask every tool |
 | **Auto-accept edits** | File edits auto-applied; commands ask | `acceptEdits` | `workspace-write` + Trek auto-approves file-change requests inside the project and outside its `.git` folders | ACP: edits inside the project (outside `.git`) allowed when the request names its files, the rest ask; exec asks |
 | **Auto** | Runs freely; risky actions checked | `auto` | `workspace-write` + `approvals_reviewer=auto_review` | ACP: reads, searches and fetches allowed, edits as above, the rest ask (there is no deny-list or classifier of Trek's). Direct: runs a short allow-list of read-only commands unasked (never with `$`-expansions, a glob that could become a flag (one starting with `-`, or a leading one where a name in the folder starts with `-`), a path or glob into or above the places the user's keys live, or git in a folder that isn't a `.git` repository), asks for the rest |
 | **Full access** | No prompts, no sandbox | `bypassPermissions` | `danger-full-access` + `never` | allow all |
+
+A project's own Claude Code setup (hooks, MCP servers, variables, permission grants, helper commands,
+plugins, and skills or commands that bring any) is loaded only once the user has allowed exactly that,
+whatever the level. Trek asks once per project and again when a part changes; until then, and after a no,
+sessions start without it and nothing waits (`trek_core::project_config`, `trek_agents::claude`
+`ProjectParts`). Where all that waits is in `.claude/settings.local.json` (Claude Code adds a rule there
+for each "don't ask again" in its own terminal), only that waits: Claude Code leaves the file out, and
+Trek hands over what in it has a yes, checked value by value, since one that doesn't read would void all
+the settings handed over. The folder's CLAUDE.md is read either way, and the project's `deny` and `ask`
+rules hold. What Trek can't look at in full has no yes: it keeps the setup off, or in the local settings
+only itself, and Trek offers Allow only where that turns something on.
 
 At every level below Full access a Direct agent's read of the places keys and tokens live (`~/.ssh`,
 `~/.aws`, `~/.config/gh`, the home folder itself…) asks, as does the Browser opening a `file:` page
@@ -123,11 +134,10 @@ sessions, so no import brings the conversation back.
 |---|---|---|
 | Claude Code | `~/.claude/projects/<cwd-slug>/<id>.jsonl` | `claude -p --resume <id>` |
 | Codex | `~/.codex/state_5.sqlite` `threads` + rollout JSONL; or app-server `thread/list` | app-server `thread/resume` |
-| OpenCode | `~/.local/share/opencode/opencode.db` | `opencode serve` `/session/:id` |
-| Cursor CLI | `~/.cursor/projects/<slug>/agent-transcripts/` | ACP `session/resume` |
-| Copilot CLI | `~/.copilot/session-state/<id>/events.jsonl` | `copilot --resume` / ACP |
-| T3 Code | `~/.t3/userdata/state.sqlite` `projection_threads` | resume cursor → underlying CLI |
-| Pi | `~/.pi/agent/sessions/` | `pi --session` / pi-acp |
+| OpenCode | `~/.local/share/opencode/opencode.db` | ACP `session/load` |
+
+Cursor, Copilot and Pi sessions aren't imported. From T3 Code (and Conductor and Orca), Trek brings in
+worktrees; their sessions come through the importers above.
 
 ## 5. Updater
 
@@ -217,7 +227,7 @@ the results of what was typed.
   run by its real path (`git --exec-path`), not macOS's `/usr/bin/git` shim, which costs ~100 ms a call. A
   snapshot takes ~75 ms on this repo and ~130 ms on a 30,000-file one. It runs off the main thread as a turn
   starts, and the message is held until it's done, so it always shows the files before the agent touched
-  them (a message that steers a running turn gets none). The newest 100 per thread are kept; refs go with
+  them (a message that steers a running turn gets none). The newest 200 per thread are kept (two a turn: as it starts and as it ends); refs go with
   the messages a rewind removes and with deleted threads (after any snapshot still running), and at launch
   with threads archived or settled more than 30 days ago, so they don't keep objects alive in the user's
   repo for good. Folders outside git get none.
@@ -362,7 +372,8 @@ line is worded the way the bar words calls ("Read src/auth.rs"). Basecamp counts
 tokens under their own models, but not as the user's threads or prompts (wake-ups aren't prompts either),
 and doesn't list them for review.
 
-**The channel is a Unix socket per Trek process** (`trek-ipc`), in `ipc/` in the data folder (or a private
+**The channel is a Unix socket per Trek process** (`trek-ipc`; on Windows a named pipe only its user
+can open, and the folder, mode and `getpeereid` details here are Unix's), in `ipc/` in the data folder (or a private
 folder under /tmp when that path is too long for a socket address), the folder 0700 and the socket 0600.
 A connection must come from the same user (`getpeereid`), carry the process's random token and name a
 session key Trek issued for one agent session; the key is how Trek knows which thread is asking, so a

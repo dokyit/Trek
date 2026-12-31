@@ -438,7 +438,7 @@ pub(crate) fn tile(
         format!("{prefix}-card-{}", entry.id),
         logo(entry, 24., cx),
         entry.name,
-        entry.about,
+        entry.about().shown().into_owned(),
         end,
         move |window, cx| on_open(window, cx),
         cx,
@@ -461,7 +461,9 @@ pub(crate) fn card(
     let id = entry.id;
     let named = |what: &str| SharedString::from(format!("{prefix}-{what}-{id}"));
     let (line, line_color): (SharedString, Hsla) = match standing {
-        Standing::Available | Standing::Added { .. } => (entry.about.into(), muted),
+        Standing::Available | Standing::Added { .. } => {
+            (entry.about().shown().into_owned().into(), muted)
+        }
         Standing::SigningIn { words } => (words.clone().into(), muted),
         Standing::NeedsYou { words } => (words.clone().into(), palette::needs_you_text(cx)),
         Standing::Failed { why } => (why.clone().into(), palette::red(cx)),
@@ -502,7 +504,8 @@ pub(crate) fn card(
         .cursor_pointer()
         .aria_label(SharedString::from(format!(
             "{}: {}",
-            entry.name, entry.about
+            entry.name,
+            entry.about().shown()
         )))
         .on_click(move |_, window, cx| on_open(window, cx))
         .child(logo(entry, 40., cx))
@@ -588,7 +591,11 @@ fn manager_card(
     let theme = cx.theme();
     let muted = theme.muted_foreground;
     let key = provider.key();
-    let line = super::password_managers::about(provider);
+    // What sets it apart from its namesake, else what agents do with it.
+    let line = match super::password_managers::line(provider) {
+        line if line.is_empty() => super::password_managers::about(provider),
+        line => line,
+    };
     #[cfg(any(test, feature = "test-support"))]
     {
         super::shown::text(provider.name());
@@ -1538,8 +1545,8 @@ impl IntegrationsSheet {
                     .gap(px(4.))
                     .child(div().text_size(px(text::LABEL)).text_color(muted).child(
                         match ask.optional {
-                            true => t!("market-ask-optional-of", label = ask.label),
-                            false => ask.label.to_string(),
+                            true => t!("market-ask-optional-of", label = ask.label().shown()),
+                            false => ask.label().shown().into_owned(),
                         },
                     ))
                     .child(field),
@@ -1810,13 +1817,13 @@ impl IntegrationsSheet {
                 words(category_name(entry.category)),
             ),
         ];
-        if let Some(note) = entry.note {
+        if let Some(note) = entry.note() {
             let label = match entry.category {
                 Category::Microsoft => t!("market-fact-accounts"),
                 _ if note.contains("region") => t!("market-fact-regions"),
                 _ => t!("market-fact-good-to-know"),
             };
-            facts.insert(2, fact(label, words(note.to_string())));
+            facts.insert(2, fact(label, words(note.shown().into_owned())));
         }
         if let Access::OwnClient { setup, .. } = entry.access {
             let saved = ws
@@ -1860,7 +1867,7 @@ impl IntegrationsSheet {
         #[cfg(any(test, feature = "test-support"))]
         {
             super::shown::text(entry.name);
-            super::shown::text(entry.about);
+            super::shown::text(&entry.about().shown());
         }
         v_flex()
             .id("mkt-detail")
@@ -1905,7 +1912,7 @@ impl IntegrationsSheet {
                     .max_w(px(560.))
                     .text_size(px(text::TITLE))
                     .line_height(relative(1.5))
-                    .child(entry.about),
+                    .child(entry.about().shown().into_owned()),
             )
             .children(facts)
             .into_any_element()

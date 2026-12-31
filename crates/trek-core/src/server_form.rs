@@ -130,8 +130,8 @@ impl ServerForm {
     }
 
     /// "Gmail asks before “trash thread”".
-    pub fn title(&self) -> String {
-        format!("{} asks before “{}”", self.from, self.label)
+    pub fn title(&self) -> Said {
+        said!("server-asks", server = &self.from, tool = &self.label)
     }
 
     /// Once it's over: "Gmail asked before “trash thread”".
@@ -179,12 +179,12 @@ impl ServerForm {
 
     /// `given` as it may go to the server: every field one that was asked for, with a value it
     /// takes, and none left out that's needed. Else why not, in words for the card.
-    pub fn check(&self, given: &Map<String, Value>) -> Result<Map<String, Value>, String> {
+    pub fn check(&self, given: &Map<String, Value>) -> Result<Map<String, Value>, Said> {
         if given
             .keys()
             .any(|k| !self.fields.iter().any(|f| f.key == *k))
         {
-            return Err("That isn't one of the fields it asked for.".into());
+            return Err(said!("server-field-unknown"));
         }
         let mut out = Map::new();
         for field in &self.fields {
@@ -192,7 +192,9 @@ impl ServerForm {
                 Some(value) => {
                     out.insert(field.key.clone(), value);
                 }
-                None if field.required => return Err(format!("{} is needed.", field.title)),
+                None if field.required => {
+                    return Err(said!("server-field-needed", field = &field.title));
+                }
                 None => {}
             }
         }
@@ -223,8 +225,8 @@ impl Field {
     }
 
     /// `value`, if it's one the field takes; `None` when it's empty.
-    fn check(&self, value: &Value) -> Result<Option<Value>, String> {
-        let title = &self.title;
+    fn check(&self, value: &Value) -> Result<Option<Value>, Said> {
+        let field = &self.title;
         let one_of = |choices: &[Choice], v: &Value| {
             v.as_str()
                 .is_some_and(|v| choices.iter().any(|c| c.value == v))
@@ -234,44 +236,52 @@ impl Field {
             (Kind::Text { .. }, Value::String(s)) if s.is_empty() => Ok(None),
             (Kind::Text { min, max, format }, Value::String(s)) => {
                 if looks_secret(s) {
-                    return Err(format!(
-                        "{title} looks like a password or a key. Those never go through a form like this."
-                    ));
+                    return Err(said!("server-field-secret", field = field));
                 }
                 let n = s.chars().count() as u64;
                 if let Some(min) = min.filter(|min| n < *min) {
-                    return Err(format!("{title} needs at least {min} characters."));
+                    return Err(said!("server-field-short", field = field, min = min));
                 }
                 if let Some(max) = max.filter(|max| n > *max) {
-                    return Err(format!("{title} takes at most {max} characters."));
+                    return Err(said!("server-field-long", field = field, max = max));
                 }
                 match format.as_deref() {
                     Some("email") if !is_email(s) => {
-                        Err(format!("{title} isn't an email address."))
+                        Err(said!("server-field-email", field = field))
                     }
-                    Some("uri") if !is_address(s) => Err(format!("{title} isn't a web address.")),
+                    Some("uri") if !is_address(s) => {
+                        Err(said!("server-field-address", field = field))
+                    }
                     Some("date") if chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").is_err() => {
-                        Err(format!("{title} is a date, like 2026-12-24."))
+                        Err(said!("server-field-date", field = field))
                     }
-                    Some("date-time") if chrono::DateTime::parse_from_rfc3339(s).is_err() => Err(
-                        format!("{title} is a date and time, like 2026-12-24T09:30:00Z."),
-                    ),
+                    Some("date-time") if chrono::DateTime::parse_from_rfc3339(s).is_err() => {
+                        Err(said!("server-field-date-time", field = field))
+                    }
                     _ => Ok(Some(value.clone())),
                 }
             }
             (Kind::Number { whole, min, max }, Value::Number(n)) => {
                 let v = n.as_f64().unwrap_or(f64::NAN);
                 if !v.is_finite() {
-                    return Err(format!("{title} isn't a number."));
+                    return Err(said!("server-field-number", field = field));
                 }
                 if *whole && v.fract() != 0. {
-                    return Err(format!("{title} is a whole number."));
+                    return Err(said!("server-field-whole", field = field));
                 }
                 if let Some(min) = min.filter(|min| v < *min) {
-                    return Err(format!("{title} is at least {min}."));
+                    return Err(said!(
+                        "server-field-least",
+                        field = field,
+                        min = min.to_string()
+                    ));
                 }
                 if let Some(max) = max.filter(|max| v > *max) {
-                    return Err(format!("{title} is at most {max}."));
+                    return Err(said!(
+                        "server-field-most",
+                        field = field,
+                        max = max.to_string()
+                    ));
                 }
                 Ok(Some(
                     match *whole && n.as_i64().is_none() && v.abs() < 9e15 {
@@ -280,26 +290,26 @@ impl Field {
                     },
                 ))
             }
-            (Kind::Number { .. }, _) => Err(format!("{title} isn't a number.")),
+            (Kind::Number { .. }, _) => Err(said!("server-field-number", field = field)),
             (Kind::YesNo, Value::Bool(_)) => Ok(Some(value.clone())),
             (Kind::Choice { choices }, v) if one_of(choices, v) => Ok(Some(v.clone())),
             (Kind::Several { choices, min, max }, Value::Array(all)) => {
                 if !all.iter().all(|v| one_of(choices, v)) {
-                    return Err(format!("{title}: that isn't one of the choices."));
+                    return Err(said!("server-field-choice", field = field));
                 }
                 let n = all.len() as u64;
                 if n == 0 && !self.required {
                     return Ok(None);
                 }
                 if let Some(min) = min.filter(|min| n < *min) {
-                    return Err(format!("{title}: pick at least {min}."));
+                    return Err(said!("server-field-pick-least", field = field, min = min));
                 }
                 if let Some(max) = max.filter(|max| n > *max) {
-                    return Err(format!("{title}: pick at most {max}."));
+                    return Err(said!("server-field-pick-most", field = field, max = max));
                 }
                 Ok(Some(value.clone()))
             }
-            _ => Err(format!("{title}: that isn't one of the choices.")),
+            _ => Err(said!("server-field-choice", field = field)),
         }
     }
 }

@@ -23,7 +23,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import dev.trek.mobile.R
 import dev.trek.mobile.ui.AgentLogo
 import dev.trek.mobile.ui.form.AfterSymbol
 import dev.trek.mobile.ui.form.Chevron
@@ -31,6 +30,7 @@ import dev.trek.mobile.ui.form.RowsScope
 import dev.trek.mobile.ui.form.label
 import dev.trek.mobile.ui.theme.Trek
 import dev.trek.mobile.ui.theme.TrekType
+import dev.trek.mobile.ui.TrekSymbol
 
 /** Where a row's words start after its 30dp logo. */
 internal val AfterLogo = 16.dp + 30.dp + 14.dp
@@ -47,7 +47,7 @@ internal fun RowsScope.source(logo: String, name: String, words: String, ready: 
         if (ready) {
             Spacer(Modifier.width(8.dp))
             Icon(
-                painterResource(R.drawable.ic_checkmark_circle_fill), null, tint = Trek.colors.done,
+                painterResource(TrekSymbol.done), null, tint = Trek.colors.done,
                 modifier = Modifier.size(20.4.dp).then(if (words == "Ready") Modifier else Modifier.semantics { contentDescription = "Ready" }),
             )
         }

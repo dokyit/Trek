@@ -23,7 +23,7 @@ use trek_core::settings::{
     Channel, FollowUp, NotifyMode, OnUsageLimit, OpenLinks, RunIn, Settings, ThemeChoice, secrets,
 };
 use trek_core::{AgentId, Effort, HandHolding};
-use trek_i18n::t;
+use trek_i18n::{Said, t};
 
 fn channel_name(channel: Channel) -> String {
     match channel {
@@ -544,8 +544,8 @@ impl SettingsView {
 
     pub(super) fn general_page(&mut self, s: &Settings, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let ws = self.workspace.read(cx);
-        let agents = ws.ready_agents();
-        let current = AgentId::from_key(&s.general.default_agent);
+        let agents = ws.offered_agents();
+        let current = ws.shown_agent(&AgentId::from_key(&s.general.default_agent));
         let models = ws.models_for(&current);
         let model_id = s
             .general
@@ -988,6 +988,7 @@ impl SettingsView {
                         Button::new("delete-all-data")
                             .small()
                             .outline()
+                            .destructive()
                             .label(t!("settings-general-delete-all-button"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 crate::wipe::confirm(this.workspace.clone(), window, cx)
@@ -1454,6 +1455,7 @@ impl SettingsView {
                         Button::new(SharedString::from(format!("del-{id}")))
                             .small()
                             .ghost()
+                            .destructive()
                             .label(t!("settings-remove"))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.remove_key(id, window, cx)
@@ -1519,6 +1521,7 @@ impl SettingsView {
                             Button::new("del-anthropic-workspace")
                                 .small()
                                 .ghost()
+                                .destructive()
                                 .label(t!("settings-remove"))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.remove_anthropic_workspace(window, cx)
@@ -1612,7 +1615,8 @@ impl SettingsView {
                         crate::toast::push(window, t!("settings-keys-workspace-saved"), cx)
                     }
                     Err(e) => {
-                        let why = t!("settings-keys-workspace-not-saved", error = e.to_string());
+                        let error = Said::of(&*e);
+                        let why = t!("settings-keys-workspace-not-saved", error = error.shown());
                         crate::toast::push(window, why, cx)
                     }
                 }
@@ -1636,7 +1640,8 @@ impl SettingsView {
                             .update(cx, |s, cx| s.set_value("", window, cx));
                     }
                     Err(e) => {
-                        let why = t!("settings-keys-workspace-not-removed", error = e.to_string());
+                        let error = Said::of(&*e);
+                        let why = t!("settings-keys-workspace-not-removed", error = error.shown());
                         crate::toast::push(window, why, cx)
                     }
                 }
@@ -1729,7 +1734,7 @@ impl SettingsView {
                         SavedKey::of(&left)
                     }
                     Err(e) => {
-                        let why = t!("settings-keys-not-removed", error = e.to_string());
+                        let why = t!("settings-keys-not-removed", error = Said::of(&*e).shown());
                         crate::toast::push(window, why, cx);
                         SavedKey::Saved
                     }
@@ -1782,7 +1787,7 @@ impl SettingsView {
                         this.saved_keys.insert(id, was.unwrap_or(SavedKey::None));
                         crate::toast::push(
                             window,
-                            t!("settings-keys-not-saved", error = e.to_string()),
+                            t!("settings-keys-not-saved", error = Said::of(&*e).shown()),
                             cx,
                         )
                     }
@@ -2088,6 +2093,9 @@ impl SettingsView {
                         .small()
                         .when(primary, |b| b.outline())
                         .when(!primary, |b| b.ghost())
+                        .when(matches!(action, UpdateAction::RemoveOldCopy), |b| {
+                            b.destructive()
+                        })
                         .label(action.label())
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.workspace
@@ -2521,6 +2529,7 @@ impl SettingsView {
         let clear = Button::new("snap-clear")
             .small()
             .ghost()
+            .destructive()
             .label(t!("settings-snapshots-clear"))
             .disabled(count == 0)
             .on_click(cx.listener(move |_, _, window, cx| {
@@ -2991,9 +3000,11 @@ impl SettingsView {
                                                     ),
                                                     cx,
                                                 ),
-                                                Err(e) => {
-                                                    crate::toast::push(window, format!("{e}"), cx)
-                                                }
+                                                Err(e) => crate::toast::push(
+                                                    window,
+                                                    Said::of(&*e).shown().into_owned(),
+                                                    cx,
+                                                ),
                                             }
                                             view.update(cx, |this, cx| this.skills_changed(cx));
                                             true
@@ -3010,7 +3021,7 @@ impl SettingsView {
                 .checked(skill.enabled)
                 .on_click(cx.listener(move |this, v: &bool, window, cx| {
                     if let Err(e) = trek_core::skills::set_enabled(&s2, *v) {
-                        crate::toast::push(window, format!("{e}"), cx);
+                        crate::toast::push(window, Said::of(&*e).shown().into_owned(), cx);
                     }
                     this.skills_changed(cx);
                 }))
@@ -3102,7 +3113,7 @@ impl SettingsView {
                 .filter_map(|p| {
                     trek_core::skills::install_from(p, home)
                         .err()
-                        .map(|e| e.to_string())
+                        .map(|e| Said::of(&*e).shown().into_owned())
                 })
                 .collect();
             let _ = this.update(cx, |this, cx| {
@@ -3197,9 +3208,11 @@ impl SettingsView {
                                                     s.set_value("", window, cx)
                                                 });
                                             }
-                                            Err(e) => {
-                                                crate::toast::push(window, format!("{e}"), cx)
-                                            }
+                                            Err(e) => crate::toast::push(
+                                                window,
+                                                Said::of(&*e).shown().into_owned(),
+                                                cx,
+                                            ),
                                         }
                                         view2.update(cx, |this, cx| this.skills_changed(cx));
                                     }),
@@ -3257,13 +3270,14 @@ impl SettingsView {
             .clone()
             .and_then(|spec| self.icon_file_exists(&spec, cx));
         let ws = self.workspace.read(cx);
-        let agents = ws.ready_agents();
+        let agents = ws.offered_agents();
         let unlocked = ws.settings.permissions.full_access_unlocked;
         let agent = prefs
             .agent
             .as_deref()
             .map(AgentId::from_key)
-            .filter(|a| agents.contains(a));
+            .filter(|a| ws.ready_agents().contains(a))
+            .map(|a| ws.shown_agent(&a));
         let effective_agent = agent
             .clone()
             .unwrap_or_else(|| AgentId::from_key(&general.default_agent));
@@ -3291,24 +3305,12 @@ impl SettingsView {
                     &ui::ProjectLook::of(&prefs),
                     cx,
                 )),
-                project
-                    .remote
-                    .clone()
-                    .unwrap_or_else(|| project.name.clone()),
-                projects
-                    .iter()
-                    .map(|p| {
-                        (
-                            p.id.clone(),
-                            p.remote.clone().unwrap_or_else(|| p.name.clone()),
-                        )
-                    })
-                    .collect(),
+                project.label(),
+                projects.iter().map(|p| (p.id.clone(), p.label())).collect(),
                 Some(project.id.clone()),
                 move |id: String, cx| {
                     w.update(cx, |ws, cx| {
-                        ws.settings_project = Some(id);
-                        cx.notify();
+                        ws.show_settings_project(id, cx);
                     })
                 },
                 cx,
@@ -3586,6 +3588,21 @@ impl SettingsView {
                 cx,
             ));
         }
+        // Its own Claude Code setup, if it has one: what it would run, and whether it may.
+        self.workspace
+            .update(cx, |ws, cx| ws.look_at_setup_on_screen(false, cx));
+        let own_setup = match crate::project_setup::settings_rows(&self.workspace, &path, cx) {
+            Some((says, buttons, lines)) => {
+                let mut rows = vec![Self::row(t!("project-setup-row"), says, buttons, cx)];
+                rows.extend(lines);
+                v_flex()
+                    .w_full()
+                    .child(Self::heading(&t!("project-setup-heading"), cx))
+                    .child(ui::group(rows, cx))
+                    .into_any_element()
+            }
+            None => div().into_any_element(),
+        };
         // What happens to a pull request's failing checks; it's about git projects' threads alike,
         // old and new.
         let pull_requests = if project.is_repo {
@@ -3791,6 +3808,7 @@ impl SettingsView {
             Self::heading(&t!("settings-project-new-threads"), cx),
             Self::note(&t!("settings-project-new-threads-note"), cx),
             ui::group(new_thread_rows, cx),
+            own_setup,
             pull_requests,
             Self::heading(&t!("settings-project-actions"), cx),
             Self::note(&t!("settings-project-actions-note"), cx),

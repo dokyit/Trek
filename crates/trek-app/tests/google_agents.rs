@@ -25,8 +25,8 @@ fn gemini() -> AgentId {
     AgentId::Acp("gemini".into())
 }
 
-fn refused(r: Result<impl std::fmt::Debug, String>) -> String {
-    let err = r.expect_err("refused");
+fn refused(r: Result<impl std::fmt::Debug, impl std::fmt::Debug + Into<String>>) -> String {
+    let err: String = r.expect_err("refused").into();
     assert!(err.contains(REFUSED), "{err}");
     assert!(err.contains(trek_core::google::DOC_URL), "{err}");
     assert!(err.contains("API key"), "{err}");
@@ -232,7 +232,8 @@ fn consults_and_agents_lists_leave_out_personal_plan_google_agents() {
         let trek = open(cx);
         google_agents(&trek, cx);
         let id = trek.quiet_thread(cx);
-        refused(trek_app::composer::consult_refusal(&antigravity()).map_or(Ok(()), Err));
+        let why = trek_app::composer::consult_refusal(&antigravity());
+        refused(why.map_or(Ok(()), Err));
         assert_eq!(trek_app::composer::consult_refusal(&gemini()), None);
         let (agents, arena) = trek.read(cx, |ws, _| {
             (

@@ -11,12 +11,23 @@ struct UsageView: View {
     var host: HostLink? = nil
     private var link: HostLink? { host ?? model.computer }
     private var providers: [ProviderUsage] { link?.usage?.providers ?? [] }
+    /// Every limit with a bar here, the added accounts' too.
+    private var shown: [UsageLimit] {
+        providers.flatMap { p in p.limits + (link?.serves(.usageAccounts) == true ? (p.accounts ?? []).flatMap(\.limits) : []) }
+    }
     private var asking: Bool { link?.usageLoading == true || link?.usage?.loading == true }
 
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
                 ForEach(providers) { ProviderCard(provider: $0, link: link) }
+                if shown.contains(where: { $0.pace(now: RemoteCard.nowMs()) != nil }) {
+                    Text("The mark on a bar is an even pace: where you'd be if you used that limit steadily.")
+                        .font(.ui(.footnote))
+                        .foregroundStyle(Trek.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 6)
+                }
                 if let picked = link?.usage?.picked, !providers.isEmpty {
                     Text(picked ? "The providers you picked for the Usage card on your Mac. Change them there."
                                 : "The providers on your Mac's Usage card, picked by Trek. Choose others there.")
@@ -51,20 +62,21 @@ struct UsageView: View {
                         ProgressView("Asking your agents…").foregroundStyle(Trek.muted)
                     }
                 } else if !asking {
-                    ContentUnavailableView("No plan usage", systemImage: "gauge.with.dots.needle.0percent",
+                    ContentUnavailableView("No plan usage", symbol: TrekSymbol.usage,
                                            description: Text(link?.usage?.picked == true ? "No providers picked. Choose some on your Mac's Usage card."
                                                                                        : "None of the agents on your Mac reported a plan."))
                 }
             }
         }
         .fadesUnderBottomBars()
-        .background(Trek.background)
+        .background(PageGround())
         .navigationTitle("Usage")
         .navigationSubtitle(asking && !providers.isEmpty ? "Asking your agents…" : "")
+        .bringsSidebarBack()
         .toolbar {
-            if host == nil { ToolbarItem(placement: .topBarTrailing) { MachinePicker(computersOnly: true) } }
+            if host == nil { ToolbarItem(placement: .topBarTrailing) { MachinePicker(computersOnly: true) }.plainInBar() }
             if asking {
-                ToolbarItem(placement: .topBarTrailing) { ProgressView().controlSize(.small) }
+                ToolbarItem(placement: .topBarTrailing) { ProgressView().controlSize(.small) }.plainInBar()
             }
         }
         .refreshable { await reload() }
@@ -94,8 +106,11 @@ struct UsageSheet: View {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Done", systemImage: "xmark") { dismiss() }
                     }
+                    .plainInBar()
                 }
         }
+        // A sheet or a popover, over the sidebar and the page alike: no button for the sidebar in it.
+        .environment(\.sidebar, nil)
         .presentationDetents([.medium, .large])
     }
 }
@@ -109,19 +124,9 @@ struct UsageButton: View {
     private var usage: Usage? { model.computer?.usage }
     private var peak: Double { usage?.peak ?? 0 }
 
-    private var symbol: String {
-        switch peak {
-        case 95...: "gauge.with.dots.needle.100percent"
-        case 60..<95: "gauge.with.dots.needle.67percent"
-        case 40..<60: "gauge.with.dots.needle.50percent"
-        case 15..<40: "gauge.with.dots.needle.33percent"
-        default: "gauge.with.dots.needle.0percent"
-        }
-    }
-
     var body: some View {
         Button(action: action) {
-            Label("Usage", systemImage: symbol)
+            Label("Usage", symbol: TrekSymbol.usage)
                 .foregroundStyle(peak >= 95 ? Trek.failed : peak >= 80 ? Trek.caution : Trek.foreground)
         }
         .accessibilityValue(usage.map { _ in "\(Int(max(0, 100 - peak).rounded())) percent left on the tightest limit" } ?? "")
@@ -156,46 +161,93 @@ private struct ProviderCard: View {
                         .accessibilityLabel("\(left) percent left on the tightest limit")
                 }
             }
-            if let error = provider.error {
-                Label(error, systemImage: "exclamationmark.triangle.fill")
-                    .font(.ui(.footnote))
-                    .foregroundStyle(Trek.caution)
-            }
-            if let note = provider.note {
-                Text(note).font(.ui(.subheadline)).foregroundStyle(Trek.muted)
-            }
-            if provider.noLimits ?? (provider.limits.isEmpty && provider.error == nil && provider.note == nil) {
-                Text("No usage limits on this plan.").font(.ui(.subheadline)).foregroundStyle(Trek.muted)
-            }
-            ForEach(provider.limits) { LimitRow(limit: $0) }
-            if let today = provider.today, provider.limits.isEmpty {
-                Text(today).font(.ui(.subheadline)).foregroundStyle(Trek.muted)
-            }
-            if let at = provider.asOf {
-                let ago = When.short(at)
-                Text(ago == "now" ? "As of just now" : "As of \(ago) ago").font(.ui(.caption)).foregroundStyle(Trek.muted)
-            }
+            // With other accounts under it, whose limits these are.
+            if let name = provider.account, !accounts.isEmpty { AccountHeading(name: name) }
+            PlanSays(error: provider.error, note: provider.note, noLimits: provider.noLimits, limits: provider.limits,
+                     today: provider.today, asOf: provider.asOf)
             if let resets = provider.resets, !resets.isEmpty, link?.serves(.useReset) == true {
                 ResetCredits(resets: resets, link: link)
+            }
+            // Two accounts may have the same name: told apart by their place.
+            ForEach(Array(accounts.enumerated()), id: \.offset) { _, a in
+                Rectangle().fill(Trek.border).frame(height: 0.75)
+                AccountHeading(name: a.label, plan: a.plan)
+                PlanSays(error: a.error, note: a.note, noLimits: a.noLimits ?? false, limits: a.limits,
+                         today: a.read ? nil : "Not read yet.", asOf: a.asOf)
             }
         }
         .card(padding: 18)
     }
+
+    private var accounts: [ProviderAccount] { link?.serves(.usageAccounts) == true ? provider.accounts ?? [] : [] }
+}
+
+/// An account's name in its agent's card, and its plan.
+private struct AccountHeading: View {
+    var name: String
+    var plan: String? = nil
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(name).font(.ui(.subheadline).weight(.semibold))
+            if let plan { Text(plan).font(.ui(.subheadline)).foregroundStyle(Trek.muted) }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// What a plan says of itself: why it couldn't, its limits, and when that was read.
+private struct PlanSays: View {
+    var error: String?
+    var note: String?
+    var noLimits: Bool?
+    var limits: [UsageLimit]
+    var today: String?
+    var asOf: Int64?
+
+    var body: some View {
+        if let error {
+            Label(error, symbol: TrekSymbol.warning)
+                .font(.ui(.footnote))
+                .foregroundStyle(Trek.caution)
+        }
+        if let note {
+            Text(note).font(.ui(.subheadline)).foregroundStyle(Trek.muted)
+        }
+        if noLimits ?? (limits.isEmpty && error == nil && note == nil) {
+            Text("No usage limits on this plan.").font(.ui(.subheadline)).foregroundStyle(Trek.muted)
+        }
+        ForEach(limits) { LimitRow(limit: $0) }
+        if let today, limits.isEmpty {
+            Text(today).font(.ui(.subheadline)).foregroundStyle(Trek.muted)
+        }
+        if let asOf {
+            let ago = When.short(asOf)
+            Text(ago == "now" ? "As of just now" : "As of \(ago) ago").font(.ui(.footnote)).foregroundStyle(Trek.muted)
+        }
+    }
 }
 
 /// "5-hour limit · 42%", its bar, "Resets in 2h 10m".
-private struct LimitRow: View {
+struct LimitRow: View {
     var limit: UsageLimit
+    /// On Basecamp, where the limits are a glance beside the page: a thinner bar.
+    var glance = false
+    /// Whether its reset is said under it (a glance leaves out one the limit above it said).
+    var resets = true
     @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var pace: Double? { limit.pace(now: RemoteCard.nowMs()) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             BesideOrOver(alignment: .firstTextBaseline, spacing: 8) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(limit.label).font(.ui(.subheadline).weight(.medium))
-                    if let window = limit.window {
+                    if let window = limit.chip {
                         Text(window)
-                            .font(.ui(.caption2).weight(.semibold))
+                            .font(.ui(.footnote).weight(.semibold))
                             .foregroundStyle(Trek.muted)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
@@ -207,12 +259,18 @@ private struct LimitRow: View {
                     .font(.ui(.subheadline).monospacedDigit())
                     .foregroundStyle(Trek.muted)
             }
-            UsageBar(percent: limit.percent, height: 6)
-            if let at = limit.resetsAt {
-                Text("Resets \(Resets.until(at))").font(.ui(.caption)).foregroundStyle(Trek.muted)
+            // What is left, as the words over it say: a bar that filled with what was used
+            // stood nearly empty under "82% left". The mark is where an even pace would have it.
+            UsageBar(percent: max(0, 100 - limit.percent), left: true, height: glance ? 3 : 6, pace: pace.map { 1 - $0 })
+            if resets, let at = limit.resetsAt {
+                Text("Resets \(Resets.until(at))").font(.ui(.footnote)).foregroundStyle(Trek.muted)
             }
         }
         .accessibilityElement(children: .combine)
+        // A reset left out for the eye (the limit above says it) is still said to VoiceOver,
+        // which reads one limit at a time.
+        .accessibilityValue(resets ? "" : limit.resetsAt.map { "Resets \(Resets.until($0))" } ?? "")
+        .accessibilityHint(pace.map { "At an even pace, \(Int((100 - $0 * 100).rounded())) percent would be left" } ?? "")
     }
 }
 
@@ -237,7 +295,7 @@ private struct ResetCredits: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(r.title).font(.ui(.subheadline)).lineLimit(2)
                         if let at = r.expiresAt {
-                            Text("Expires \(Resets.until(at))").font(.ui(.caption)).foregroundStyle(Trek.muted)
+                            Text("Expires \(Resets.until(at))").font(.ui(.footnote)).foregroundStyle(Trek.muted)
                         }
                     }
                     Spacer(minLength: 6)
@@ -253,7 +311,7 @@ private struct ResetCredits: View {
             }
         }
         .padding(12)
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Trek.border, lineWidth: 0.75))
+        .overlay(RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous).strokeBorder(Trek.border, lineWidth: 0.75))
         .confirmationDialog(confirming.map { "Use “\($0.title)”?" } ?? "", isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
                             titleVisibility: .visible, presenting: confirming) { r in
             Button("Use reset", role: .destructive) {

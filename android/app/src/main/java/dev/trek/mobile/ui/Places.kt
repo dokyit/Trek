@@ -64,6 +64,7 @@ object Places {
     /** The computer's bots (`IntegrationPlace(kind: .bots)`). */
     const val BOTS = "bots"
     const val BOT_CHAT = "bot-chat"
+    /** New bot: a computer's kinds, or (its key after the computer) one kind's form. */
     const val BOT_NEW = "bot-new"
     /** One bot's page, about a computer and the bot. */
     const val BOT = "bot"
@@ -118,7 +119,7 @@ fun PlaceBody(model: AppModel, place: Screen.Place, nav: Nav) {
         // Not about a computer yet: the one that has bots, or a list to pick from.
         Places.BOTS -> if (host == null) IntegrationPlace(model, nav, IntegrationKind.Bots) else BotsPage(model, nav, host)
         Places.BOT_CHAT -> dev.trek.mobile.ui.integrations.BotConversationPage(model, nav, host.orEmpty(), place.arg(1).orEmpty(), place.arg(2))
-        Places.BOT_NEW -> dev.trek.mobile.ui.integrations.NewBot(model, nav, host.orEmpty())
+        Places.BOT_NEW -> dev.trek.mobile.ui.integrations.NewBot(model, nav, host.orEmpty(), place.arg(1))
         Places.BOT -> BotPage(model, nav, host.orEmpty(), place.arg(1).orEmpty())
         Places.MUSE -> MusePage(model, nav, host.orEmpty())
         Places.ADD_BOT -> AddBotPage(model, nav, host.orEmpty())
@@ -152,9 +153,9 @@ fun PlaceBody(model: AppModel, place: Screen.Place, nav: Nav) {
 
 /** What a place is, in a line, and its symbol (the iPhone's `IntegrationKind` and `StudySessions`). */
 enum class PlaceKind(val route: String, val title: String, val icon: Int, val summary: String) {
-    Bots(Places.BOTS, "Bots", R.drawable.trek_bots, "Telegram, MausBot, Manus and Trek's own"),
-    Study(Places.STUDY, "Study", R.drawable.lucide_graduation_cap, "Learn, practise, take a quiz or solve a problem, with a tutor"),
-    Connections(Places.CONNECTIONS, "Connections", R.drawable.ic_point_3_connected_trianglepath_dotted, "Google Workspace, Microsoft 365, GitHub and more"),
+    Bots(Places.BOTS, "Bots", TrekSymbol.bots, "Telegram, MausBot, Manus and Trek's own"),
+    Study(Places.STUDY, "Study", TrekSymbol.study, "Learn, practise, take a quiz or solve a problem, with a tutor"),
+    Connections(Places.CONNECTIONS, "Connections", TrekSymbol.connections, "Google Workspace, Microsoft 365, GitHub and more"),
 }
 
 /**

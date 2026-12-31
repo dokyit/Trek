@@ -12,6 +12,7 @@ mod common;
 
 use common::{Trek, open_with, run};
 use gpui_kit::TestAppContext;
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::test::TestWindowExt as _;
 use serde_json::{Value, json};
 #[cfg(unix)]
@@ -21,7 +22,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 use trek_agents::Decision;
 use trek_app::ipc::{Call, Reply};
-use trek_app::workspace::{Route, SettingsPage};
+use trek_app::workspace::{Mode, Route, SettingsPage};
 use trek_core::secrets::audit;
 use trek_core::secrets::grants::Length;
 use trek_core::{HandHolding, RunState};
@@ -651,7 +652,7 @@ fn the_rows_say_where_each_stands_and_the_catalog_finds_them() {
             trek.render(cx);
             shown::take()
         };
-        // 1Password is there and off; Bitwarden's CLIs aren't, so it's one to choose; no Apple
+        // 1Password is there and off; Bitwarden's CLIs aren't, so it's in the fold; no Apple
         // Passwords row.
         trek.wait_until(cx, "the rows' read", |trek, cx| {
             said(trek, cx)
@@ -681,15 +682,14 @@ fn the_rows_say_where_each_stands_and_the_catalog_finds_them() {
         );
         trek.click(cx, "secrets-sheet-done");
 
-        // Choosing another: the ones that have no row yet, so 1Password is named once.
+        // The others are in the fold under it, closed until it's opened.
+        assert!(!trek.visible(cx, "secrets-doppler-row"));
         trek.click(cx, "secrets-more-managers");
-        let choosing = said(&trek, cx);
-        assert!(trek.visible(cx, "secrets-managers-sheet"));
-        for name in ["1Password", "Doppler", "Infisical"] {
-            let named = choosing.iter().filter(|t| *t == name).count();
-            assert_eq!(named, 1, "{name} in {choosing:?}");
+        let open = said(&trek, cx);
+        for name in ["1Password", "Bitwarden", "Doppler", "Infisical"] {
+            let named = open.iter().filter(|t| *t == name).count();
+            assert_eq!(named, 1, "{name} in {open:?}");
         }
-        trek.click(cx, "secrets-managers-done");
 
         // Activity: the log and the grants.
         trek.click(cx, "secrets-activity");
@@ -720,6 +720,402 @@ fn the_rows_say_where_each_stands_and_the_catalog_finds_them() {
             trek.visible(cx, "secrets-sheet-get"),
             "Bitwarden's CLI: how to install"
         );
+    });
+}
+
+/// A folder with none of the CLIs in it, which Trek looks in first: none is installed.
+fn no_programs() {
+    let dir = common::data_dir().join(format!("secrets-bin-{}", made_up_value()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // SAFETY: tests here run one at a time (`one_at_a_time`), and nothing reads it elsewhere.
+    unsafe { std::env::set_var(trek_core::secrets::providers::TEST_BIN_ENV, &dir) };
+}
+
+/// A stand-in `bw` that's logged out until there's a file `in` beside it; that file.
+fn stand_in_bw() -> PathBuf {
+    let dir = common::data_dir().join(format!("secrets-bin-{}", made_up_value()));
+    std::fs::create_dir_all(&dir).unwrap();
+    #[cfg(unix)]
+    {
+        let bw = dir.join("bw");
+        std::fs::write(
+            &bw,
+            "#!/bin/sh\nif [ -e \"$(dirname \"$0\")/in\" ]; then echo '{\"status\":\"locked\",\"userEmail\":\"pat@example.com\"}'; else echo '{\"status\":\"unauthenticated\"}'; fi\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&bw, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    #[cfg(windows)]
+    std::fs::write(
+        dir.join("bw.cmd"),
+        "@echo off\r\nif exist \"%~dp0in\" (\r\n  echo {\"status\":\"locked\",\"userEmail\":\"pat@example.com\"}\r\n) else (\r\n  echo {\"status\":\"unauthenticated\"}\r\n)\r\n",
+    )
+    .unwrap();
+    // SAFETY: tests here run one at a time (`one_at_a_time`), and nothing reads it elsewhere.
+    unsafe { std::env::set_var(trek_core::secrets::providers::TEST_BIN_ENV, &dir) };
+    dir.join("in")
+}
+
+/// Bitwarden's **Log in…** runs in the terminal with nothing over it, and the sheet comes back
+/// by itself once the login took: not after one that failed, nor over another screen.
+#[test]
+fn bitwardens_login_makes_way_for_the_terminal_and_the_sheet_comes_back() {
+    let _one = one_at_a_time();
+    run(async |cx| {
+        let logged_in = stand_in_bw();
+        let trek = open_with(cx, |s| s.secrets.bitwarden = true);
+        let runs = common::runs(&trek, cx);
+        let sheet_up = |trek: &Trek, cx: &mut TestAppContext| {
+            trek.window(cx, |window, cx| window.has_active_dialog(cx))
+        };
+        // Long enough for the stand-in to have answered.
+        let stays_away = |trek: &Trek, cx: &mut TestAppContext, n: usize| {
+            let until = std::time::Instant::now() + Duration::from_secs(2);
+            while std::time::Instant::now() < until {
+                cx.run_until_parked();
+                assert!(!sheet_up(trek, cx), "round {n}: the sheet came back");
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        };
+        #[derive(PartialEq)]
+        enum Goes {
+            Nowhere,
+            ToBasecamp,
+            ToTheEditor,
+        }
+        // Each round: whether the login takes, where the user goes meanwhile, and whether the
+        // sheet is back.
+        for (n, (takes, goes, back)) in [
+            (false, Goes::Nowhere, false),
+            (true, Goes::ToBasecamp, false),
+            (true, Goes::ToTheEditor, false),
+            (true, Goes::Nowhere, true),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let _ = std::fs::remove_file(&logged_in);
+            passwords_page(&trek, cx).await;
+            trek.click(cx, "secrets-bitwarden-setup");
+            trek.wait_until(cx, "Log in…", |trek, cx| {
+                trek.render(cx);
+                trek.visible(cx, "secrets-bitwarden-login")
+            })
+            .await;
+            trek.click(cx, "secrets-bitwarden-login");
+            cx.run_until_parked();
+            trek.render(cx);
+            assert_eq!(runs.borrow().len(), n + 1);
+            assert_eq!(runs.borrow()[n].0, "bw login");
+            assert!(
+                !sheet_up(&trek, cx),
+                "round {n}: the sheet covers the terminal"
+            );
+            assert!(trek.read(cx, |ws, _| !matches!(ws.route, Route::Settings(_))));
+
+            if back {
+                // An earlier login, left at its prompt, ends without having logged in.
+                trek.update(cx, |ws, cx| ws.setup_finished("bw login", "", cx));
+                stays_away(&trek, cx, n);
+            }
+            if takes {
+                std::fs::write(&logged_in, "").unwrap();
+            }
+            match goes {
+                Goes::Nowhere => {}
+                Goes::ToBasecamp => trek.update(cx, |ws, cx| ws.navigate(Route::Basecamp, cx)),
+                Goes::ToTheEditor => trek.update(cx, |ws, cx| ws.set_mode(Mode::Editor, cx)),
+            }
+            trek.update(cx, |ws, cx| ws.setup_finished("bw login", "", cx));
+            if back {
+                trek.wait_until(cx, "the sheet", |trek, cx| sheet_up(trek, cx))
+                    .await;
+                trek.wait_until(cx, "the master password's step", |trek, cx| {
+                    trek.render(cx);
+                    trek.visible(cx, "secrets-bitwarden-password")
+                        && !trek.visible(cx, "secrets-bitwarden-login")
+                })
+                .await;
+            } else {
+                stays_away(&trek, cx, n);
+            }
+        }
+    });
+}
+
+/// Passwords & Keys, open in a window tall enough for all of it, its order settled.
+async fn passwords_page(trek: &Trek, cx: &mut TestAppContext) {
+    cx.simulate_window_resize(
+        trek.window,
+        gpui_kit::size(gpui_kit::px(1280.), gpui_kit::px(4400.)),
+    );
+    trek.update(cx, |ws, cx| {
+        ws.navigate(Route::Settings(SettingsPage::Passwords), cx)
+    });
+    trek.wait_until(cx, "the rows", |trek, cx| {
+        trek.render(cx);
+        trek.visible(cx, "secrets-more-managers")
+    })
+    .await;
+}
+
+/// The rows of Your password manager on screen, from the top: managers by key, and the fold.
+fn rows(trek: &Trek, cx: &mut TestAppContext) -> Vec<&'static str> {
+    let mut at: Vec<_> = [
+        ("1password", "secrets-1password-row"),
+        ("bitwarden", "secrets-bitwarden-row"),
+        ("bitwarden-secrets", "secrets-bitwarden-secrets-row"),
+        ("doppler", "secrets-doppler-row"),
+        ("infisical", "secrets-infisical-row"),
+        ("more", "secrets-more-managers"),
+    ]
+    .into_iter()
+    .filter_map(|(key, id)| Some((f32::from(trek.bounds(cx, id)?.top()), key)))
+    .collect();
+    at.sort_by(|a, b| a.0.total_cmp(&b.0));
+    at.into_iter().map(|(_, key)| key).collect()
+}
+
+#[test]
+fn the_users_own_managers_come_first_and_the_rest_are_folded() {
+    let _one = one_at_a_time();
+    run(async |cx| {
+        stand_in_op(&made_up_value());
+        // One switched on, one an allowed reference names, and one installed here.
+        let grant = trek_core::secrets::grants::Grant {
+            project: "/a/project".into(),
+            bot: None,
+            pattern: "bws://0b1c-made-up".into(),
+            modes: vec![],
+            hosts: None,
+            until: None,
+            made: 0,
+            seal: String::new(),
+            exact: None,
+        };
+        let trek = open_with(cx, |s| {
+            s.secrets.infisical = true;
+            s.secrets.grants = vec![grant];
+        });
+        passwords_page(&trek, cx).await;
+        let first = ["bitwarden-secrets", "infisical", "1password", "more"];
+        assert_eq!(rows(&trek, cx), first);
+
+        // One in the fold that's switched on stays where it is while the page is open.
+        trek.click(cx, "secrets-more-managers");
+        let open = [&first[..], &["bitwarden", "doppler"]].concat();
+        assert_eq!(rows(&trek, cx), open);
+        trek.update(cx, |ws, cx| {
+            ws.settings.secrets.doppler = true;
+            ws.save_settings(cx);
+        });
+        trek.render(cx);
+        assert_eq!(rows(&trek, cx), open);
+
+        // The next visit: it's one of the user's, and the fold is closed again.
+        trek.update(cx, |ws, cx| {
+            ws.navigate(Route::Settings(SettingsPage::General), cx)
+        });
+        trek.render(cx);
+        passwords_page(&trek, cx).await;
+        let later = [
+            "bitwarden-secrets",
+            "doppler",
+            "infisical",
+            "1password",
+            "more",
+        ];
+        assert_eq!(rows(&trek, cx), later);
+    });
+}
+
+/// What the page says the first time it's drawn: later frames, drawn as more is read, are left
+/// out (Activity is Passwords & Keys' last section).
+fn first_frame(trek: &Trek, cx: &mut TestAppContext, page: SettingsPage) -> Vec<String> {
+    use trek_app::settings_view::shown;
+    shown::take();
+    trek.update(cx, |ws, cx| ws.navigate(Route::Settings(page), cx));
+    trek.window(cx, |window, cx| window.render_frame(cx));
+    let mut said = shown::take();
+    if let Some(end) = said.iter().position(|t| t == "Activity") {
+        said.truncate(end);
+    }
+    said
+}
+
+#[test]
+fn the_rows_are_in_their_place_from_the_first_frame() {
+    let _one = one_at_a_time();
+    run(async |cx| {
+        stand_in_op(&made_up_value());
+        let trek = open_with(cx, |s| s.secrets.infisical = true);
+        cx.simulate_window_resize(
+            trek.window,
+            gpui_kit::size(gpui_kit::px(1280.), gpui_kit::px(4400.)),
+        );
+        cx.run_until_parked();
+        // Straight to the page: what's known is drawn at once, first, and it's first once the
+        // rest has come.
+        let first = first_frame(&trek, cx, SettingsPage::Passwords);
+        assert!(first.iter().any(|t| t == "Infisical"), "{first:?}");
+        for later in ["1Password", "More password managers"] {
+            assert!(!first.iter().any(|t| t == later), "{later} in {first:?}");
+        }
+        passwords_page(&trek, cx).await;
+        assert_eq!(rows(&trek, cx), ["infisical", "1password", "more"]);
+
+        // From another page of Settings, all of them are there from the start.
+        first_frame(&trek, cx, SettingsPage::General);
+        cx.run_until_parked();
+        let first = first_frame(&trek, cx, SettingsPage::Passwords);
+        for name in ["Infisical", "1Password", "More password managers"] {
+            assert!(first.iter().any(|t| t == name), "{name} in {first:?}");
+        }
+    });
+}
+
+/// The Browser's own link to its saved passwords, below the managers.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn a_link_below_the_managers_waits_for_their_rows() {
+    use trek_app::workspace::SettingsSection;
+    let _one = one_at_a_time();
+    run(async |cx| {
+        no_programs();
+        let trek = open_with(cx, |_| {});
+        // Short, so there's room to scroll the section to the top.
+        cx.simulate_window_resize(
+            trek.window,
+            gpui_kit::size(gpui_kit::px(1280.), gpui_kit::px(420.)),
+        );
+        let land = |trek: &Trek, cx: &mut TestAppContext| {
+            trek.update(cx, |ws, cx| {
+                ws.open_settings(SettingsSection::WebsitePasswords, cx)
+            });
+            trek.window(cx, |window, cx| window.render_frame(cx));
+            for _ in 0..3 {
+                cx.run_until_parked();
+                trek.render(cx);
+            }
+            trek.window(cx, |window, _| {
+                window
+                    .try_find("secrets-more-managers")
+                    .map(|e| e.bounds().top())
+            })
+            .expect("the fold's row")
+        };
+        let first = land(&trek, cx);
+        assert_eq!(first, land(&trek, cx), "where it lands once all is drawn");
+        assert!(first < gpui_kit::px(0.), "it scrolled: {first:?}");
+    });
+}
+
+#[test]
+fn with_none_installed_a_persons_own_managers_are_offered_and_the_fold_works_by_keyboard() {
+    use gpui_kit::accesskit::Role;
+    use trek_app::settings_view::shown;
+    let _one = one_at_a_time();
+    run(async |cx| {
+        no_programs();
+        let trek = open_with(cx, |_| {});
+        passwords_page(&trek, cx).await;
+        assert_eq!(rows(&trek, cx), ["1password", "bitwarden", "more"]);
+
+        // As a screen reader has it: a button, with what's in it, and whether it's open.
+        let fold = |trek: &Trek, cx: &mut TestAppContext| {
+            trek.window(cx, |window, _| window.activate_a11y());
+            trek.render(cx);
+            trek.render(cx);
+            let update = trek
+                .window(cx, |window, _| window.last_a11y_tree())
+                .expect("a tree once assistive technology asks for one");
+            let focus = update.focus;
+            let named = |name: &str| {
+                update.nodes.iter().find_map(|(id, n)| {
+                    let label = n.label().unwrap_or_default().to_string();
+                    label.starts_with(name).then(|| (*id, n.clone(), label))
+                })
+            };
+            let (id, node, label) = named("More password managers:").expect("the fold's row");
+            assert_eq!(node.role(), Role::Button);
+            assert_eq!(
+                label,
+                "More password managers: Bitwarden Secrets Manager, Doppler, Infisical"
+            );
+            let group = named("1Password").expect("1Password's row");
+            assert_eq!(group.1.role(), Role::Group);
+            (focus == id, node.is_expanded())
+        };
+        assert_eq!(fold(&trek, cx), (false, Some(false)));
+        let mut reached = false;
+        for _ in 0..80 {
+            trek.press(cx, "tab");
+            if fold(&trek, cx).0 {
+                reached = true;
+                break;
+            }
+        }
+        assert!(reached, "Tab reaches the fold");
+        trek.press(cx, "enter");
+        assert_eq!(fold(&trek, cx), (true, Some(true)));
+        shown::take();
+        trek.render(cx);
+        let said = shown::take();
+        assert!(
+            said.iter()
+                .any(|t| t == "For teams and servers. Not your password vault."),
+            "{said:?}"
+        );
+        assert_eq!(rows(&trek, cx).len(), 6);
+        trek.press(cx, "space");
+        assert_eq!(fold(&trek, cx), (true, Some(false)));
+        assert_eq!(rows(&trek, cx).len(), 3);
+    });
+}
+
+#[test]
+fn a_search_for_a_folded_manager_opens_the_fold() {
+    let _one = one_at_a_time();
+    run(async |cx| {
+        no_programs();
+        let trek = open_with(cx, |_| {});
+        let connections = |trek: &Trek, cx: &mut TestAppContext| {
+            trek.update(cx, |ws, cx| {
+                ws.navigate(Route::Settings(SettingsPage::Connections), cx)
+            });
+            trek.render(cx);
+        };
+        cx.simulate_window_resize(
+            trek.window,
+            gpui_kit::size(gpui_kit::px(1280.), gpui_kit::px(4400.)),
+        );
+        // Connections' own field, then Open.
+        for (name, folded) in [("doppler", true), ("1password", false)] {
+            connections(&trek, cx);
+            trek.click(cx, "mcp-command");
+            trek.press(cx, "secondary-a");
+            trek.type_text(cx, name);
+            trek.render(cx);
+            trek.click(cx, "mcp-find-passwords");
+            passwords_page(&trek, cx).await;
+            assert_eq!(
+                trek.visible(cx, "secrets-doppler-row"),
+                folded,
+                "searched for {name}"
+            );
+        }
+
+        // The integrations sheet's card: the manager's sheet, with its row in sight behind it.
+        connections(&trek, cx);
+        trek.click(cx, "mcp-browse");
+        trek.render(cx);
+        trek.type_text(cx, "infisical");
+        trek.render(cx);
+        cx.run_until_parked();
+        trek.click(cx, "mkt-manager-infisical");
+        passwords_page(&trek, cx).await;
+        assert!(trek.visible(cx, "secrets-sheet"));
+        assert!(trek.visible(cx, "secrets-infisical-row"));
     });
 }
 

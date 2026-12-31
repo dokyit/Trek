@@ -17,6 +17,7 @@ use trek_core::AgentId;
 use trek_core::basecamp::Range;
 use trek_core::pricing::Spend;
 use trek_core::settings::USAGE_SHOWN_MAX;
+use trek_i18n::{Said, said};
 
 /// Reads an agent's account, plan, commands and models, and its limits when the flag is set,
 /// answering on the channel. Claude Code's and Codex's own report (`claude_status`,
@@ -44,7 +45,7 @@ fn read_every(agent: &AgentId) -> i64 {
 
 /// What the Usage card says when reading an agent's usage failed: a sentence, with the error
 /// itself in the log. A sign-in problem says so; anything else says it will be tried again.
-pub fn usage_failure(raw: &str) -> String {
+pub fn usage_failure(raw: &str) -> Said {
     let lower = raw.to_lowercase();
     if [
         "signed in",
@@ -57,10 +58,9 @@ pub fn usage_failure(raw: &str) -> String {
     .iter()
     .any(|w| lower.contains(w))
     {
-        "Not signed in, so its plan usage can't be read. Sign in to the agent and Trek will pick it up."
-            .to_string()
+        said!("usage-signed-out")
     } else {
-        "Couldn't read its plan usage just now. Trek will try again shortly.".to_string()
+        said!("usage-read-failed")
     }
 }
 
@@ -113,8 +113,8 @@ pub struct Snapshot {
     pub plan: Option<String>,
     #[serde(default)]
     pub limits: Vec<UsageLimit>,
-    #[serde(default)]
-    pub note: Option<String>,
+    #[serde(default, serialize_with = "super::carry::in_english")]
+    pub note: Option<Said>,
 }
 
 impl Snapshot {
@@ -180,14 +180,14 @@ pub(super) fn with_last_limits(
         (None, None) => (&[][..], &None),
     };
     let error = match limits {
-        [] => "Its usage didn't arrive in time. Trek will ask again shortly.",
-        _ => "Couldn't refresh this just now. These are from the last reading.",
+        [] => said!("usage-late"),
+        _ => said!("usage-old-reading"),
     };
     Ok(AgentStatus {
         limits: read_before(limits, now),
         resets: old.map(|o| o.resets.clone()).unwrap_or_default(),
         note: note.clone(),
-        error: Some(error.to_string()),
+        error: Some(error),
         ..st
     })
 }
@@ -209,9 +209,7 @@ mod last_limits_tests {
         AgentStatus {
             account: Some(account.into()),
             plan: Some("Plan".into()),
-            error: limits
-                .is_empty()
-                .then(|| trek_agents::USAGE_LATE.to_string()),
+            error: limits.is_empty().then(|| trek_agents::USAGE_LATE.into()),
             limits,
             ..Default::default()
         }
@@ -254,8 +252,8 @@ pub struct UsageRow {
     pub limits: Vec<UsageLimit>,
     /// It said it has no plan limits (signed in, nothing to show).
     pub no_limits: bool,
-    pub error: Option<String>,
-    pub note: Option<String>,
+    pub error: Option<Said>,
+    pub note: Option<Said>,
     pub resets: Vec<ResetCredit>,
     /// Shown from what was read at this time (unix ms), in an earlier run: not read again yet.
     pub as_of: Option<i64>,
@@ -329,7 +327,7 @@ impl Workspace {
     /// use, then any others something is known of (kept from an earlier run, or used today),
     /// Claude Code and Codex first. Agents turned off in Settings aren't offered.
     pub fn usage_providers(&self) -> Vec<AgentId> {
-        let mut out = self.ready_agents();
+        let mut out = self.offered_agents();
         let mut known: Vec<&String> = self
             .agent_status
             .keys()
@@ -344,7 +342,7 @@ impl Workspace {
         known.sort_by(|a, b| rank(a).cmp(&rank(b)).then(a.cmp(b)));
         for key in known {
             let agent = AgentId::from_key(key);
-            if !out.contains(&agent) {
+            if !out.contains(&agent) && !self.second_grok_build(&agent) {
                 out.push(agent);
             }
         }
@@ -654,7 +652,7 @@ impl Workspace {
 
     /// Read `agent`'s account, commands and models, and its usage if `with_usage`. Without it,
     /// once a run unless `force` is set.
-    fn read_status(
+    pub(super) fn read_status(
         &mut self,
         agent: AgentId,
         with_usage: bool,
@@ -699,14 +697,27 @@ impl Workspace {
         }
         let folder = self.current_cwd().unwrap_or_else(trek_core::paths::home);
         let asked = self.now();
+        let turn = self.setup_turn(&folder);
         let rx = fetch(&agent, &folder, with_usage);
         let task = cx.spawn(async move |this, cx| {
-            let res = rx
+            let mut res = rx
                 .recv()
                 .await
                 .unwrap_or_else(|_| Err("the read was dropped".into()));
             let _ = this.update(cx, |this, cx| {
-                this.status_read(agent, folder, with_usage, res, asked, cx)
+                // Its commands are from before the folder's setup changed: what's known since
+                // stays, or is asked for.
+                let old = agent == AgentId::ClaudeCode && this.setup_turn(&folder) != turn;
+                let key = (agent.key(), folder.clone());
+                let known = this.agent_commands.get(&key).cloned();
+                let ask = old && known.is_none();
+                if let Some(st) = res.as_mut().ok().filter(|_| old) {
+                    st.commands = known.unwrap_or_default();
+                }
+                this.status_read(agent, folder, with_usage, res, asked, cx);
+                if ask && this.agent_commands.remove(&key).is_some() {
+                    this.fetch_claude_commands(key.1, cx);
+                }
             });
         });
         self.keep(task);
@@ -841,6 +852,7 @@ impl Workspace {
         }
         self.usage_today_reading = true;
         let store = self.store.clone();
+        let one_grok_build = self.one_grok_build();
         let since = Range::Today.window(&chrono::Local::now()).start;
         let work = cx.background_executor().spawn(async move {
             let rows = store.usage_since_by_agent(since).unwrap_or_else(|e| {
@@ -849,7 +861,11 @@ impl Workspace {
             });
             let mut by: HashMap<String, (u64, Spend)> = HashMap::new();
             for r in &rows {
-                let (n, spend) = by.entry(r.agent.key()).or_default();
+                let key = match r.agent.key() {
+                    k if one_grok_build && k == super::renamed::OLD => super::grok_agent().key(),
+                    k => k,
+                };
+                let (n, spend) = by.entry(key).or_default();
                 *n += r.tokens.total();
                 spend.add(&r.agent, r.model.as_deref(), &r.tokens, r.cost, r.at);
             }

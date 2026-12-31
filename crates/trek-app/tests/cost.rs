@@ -14,7 +14,7 @@ use trek_core::{AgentId, Effort, HandHolding, RunState, TokenUsage, UsageCost};
 fn label(trek: &Trek, cx: &TestAppContext, id: &str) -> Option<String> {
     trek.read(cx, |ws, _| {
         let t = ws.thread(id).cloned()?;
-        trek_app::cost::label(ws.billing_of(&t).as_ref(), &ws.spend_of(id))
+        trek_app::cost::label(ws.billing_of(&t).as_ref(), &ws.spend_of(id)).map(String::from)
     })
 }
 

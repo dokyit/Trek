@@ -10,6 +10,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use trek_core::AgentId;
+use trek_i18n::t;
 
 /// What a window's glass is made of, which decides how much of the theme's colour the panels on
 /// it keep.
@@ -767,7 +768,6 @@ pub fn logo_key(agent: &AgentId) -> Option<&'static str> {
         "codex",
         "opencode",
         "droid",
-        "cursor",
         "github-copilot",
         "gemini",
         "kimi",
@@ -795,6 +795,8 @@ pub fn logo_key(agent: &AgentId) -> Option<&'static str> {
         AgentId::Droid => "droid".to_string(),
         // Google's CLI, under Google's mark.
         AgentId::Acp(id) if id == "antigravity" => "google".to_string(),
+        // Cursor's CLI is Grok Build now, which has no mark of its own: Grok's.
+        AgentId::Acp(id) if id == trek_core::grok_build::OLD_ID => "grok".to_string(),
         AgentId::Acp(id) | AgentId::Direct(id) => id.clone(),
     };
     KEYS.iter().find(|k| **k == key).copied()
@@ -1161,7 +1163,7 @@ pub fn releases_notes(
                                         el.child(
                                             div()
                                                 .text_color(theme.muted_foreground)
-                                                .child("· Installed"),
+                                                .child(t!("release-installed")),
                                         )
                                     }),
                             )
@@ -1678,6 +1680,37 @@ pub fn menu_row(id: impl Into<ElementId>, active: bool, cx: &App) -> Stateful<Di
         .hover(|s| s.bg(theme.list_active))
         .active(|s| s.bg(theme.foreground.opacity(0.12)))
         .children(fluent::selection_bar(active, cx))
+}
+
+/// A row of a list the arrow keys go through while a text field keeps the keyboard.
+pub trait FieldList: Sized {
+    /// Row `at` of `of`, by what it's called. `on`: an arrow key has moved to it, and nothing was
+    /// typed since. A screen reader then says the row, which it can't tell from the field; while
+    /// it does, it doesn't say what's typed in the field, so a list that has just come up beside
+    /// it isn't enough.
+    fn row_beside_field(
+        self,
+        called: impl Into<SharedString>,
+        at: usize,
+        of: usize,
+        on: bool,
+    ) -> Self;
+}
+
+impl<E: StatefulInteractiveElement + gpui_kit::prelude::FluentBuilder> FieldList for E {
+    fn row_beside_field(
+        self,
+        called: impl Into<SharedString>,
+        at: usize,
+        of: usize,
+        on: bool,
+    ) -> Self {
+        self.role(Role::ListBoxOption)
+            .aria_label(called)
+            .aria_position_in_set(at + 1)
+            .aria_size_of_set(of)
+            .when(on, |el| el.aria_active_descendant())
+    }
 }
 
 /// Text with the parts a search matched brought forward: matches in the foreground colour at

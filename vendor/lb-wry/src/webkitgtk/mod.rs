@@ -270,6 +270,10 @@ impl InnerWebView {
     let mut default_context;
     let web_context = if attributes.incognito {
       default_context = WebContext::new_ephemeral();
+      // Trek: before the context's first process, which is the last moment for it.
+      if pl_attrs.sandbox {
+        webkit2gtk::WebContextExt::set_sandbox_enabled(default_context.context(), true);
+      }
       &mut default_context
     } else {
       match attributes.context.take() {
@@ -662,8 +666,15 @@ impl InnerWebView {
       .user_content_manager()
       .expect("WebView does not have UserContentManager");
 
+    // Trek: the view has the manager, and this handler is the manager's: holding the view here kept
+    // both, and the view's network process, for as long as the app ran.
+    let webview = webview.downgrade();
+
     // Connect before registering as recommended by the docs
     manager.connect_script_message_received(None, move |_m, msg| {
+      let Some(webview) = webview.upgrade() else {
+        return;
+      };
       #[cfg(feature = "tracing")]
       let _span = tracing::info_span!(parent: None, "wry::ipc::handle").entered();
 

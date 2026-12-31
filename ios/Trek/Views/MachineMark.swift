@@ -51,7 +51,7 @@ struct MachineMark: View {
             case .windows: WindowsPanes().frame(width: size * 0.92, height: size * 0.92)
             case .linux: Image(systemName: "terminal").font(.system(size: size * 0.9, weight: .semibold))
             case .phone: Image(systemName: ThisDevice.isPad ? "ipad" : "iphone").font(.system(size: size * 0.9, weight: .semibold))
-            case .unknown: Image(systemName: "laptopcomputer").font(.system(size: size * 0.9, weight: .medium))
+            case .unknown: Image(symbol: TrekSymbol.computer, label: "Machine").font(.system(size: size * 0.9, weight: .medium))
             }
         }
         .foregroundStyle(kind.tint)
@@ -77,12 +77,11 @@ private struct WindowsPanes: View {
     }
 }
 
-/// A machine named with its mark, in a capsule washed with its colour: where a thread runs,
-/// on its row and in the machine filter.
+/// A machine named with its mark, in a capsule washed with its colour: where a thread runs, on
+/// its row. A label, not a control (the machine filter's are words: `MachineFilterBar`).
 struct MachineTag: View {
     var name: String
     var kind: MachineKind
-    var selected = false
     var compact = false
 
     var body: some View {
@@ -92,11 +91,10 @@ struct MachineTag: View {
                 .lineLimit(1)
         }
         .font(.ui(compact ? .caption : .subheadline).weight(.medium))
-        .foregroundStyle(selected ? Trek.foreground : Trek.foreground.opacity(0.85))
+        .foregroundStyle(Trek.foreground.opacity(0.85))
         .padding(.horizontal, compact ? 7 : 11)
         .frame(height: compact ? 20 : 32)
-        .background(kind.tint.opacity(selected ? 0.24 : (compact ? 0.12 : 0.1)), in: Capsule())
-        .overlay(Capsule().strokeBorder(kind.tint.opacity(selected ? 0.55 : 0), lineWidth: 1))
+        .background(kind.tint.opacity(compact ? 0.12 : 0.1), in: Capsule())
         .fixedSize()
     }
 

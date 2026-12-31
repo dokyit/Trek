@@ -135,6 +135,7 @@ sidebar-bots-waiting = { $bots_waiting ->
 sidebar-bots-tip = Bot di Telegram, Manus, OpenAI e altri, oltre a quelli di Trek
 sidebar-new-thread-tip = Nuovo thread (⌘N)
 sidebar-new-here = Nuovo thread qui
+sidebar-keep-writing = Continua a scrivere
 sidebar-project-settings = Impostazioni del progetto
 
 ## A thread's row
@@ -243,25 +244,25 @@ usage-left-until = { $left }% rimanente · { $until }
 usage-show = Mostra in Utilizzo
 usage-picked = Fine
 usage-choose = Scegli provider
-usage-none-picked = Nessun provider selezionato. Sceglili con il pulsante … qui sopra.
+usage-none-picked = Nessun provider selezionato. Usa il pulsante … qui sopra per sceglierne uno.
 usage-none-yet = Ancora nessun limite da mostrare. Accedi a Claude Code o Codex e i limiti del piano compariranno qui.
 usage-no-limits = Questo piano non ha limiti di utilizzo.
-usage-resets = Si azzera { $resets }
+usage-resets = Reset { $resets }
 usage-today-cost = Oggi in Trek: { $tokens } token, cache inclusa · ≈ { $cost }
 usage-today = Oggi in Trek: { $tokens } token, cache inclusa
 usage-today-none = Nessun utilizzo oggi.
 usage-as-of-now = Aggiornato ora
 usage-as-of-ago = Aggiornato { $time } fa
 usage-as-of = Aggiornato: { $date }
-usage-limit-resets = Azzeramenti dei limiti
+usage-limit-resets = Ripristini dei limiti
 usage-resets-available = { $n ->
     [one] 1 disponibile
    *[other] { $n } disponibili
 }
 usage-reset-expires = Scade { $when }
-usage-use-reset = Usa azzeramento
+usage-use-reset = Ripristina
 usage-use-reset-title = Usare «{ $title }»?
-usage-use-reset-note = I limiti di utilizzo si azzerano subito. Il credito viene speso e non può essere restituito.
+usage-use-reset-note = I limiti di utilizzo vengono ripristinati subito. Il credito utilizzato non è rimborsabile.
 usage-full = Fino a 3 alla volta. Prima deselezionane uno.
 usage-up-to-three = Fino a 3 alla volta.
 usage-picked-by-you = Scelti da te

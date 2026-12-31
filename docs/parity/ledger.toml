@@ -118,7 +118,7 @@ tests = ["crates/trek-app/tests/screens.rs", "crates/trek-app/tests/scaling.rs"]
 [[feature]]
 id = "screen-readers"
 area = "App"
-what = "Screen readers read the window: every control named, all visible text, sidebar rows with their state, messages as groups, the composer as an editable text field, its text and caret there to walk, a masked field a password's, focus moves, turns that start, wait on the user or finish and Plan mode announced, a dialog heard as it opens, an approval, question or plan a group named for what it asks; the keyboard reaches every control"
+what = "Screen readers read the window: every control named, all visible text, sidebar rows with their state, messages as groups, the composer as an editable text field, its text and caret there to walk, a masked field a password's, the row a menu or a list is on, focus moves, turns that start, wait on the user or finish and Plan mode announced, a dialog heard as it opens, an approval, question or plan a group named for what it asks; the keyboard reaches every control"
 macos = "yes"
 windows = "yes"
 linux = "yes"
@@ -277,7 +277,7 @@ windows = "yes"
 linux = "yes"
 live = ["route project:{project}", "pace 0", "send Show a short answer", "wait idle 30000", "count hub-open 1", "count hub-open-more 1"]
 live_linux = ["route project:{project}", "pace 0", "send Show a short answer", "wait idle 30000", "count hub-open 1"]
-how = { macos = "Finder, Terminal, Ghostty, Zed, Cursor, VS Code, the JetBrains IDEs and Xcode, found in /Applications or the user's own ~/Applications (one list, trek_core::open_in::MAC_APPS, for both menus). Looked for once at launch and kept; looked for again off the UI thread once a minute old.", windows = "File Explorer, Windows Terminal (its default profile: PowerShell, cmd or Git Bash as the user set it), Zed, Cursor, VS Code, the JetBrains IDEs (JetBrains Toolbox's scripts on the PATH) and Visual Studio, found through App Paths and the PATH. Looked for once at launch and kept; looked for again off the UI thread once a minute old (a search of the PATH is thousands of file checks: done on each frame, it was most of each frame's time with the hub pinned open).", linux = "The file manager (xdg-open), then VS Code, Cursor, Windsurf, Zed, Sublime Text and a terminal found on the PATH (`linux_open_in`)." }
+how = { macos = "Finder, Terminal, Ghostty, Zed, Grok Build (Cursor until it's updated), VS Code, the JetBrains IDEs and Xcode, found in /Applications or the user's own ~/Applications (one list, trek_core::open_in::MAC_APPS, for both menus). Looked for once at launch and kept; looked for again off the UI thread once a minute old.", windows = "File Explorer, Windows Terminal (its default profile: PowerShell, cmd or Git Bash as the user set it), Zed, Cursor, VS Code, the JetBrains IDEs (JetBrains Toolbox's scripts on the PATH) and Visual Studio, found through App Paths and the PATH. Looked for once at launch and kept; looked for again off the UI thread once a minute old (a search of the PATH is thousands of file checks: done on each frame, it was most of each frame's time with the hub pinned open).", linux = "The file manager (xdg-open), then VS Code, Cursor, Windsurf, Zed, Sublime Text and a terminal found on the PATH (`linux_open_in`). Looked for once at launch and kept; looked for again off the UI thread once a minute old (a slow folder on the PATH would hold the window still)." }
 code = ["crates/trek-core/src/open_in.rs", "crates/trek-app/src/hub.rs", "crates/trek-app/src/thread_menu.rs", "crates/trek-app/src/linux_open_in.rs"]
 tests = ["crates/trek-app/tests/hub.rs"]
 
@@ -523,8 +523,8 @@ macos = "yes"
 windows = "yes"
 linux = "yes"
 live = ["route settings:appearance", "wait 300", "key secondary-=", "wait 300", "file settings.toml contains zoom = 1.1", "key secondary-0", "wait 300", "file settings.toml contains zoom = 1.0", "reveal zoom-size#4", "click zoom-size#4", "wait 300", "count zoom-custom 1", "reveal text-size#4", "click text-size#4", "wait 300", "count text-custom 1"]
-how = { macos = "Shared code: the window is zoomed in GPUI (Window::set_ui_zoom: laid out smaller, drawn larger), so the terminal and editor zoom with it on top of their own sizes, and web views are placed and zoomed to match. The traffic lights keep their room at any zoom. Where something has a size of its own, the same keys are its while it has the keys (bindings in its context, listed and changed on the Keyboard Shortcuts page): the terminal's text size, an image preview's actual pixels and fit, and the Browser's page.", windows = "The same code; the caption buttons are Trek's own and zoom with the rest. With the page focused, WebView2 takes Ctrl+/− for its own page zoom." }
-code = ["crates/trek-app/src/zoom.rs", "crates/trek-app/src/chrome.rs", "crates/trek-app/src/settings_view/keyboard.rs", "vendor/gpui-pre/src/window.rs", "crates/trek-core/src/settings.rs"]
+how = { macos = "Shared code: the window is zoomed in GPUI (Window::set_ui_zoom: laid out smaller, drawn larger), so the terminal and editor zoom with it on top of their own sizes, and web views are placed and zoomed to match. The traffic lights keep their room at any zoom. Where something has a size of its own, the same keys are its while it has the keys (bindings in its context, listed and changed on the Keyboard Shortcuts page): the terminal's text size, the picture in an image preview or an image's editor tab (a pinch zooms it too, and Ctrl with the wheel on Windows and Linux), and the Browser's page.", windows = "The same code; the caption buttons are Trek's own and zoom with the rest. With the page focused, WebView2 takes Ctrl+/− for its own page zoom." }
+code = ["crates/trek-app/src/zoom.rs", "crates/trek-app/src/picture_zoom.rs", "crates/trek-app/src/chrome.rs", "crates/trek-app/src/settings_view/keyboard.rs", "vendor/gpui-pre/src/window.rs", "crates/trek-core/src/settings.rs"]
 tests = ["crates/trek-app/src/zoom.rs", "crates/trek-core/src/settings.rs"]
 
 [[feature.promise]]
@@ -1266,8 +1266,8 @@ linux = "partial"
 live = ["route project:{project}", "tools terminal", "wait 1500", "count terminal 1", "route draft", "send mock:interactive", "wait idle 60000", "artifacts says nothing", "artifacts crash", "artifacts says nothing", "artifacts crash", "artifacts crash", "artifacts says nothing", "artifacts crash", "artifacts says This page stopped."]
 live_macos = ["route project:{project}", "tools terminal", "wait 1500", "count terminal 1", "route draft", "send mock:interactive", "wait idle 60000", "artifacts says nothing", "artifacts crash", "artifacts says nothing", "artifacts crash", "artifacts crash", "artifacts says nothing", "artifacts crash", "artifacts says This page stopped.", "route project:{project}", "click mode-editor", "wait 900", "editor open {repo}/plugins/examples/soft-sounds/sounds/chime.wav", "wait 2500", "editor preview-runs", "editor crash-preview", "wait 4000", "editor preview-runs", "click mode-agents"]
 how = { macos = "A PTY and WebKit.", windows = "ConPTY and WebView2 (artifacts InPrivate).", linux = "A PTY and WebKitGTK, its views in X11 child windows of Trek's; a card's page stands on the card's colour." }
-note = "On Windows a live inline artifact's clipping window ignores round_bottom, so its square bottom corners cover the card's rounded ones, and every web-view failure there says the WebView2 runtime is needed, dropping the real reason the Mac shows (artifact/native.rs, artifact/mod.rs). Linux: a card's page can't show through (no see-through X11 child windows), and a card covered by a menu isn't swapped for a picture of its page (no snapshot is taken). A page's link opens in the browser only on the user's own click, which each platform sees its own way: on the Mac every mouse button and key AppKit hands the app is noted before it's dispatched, on Linux GTK's signals on the view, on Windows (where the page's input never reaches the app) WebView2's own word on each request, IsUserInitiated. What a page's policy has no directive for is closed per engine: WebRTC and link preconnect by WebKit's feature switches on the Mac, on Linux WebRTC by WebKitGTK's setting and preconnect by its feature switches, which need WebKitGTK 2.42 (an older one leaves preconnect to the page), and on Windows by the Connection-Allowlist header, which WebView2 152 and later enforce (an older runtime leaves preconnect, and WebRTC from a frame the page writes itself, to the page). The line under a page that fails is the same everywhere; that a page's process ended is told by each engine in its own way: on the Mac by a navigation delegate of the page's own, in front of wry's (webViewWebContentProcessDidTerminate:; wry's class, which every other view shares, is left alone, or WebKit would no longer load those again after a crash), on Linux by WebKitGTK's web-process-terminated signal, on Windows by WebView2's ProcessFailed, for a page's process that exited. The page is run again by itself three times before its card says it stopped, as on the iPhone."
-code = ["crates/trek-app/src/panels/terminal.rs", "crates/trek-app/src/artifact/native.rs", "crates/trek-app/src/artifact/mod.rs", "crates/trek-app/src/linux_gtk.rs"]
+note = "On Windows a live inline artifact's clipping window ignores round_bottom, so its square bottom corners cover the card's rounded ones (artifact/native.rs). A web view that doesn't start is said in words on every system, with how to mend it, and the system's own error is in the log (artifact/down.rs). Linux: a card's page can't show through (no see-through X11 child windows), and a card covered by a menu isn't swapped for a picture of its page (no snapshot is taken). A page's link opens in the browser only on the user's own click, which each platform sees its own way: on the Mac every mouse button and key AppKit hands the app is noted before it's dispatched, on Linux GTK's signals on the view, on Windows (where the page's input never reaches the app) WebView2's own word on each request, IsUserInitiated. What a page's policy has no directive for is closed per engine: WebRTC and link preconnect by WebKit's feature switches on the Mac, on Linux WebRTC by WebKitGTK's setting and preconnect by its feature switches, which need WebKitGTK 2.42 (an older one leaves preconnect to the page), and on Windows by the Connection-Allowlist header, which WebView2 152 and later enforce (an older runtime leaves preconnect, and WebRTC from a frame the page writes itself, to the page). The line under a page that fails is the same everywhere; that a page's process ended is told by each engine in its own way: on the Mac by a navigation delegate of the page's own, in front of wry's (webViewWebContentProcessDidTerminate:; wry's class, which every other view shares, is left alone, or WebKit would no longer load those again after a crash), on Linux by WebKitGTK's web-process-terminated signal, on Windows by WebView2's ProcessFailed, for a page's process that exited. The page is run again by itself three times before its card says it stopped, as on the iPhone."
+code = ["crates/trek-app/src/panels/terminal.rs", "crates/trek-app/src/artifact/native.rs", "crates/trek-app/src/artifact/mod.rs", "crates/trek-app/src/artifact/down.rs", "crates/trek-app/src/linux_gtk.rs"]
 tests = ["crates/trek-app/tests/ide.rs", "crates/trek-app/tests/terminal.rs", "crates/trek-app/tests/artifacts.rs"]
 
 [[feature.promise]]
@@ -1438,8 +1438,8 @@ windows = "yes"
 linux = "yes"
 live = ["route settings:agents", "wait 300", "reveal check-agent-updates", "count check-agent-updates 1", "count agent-updates-auto 1"]
 how = { macos = "npm, Bun, pnpm, Volta, Homebrew, and vendors' own updaters; agents added from the ACP Registry against the registry's index, installed by Trek beside the version in use (SHA-256 checked, started once to answer ACP's initialize) and used only then. Agents of the user's own command aren't checked, and Settings says so.", windows = "npm, Volta, WinGet, Scoop, Chocolatey (one administrator prompt for all), PowerShell installers and vendors' own updaters; registry agents as on the Mac, with the registry's Windows build. A CLI that replaces its own files (Copilot) updates itself even when WinGet installed it; the version probes end with what they started; an update waits for the agent's running copies to end." }
-code = ["crates/trek-core/src/agent_update.rs", "crates/trek-core/src/registry.rs", "crates/trek-core/src/detect.rs", "crates/trek-core/src/elevated.rs", "crates/trek-core/src/procs.rs", "crates/trek-app/src/agent_updates.rs"]
-tests = ["crates/trek-core/src/agent_update.rs", "crates/trek-core/src/registry.rs", "crates/trek-core/src/detect.rs", "crates/trek-app/tests/agent_updates.rs"]
+code = ["crates/trek-core/src/agent_update.rs", "crates/trek-core/src/registry.rs", "crates/trek-core/src/grok_build.rs", "crates/trek-core/src/detect.rs", "crates/trek-core/src/elevated.rs", "crates/trek-core/src/procs.rs", "crates/trek-app/src/agent_updates.rs"]
+tests = ["crates/trek-core/src/agent_update.rs", "crates/trek-core/src/registry.rs", "crates/trek-core/src/grok_build.rs", "crates/trek-core/src/detect.rs", "crates/trek-app/tests/agent_updates.rs"]
 
 [[feature.promise]]
 what = "An update waits for its agent's running turn"
@@ -1544,6 +1544,18 @@ live_skip = "What changes is drawn on the phone: the snapshot's look is checked 
 how = { macos = "Shared code: the snapshot carries `look` (trek_remote::MacLook), made from the theme Settings names and the art (remote/look.rs); the phone draws it natively (ios/Trek/Design/Looks.swift, Backgrounds.swift).", windows = "The same code: a PC's phone server sends the same look." }
 code = ["crates/trek-app/src/remote/look.rs", "crates/trek-remote/src/protocol/look.rs"]
 tests = ["crates/trek-app/src/remote/look.rs", "crates/trek-remote/tests/protocol.rs"]
+
+[[feature]]
+id = "phone-designs"
+area = "iPhone"
+what = "A phone can be shown the boards of Designs as pictures: what's on each, what agents are doing there now, and what isn't done and why"
+macos = "yes"
+windows = "yes"
+linux = "yes"
+live_skip = "What's served is drawn on the phone. The replies are checked over the phone protocol by trek-app's tests/designs.rs and trek-remote's protocol tests."
+how = { macos = "Shared code: `designs`, `design` and `design_picture` read the boards kept on disk and the work under way (remote/designs.rs).", windows = "The same code." }
+code = ["crates/trek-app/src/remote/designs.rs", "crates/trek-remote/src/protocol/designs.rs"]
+tests = ["crates/trek-app/tests/designs.rs", "crates/trek-app/src/remote/designs.rs", "crates/trek-remote/src/protocol/designs.rs"]
 
 [[feature]]
 id = "phone-sub-agents"
@@ -2154,7 +2166,7 @@ macos = "yes"
 windows = "yes"
 linux = "yes"
 live = ["count hub-where 1"]
-how = { macos = "Sharing's computer name.", windows = "The DNS host name for both: machine pairing used COMPUTERNAME, the upper-case NetBIOS name (T-BOOK for T-Book), until this audit.", linux = "systemd's pretty host name (/etc/machine-info), else the host name." }
+how = { macos = "Sharing's computer name.", windows = "The DNS host name for both: machine pairing used COMPUTERNAME, the upper-case NetBIOS name (STUDIO for Studio), until this audit.", linux = "systemd's pretty host name (/etc/machine-info), else the host name." }
 code = ["crates/trek-app/src/remote.rs", "crates/trek-app/src/machines.rs"]
 
 # ---------- Found by the 2026-11 sweep of unclaimed platform gates ----------
@@ -2246,9 +2258,35 @@ code = ["crates/trek-remote/src/protocol/phone_sign_in.rs", "crates/trek-app/src
 tests = ["crates/trek-app/tests/google_accounts.rs", "crates/trek-agents/src/mcp_oauth.rs", "crates/trek-remote/tests/tls.rs", "crates/trek-remote/src/muse_policy/tests.rs", "ios/TrekTests/ConnectionSignInTests.swift"]
 
 [[feature]]
+id = "phones-catch-up-0-4-84"
+area = "App"
+what = "What this computer tells its phones as it says it itself: what an agent says a command is for, fast mode, the sign-in a failed turn needs, the usage of each account, how long agents waited on the user, and the settings Stay reachable while plugged in and Last selected"
+macos = "yes"
+windows = "yes"
+linux = "yes"
+live = ["pair-web", "wait 800", "route settings:phone", "wait 400", "reveal mobile-stay-reachable", "count mobile-stay-reachable 1"]
+how = { macos = "Fields beside what a phone was already sent (docs/MOBILE.md, \"Caught up in 0.4.84\"). The live check only opens the page one of them is on: the rest needs a phone.", windows = "The same code; not tried with a phone and a PC.", linux = "The same code; not tried with a phone and a Linux computer." }
+note = "Seven new names in `features`; a phone from before them is sent nothing it can't read. Staying reachable keeps this computer's own terms (plugged in, devices can connect), and Muse needs a yes for it, for fast mode and for Last selected."
+code = ["crates/trek-remote/src/protocol/catch_up.rs", "crates/trek-app/src/remote/catch_up.rs", "crates/trek-app/src/remote/settings.rs"]
+tests = ["crates/trek-app/tests/phone_catch_up.rs", "crates/trek-remote/src/protocol/catch_up.rs", "crates/trek-remote/src/muse_policy/tests.rs"]
+
+[[feature]]
+id = "bot-setup-from-phone"
+area = "Bots"
+what = "Setting up a bot from a phone: every kind New bot offers here, given the project, the inbox or the career tools it needs, and a change to one of Trek's own bots: name, role, instructions, schedule, agent and memory"
+macos = "yes"
+windows = "yes"
+linux = "yes"
+live = ["route bots", "wait 300", "bots demo", "wait 600", "click bot-header", "wait 400", "count bot-settings 1", "click bot-settings-close", "wait 300"]
+how = { macos = "The checks and words New bot has here, asked for from a phone. The live check only opens a bot's settings: asking needs a phone (docs/MOBILE.md, \"Setting up a bot\").", windows = "The same code; not tried with a phone and a PC.", linux = "The same code; not tried with a phone and a Linux computer." }
+note = "New feature `bot_setup`. What a bot may do (its level, connections and rules) is read on a phone and changed here."
+code = ["crates/trek-remote/src/protocol/bot_setup.rs", "crates/trek-app/src/remote/bot_setup.rs", "crates/trek-app/src/workspace/bot_access.rs"]
+tests = ["crates/trek-app/tests/phone_bot_setup.rs", "crates/trek-remote/src/protocol/bot_setup.rs", "crates/trek-remote/src/muse_policy/tests.rs"]
+
+[[feature]]
 id = "agent-sign-in-from-phone"
 area = "Agents"
-what = "Starting an agent's own sign-in (Claude Code, Antigravity, Grok, GitHub Copilot, Cursor) from the iPhone or iPad: the page or terminal opens on this computer, the person finishes it here, and the phone sees the agent once it's signed in"
+what = "Starting an agent's own sign-in (Claude Code, Antigravity, Grok Build, GitHub Copilot) from the iPhone or iPad: the page or terminal opens on this computer, the person finishes it here, and the phone sees the agent once it's signed in"
 macos = "yes"
 windows = "yes"
 linux = "yes"
@@ -2290,8 +2328,8 @@ what = "Password managers in Settings › Passwords & Keys (1Password, Bitwarden
 macos = "yes"
 windows = "yes"
 linux = "yes"
-note = "Windows: what Trek runs goes through cmd.exe, and the hosts a command sends a secret to are read as cmd.exe reads the line (`hosts::of_cmd`: `'` quotes nothing, `^` escapes, `%NAME%` and `$env:NAME` in a PowerShell -Command are the secrets' own, any other variable asks); run_with_secrets tells agents to write %NAME% there. A command past its time limit ends with everything it started, through a job object (cmd.exe's program held the output open before, so the limit waited for it). The cmd.exe and PowerShell runs are tested on Windows as the sh ones are on the Mac and Linux. The user's rules read a run_with_secrets command as the shell that runs it does there too (`run::rules_call`: cmd.exe's grammar on Windows), and cmd.exe is started from System32 with the current folder off its search path (NoDefaultCurrentDirectoryInExePath). Both are tested on Windows: a program planted in the folder under a bare name, or as cmd.exe, doesn't run (with plain cmd.exe as the control that runs it). The end-to-end test (tests/password_managers.rs: the card, the fetch, the run, the scrubbing, grants and the private file) runs on Windows too, with a stand-in op.cmd. `bw unlock` takes the master password from a private file, removed once read, on every platform; its test fakes bw with a shell script, so it runs on the Mac and Linux."
-live = ["route settings:passwords", "wait 400", "count secrets-keychain-setup 1", "click secrets-keychain-setup", "wait 400", "count secrets-sheet 1", "key escape", "wait 400", "count secrets-sheet 0", "reveal secrets-more-managers", "click secrets-more-managers", "wait 400", "count secrets-managers-sheet 1", "count secrets-1password-status 1", "count secrets-bitwarden-status 1", "count secrets-bitwarden-secrets-status 1", "count secrets-doppler-status 1", "count secrets-infisical-status 1", "key escape", "wait 400", "count secrets-managers-sheet 0"]
+note = "Windows: what Trek runs goes through cmd.exe, and the hosts a command sends a secret to are read as cmd.exe reads the line (`hosts::of_cmd`: `'` quotes nothing, `^` escapes, `%NAME%` and `$env:NAME` in a PowerShell -Command are the secrets' own, any other variable asks); run_with_secrets tells agents to write %NAME% there. A command past its time limit ends with everything it started, through a job object (cmd.exe's program held the output open before, so the limit waited for it). The cmd.exe and PowerShell runs are tested on Windows as the sh ones are on the Mac and Linux. The user's rules read a run_with_secrets command as the shell that runs it does there too (`run::rules_call`: cmd.exe's grammar on Windows), and cmd.exe is started from System32 with the current folder off its search path (NoDefaultCurrentDirectoryInExePath). Both are tested on Windows: a program planted in the folder under a bare name, or as cmd.exe, doesn't run (with plain cmd.exe as the control that runs it). The end-to-end test (tests/password_managers.rs: the card, the fetch, the run, the scrubbing, grants and the private file) runs on Windows too, with a stand-in op.cmd. `bw unlock` takes the master password from a private file, removed once read, on every platform; its test fakes bw with a shell script, so it runs on the Mac and Linux. A new terminal on Windows reads the Path from the registry again, so a CLI installed since Trek opened (`bw`, or Node.js) is found at once; on the Mac and Linux the login shell reads it. `bw login` making way for the terminal, and the sheet coming back, is tested on all three, with a stand-in bw.cmd on Windows."
+live = ["route settings:passwords", "wait 400", "count secrets-keychain-setup 1", "click secrets-keychain-setup", "wait 400", "count secrets-sheet 1", "key escape", "wait 400", "count secrets-sheet 0", "reveal secrets-more-managers", "click secrets-more-managers", "wait 400", "reveal secrets-1password-status", "count secrets-1password-status 1", "reveal secrets-bitwarden-status", "count secrets-bitwarden-status 1", "reveal secrets-bitwarden-secrets-status", "count secrets-bitwarden-secrets-status 1", "reveal secrets-doppler-status", "count secrets-doppler-status 1", "reveal secrets-infisical-status", "count secrets-infisical-status 1"]
 how = { macos = "Trek's own secrets are Keychain items (`ref:NAME`) tied to the build that saved them; op, bw, bws, doppler and infisical are the vendors' CLIs, run by Trek with stdin closed and a time limit. bws, doppler and infisical each run alone, in a folder made for that run, with no settings of the user's or an agent's read, and Trek downloads a pinned version of them (checked against its SHA-256) when the user asks. A value is fetched only after the card's yes (or a grant), kept zeroed in memory, registered with every encoding a command might print (base64, percent, JSON, shell-quoted), and taken out of the command's output, Trek's logs and transcripts, and every tool result the Direct harness hands its model. Bitwarden's session key stays in Trek's memory until it quits.", windows = "Credential Manager in the Keychain's place; the CLIs and the card as on the Mac; commands run through cmd.exe and are read as cmd.exe reads them (see the note).", linux = "The Secret Service in the Keychain's place; otherwise as on the Mac." }
 code = ["crates/trek-core/src/secrets.rs", "crates/trek-core/src/secrets/reference.rs", "crates/trek-core/src/secrets/providers.rs", "crates/trek-core/src/secrets/tools.rs", "crates/trek-core/src/secrets/bws.rs", "crates/trek-core/src/secrets/doppler.rs", "crates/trek-core/src/secrets/infisical.rs", "crates/trek-core/src/secrets/run.rs", "crates/trek-core/src/secrets/hosts.rs", "crates/trek-app/src/workspace/secret_use.rs", "crates/trek-app/src/settings_view/password_managers.rs", "crates/trek-app/src/settings_view/marketplace.rs", "crates/trek-app/src/thread_view.rs", "crates/trek-ipc/src/lib.rs", "crates/trek-mcp/src/orchestrate.rs", "crates/trek-agents/src/direct.rs"]
 tests = ["crates/trek-core/src/secrets.rs", "crates/trek-core/src/secrets/reference.rs", "crates/trek-core/src/secrets/providers.rs", "crates/trek-core/src/secrets/tools.rs", "crates/trek-core/src/secrets/bws.rs", "crates/trek-core/src/secrets/doppler.rs", "crates/trek-core/src/secrets/infisical.rs", "crates/trek-core/src/secrets/run.rs", "crates/trek-core/src/secrets/hosts.rs", "crates/trek-app/src/workspace/secret_use.rs", "crates/trek-app/src/settings_view/password_managers.rs", "crates/trek-app/tests/password_managers.rs", "crates/trek-agents/src/direct.rs"]
@@ -2434,6 +2472,29 @@ code = ["crates/trek-agents/src/codex.rs", "crates/trek-app/src/thread_view.rs"]
 tests = ["crates/trek-agents/src/codex.rs", "crates/trek-app/src/thread_view.rs"]
 
 [[feature]]
+id = "codex-project-reads"
+area = "Agents"
+what = "At Supervised, Codex's commands read the project's files, the system's and tools' own folders and any folder the thread is given to read, and any other file only once the user has allowed it; a Codex that can't be kept to that may read any file, and the thread says so"
+macos = "yes"
+windows = "no"
+linux = "yes"
+live_skip = "Codex's sandbox is the real Codex CLI's, which an isolated run never starts (rules_live.rs runs the real CLI against a stand-in: codex_asks_before_it_reads_outside_the_project_at_supervised)."
+note = "Windows: Codex's sandbox there runs as the user and can't keep them from a file, so a command reads any file without asking, as before. It would take a sandbox of Codex's own that can."
+code = ["crates/trek-agents/src/codex_reads.rs", "crates/trek-agents/src/codex.rs"]
+tests = ["crates/trek-agents/src/codex_reads.rs", "crates/trek-agents/tests/rules_live.rs"]
+
+[[feature]]
+id = "project-setup"
+area = "Agents"
+what = "A project's own Claude Code setup (hooks, MCP servers, variables, permissions, helper commands, plugins) is off until the user allows it: one question per project over the composer that lists what it would run or change, asked again when that changes, and turned off again in Settings › Project"
+macos = "yes"
+windows = "yes"
+linux = "yes"
+live = ["project-setup demo", "wait 1200", "count project-setup 1", "count project-setup-line* 5+", "click project-setup-allow", "wait 1200", "count project-setup 0", "project-setup change", "wait 1200", "count project-setup-line* 1", "click project-setup-off", "wait 1200", "count project-setup 0"]
+code = ["crates/trek-core/src/project_config.rs", "crates/trek-agents/src/claude.rs", "crates/trek-app/src/project_setup.rs", "crates/trek-app/src/workspace/project_setup.rs"]
+tests = ["crates/trek-core/src/project_config/tests.rs", "crates/trek-agents/tests/rules_live.rs", "crates/trek-app/src/project_setup.rs", "crates/trek-app/tests/project_setup.rs"]
+
+[[feature]]
 id = "verification-skills"
 area = "Agents"
 what = "A verification skill: the agent checks its work with the project's own CLI, and the turn is marked Verified"
@@ -2553,6 +2614,18 @@ live = ["route project:{project}", "pace 0", "send Show a short answer", "wait i
 how = { macos = "The git on the login PATH; with none, Trek names the Xcode command line tools or Homebrew. Its own read-only calls run no hooks (core.hooksPath=/dev/null). A file's executable bit is read from the disk; a hook runs when it's executable.", windows = "The git on the PATH; with none, Trek names Git for Windows or WinGet. Trek's own calls point hooks at an empty folder (git won't take /dev/null for one), and a hook that starts with #! runs through Git's own sh. A file's executable bit, which Windows files lack, comes from git's index, so a checkpoint or a hunk taken back out keeps a script executable." }
 code = ["crates/trek-core/src/git.rs", "crates/trek-core/src/checkpoint.rs"]
 tests = ["crates/trek-core/src/git.rs", "crates/trek-core/src/checkpoint.rs", "crates/trek-core/src/worktree.rs", "crates/trek-app/tests/worktrees.rs"]
+
+[[feature]]
+id = "worktree-copied-files"
+area = "Threads"
+what = "A new worktree gets the files you chose to copy when they're the project's own; a link on the list to a folder in the project is copied as that folder; what leads outside the project, and a link to a folder met inside a copied one, is left out, and the thread names it"
+macos = "yes"
+windows = "yes"
+linux = "yes"
+live_skip = "It takes a project with a link that leads out of it, which the driver's project has none of; the tests make one."
+how = { macos = "Symbolic links are followed to where they lead.", windows = "Junctions and symbolic links are followed the same way; making a junction needs no rights, so that's what the test uses." }
+code = ["crates/trek-core/src/worktree.rs", "crates/trek-core/src/carry.rs", "crates/trek-app/src/workspace/worktrees.rs"]
+tests = ["crates/trek-core/src/worktree.rs", "crates/trek-app/tests/worktrees.rs", "crates/trek-app/tests/machines/carrying.rs"]
 
 [[feature]]
 id = "import-threads"
@@ -2844,6 +2917,60 @@ linux = "yes"
 live = ["route notes", "wait 300", "note text Live check: a note saved as it is typed", "wait 600", "count note-toolbar 1", "count note-new 1"]
 how = { macos = "The can't-be-saved test makes the notes folder read-only.", windows = "The can't-be-saved test holds the note open unshared, as a sync client or a backup would, so it can't be replaced." }
 tests = ["crates/trek-app/tests/notes.rs"]
+
+[[feature]]
+id = "designs"
+area = "Notes"
+what = "Designs: a board of screens walked with the arrow keys. Say what to design and an agent draws it there, five versions to choose from, changes in words to a page or one part of it, what isn't done kept with why and what to do, the board's thread beside it, and Build this into a project"
+macos = "yes"
+windows = "yes"
+linux = "partial"
+live = ["click open-designs", "wait 300", "designs new Live check", "wait 300", "count designs-empty 1", "designs expect frames 0", "designs add {repo}/crates/trek-assets/assets/backgrounds/dawn.png", "designs expect frames 1", "designs add {repo}/crates/trek-assets/assets/backgrounds/night.png", "designs expect frames 2", "key escape", "designs expect at night", "key left", "designs expect at dawn", "key right", "designs expect at night", "key ?", "wait 300", "count designs-shortcuts 1"]
+how = { macos = "Shared code, drawn by Trek; only what runs a page is each system's own (designs-page-frames).", windows = "The same code, with Ctrl for ⌘.", linux = "The same code, with Ctrl for ⌘." }
+note = "What an agent draws is pictured by the system's own web view, so the whole way has to be seen on Windows and Linux before either is yes. On Windows it was, with a real agent, Build this into a small project included. On Linux the board, its keys, its thread and a page growing and being changed were, with the scripted agent and its files written by hand: no real agent has drawn or built there."
+code = ["crates/trek-app/src/designs.rs", "crates/trek-app/src/designs/first.rs", "crates/trek-app/src/designs/work.rs", "crates/trek-app/src/designs/why.rs", "crates/trek-app/src/workspace/design.rs", "crates/trek-core/src/designs.rs", "crates/trek-core/src/designs/work.rs", "crates/trek-core/src/designs/chat.rs", "crates/trek-core/src/designs/tidy.rs"]
+tests = ["crates/trek-app/tests/designs.rs", "crates/trek-core/src/designs/work.rs", "crates/trek-core/src/designs/chat.rs", "crates/trek-core/src/designs/tidy.rs"]
+
+[[feature]]
+id = "designs-page-frames"
+area = "Notes"
+what = "Designs: an HTML file as a frame on a board, a picture of itself there and running only while it's open"
+macos = "yes"
+windows = "yes"
+linux = "yes"
+live = ["click open-designs", "wait 300", "designs new Live check", "wait 300", "count designs-empty 1", "designs add {repo}/crates/trek-agents/src/mock_artifacts/report.html", "designs expect frames 1", "designs expect at Interactive artifacts: rollout plan", "key escape", "key enter", "designs expect live true", "key escape", "designs expect live false", "count designs-empty 0"]
+live_linux = []
+live_skip = "Linux: a page is run only in the system's sandbox (bubblewrap), which the machines the checks run on may not let start. It was run by hand on Ubuntu 24.04, with the page that tries to get out."
+how = { macos = "WKWebView through wry: the picture is WebKit's own snapshot, and Esc in a running page is Trek's before the page has it. The memory of a whole picture is given back to macOS as it's freed.", windows = "The same code through WebView2, served as http:// (it can't load a custom scheme): no name resolves for the page, its proxy is one that isn't there, and its engine shares a data folder with no other. It's sandboxed too, as WebView2 has no other way to refuse printing. The picture is WebView2's own capture.", linux = "The same code through WebKitGTK, with the same proxy and in the system's sandbox (bubblewrap): where that doesn't start, a page isn't run. The picture is WebKitGTK's snapshot." }
+note = "On Windows a page whose script sends it elsewhere stays held, but shows WebView2's own error page until Esc. On Linux it was seen on X11 with software drawing at 100, 125 and 200 %, not on Wayland or with a graphics card. Where GTK's scale is a whole number and the display's isn't, a picture has GTK's sharpness. A page that takes more than 1 GB is stopped: seen on a Mac, Windows and Ubuntu, and on the last two that the pages beside it run on."
+code = ["crates/trek-app/src/designs/live.rs", "crates/trek-app/src/designs/pics.rs", "crates/trek-app/src/artifact/weight.rs", "crates/trek-app/src/shots/designs.rs", "crates/trek-core/src/designs/page.rs"]
+tests = ["crates/trek-core/src/designs/page.rs", "crates/trek-app/src/designs/pics.rs"]
+
+[[feature]]
+id = "designs-real-first"
+area = "Notes"
+what = "Designs: a request that names a site, an address or a project starts from the real pages: Trek opens them out of sight, puts their pictures on the board, and gives the agent their words, style, pictures, logo and fonts"
+macos = "yes"
+windows = "partial"
+linux = "partial"
+live_skip = "It opens a real address, which the checks don't. What's read, fetched and laid out, and which address the words mean, is in the tests of trek-core."
+how = { macos = "WKWebView through wry with a store that's forgotten (`NativeSurface::site`). A project's running address is the port a process working in its folder listens on (lsof).", windows = "The same code through WebView2, in the data folder pages are opened in. Seen on Windows 11: real pages stood on the board 9 to 14 seconds after the request. Which address a project runs at isn't found there: Trek uses a page in its folder or the site its files name, or asks.", linux = "The same code through WebKitGTK in the system's sandbox; a project's running address through lsof, where it's installed." }
+note = "Partial on Windows for a project's own running address alone. Linux waits for a look at the real thing there."
+code = ["crates/trek-app/src/designs/real.rs", "crates/trek-app/src/designs/live.rs", "crates/trek-app/src/artifact/native.rs", "crates/trek-core/src/designs/real.rs", "crates/trek-core/src/designs/seek.rs", "crates/trek-core/src/designs/fetch.rs"]
+tests = ["crates/trek-core/src/designs/real.rs", "crates/trek-core/src/designs/seek.rs", "crates/trek-core/src/designs/fetch.rs"]
+
+[[feature]]
+id = "designs-export"
+area = "Notes"
+what = "Designs: screens leave a board as web pages that open by themselves, as pictures or as a PDF, for one, several or the whole board; a screen's picture or its HTML goes on the clipboard"
+macos = "yes"
+windows = "yes"
+linux = "partial"
+live_skip = "It ends in the system's own save dialog. What's written is in the tests of trek-core, and `designs export` writes it to a folder in the isolated app."
+how = { macos = "Shared code; the save panel is the system's.", windows = "The same code, with Ctrl for ⌘. Seen on Windows 11: web pages, pictures and PDFs through the system's save and folder windows. Exported pages keep their pictures offline and after a move. A copied picture pastes into Paint.", linux = "The same code, with Ctrl for ⌘. A picture goes on the clipboard on X11 and on Wayland alike." }
+note = "A PDF holds each screen as a picture, so its text can't be selected, on all three. Linux waits for a look at the real thing there."
+code = ["crates/trek-app/src/designs/export.rs", "crates/trek-core/src/designs/export.rs", "vendor/gpui-pre-linux/src/linux/x11/clipboard.rs", "vendor/gpui-pre-linux/src/linux/wayland/clipboard.rs"]
+tests = ["crates/trek-core/src/designs/export.rs"]
 
 [[feature]]
 id = "bots"

@@ -1,5 +1,5 @@
 {
-  "_about": "The visual parts of the compare pages: the marks matrix, the pick cards and the charts. Every mark restates a cell of that page's 'At a glance' table (script/site/ask/content/compare-*.md), whose sources are on the page; a mark is y (yes), p (partly), n (no) or u (not stated, or up to the agent), then | and a note of a few words. Every number names its source in 'sources'. Change a fact in the .md first, then its mark here.",
+  "_about": "The visual parts of the compare pages: the marks matrix, the pick cards and the charts. Every mark restates a cell of that page's 'At a glance' table (script/site/ask/content/compare-*.md), whose sources are on the page; a mark is y (yes), p (partly), n (no) or u (not stated, or up to the agent), then | and a note of a few words. Every number names its source in 'sources'. Change a fact in the .md first, then its mark here. Measured figures (memory, launch time) are not here: they are all in performance.json.",
   "features": [
     [
       "agents",
@@ -258,6 +258,54 @@
         "An iPhone and iPad app out of beta"
       ]
     },
+    "herdr": {
+      "short": "Herdr",
+      "pick_name": "Herdr",
+      "cols": {
+        "Herdr": {
+          "agents": "y|Any terminal agent",
+          "models": "u|Up to the agent",
+          "open": "y|Apache-2.0",
+          "windows": "y|x86_64",
+          "linux": "y|x86_64 and ARM64",
+          "free": "y|Free",
+          "worktree": "y|When you choose",
+          "review": "p|By a community mod",
+          "undo": "p|Per change, by a community mod",
+          "pr": "p|By a community mod",
+          "inbox": "p|Shows who waits, not why",
+          "browser": "p|By a community plugin",
+          "cloud": "p|On a server, over SSH"
+        },
+        "Herdr TUI": {
+          "agents": "y|Any terminal agent",
+          "models": "u|Up to the agent",
+          "open": "y|Apache-2.0",
+          "windows": "y|x86_64",
+          "linux": "y|x86_64 and ARM64",
+          "free": "y|Free",
+          "worktree": "y|When you choose",
+          "review": "p|By a community plugin",
+          "undo": "p|By a community plugin",
+          "pr": "p|By a community plugin",
+          "inbox": "p|Shows who waits, not why",
+          "browser": "p|By a community plugin",
+          "cloud": "p|On a server, over SSH"
+        }
+      },
+      "pick_other": [
+        "Agents that keep running when you quit the app",
+        "Agents on any machine you reach over SSH",
+        "Each agent in its own terminal, as it is",
+        "An app your agent can rebuild for you"
+      ],
+      "pick_trek": [
+        "An inbox that says what each agent wants",
+        "Line comments, and undo of any turn",
+        "API-key and local models built in",
+        "A browser that agents drive"
+      ]
+    },
     "superset": {
       "short": "Paradev",
       "pick_name": "Paradev",
@@ -301,7 +349,7 @@
       "cols": {
         "T3 Code": {
           "agents": "y|10 named, plus ACP",
-          "models": "p|API keys, not local",
+          "models": "p|API keys; local via a router",
           "open": "y|MIT",
           "windows": "y|Windows 10 and 11",
           "linux": "y|Linux",
@@ -310,7 +358,7 @@
           "review": "y|Line comments",
           "undo": "p|Files only in unshared worktrees",
           "pr": "y|Nine git hosts",
-          "inbox": "p|Back to the top of Active",
+          "inbox": "p|Marked in the thread list, not in a list of their own",
           "browser": "y|Agents drive it",
           "cloud": "p|On a server you run"
         }
@@ -328,7 +376,7 @@
       ],
       "pick_trek": [
         "Local models from Ollama or LM Studio",
-        "Inbox rows that say what each needs",
+        "Inbox rows that show the command to allow",
         "Undo in any thread, files too"
       ]
     },
@@ -418,51 +466,6 @@
       ]
     }
   },
-  "memory": {
-    "title": "Memory at rest",
-    "unit": "MB",
-    "trek": [
-      "Trek 0.4.72",
-      65
-    ],
-    "apps": {
-      "Claude": [
-        "Claude desktop 7.37095",
-        489
-      ],
-      "Codex app": [
-        "Codex app 26.1023",
-        2911
-      ],
-      "Conductor": [
-        "Conductor 0.101.2",
-        1490
-      ],
-      "T3 Code": [
-        "T3 Code 0.0.33",
-        720
-      ],
-      "Orca": [
-        "Orca 1.4.222",
-        798
-      ]
-    },
-    "note": "Memory as Activity Monitor counts it (footprint), summed over every process the app starts, 25 seconds after launch with no agent running; for the other apps, the median of three launches. Trek with 100 threads in its list. One Mac (Apple M5, 24 GB, macOS 27.2), 27 to 29 November 2026.",
-    "sources": [
-      [
-        "Every app’s numbers",
-        "https://github.com/dokyit/Trek/blob/bench/competitors-2026-11/bench-report/results/apps.json"
-      ],
-      [
-        "Trek’s",
-        "https://github.com/dokyit/Trek/blob/bench/competitors-2026-11/bench-report/results/trek-perf-0472.json"
-      ],
-      [
-        "how they were measured",
-        "https://github.com/dokyit/Trek/blob/bench/competitors-2026-11/bench-report/scripts/measure_apps.py"
-      ]
-    ]
-  },
   "agents": {
     "title": "Coding agents each app names",
     "trek": [
@@ -477,55 +480,6 @@
         "https://github.com/dokyit/Trek/blob/main/crates/trek-core/src/catalog.rs"
       ]
     ]
-  },
-  "trek_own": {
-    "launch": {
-      "title": "Launch to the first frame",
-      "rows": [
-        [
-          "No threads",
-          201
-        ],
-        [
-          "10 threads",
-          191
-        ],
-        [
-          "100 threads",
-          186
-        ]
-      ],
-      "unit": "ms",
-      "max": 250,
-      "note": "Warm launch on a MacBook Air (M5), the median of five, measured 2026-11-05. It doesn’t grow with the number of threads.",
-      "sources": [
-        [
-          "docs/PERFORMANCE.md",
-          "https://github.com/dokyit/Trek/blob/main/docs/PERFORMANCE.md"
-        ]
-      ]
-    },
-    "idle_agents": {
-      "title": "10 Claude Code threads, every turn ended",
-      "rows": [
-        [
-          "Before Trek 0.4.72",
-          1623
-        ],
-        [
-          "Since Trek 0.4.72",
-          123
-        ]
-      ],
-      "unit": "MB",
-      "note": "Trek and its agents’ processes once every thread had been quiet for more than 90 seconds, measured 2026-11-28. Since 0.4.72 a quiet thread’s agent ends after 90 seconds and comes back on the next message.",
-      "sources": [
-        [
-          "Pull request 109",
-          "https://github.com/dokyit/Trek/pull/109"
-        ]
-      ]
-    }
   },
   "worktrees": {
     "_about": "Restates the table under 'Trek, Conductor, Pane and claude --worktree compared' in content/pages/worktrees.html, whose sources are on that page.",

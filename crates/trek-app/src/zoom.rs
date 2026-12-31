@@ -16,6 +16,7 @@ use crate::toast::{self, Toast};
 use gpui_kit::*;
 use std::time::Duration;
 use trek_core::settings::{clamp_zoom, zoom_percent, zoom_step};
+use trek_i18n::t;
 
 /// Which way a key, the menu or the palette zooms.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,13 +108,13 @@ pub fn fit(window: &mut Window, cx: &mut App) {
 pub fn show(zoom: f32, window: &mut Window, cx: &mut App) {
     let here = fitted(zoom, screen_size(window));
     let text = if here < zoom - 1e-4 {
-        format!(
-            "Zoom {} · {} fits this window",
-            zoom_percent(zoom),
-            zoom_percent(here)
+        t!(
+            "zoom-fits",
+            zoom = zoom_percent(zoom),
+            here = zoom_percent(here)
         )
     } else {
-        format!("Zoom {}", zoom_percent(zoom))
+        t!("zoom-shown", zoom = zoom_percent(zoom))
     };
     toast::push(
         window,

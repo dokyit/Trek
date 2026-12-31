@@ -16,17 +16,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -119,7 +115,7 @@ fun WorkingLine(
             }
             if (total > 0) {
                 if (model != null) Text("·", style = style, color = c.muted.copy(alpha = 0.6f))
-                Icon(painterResource(R.drawable.ic_person_2_fill), null, tint = c.muted, modifier = Modifier.size(sym(10f, 1.37f)))
+                Icon(painterResource(TrekSymbol.subAgents), null, tint = c.muted, modifier = Modifier.size(sym(10f)))
                 Text("$running/$total sub-agents", style = style, color = c.muted, maxLines = 1)
             }
         }
@@ -277,12 +273,8 @@ private fun SubAgentLine(s: SubAgent, now: Long, onOpen: ((SubAgent) -> Unit)?, 
                 )
             }
         }
-        DropdownMenu(menu, { menu = false }) {
-            DropdownMenuItem(
-                text = { Text("Stop sub-agent", color = c.failed) },
-                leadingIcon = { Icon(painterResource(R.drawable.ic_stop_fill), null, tint = c.failed, modifier = Modifier.size(sym(15f))) },
-                onClick = { menu = false; onStop?.invoke(s) },
-            )
+        TrekMenu(menu, { menu = false }) {
+            MenuRow("Stop sub-agent", TrekSymbol.stop, danger = true) { menu = false; onStop?.invoke(s) }
         }
     }
 }

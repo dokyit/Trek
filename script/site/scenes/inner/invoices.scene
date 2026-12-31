@@ -1,0 +1,3 @@
+# The delegation page's second picture: Codex's advice, in the thread that asked for it.
+delegate site:codex=GPT-6.3 Astra:Check the invoice query | Check the invoice query before it changes. mock:scene @SCENES@/invoice-check.scene
+say Codex suggests one change.\n\nSum refunds by invoice before the join. Otherwise two refunds can count the same invoice twice.

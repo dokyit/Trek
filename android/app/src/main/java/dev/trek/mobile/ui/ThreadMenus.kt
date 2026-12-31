@@ -96,13 +96,13 @@ fun rowSwipes(row: HostThread, actions: ThreadActions, onSnooze: () -> Unit): Pa
     val t = row.thread
     val leading = when {
         t.unseen -> SwipeAction("Read", R.drawable.ic_checkmark, Trek.colors.done) { actions.markRead(row) }
-        actions.serves(row, Feature.MARK_UNREAD) -> SwipeAction("Unread", R.drawable.ic_circlebadge_fill, sky()) { actions.markUnread(row) }
+        actions.serves(row, Feature.MARK_UNREAD) -> SwipeAction("Unread", TrekSymbol.unread, sky()) { actions.markUnread(row) }
         else -> null
     }
     val trailing = when {
         !actions.serves(row, Feature.SNOOZE) -> null
         t.sectionKind == Section.SNOOZED -> SwipeAction("Wake", R.drawable.ic_sun_max_fill, teal()) { actions.wake(row) }
-        else -> SwipeAction("Snooze", R.drawable.ic_moon_zzz_fill, indigo(), onSnooze)
+        else -> SwipeAction("Snooze", TrekSymbol.snooze, indigo(), onSnooze)
     }
     return leading to trailing
 }
@@ -236,16 +236,16 @@ fun RowMenu(
             SnoozeRows(row, actions, onBack = { snoozing = false }, ::pick, onPickTime)
         }) {
             MenuRow("Copy title", R.drawable.ic_doc_on_doc) { pick { clipboard.setText(AnnotatedString(t.title)) } }
-            if (t.runState == RunState.WORKING) MenuRow("Stop", R.drawable.ic_stop_fill, danger = true) { pick { actions.stop(row) } }
-            if (t.sectionKind == Section.SETTLED) MenuRow("Back to the inbox", R.drawable.ic_tray_and_arrow_down) { pick { actions.unsettle(row) } }
-            else if (t.sectionKind != Section.PINNED) MenuRow("Settle", R.drawable.ic_checkmark_circle) { pick { actions.settle(row) } }
+            if (t.runState == RunState.WORKING) MenuRow("Stop", TrekSymbol.stop, danger = true) { pick { actions.stop(row) } }
+            if (t.sectionKind == Section.SETTLED) MenuRow("Back to the inbox", TrekSymbol.inbox) { pick { actions.unsettle(row) } }
+            else if (t.sectionKind != Section.PINNED) MenuRow("Settle", TrekSymbol.settle) { pick { actions.settle(row) } }
             if (actions.serves(row, Feature.SNOOZE)) MenuRow(
-                snooze, R.drawable.ic_moon_zzz, ahead = true,
+                snooze, TrekSymbol.snooze, ahead = true,
                 modifier = Modifier.onPlaced { from[0] = it.positionInParent().y.roundToInt() },
             ) { snoozing = true }
-            if (t.unseen) MenuRow("Mark read", R.drawable.ic_checkmark_circle) { pick { actions.markRead(row) } }
-            else if (actions.serves(row, Feature.MARK_UNREAD)) MenuRow("Mark unread", R.drawable.ic_circlebadge) { pick { actions.markUnread(row) } }
-            if (actions.serves(row, Feature.REGENERATE_TITLE)) MenuRow("Regenerate title", R.drawable.ic_text_badge_star) { pick { actions.regenerateTitle(row) } }
+            if (t.unseen) MenuRow("Mark read", TrekSymbol.done) { pick { actions.markRead(row) } }
+            else if (actions.serves(row, Feature.MARK_UNREAD)) MenuRow("Mark unread", TrekSymbol.unread) { pick { actions.markUnread(row) } }
+            if (actions.serves(row, Feature.REGENERATE_TITLE)) MenuRow("Regenerate title", TrekSymbol.retry) { pick { actions.regenerateTitle(row) } }
             if (actions.serves(row, Feature.DELETE)) {
                 MenuDivider()
                 MenuRow("Delete…", R.drawable.ic_trash, danger = true) { pick(onDelete) }
@@ -258,7 +258,7 @@ fun RowMenu(
 @Composable
 private fun SnoozeRows(row: HostThread, actions: ThreadActions, onBack: () -> Unit, pick: (() -> Unit) -> Unit, onPickTime: () -> Unit) {
     val snoozed = row.thread.sectionKind == Section.SNOOZED
-    MenuHeading(if (snoozed) "Snoozed" else "Snooze", R.drawable.ic_moon_zzz, onBack)
+    MenuHeading(if (snoozed) "Snoozed" else "Snooze", TrekSymbol.snooze, onBack)
     for (p in SnoozePreset.entries) MenuRow(p.label) { pick { actions.snooze(row, p) } }
     MenuRow("Pick a time…", R.drawable.ic_calendar) { pick(onPickTime) }
     if (snoozed) {
@@ -303,29 +303,29 @@ fun ThreadMenuButton(row: HostThread, actions: ThreadActions, plan: Provider?, o
                     AgentLogos.glyph(key)?.let { Icon(painterResource(it), null, tint = Trek.colors.label, modifier = Modifier.size(21.dp)) } ?: AgentLogo(key, 21.dp)
                 }
                 MenuDivider()
-                if (onSide != null) MenuRow("Side chat", R.drawable.lucide_message_square, modifier = Modifier.testTag("side-chat")) { pick(onSide) }
+                if (onSide != null) MenuRow("Side chat", TrekSymbol.sideChat, modifier = Modifier.testTag("side-chat")) { pick(onSide) }
                 if (sub) MenuRow("Copy title", R.drawable.ic_doc_on_doc, onClick = copy)
                 else {
                     MenuGroup(
-                        if (t.pinned) Triple("Unpin", R.drawable.ic_pin_slash) { pick { actions.unpin(row) } }
-                        else Triple("Pin", R.drawable.ic_pin) { pick { actions.pin(row) } },
-                        if (t.sectionKind == Section.SETTLED) Triple("Back to the inbox", R.drawable.ic_tray_and_arrow_down) { pick { actions.unsettle(row) } }
-                        else Triple("Settle", R.drawable.ic_checkmark_circle) { pick { actions.settle(row) } },
+                        if (t.pinned) Triple("Unpin", TrekSymbol.unpin) { pick { actions.unpin(row) } }
+                        else Triple("Pin", TrekSymbol.pin) { pick { actions.pin(row) } },
+                        if (t.sectionKind == Section.SETTLED) Triple("Back to the inbox", TrekSymbol.inbox) { pick { actions.unsettle(row) } }
+                        else Triple("Settle", TrekSymbol.settle) { pick { actions.settle(row) } },
                         Triple("Copy title", R.drawable.ic_doc_on_doc, copy),
                     )
                     MenuDivider()
                     if (actions.serves(row, Feature.SNOOZE)) MenuRow(
-                        if (t.sectionKind == Section.SNOOZED) "Snoozed" else "Snooze", R.drawable.ic_moon_zzz, ahead = true,
+                        if (t.sectionKind == Section.SNOOZED) "Snoozed" else "Snooze", TrekSymbol.snooze, ahead = true,
                         modifier = Modifier.onPlaced { from[0] = it.positionInParent().y.roundToInt() },
                     ) { snoozing = true }
-                    MenuRow("Rename…", R.drawable.ic_pencil) { pick { asking = "rename" } }
-                    if (actions.serves(row, Feature.REGENERATE_TITLE)) MenuRow("Regenerate title", R.drawable.ic_text_badge_star) { pick { actions.regenerateTitle(row) } }
-                    if (actions.serves(row, Feature.MARK_UNREAD)) MenuRow("Mark unread", R.drawable.ic_circlebadge) { pick { actions.markUnread(row) } }
+                    MenuRow("Rename…", TrekSymbol.rename) { pick { asking = "rename" } }
+                    if (actions.serves(row, Feature.REGENERATE_TITLE)) MenuRow("Regenerate title", TrekSymbol.retry) { pick { actions.regenerateTitle(row) } }
+                    if (actions.serves(row, Feature.MARK_UNREAD)) MenuRow("Mark unread", TrekSymbol.unread) { pick { actions.markUnread(row) } }
                     MenuDivider()
                 }
-                if (t.runState == RunState.WORKING) MenuRow(if (sub) "Stop sub-agent" else "Stop", R.drawable.ic_stop_fill, danger = true) { pick { actions.stop(row) } }
+                if (t.runState == RunState.WORKING) MenuRow(if (sub) "Stop sub-agent" else "Stop", TrekSymbol.stop, danger = true) { pick { actions.stop(row) } }
                 if (!sub) {
-                    MenuRow("Archive", R.drawable.ic_archivebox, danger = true) { pick { asking = "archive" } }
+                    MenuRow("Archive", TrekSymbol.archive, danger = true) { pick { asking = "archive" } }
                     if (actions.serves(row, Feature.DELETE)) MenuRow("Delete…", R.drawable.ic_trash, danger = true) {
                         pick { actions.delete(row, confirm = { deletes = it; asking = "delete" }) }
                     }

@@ -102,7 +102,7 @@ sh ios/scripts/embed-activity.sh /tmp/trek-ios-dd/Build/Products/Debug-iphonesim
 ## Demo mode
 
 Tap **Explore the demo** on the pairing screen (or launch with `-TrekDemo YES`). `MockHost` plays a
-Mac with 14 realistic threads across five projects and five agents: pending approval, question,
+Mac with realistic threads across five projects and five agents: pending approval, question,
 plan and secret, a failed build, threads that keep working, and replies to whatever you send. It answers the
 same protocol messages a Mac does, so everything in the app works without one. Like a Mac, it
 leaves a thread unread when its turn ends, and the app says it's seen while you're reading it.
@@ -131,7 +131,7 @@ out a chat folder's branch: `t-chat`, `t-waiting`; `t-quiz` asks five questions 
 `-TrekDemoPC YES` (a second demo machine, a Windows PC),
 `-TrekDemoComputer YES` (debug builds: the demo Mac beside this device outside the demo, so what needs
 Trek Plus still does; with `-TrekPlus free|annual`),
-the bars over the composer (`-TrekOpen t-tailscale`: a failing pull request, and with `-TrekSheet diff`
+the notices in the message box (`-TrekOpen t-tailscale`: a failing pull request, and with `-TrekSheet diff`
 its files, one ticked viewed; `t-limit`: Continue on Work; `t-worktree`: the Compact chip;
 `-TrekOpen t-release -TrekDemoSwitch YES`: a switch held for the next message, with
 `-TrekSheet switch-preview` what goes with it; `-TrekOpen t-flaky -TrekSheet always-allow`: an
@@ -174,21 +174,21 @@ scripted. `ios/scripts/scroll-run.sh` swipes up a simulator with AXe, recording 
 
 ## Against a real server
 
-Until Trek itself serves the protocol, run the fake host from `crates/trek-remote`. It serves
+To try the app without a running Trek, use the fake host from `crates/trek-remote`. It serves
 `wss://` with a self-signed certificate (kept beside its devices file, so the fingerprint survives
 restarts) and prints the fingerprint and a pairing URL for the simulator:
 
 ```sh
 cargo run -p trek-remote --example demo_host        # listens on 0.0.0.0:7420, code K7Q2-9XMV
 #   Simulator     trek://pair?host=127.0.0.1:7420&code=K7Q2-9XMV&name=…&hid=…&fp=<64 hex>
-#   TLS           wss://, fingerprint B138-0087 (…)
+#   TLS           wss://, fingerprint B138-0087-… (<64 hex>)
 xcrun simctl openurl booted '<the Simulator URL it printed>'
 ```
 
 The app asks **"Pair with Trek Demo Mac?"** with the short fingerprint first; links never pair on
 their own. Or tap **Enter address and code** and type `127.0.0.1:7420`, `K7Q2-9XMV` and the short
-fingerprint (`B138-0087`). On a phone, use the Mac's LAN IP, tailnet IP or MagicDNS (`*.ts.net`)
-name. The device token and the full certificate fingerprint are kept in the Keychain, so the app
+fingerprint it printed (16 characters). On a phone, use the Mac's LAN IP, tailnet
+IP or MagicDNS (`*.ts.net`) name. The device token and the full certificate fingerprint are kept in the Keychain, so the app
 reconnects on its own, pinned, after that (Settings › Unpair to forget it).
 
 How the pinning works, and what happens when the certificate changes or a Mac has none:
@@ -224,7 +224,8 @@ paths:
   unless it bypasses `request`. The demo's Mac runs in the app and is never asked about.
 - **Privacy manifest:** `Trek/PrivacyInfo.xcprivacy` (in the synchronized group, so it's copied
   into `Trek.app`). No tracking. Required-reason APIs: UserDefaults (`CA92.1`) and file timestamps
-  of the app's own cache files (`C617.1`); nothing reads disk space, boot time or the active
+  of the app's own cache files (`C617.1`), free storage for downloaded models (`85F4.1`,
+  `E174.1`) and time since start for the characters' timers (`35F9.1`); nothing reads the active
   keyboards. Collected data: the feedback form alone (message, optional email, versions), to
   PostHog. A new use of a required-reason API needs its reason there, checked against
   [Apple's list](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api).
@@ -249,7 +250,7 @@ paths:
 ## Layout
 
 ```
-Trek/App        TrekApp, RootView, tabs, the "New thread" accessory, the pairing-link sheet, launch arguments
+Trek/App        TrekApp, RootView, tabs, an iPhone's round "New thread" button, the pairing-link sheet, launch arguments
 Trek/Model      Protocol.swift (wire types, mirrors trek-remote/src/protocol.rs), AppModel (state + actions,
                 paired Mac in the Keychain), CommandRisk (destructive-command warnings), DeviceOwner (Face ID)
 Trek/Net        TrekClient: URLSessionWebSocketTask over pinned TLS (PinningDelegate), pair/hello,
@@ -259,11 +260,13 @@ Trek/Design     Trek palette (the Mac's trek.json and palette.rs), Inter, JetBra
                 (Resources/Fonts, OFL), status colours, project hues, file-type chips, agent logos; the
                 Mac's Trek themes drawn natively, or the paired Mac's own (Looks.swift: Console, Journal,
                 Alpenglow, "Match your Mac"), and its background art with the contrast scrim
-                (Backgrounds.swift; Backgrounds.xcassets, cut to phone shape by scripts/backgrounds.py)
+                (Backgrounds.swift; Backgrounds.xcassets, cut to phone shape by scripts/backgrounds.py,
+                with the whole piece for an iPad)
 Trek/Assets     App icons: Night (with iOS 18 dark and tinted variants), Paper and Glass, rendered from
                 assets/brand/trek-icon-*-ios.svg by scripts/app-icons.sh
-                Assets.xcassets/Lucide: the Mac's icons as symbols (Bots, Skills, Models, …), made by
-                scripts/lucide-symbols.swift; `TrekSymbol` says what each stands for
+                Assets.xcassets/Lucide: the Mac's icons as symbols (places, statuses, tools, Git, …), made
+                by scripts/lucide-symbols.swift; `TrekSymbol` says what each stands for, and
+                crates/trek-assets/tests/phone_symbols.rs fails when the Mac's have changed since
                 Sharing (the yes asked for before a message goes to an agent), Distribution (store or
                 development build, in AppSigning.swift)
 Trek/Views      Threads, Thread (transcript grouping, tool rows, request cards, composer, the side
@@ -271,15 +274,18 @@ Trek/Views      Threads, Thread (transcript grouping, tool rows, request cards, 
                 typed pairing, confirmation sheet), Settings, Search
 ```
 
-## Not done yet
+## Scanning, notifications and approvals
 
-QR scanning is wired (VisionKit) but only testable on a device. Push notifications come from the
-Mac through the user's own iCloud in App Store builds (`TrekCloud/CloudNotes.swift`, the
-`TrekNotify` extension, `docs/APP_STORE.md` › "iCloud"), or through ntfy. Diff view and
-attachments are phase 2, as is enforcing the "Allow for session" step-up
-on the Mac (today the phone requires Face ID or the passcode before it sends it; the Mac takes the
-phone's word). Typed pairing pins only an 8-hex-character prefix of the fingerprint (see the
-limitation in `docs/MOBILE.md`); scanning pins the whole thing. See `docs/MOBILE.md`.
+- **Scanning a pairing code** (VisionKit) works on a device only. In the simulator open the pairing
+  link, or type the address, the code and the short fingerprint.
+- **Notifications** come from the Mac through the user's own iCloud in App Store builds
+  (`TrekCloud/CloudNotes.swift`, the `TrekNotify` extension, `docs/APP_STORE.md` › "iCloud"), or
+  through ntfy.
+- **Allow for session** asks for Face ID or the passcode first, and is offered only where the Mac's
+  Settings › Phone & Machines allows it.
+- **Pairing:** scan the code when you can, since it carries the whole fingerprint. When you type it,
+  compare every character with the Mac's screen. See
+  [`docs/MOBILE.md`](../docs/MOBILE.md#tls-and-pinning-phone-side).
 
 ## On your iPhone
 

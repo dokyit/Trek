@@ -309,94 +309,49 @@ pub enum Does {
     Other,
 }
 
-/// Paper's tools as of Paper 0.5 (`tools/list`): name, what a row says it did, what it does.
-/// A tool a later Paper adds reads as "Used Paper" with its own name.
-const TOOLS: &[(&str, &str, Does)] = &[
-    ("get_guide", "Read Paper's guide", Does::Reads),
-    ("get_basic_info", "Looked at the file in Paper", Does::Reads),
-    (
-        "get_selection",
-        "Read what's selected in Paper",
-        Does::Reads,
-    ),
-    ("get_node_info", "Read layers in Paper", Does::Reads),
-    ("get_children", "Read layers in Paper", Does::Reads),
-    (
-        "get_tree_summary",
-        "Read the layer tree in Paper",
-        Does::Reads,
-    ),
-    ("get_screenshot", "Looked at a frame in Paper", Does::Reads),
-    ("get_jsx", "Read a frame's code from Paper", Does::Reads),
-    ("get_computed_styles", "Read styles from Paper", Does::Reads),
-    ("get_fill_image", "Read an image from Paper", Does::Reads),
-    ("find_nodes", "Searched the design in Paper", Does::Reads),
-    (
-        "get_font_family_info",
-        "Looked up a font in Paper",
-        Does::Reads,
-    ),
-    ("get_tokens", "Read Paper's design tokens", Does::Reads),
-    ("list_resources", "Listed files in Paper", Does::Reads),
-    (
-        "list_comment_threads",
-        "Read comments in Paper",
-        Does::Reads,
-    ),
-    ("get_comment_thread", "Read a comment in Paper", Does::Reads),
-    (
-        "list_comment_thread_authors",
-        "Read who commented in Paper",
-        Does::Reads,
-    ),
-    (
-        "create_artboard",
-        "Created an artboard in Paper",
-        Does::Draws,
-    ),
-    ("write_html", "Drew in Paper", Does::Draws),
-    ("update_styles", "Restyled in Paper", Does::Draws),
-    ("set_text_content", "Changed text in Paper", Does::Draws),
-    ("rename_nodes", "Renamed layers in Paper", Does::Draws),
-    ("duplicate_nodes", "Duplicated in Paper", Does::Draws),
-    ("move_nodes", "Moved layers in Paper", Does::Draws),
-    ("delete_nodes", "Deleted from Paper", Does::Deletes),
-    (
-        "finish_working_on_nodes",
-        "Finished in Paper",
-        Does::Finishes,
-    ),
-    ("open_file", "Opened a file in Paper", Does::Other),
-    ("create_file", "Created a file in Paper", Does::Other),
-    ("create_folder", "Created a folder in Paper", Does::Other),
-    ("rename_resource", "Renamed a file in Paper", Does::Other),
-    ("archive_resources", "Archived files in Paper", Does::Other),
-    (
-        "unarchive_resources",
-        "Restored files in Paper",
-        Does::Other,
-    ),
-    ("move_resources", "Moved files in Paper", Does::Other),
-    ("create_page", "Added a page in Paper", Does::Other),
-    ("update_pages", "Renamed pages in Paper", Does::Other),
-    ("arrange_pages", "Reordered pages in Paper", Does::Other),
-    (
-        "set_comment_thread_status",
-        "Resolved a comment in Paper",
-        Does::Other,
-    ),
-    (
-        "create_tokens",
-        "Created design tokens in Paper",
-        Does::Other,
-    ),
-    ("set_tokens", "Changed design tokens in Paper", Does::Other),
-    ("export", "Exported from Paper", Does::Other),
-    (
-        "export_combined_pdf",
-        "Exported a PDF from Paper",
-        Does::Other,
-    ),
+/// Paper's tools as of Paper 0.5 (`tools/list`): name, what it does.
+const TOOLS: &[(&str, Does)] = &[
+    ("get_guide", Does::Reads),
+    ("get_basic_info", Does::Reads),
+    ("get_selection", Does::Reads),
+    ("get_node_info", Does::Reads),
+    ("get_children", Does::Reads),
+    ("get_tree_summary", Does::Reads),
+    ("get_screenshot", Does::Reads),
+    ("get_jsx", Does::Reads),
+    ("get_computed_styles", Does::Reads),
+    ("get_fill_image", Does::Reads),
+    ("find_nodes", Does::Reads),
+    ("get_font_family_info", Does::Reads),
+    ("get_tokens", Does::Reads),
+    ("list_resources", Does::Reads),
+    ("list_comment_threads", Does::Reads),
+    ("get_comment_thread", Does::Reads),
+    ("list_comment_thread_authors", Does::Reads),
+    ("create_artboard", Does::Draws),
+    ("write_html", Does::Draws),
+    ("update_styles", Does::Draws),
+    ("set_text_content", Does::Draws),
+    ("rename_nodes", Does::Draws),
+    ("duplicate_nodes", Does::Draws),
+    ("move_nodes", Does::Draws),
+    ("delete_nodes", Does::Deletes),
+    ("finish_working_on_nodes", Does::Finishes),
+    ("open_file", Does::Other),
+    ("create_file", Does::Other),
+    ("create_folder", Does::Other),
+    ("rename_resource", Does::Other),
+    ("archive_resources", Does::Other),
+    ("unarchive_resources", Does::Other),
+    ("move_resources", Does::Other),
+    ("create_page", Does::Other),
+    ("update_pages", Does::Other),
+    ("arrange_pages", Does::Other),
+    ("set_comment_thread_status", Does::Other),
+    ("create_tokens", Does::Other),
+    ("set_tokens", Does::Other),
+    ("export", Does::Other),
+    ("export_combined_pdf", Does::Other),
 ];
 
 /// The Paper tool a tool row titled `title` calls, named however the agent names MCP tools:
@@ -417,12 +372,51 @@ pub fn is_tool(title: &str) -> bool {
     tool(title).is_some()
 }
 
-/// What a Paper tool row reads as ("Created an artboard in Paper").
-pub fn label(title: &str) -> Option<String> {
-    let name = tool(title)?;
-    Some(match TOOLS.iter().find(|(tool, ..)| *tool == name) {
-        Some((_, label, _)) => label.to_string(),
-        None => format!("Used Paper: {}", name.replace('_', " ")),
+/// What a Paper tool row reads as ("Created an artboard in Paper"). A tool a later Paper adds
+/// reads as "Used Paper" with its own name.
+pub fn label(title: &str) -> Option<Said> {
+    Some(match tool(title)? {
+        "get_guide" => said!("paper-guide"),
+        "get_basic_info" => said!("paper-file-info"),
+        "get_selection" => said!("paper-selection"),
+        "get_node_info" | "get_children" => said!("paper-layers"),
+        "get_tree_summary" => said!("paper-tree"),
+        "get_screenshot" => said!("paper-screenshot"),
+        "get_jsx" => said!("paper-code"),
+        "get_computed_styles" => said!("paper-styles"),
+        "get_fill_image" => said!("paper-image"),
+        "find_nodes" => said!("paper-find"),
+        "get_font_family_info" => said!("paper-font"),
+        "get_tokens" => said!("paper-tokens"),
+        "list_resources" => said!("paper-files"),
+        "list_comment_threads" => said!("paper-comments"),
+        "get_comment_thread" => said!("paper-comment"),
+        "list_comment_thread_authors" => said!("paper-commenters"),
+        "create_artboard" => said!("paper-artboard"),
+        "write_html" => said!("paper-draw"),
+        "update_styles" => said!("paper-restyle"),
+        "set_text_content" => said!("paper-text"),
+        "rename_nodes" => said!("paper-rename-layers"),
+        "duplicate_nodes" => said!("paper-duplicate"),
+        "move_nodes" => said!("paper-move-layers"),
+        "delete_nodes" => said!("paper-delete"),
+        "finish_working_on_nodes" => said!("paper-finish"),
+        "open_file" => said!("paper-open-file"),
+        "create_file" => said!("paper-create-file"),
+        "create_folder" => said!("paper-create-folder"),
+        "rename_resource" => said!("paper-rename-file"),
+        "archive_resources" => said!("paper-archive"),
+        "unarchive_resources" => said!("paper-restore"),
+        "move_resources" => said!("paper-move-files"),
+        "create_page" => said!("paper-add-page"),
+        "update_pages" => said!("paper-rename-pages"),
+        "arrange_pages" => said!("paper-reorder-pages"),
+        "set_comment_thread_status" => said!("paper-resolve-comment"),
+        "create_tokens" => said!("paper-create-tokens"),
+        "set_tokens" => said!("paper-change-tokens"),
+        "export" => said!("paper-export"),
+        "export_combined_pdf" => said!("paper-export-pdf"),
+        name => said!("paper-other", tool = name.replace('_', " ")),
     })
 }
 
@@ -432,8 +426,8 @@ pub fn does(title: &str) -> Option<Does> {
     Some(
         TOOLS
             .iter()
-            .find(|(tool, ..)| *tool == name)
-            .map_or(Does::Other, |(.., does)| *does),
+            .find(|(tool, _)| *tool == name)
+            .map_or(Does::Other, |(_, does)| *does),
     )
 }
 
@@ -679,9 +673,10 @@ mod tests {
 
     #[test]
     fn every_tool_is_named_once() {
-        for (i, (name, label, _)) in TOOLS.iter().enumerate() {
-            assert!(!TOOLS[..i].iter().any(|(n, ..)| n == name), "{name} twice");
-            assert!(!label.is_empty() && !label.ends_with('.'), "{name}");
+        for (i, (name, _)) in TOOLS.iter().enumerate() {
+            assert!(!TOOLS[..i].iter().any(|(n, _)| n == name), "{name} twice");
+            let label = label(&format!("mcp__paper__{name}")).unwrap();
+            assert!(!label.starts_with("Used Paper:"), "{name} has no label");
         }
     }
 

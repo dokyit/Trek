@@ -15,7 +15,7 @@ struct ConnectionsView: View {
     @Environment(\.webAuthenticationSession) private var web
 
     var body: some View {
-        Form {
+        CardForm {
             ForEach(list?.groups ?? []) { group in
                 ConnectionGroupSection(group: group, link: link, doing: doing, focus: $focus, list: $list) { act($0) }
             }
@@ -63,7 +63,7 @@ struct ConnectionsView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle("Connections")
         .navigationSubtitle(link.name)
         .confirmationDialog(removing.map { "Remove \($0.title)?" } ?? "", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
@@ -155,7 +155,7 @@ struct ConnectionDetailView: View {
     }
 
     var body: some View {
-        Form {
+        CardForm {
             if let row {
                 Section {
                     HStack(spacing: 14) {
@@ -223,7 +223,7 @@ struct ConnectionDetailView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle(row?.title ?? name)
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Remove \(row?.title ?? name)?", isPresented: $removing, titleVisibility: .visible) {
@@ -293,7 +293,7 @@ struct CatalogView: View {
     @State private var category: String?
 
     var body: some View {
-        List {
+        CardList {
             if let catalog {
                 Section {
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -328,7 +328,7 @@ struct CatalogView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .searchable(text: $query, prompt: "Search the catalog")
         .navigationTitle("Catalog")
         .navigationBarTitleDisplayMode(.inline)
@@ -409,7 +409,7 @@ struct CatalogEntryView: View {
     }
 
     var body: some View {
-        Form {
+        CardForm {
             Section {
                 HStack(spacing: 14) {
                     IntegrationLogo(hash: entry.logo, entry: entry.id, name: entry.name, link: link, size: 44)
@@ -450,7 +450,7 @@ struct CatalogEntryView: View {
                                     .autocorrectionDisabled()
                             }
                             if let hint = ask.hint, !hint.isEmpty {
-                                Text(hint).font(.ui(.caption)).foregroundStyle(Trek.muted)
+                                Text(hint).font(.ui(.footnote)).foregroundStyle(Trek.muted)
                             }
                         }
                     }
@@ -476,7 +476,7 @@ struct CatalogEntryView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle(entry.name)
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear {

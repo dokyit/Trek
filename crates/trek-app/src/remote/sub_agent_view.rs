@@ -150,7 +150,8 @@ impl Workspace {
             answer,
             can_stop: running && live.commands.is_some() && (control.stop || in_background),
             can_message: running && live.commands.is_some() && control.message,
-            no_message: (!control.message).then(|| SubAgentControl::no_message(&thread.agent)),
+            no_message: (!control.message)
+                .then(|| SubAgentControl::no_message(&thread.agent).into()),
             asking: running && !live.permissions.is_empty(),
             items,
             link,

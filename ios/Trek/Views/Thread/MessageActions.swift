@@ -1,15 +1,16 @@
 import SwiftUI
 
-/// A small, muted icon button with a full-size tap target, for the rows under messages and turns.
+/// A small, muted icon button with a full-size tap target (44 by 44), for the rows under messages
+/// and turns. The rows are 32 high as before: the target reaches 6 over and under them.
 struct RowIconButton: View {
-    var systemImage: String
+    var symbol: String
     var label: String
     var disabled = false
     var action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            RowIcon(systemImage: systemImage)
+            RowIcon(symbol: symbol)
         }
         .buttonStyle(.plain)
         .disabled(disabled)
@@ -19,23 +20,23 @@ struct RowIconButton: View {
 }
 
 private struct RowIcon: View {
-    var systemImage: String
-    var width: CGFloat = 36
+    var symbol: String
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let big = typeSize.isAccessibilitySize
-        Image(systemName: systemImage)
+        Image(symbol: symbol)
             .font(.system(size: big ? 19 : 13, weight: .medium))
             .foregroundStyle(Trek.muted)
-            .frame(width: big ? width * 1.25 : width, height: big ? 44 : 32)
+            .frame(width: 44, height: 44)
             .contentShape(Rectangle())
+            .padding(.vertical, big ? 0 : -6)
     }
 }
 
-/// Under each turn, as on the Mac: copy the response, when it finished and how long it took, then
-/// undo, retry (or retry with another model) and fork. The latest turn's are out; earlier turns
-/// keep theirs in a menu, so the transcript stays quiet.
+/// Under each turn: copy the response, quote words of it, when it finished and how long it took,
+/// then retry, and a menu with undo, fork and retry with another model. An earlier turn keeps retry
+/// in the menu too, so the transcript stays quiet.
 struct TurnActions: View {
     /// The turn's `turn_end` item.
     var end: String
@@ -70,16 +71,22 @@ struct TurnActions: View {
         } else {
             HStack(spacing: 0) {
                 copy
-                finished
-                Rectangle().fill(Trek.border).frame(height: 0.5).padding(.horizontal, 10)
+                // All the room there is, before the line's: a long date is cut short, never a button.
+                finished.layoutPriority(1)
+                Rectangle().fill(Trek.border).frame(height: 0.5).padding(.horizontal, 8)
                 actions
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            // The icons stand where they stood: only their targets are wider.
+            .padding(.horizontal, -4)
         }
     }
 
     private var copy: some View {
-        RowIconButton(systemImage: "doc.on.doc", label: "Copy response") { act(.copyResponse(end: end)) }
+        HStack(spacing: 0) {
+            RowIconButton(symbol: "doc.on.doc", label: "Copy response") { act(.copyResponse(end: end)) }
+            RowIconButton(symbol: TrekSymbol.quote, label: "Quote part of the response") { act(.quoteResponse(end: end)) }
+        }
     }
 
     /// In a bot's chat: when it answered, and no more. What can be done with the answer is a
@@ -90,7 +97,7 @@ struct TurnActions: View {
         Group {
             if let at {
                 Text(When.hour(at))
-                    .font(.ui(.caption).monospacedDigit())
+                    .font(.ui(.footnote).monospacedDigit())
                     .foregroundStyle(Trek.muted.opacity(0.85))
                     .accessibilityLabel("Answered at \(When.clock(at))")
             } else if latest {
@@ -109,12 +116,21 @@ struct TurnActions: View {
     private var finished: some View {
         HStack(spacing: 0) {
             if at != nil || secs != nil {
-                Text([at.map { When.clock($0) }, secs.map { When.duration($0) }].compactMap { $0 }.joined(separator: " · "))
-                    .font(.ui(.caption).monospacedDigit())
-                    .foregroundStyle(Trek.muted.opacity(0.85))
-                    // On a line of its own at the accessibility sizes, where an older turn's date can need two.
-                    .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
-                    .accessibilityLabel("Finished\(at.map { " at \(When.clock($0))" } ?? "")\(secs.map { ", worked for \(When.duration($0))" } ?? "")")
+                let words = [at.map { When.clock($0) }, secs.map { When.duration($0) }].compactMap { $0 }
+                Group {
+                    if typeSize.isAccessibilitySize || words.count < 2 {
+                        // On a line of its own at the accessibility sizes, where an older turn's date can need two.
+                        stamp(words.joined(separator: " · "))
+                    } else {
+                        // Whole words or none: beside the buttons of a narrow phone, an older
+                        // turn's date and how long it took don't both fit, and then when is all it says.
+                        ViewThatFits(in: .horizontal) {
+                            stamp(words.joined(separator: " · "))
+                            stamp(words[0])
+                        }
+                    }
+                }
+                .accessibilityLabel("Finished\(at.map { " at \(When.clock($0))" } ?? "")\(secs.map { ", worked for \(When.duration($0))" } ?? "")")
             }
             if let verified {
                 VerifiedBadge(verification: verified, compact: latest)
@@ -123,35 +139,36 @@ struct TurnActions: View {
         }
     }
 
-    @ViewBuilder
+    private func stamp(_ words: String) -> some View {
+        Text(words)
+            .font(.ui(.footnote).monospacedDigit())
+            .foregroundStyle(Trek.muted.opacity(0.85))
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Retry stays out under the latest turn; the rest, and all of an earlier turn's, are in the menu.
     private var actions: some View {
+        HStack(spacing: 0) {
             if latest {
-                RowIconButton(systemImage: "arrow.uturn.backward", label: "Undo this turn", disabled: busy) { act(.undo(end: end)) }
-                RowIconButton(systemImage: "arrow.clockwise", label: "Retry", disabled: busy) { act(.retry(end: end, model: nil)) }
-                if !models.isEmpty {
-                    Menu {
-                        retryWith
-                    } label: {
-                        RowIcon(systemImage: "chevron.down", width: 24)
-                    }
-                    .disabled(busy)
-                    .opacity(busy ? 0.35 : 1)
-                    .accessibilityLabel("Retry with another model")
-                }
-                RowIconButton(systemImage: "arrow.triangle.branch", label: "Fork from here") { act(.fork(item: end)) }
-            } else {
-                Menu {
-                    Button("Undo this turn", systemImage: "arrow.uturn.backward") { act(.undo(end: end)) }.disabled(busy)
-                    Button("Retry", systemImage: "arrow.clockwise") { act(.retry(end: end, model: nil)) }.disabled(busy)
-                    if !models.isEmpty {
-                        Menu { retryWith } label: { Label("Retry with", symbol: TrekSymbol.models) }.disabled(busy)
-                    }
-                    Button("Fork from here", systemImage: "arrow.triangle.branch") { act(.fork(item: end)) }
-                } label: {
-                    RowIcon(systemImage: "ellipsis")
-                }
-                .accessibilityLabel("Turn actions")
+                RowIconButton(symbol: TrekSymbol.retry, label: "Retry", disabled: busy) { act(.retry(end: end, model: nil)) }
             }
+            Menu {
+                Button("Undo this turn", symbol: TrekSymbol.undo) { act(.undo(end: end)) }.disabled(busy)
+                if !latest {
+                    Button("Retry", symbol: TrekSymbol.retry) { act(.retry(end: end, model: nil)) }.disabled(busy)
+                }
+                Button("Fork from here", symbol: TrekSymbol.fork) { act(.fork(item: end)) }
+                if !models.isEmpty {
+                    Menu { retryWith } label: { Label("Retry with", symbol: TrekSymbol.models) }.disabled(busy)
+                }
+            } label: {
+                RowIcon(symbol: "ellipsis")
+            }
+            // As written also when it opens upward, so it reads the same on every phone.
+            .menuOrder(.fixed)
+            .accessibilityLabel("Turn actions")
+        }
     }
 
     @ViewBuilder
@@ -185,7 +202,7 @@ struct MessageActions: View {
             // In a bot's chat: when it was sent, and no more (`menu` is on the message itself).
             if let at {
                 Text(When.hour(at))
-                    .font(.ui(.caption).monospacedDigit())
+                    .font(.ui(.footnote).monospacedDigit())
                     .foregroundStyle(Trek.muted.opacity(0.85))
                     .padding(.trailing, 6)
                     .accessibilityLabel("Sent at \(When.clock(at))")
@@ -199,14 +216,14 @@ struct MessageActions: View {
         BesideOrOver(overAlignment: .trailing, spacing: 0) {
             if let at {
                 Text(When.clock(at))
-                    .font(.ui(.caption).monospacedDigit())
+                    .font(.ui(.footnote).monospacedDigit())
                     .foregroundStyle(Trek.muted.opacity(0.85))
                     .padding(.trailing, 4)
                     .accessibilityLabel("Sent at \(When.clock(at))")
             }
             buttons
         }
-        .padding(.trailing, -8)
+        .padding(.trailing, -12)
     }
 
     private var buttons: some View {
@@ -214,20 +231,20 @@ struct MessageActions: View {
             if aside {
                 EmptyView()
             } else if latest {
-                RowIconButton(systemImage: "pencil", label: "Edit", disabled: busy) { act(.rewind(user: item, edit: true)) }
-                RowIconButton(systemImage: "arrow.uturn.backward", label: "Rewind to here", disabled: busy) { act(.rewind(user: item, edit: false)) }
-                RowIconButton(systemImage: "arrow.triangle.branch", label: "Fork from here") { act(.fork(item: item)) }
+                RowIconButton(symbol: TrekSymbol.rename, label: "Edit", disabled: busy) { act(.rewind(user: item, edit: true)) }
+                RowIconButton(symbol: TrekSymbol.rewind, label: "Rewind to here", disabled: busy) { act(.rewind(user: item, edit: false)) }
+                RowIconButton(symbol: TrekSymbol.fork, label: "Fork from here") { act(.fork(item: item)) }
             } else {
                 Menu {
-                    Button("Edit", systemImage: "pencil") { act(.rewind(user: item, edit: true)) }.disabled(busy)
-                    Button("Rewind to here", systemImage: "arrow.uturn.backward") { act(.rewind(user: item, edit: false)) }.disabled(busy)
-                    Button("Fork from here", systemImage: "arrow.triangle.branch") { act(.fork(item: item)) }
+                    Button("Edit", symbol: TrekSymbol.rename) { act(.rewind(user: item, edit: true)) }.disabled(busy)
+                    Button("Rewind to here", symbol: TrekSymbol.rewind) { act(.rewind(user: item, edit: false)) }.disabled(busy)
+                    Button("Fork from here", symbol: TrekSymbol.fork) { act(.fork(item: item)) }
                 } label: {
-                    RowIcon(systemImage: "ellipsis")
+                    RowIcon(symbol: "ellipsis")
                 }
                 .accessibilityLabel("Message actions")
             }
-            RowIconButton(systemImage: "doc.on.doc", label: "Copy message") { act(.copy(text)) }
+            RowIconButton(symbol: "doc.on.doc", label: "Copy message") { act(.copy(text)) }
         }
     }
 }
@@ -287,7 +304,7 @@ struct BotDayLine: View {
 
     var body: some View {
         Text(words)
-            .font(.ui(.caption))
+            .font(.ui(.footnote))
             .foregroundStyle(Trek.muted)
             .frame(maxWidth: .infinity)
             .padding(.top, 12)

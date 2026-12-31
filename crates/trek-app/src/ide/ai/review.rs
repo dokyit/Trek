@@ -11,6 +11,7 @@ use crate::workspace::Workspace;
 use gpui_kit::component::{ActiveTheme as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use trek_i18n::t;
 
 /// A line count as the bar shows it: exact below ten thousand, then "35k", "1.2M".
 fn count(n: u32) -> String {
@@ -84,7 +85,7 @@ pub fn pending_bar(
                     .child(
                         div()
                             .text_color(theme.foreground.opacity(0.85))
-                            .child(format!("{n} file{}", if n == 1 { "" } else { "s" })),
+                            .child(t!("composer-changes", count = n)),
                     )
                     .when(added > 0 || removed > 0, |el| {
                         el.child(crate::line_breakdown::hover(
@@ -112,25 +113,29 @@ pub fn pending_bar(
                     }),
             )
             .when(git, |el| {
-                el.child(link("ai-review").child("Review").on_click(move |_, _, cx| {
-                    ws_review.update(cx, |ws, cx| ws.open_review(&id_review, cx))
-                }))
+                el.child(
+                    link("ai-review")
+                        .child(t!("changes-review"))
+                        .on_click(move |_, _, cx| {
+                            ws_review.update(cx, |ws, cx| ws.open_review(&id_review, cx))
+                        }),
+                )
             })
             .when(git, |el| {
                 el.child(
                     link("ai-undo-all")
                         .when(busy, |el| el.opacity(0.45).cursor_default())
-                        .tip(crate::keys::shared(if busy {
-                            "Stop the running turn to undo"
+                        .tip(crate::keys::shared(&if busy {
+                            t!("turn-undo-running")
                         } else {
-                            "Undo all (⌘⇧⌫, twice)" // keys::shared
+                            t!("ide-undo-all-tip") // keys::shared
                         }))
                         .when(armed, |el| el.text_color(palette::red(cx)))
                         // Its shortcut is in the tooltip: the bar has to fit a narrow chat.
                         .child(if armed {
-                            "Undo all? Again to confirm"
+                            t!("ide-undo-all-confirm")
                         } else {
-                            "Undo all"
+                            t!("ide-undo-all")
                         })
                         .on_click(move |_, _, cx| {
                             ws_undo.update(cx, |ws, cx| ws.undo_files(&id_undo, None, cx))
@@ -151,7 +156,7 @@ pub fn pending_bar(
                     .bg(ember)
                     .text_color(palette::on_ember(cx))
                     .hover(move |s| s.bg(hover))
-                    .child("Keep all")
+                    .child(t!("ide-keep-all"))
                     .child(kbd(
                         crate::keys::localize("⌘↵").into_owned(),
                         gpui_kit::white().opacity(0.75),

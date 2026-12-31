@@ -1,14 +1,20 @@
 import SwiftUI
 
 // The Mac's background art on the phone (crates/trek-app/src/backgrounds.rs): the same four
-// collections, cut to a phone's shape in Backgrounds.xcassets (ios/scripts/backgrounds.py), and
-// the same scrim: the theme's ground laid over the art just strongly enough that text keeps 4.5:1
-// and grey text 3:1 against the art's most demanding pixel, with the user's Dim on top.
+// collections, cut to a phone's shape in Backgrounds.xcassets with the whole piece beside it for
+// an iPad (ios/scripts/backgrounds.py).
+//
+// Art someone picked is the app's background: one picture across the whole window, behind every
+// screen, never a picture in a box. Behind words it is the piece made calm for the look
+// (`CalmArt`): its own pixels, their brightness pressed into what the look's text allows (4.5:1,
+// and 3:1 for grey text, against every pixel), their hue kept. A screen with few words (a new thread,
+// the empty pane) has the piece as it is, and the calm one only round its words. The user's Dim
+// lies over both.
 //
 // Where it shows: the thread list is the phone's sidebar, a thread its chat. Art "across the
-// chat" lies behind both; art "in the sidebar" (ASCII always) behind the thread list alone; art
-// "behind a new thread" at the top of the lists and the new-thread sheet, fading into the ground,
-// as the phone has always drawn the ridge.
+// chat" lies behind every screen; art "in the sidebar" (ASCII always) behind the thread list alone;
+// art "behind a new thread" at the top of the lists and the new-thread sheet, fading into the
+// ground, as the phone has always drawn the ridge.
 
 /// A labelled group of pieces, as the Mac's gallery has them.
 nonisolated enum ArtCollection: String, CaseIterable, Sendable {
@@ -93,6 +99,20 @@ nonisolated struct ArtPiece: Identifiable, Equatable, Hashable, Sendable {
     var asset: String { "bg-\(collection.rawValue)-\(key)" }
     var thumbnail: String { asset + "-thumb" }
 
+    /// Where across the whole piece its subject is (the phone's cut is taken round it,
+    /// ios/scripts/backgrounds.py): a window narrower than the piece shows that part.
+    var focus: Double {
+        switch key {
+        case "matterhorn", "oxbow": 0.64
+        case "kauterskill": 0.22
+        case "notch": 0.46
+        case "green-river", "aosta": 0.6
+        case "keelmen": 0.42
+        case "merced": 0.36
+        default: 0.5
+        }
+    }
+
     /// Every built-in piece, in the gallery's order.
     static let all: [ArtPiece] = [
         ArtPiece(key: "dawn", name: "Dawn", collection: .classic),
@@ -149,7 +169,7 @@ nonisolated struct ArtChoice: Equatable, Sendable {
         case (.chat, _): return .full
         case (.sidebar, .threadList): return .full
         case (.sidebar, _): return nil
-        case (.newThread, .thread): return nil
+        case (.newThread, .thread), (.newThread, .page): return nil
         case (.newThread, _): return .header
         }
     }
@@ -165,6 +185,18 @@ enum ArtSurface {
     case pane
     /// The new-thread sheet.
     case newThread
+    /// Every other screen (Settings, Study, Bots, what they open): art only when it's everywhere.
+    case page
+}
+
+/// How much of the art a place shows.
+enum ArtStrength {
+    /// Behind words: the piece's own pixels, their colours made calm for the look (`CalmArt`).
+    case calm
+    /// Where little is written: the piece as it is. Its words stand on `overArt()`: the calm
+    /// piece again, so the picture runs on through the words' ground and only its brightness
+    /// gives way.
+    case strong
 }
 
 enum ArtStyle {
@@ -233,59 +265,345 @@ nonisolated enum Scrim {
     static func contrast(_ a: UInt32, _ b: UInt32) -> Double { contrast(rgb(a), rgb(b)) }
 }
 
-/// The art behind a surface, as the look and Settings › Appearance have it: edge to edge under
-/// the scrim its text needs, or the fading header. Nothing when no art goes there.
+/// The art behind a surface, as the look and Settings › Appearance have it: edge to edge, calm
+/// behind words or as it is, or the fading header. Nothing when no art goes there, and nothing
+/// with Reduce Transparency: the plain ground.
 struct ArtBackdrop: View {
     var surface: ArtSurface
     /// The header's height, when it's the header.
     var height: CGFloat = 320
     /// Only art edge to edge (a section header's ground): never the fading header.
     var fullOnly = false
-    @Environment(\.colorScheme) private var scheme
+    var strength = ArtStrength.calm
+    @Environment(\.accessibilityReduceTransparency) private var plain
 
     var body: some View {
-        let store = LookStore.shared
-        if let art = store.art, let style = art.shows(on: surface), style == .full || !fullOnly {
-            let dark = scheme == .dark
+        if !plain, let art = LookStore.shared.art, let style = art.shows(on: surface), style == .full || !fullOnly {
             switch style {
             case .full:
-                let c = store.colors
-                let alpha = Scrim.over(art, dark: dark, ground: c.background.rgb(dark: dark),
-                                       text: c.foreground.rgb(dark: dark), muted: c.muted.rgb(dark: dark))
-                // Laid out across the whole window wherever it's drawn, so a piece of it (behind
-                // the bar, a held section header) lines up with the rest.
-                GeometryReader { g in
-                    let frame = g.frame(in: .global)
-                    let window = Self.window
-                    Image(art.piece.asset)
-                        .resizable()
-                        .interpolation(.medium)
-                        .scaledToFill()
-                        .frame(width: window.width, height: window.height)
-                        .clipped()
-                        .overlay(Trek.background.opacity(alpha))
-                        .offset(x: -frame.minX, y: -frame.minY)
-                }
-                .ignoresSafeArea()
-                .clipped()
-                .accessibilityHidden(true)
+                ArtPicture(art: art, strength: strength)
             case .header:
-                Color.clear
-                    .frame(height: height)
-                    .overlay { Image(art.piece.asset).resizable().interpolation(.none).scaledToFill() }
-                    .clipped()
-                    .opacity(0.9)
-                    .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black.opacity(0.6), location: 0.55),
-                                                 .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
-                    .frame(maxHeight: .infinity, alignment: .top)
-                    .accessibilityHidden(true)
+                HeaderArt(art: art, height: height)
             }
         }
     }
 
+    /// Whether art lies edge to edge behind `surface` now.
+    @MainActor static func fills(_ surface: ArtSurface) -> Bool {
+        !UIAccessibility.isReduceTransparencyEnabled && LookStore.shared.art?.shows(on: surface) == .full
+    }
+
     /// The window's size: what edge-to-edge art is laid out across.
-    private static var window: CGSize {
+    fileprivate static var window: CGSize {
+        #if DEBUG
+        if let canvas = DebugCanvas.size { return canvas }
+        #endif
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
         return scene?.windows.first?.bounds.size ?? scene?.screen.bounds.size ?? CGSize(width: 390, height: 844)
+    }
+}
+
+/// Art at the top of a screen, fading into its ground: what "New thread" as its place gives the
+/// new thread screen and the top of the list. Beside an iPad's sidebar it is laid out across the
+/// window, so the list and the pane show one picture and not the same one twice.
+private struct HeaderArt: View {
+    var art: ArtChoice
+    var height: CGFloat
+    @Environment(\.sharedBackdrop) private var across
+    /// The picture's height across a window: one for both columns, or they wouldn't meet.
+    private static let wide: CGFloat = 520
+    /// How far down it reaches behind a list, whose rows begin at its top. A pane's heading
+    /// stands lower, so there it reaches the pane's own height.
+    private static let overRows: CGFloat = 300
+    /// The first of a pane beside a list, over which the reach grows from the list's to its own.
+    private static let ramp: CGFloat = 160
+
+    var body: some View {
+        Color.clear
+            .frame(height: across ? Self.wide : height)
+            // Its middle where it stands alone; across a window, the reader places its own part.
+            .overlay {
+                if across {
+                    GeometryReader { g in
+                        let frame = g.frame(in: .global), shown = g.drawnScale
+                        Color.clear
+                            .frame(width: ArtBackdrop.window.width, height: Self.wide)
+                            .overlay { image }
+                            .clipped()
+                            .offset(x: -frame.minX / shown, y: -frame.minY / shown)
+                    }
+                } else {
+                    image
+                }
+            }
+            .clipped()
+            .opacity(0.9)
+            .mask {
+                if across {
+                    GeometryReader { g in reach(besideList: g.frame(in: .global).minX > 1) }
+                } else {
+                    Self.fade(height)
+                }
+            }
+            .frame(maxHeight: .infinity, alignment: .top)
+            .accessibilityHidden(true)
+    }
+
+    private var image: some View {
+        Image(art.piece.asset)
+            .resizable()
+            .interpolation(.none)
+            .scaledToFill()
+            // Dim is the look's ground over the art here too, as on the Mac's new thread.
+            .overlay(Trek.background.opacity(art.dim))
+    }
+
+    /// The picture fading out downwards, gone at `reach`.
+    private static func fade(_ reach: CGFloat) -> some View {
+        LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black.opacity(0.6), location: 0.55),
+                               .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom)
+            .frame(height: reach)
+            .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    /// One picture across a window, in this column's part of it. Beside a list the pane begins
+    /// with the list's reach and grows to its own, so nothing steps where the columns meet.
+    @ViewBuilder private func reach(besideList: Bool) -> some View {
+        let own = min(height, Self.wide)
+        if besideList, own > Self.overRows {
+            ZStack {
+                Self.fade(Self.overRows).mask { Self.side(.black, .clear) }
+                // Added, not laid over: the two parts make one whole at every point of the ramp.
+                Self.fade(own).mask { Self.side(.clear, .black) }.blendMode(.plusLighter)
+            }
+            .compositingGroup()
+        } else {
+            Self.fade(own)
+        }
+    }
+
+    private static func side(_ from: Color, _ to: Color) -> some View {
+        HStack(spacing: 0) {
+            LinearGradient(colors: [from, to], startPoint: .leading, endPoint: .trailing).frame(width: ramp)
+            to
+        }
+    }
+}
+
+/// A piece laid out across the whole window wherever it's drawn, so every part of it (a column,
+/// the ground of a bar, a sheet, a held section header) is that part of the one picture.
+struct ArtPicture: View {
+    var art: ArtChoice
+    var strength = ArtStrength.calm
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let dark = scheme == .dark
+        GeometryReader { g in
+            let frame = g.frame(in: .global)
+            let window = ArtBackdrop.window, shown = g.drawnScale
+            let source = UIImage(named: art.piece.asset)?.size ?? CGSize(width: 692, height: 1500)
+            let place = Self.place(source, in: window, focus: source.width > source.height ? art.piece.focus : 0.5)
+            ZStack(alignment: .topLeading) {
+                Color.clear
+                picture(dark: dark, whole: source.width > source.height)
+                    .frame(width: place.width, height: place.height)
+                    .offset(x: place.minX, y: place.minY)
+            }
+            .frame(width: window.width, height: window.height, alignment: .topLeading)
+            .clipped()
+            // Dim: the ground over the art, all the way.
+            .overlay(Trek.background.opacity(art.dim))
+            .offset(x: -frame.minX / shown, y: -frame.minY / shown)
+        }
+        .ignoresSafeArea()
+        .clipped()
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private func picture(dark: Bool, whole: Bool) -> some View {
+        if strength == .strong {
+            // Pixel art is drawn as it is; only Light's glows are smoothed.
+            Image(art.piece.asset)
+                .resizable()
+                .interpolation(art.piece.collection == .light ? .medium : .none)
+        } else {
+            let c = LookStore.shared.colors
+            let block = art.piece.collection.block(pad: whole)
+            let calm = CalmArtStore.shared.image(CalmArt.Spec(
+                asset: art.piece.asset, dark: dark, pad: whole, ground: c.background.rgb(dark: dark), text: c.foreground.rgb(dark: dark),
+                muted: c.muted.rgb(dark: dark), block: block, tone: ArtTuning.tone))
+            ZStack {
+                if let calm {
+                    // Its pixels drawn as they are, each one a colour within the limit. A glow, and
+                    // ASCII's round dots (square pixels made crosses of them), are drawn larger
+                    // without sharpening: an edge made crisper than the calm piece has it would
+                    // pass the limit the piece was made to.
+                    let square = block > 0 && art.piece.collection != .ascii
+                    Image(uiImage: calm).resizable().interpolation(square ? .none : .medium).transition(.opacity)
+                }
+            }
+            .animation(.easeOut(duration: 0.25), value: calm != nil)
+        }
+    }
+
+    /// Where a picture `source` in size lies to fill `window`, the part at `focus` across it as
+    /// near the middle as its edges allow.
+    nonisolated static func place(_ source: CGSize, in window: CGSize, focus: Double) -> CGRect {
+        guard source.width > 0, source.height > 0 else { return CGRect(origin: .zero, size: window) }
+        let scale = max(window.width / source.width, window.height / source.height)
+        let size = CGSize(width: source.width * scale, height: source.height * scale)
+        let x = min(max(size.width * focus - window.width / 2, 0), size.width - window.width)
+        return CGRect(x: -x, y: -(size.height - window.height) / 2, width: size.width, height: size.height)
+    }
+}
+
+nonisolated extension ArtCollection {
+    /// How many of a file's pixels make one of the art's own, which its calm piece keeps: a
+    /// painting's iPad file is drawn in blocks of five by five (`CalmArtTests`); every other
+    /// file is kept pixel for pixel. None for Light, whose glows have no pixels to keep.
+    func block(pad: Bool) -> Int {
+        switch self {
+        case .light: 0
+        case .paintings: pad ? 5 : 1
+        case .classic, .ascii: 1
+        }
+    }
+}
+
+/// The calm piece's tone, which a DEBUG build takes from its launch arguments to try others.
+enum ArtTuning {
+    static let tone: CalmArt.Tone = {
+        var tone = CalmArt.Tone()
+        #if DEBUG
+        let d = UserDefaults.standard
+        if let v = d.string(forKey: "TrekArtGamma").flatMap(Double.init) { tone.gamma = v }
+        if let v = d.string(forKey: "TrekArtShoulder").flatMap(Double.init) { tone.shoulder = v }
+        #endif
+        return tone
+    }()
+}
+
+extension Trek {
+    /// Under a card's own faint fill wherever art may lie behind it: the look's ground, so the
+    /// card is solid, the art frames it, and its words are read against the look's colour alone.
+    /// Nothing without art, where the faint fill already lies on that ground.
+    @MainActor static var underCard: Color { LookStore.shared.art == nil ? .clear : background }
+}
+
+/// A screen's ground: the look's colour, and the art where it lies behind every screen, as that
+/// part of the window's one picture. For a whole screen, a sheet, or the ground of a bar that hides
+/// what scrolls under it.
+struct PageGround: View {
+    var color: Color = Trek.background
+    var surface = ArtSurface.page
+
+    var body: some View {
+        ZStack {
+            color
+            ArtBackdrop(surface: surface, fullOnly: true)
+        }
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+    }
+}
+
+/// The ground of a screen with little written on it (a new thread, the empty pane): the piece as
+/// it is, coming in softly below the status bar and, beside an iPad's sidebar, from its edge, so
+/// the calm ground of the list runs out into it with no line between.
+struct QuietGround: View {
+    var surface = ArtSurface.pane
+    @Environment(\.sharedBackdrop) private var beside
+    /// How far below the bar the art comes to its full strength.
+    static let fade: CGFloat = 96
+
+    var body: some View {
+        // The bars over it (the status bar, the title's) are its top safe area: the title is read,
+        // so the art stays calm down to their foot, on a tall screen as on a short one.
+        GeometryReader { geo in
+            ZStack {
+                PageGround(surface: surface)
+                ArtBackdrop(surface: surface, fullOnly: true, strength: .strong)
+                    .mask {
+                        VStack(spacing: 0) {
+                            Color.clear.frame(height: geo.safeAreaInsets.top)
+                            LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: Self.fade)
+                            Color.black
+                        }
+                        .ignoresSafeArea()
+                    }
+                    .mask { BesideSidebarFade(on: beside) }
+            }
+            .ignoresSafeArea()
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// A mask for art that begins at an iPad's sidebar: it comes in over the first of the pane, so
+/// no edge stands where the sidebar's calmer ground ends.
+struct BesideSidebarFade: View {
+    var on: Bool
+    /// It runs out to the window's edges by itself. Not where it is placed at the pane's start
+    /// in a picture that runs on under the sidebar: there it must begin where it is put.
+    var reaches = true
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if on {
+                LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black.opacity(0.5), location: 0.55),
+                                       .init(color: .black, location: 1)], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: 160)
+            }
+            Color.black
+        }
+        .ignoresSafeArea(edges: reaches ? .all : [])
+    }
+}
+
+/// The calm piece in its place in the picture, running out softly at its edges: the ground of the
+/// words on a quiet screen (`QuietGround`), so they read and nothing is boxed.
+struct ArtPlate: View {
+    var surface = ArtSurface.pane
+    /// How far in from its edges it is whole.
+    var reach: CGFloat = 36
+    /// It runs out upwards and downwards only (it is laid from side to side of a narrow screen,
+    /// where a pool's sides would show).
+    var band = false
+
+    var body: some View {
+        // No reach: the screen's ground is calm already, and there is nothing to run out into.
+        if reach > 0, ArtBackdrop.fills(surface) {
+            PageGround(surface: surface)
+                .mask {
+                    if band {
+                        VStack(spacing: 0) {
+                            LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: reach)
+                            Color.black
+                            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: reach)
+                        }
+                    } else {
+                        // Whole under the words (two and a half blur widths in from where it thins),
+                        // gone at its edge: a slow change with no line to see.
+                        RoundedRectangle(cornerRadius: reach, style: .continuous)
+                            .padding(reach * 0.5)
+                            .blur(radius: reach * 0.2)
+                    }
+                }
+                .allowsHitTesting(false)
+        }
+    }
+}
+
+extension View {
+    /// Words on a quiet screen's art: an `ArtPlate` behind them, `reach` past them on every side.
+    /// `band`: across the whole width instead (a phone), running out above and below the words.
+    func overArt(_ surface: ArtSurface = .pane, reach: CGFloat = 36, band: Bool = false) -> some View {
+        background {
+            ArtPlate(surface: surface, reach: reach, band: band)
+                .padding(.vertical, -reach)
+                // A band reaches past both sides of any phone; what holds it clips it.
+                .padding(.horizontal, band ? -600 : -reach)
+        }
     }
 }

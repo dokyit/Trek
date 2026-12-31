@@ -15,6 +15,7 @@
 use serde_json::{Value, json};
 use std::cmp::Reverse;
 use std::time::Duration;
+use trek_i18n::{Said, said};
 
 /// Where OpenRouter's sign-in page and API are.
 pub const OPENROUTER: &str = "https://openrouter.ai";
@@ -51,12 +52,12 @@ pub struct FreeSignIn {
 }
 
 /// Start the sign-in: a port for the browser to come back to, and OpenRouter's page.
-pub async fn begin() -> Result<FreeSignIn, String> {
+pub async fn begin() -> Result<FreeSignIn, Said> {
     begin_at(OPENROUTER).await
 }
 
 /// [`begin`], with OpenRouter at `base` (a stand-in's address in tests).
-pub async fn begin_at(base: &str) -> Result<FreeSignIn, String> {
+pub async fn begin_at(base: &str) -> Result<FreeSignIn, Said> {
     let base = base.trim_end_matches('/').to_string();
     let listener = crate::mcp_oauth::open_port(&[]).await?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
@@ -84,13 +85,13 @@ pub async fn begin_at(base: &str) -> Result<FreeSignIn, String> {
 impl FreeSignIn {
     /// Wait for the browser to come back (five minutes at most), then trade its code for the
     /// key. What goes wrong is said in words for the panel, never with the key in them.
-    pub async fn finish(self) -> Result<String, String> {
+    pub async fn finish(self) -> Result<String, Said> {
         let code = tokio::time::timeout(
             crate::mcp_oauth::SIGN_IN_TIMEOUT,
             crate::mcp_oauth::code_from_browser(self.listener, &self.state),
         )
         .await
-        .map_err(|_| "The browser didn't come back within five minutes.".to_string())??;
+        .map_err(|_| said!("mcp-why-browser-late"))??;
         let client = reqwest::Client::builder()
             .timeout(HTTP_TIMEOUT)
             .build()
@@ -104,26 +105,23 @@ impl FreeSignIn {
             }))
             .send()
             .await
-            .map_err(|e| format!("OpenRouter couldn't be reached: {}", e.without_url()))?;
+            .map_err(|e| said!("free-unreached", error = e.without_url().to_string()))?;
         let status = res.status();
         let body: Value = res.json().await.unwrap_or(Value::Null);
         if !status.is_success() {
-            let said = body["error"]["message"]
-                .as_str()
-                .or(body["error"].as_str())
-                .map(|s| format!(": {s}"))
-                .unwrap_or_default();
-            return Err(format!(
-                "OpenRouter didn't make the key ({}){said}",
-                status.as_u16()
-            ));
+            let words = body["error"]["message"].as_str().or(body["error"].as_str());
+            let status = status.as_u16();
+            return Err(match words {
+                Some(words) => said!("free-refused-saying", status = status, words = words),
+                None => said!("free-refused", status = status),
+            });
         }
         body["key"]
             .as_str()
             .map(str::trim)
             .filter(|k| !k.is_empty())
             .map(str::to_string)
-            .ok_or_else(|| "OpenRouter answered without a key.".to_string())
+            .ok_or_else(|| said!("free-no-key"))
     }
 }
 

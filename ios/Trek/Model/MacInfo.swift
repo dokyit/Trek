@@ -33,6 +33,10 @@ nonisolated struct ProviderUsage: Codable, Hashable, Identifiable {
     var today: String? = nil
     /// Resets Codex granted and the user hasn't spent.
     var resets: [ResetCredit]? = nil
+    /// What the agent's own login is called beside its other accounts ("Default").
+    var account: String? = nil
+    /// Its other accounts (`usage_accounts`), in the computer's order.
+    var accounts: [ProviderAccount]? = nil
     var id: String { agent.key }
 
     /// The limit closest to running out.
@@ -43,6 +47,21 @@ nonisolated struct ProviderUsage: Codable, Hashable, Identifiable {
         guard let t = tightest else { return nil }
         return "\(Int(max(0, 100 - t.percent).rounded()))% left · \(t.label)"
     }
+}
+
+/// One of an agent's accounts beside its own login: what the user calls it, and its plan.
+nonisolated struct ProviderAccount: Codable, Hashable {
+    var label: String
+    var plan: String? = nil
+    var limits: [UsageLimit] = []
+    var note: String? = nil
+    var error: String? = nil
+    /// Said only when it's so: an account that says nothing hasn't been read yet.
+    var noLimits: Bool? = nil
+    var asOf: Int64? = nil
+
+    /// It has something to show.
+    var read: Bool { noLimits == true || !limits.isEmpty || note != nil || error != nil }
 }
 
 extension Usage {
@@ -59,6 +78,66 @@ nonisolated struct UsageLimit: Codable, Hashable, Identifiable {
     /// "5h", "7d".
     var window: String? = nil
     var id: String { label }
+
+    /// How far through its window it is at `now` (0 to 1): where its use would stand at an even
+    /// pace, so a bar past this is running ahead. Nil without a reset ahead or a window to go by.
+    func pace(now: Int64) -> Double? {
+        guard let resetsAt, let length = Self.length(window) else { return nil }
+        let left = resetsAt - now
+        guard left > 0, left <= length else { return nil }
+        return 1 - Double(left) / Double(length)
+    }
+
+    /// The window to show beside the label, where it adds something: nil where the label says it
+    /// already ("5-hour limit" beside "5h", "Weekly · Opus" beside "7d"), so nothing is said twice.
+    var chip: String? {
+        let words = label.lowercased()
+        // "5-hour" isn't said by "15-hour limit".
+        func says(_ forms: String...) -> Bool {
+            forms.contains { form in
+                words.ranges(of: form).contains { hit in
+                    guard form.first?.isNumber == true, hit.lowerBound > words.startIndex else { return true }
+                    return !words[words.index(before: hit.lowerBound)].isNumber
+                }
+            }
+        }
+        guard let window, let unit = window.last, let n = Int(window.dropLast()), n > 0 else {
+            // One it can't read is shown as sent, unless it is a word of the name.
+            return window.flatMap { $0.isEmpty || says($0.lowercased()) ? nil : $0 }
+        }
+        let said = switch (unit, n) {
+        case ("h", 24), ("d", 1): says("daily", "24-hour", "24 hour", "1-day", "per day")
+        case ("d", 7): says("week", "7-day", "7 day")
+        case ("d", 28...31): says("month", "\(n)-day", "\(n) day")
+        case ("h", _): says("\(n)-hour", "\(n) hour", "\(n)h")
+        case ("d", _): says("\(n)-day", "\(n) day", "\(n)d")
+        case ("m", _): says("\(n)-minute", "\(n) minute", "\(n)m")
+        default: false
+        }
+        return said ? nil : window
+    }
+
+    /// Which of a plan's limits, in order, have a reset to say that the limit right above them
+    /// didn't: two that reset within a minute of each other ("Weekly limit", "Weekly · Opus")
+    /// say it once. Only the one right above: a line further up reads as that limit's alone.
+    static func freshResets(_ limits: [UsageLimit]) -> [Bool] {
+        limits.indices.map { i in
+            guard let at = limits[i].resetsAt else { return false }
+            guard i > 0, let above = limits[i - 1].resetsAt else { return true }
+            return abs(at - above) >= 60_000
+        }
+    }
+
+    /// "5h", "7d" or "90m", in milliseconds.
+    static func length(_ window: String?) -> Int64? {
+        guard let window, let unit = window.last, let n = Int64(window.dropLast()), n > 0, n < 100_000 else { return nil }
+        switch unit {
+        case "m": return n * 60_000
+        case "h": return n * 3_600_000
+        case "d": return n * 86_400_000
+        default: return nil
+        }
+    }
 }
 
 // MARK: Basecamp
@@ -101,6 +180,33 @@ nonisolated struct Basecamp: Codable, Hashable {
     var chart: BasecampChart? = nil
     var projects: [BasecampRow]? = nil
     var models: [BasecampRow]? = nil
+    /// "Waited on you" (`basecamp_waits`): nil when nobody asked anything in the range.
+    var waits: BasecampWaits? = nil
+}
+
+/// How long agents waited for the user's answers. The times are in the computer's words ("4m").
+nonisolated struct BasecampWaits: Codable, Hashable {
+    var asks: Int
+    var median: String
+    var average: String
+    var longest: String
+    /// The threads that waited, longest in all first.
+    var threads: [WaitedThread] = []
+    /// How many more there are than the computer sends.
+    var more: Int? = nil
+}
+
+nonisolated struct WaitedThread: Codable, Hashable, Identifiable {
+    var threadId: String
+    var title: String
+    var agent: AgentRef
+    var project: ProjectRef? = nil
+    /// A sub-agent's thread.
+    var subAgent: Bool? = nil
+    /// In all, and its longest wait.
+    var waited: String
+    var longest: String
+    var id: String { threadId }
 }
 
 /// The range's totals: figures, and the words the Mac shows for them.
@@ -164,6 +270,26 @@ nonisolated struct BasecampRow: Codable, Hashable, Identifiable {
 nonisolated enum ReviewStatus: String, LenientEnum {
     case needsYou = "needs_you", failed, paused, done
     static var fallback: ReviewStatus { .done }
+}
+
+extension Basecamp {
+    /// The rows Basecamp lists as waiting, from what was read of a computer. One that sends one
+    /// list for every range (`together`) has it right in its newest read, whichever range that
+    /// was; an older one in the range's own. Basecamp's page and the count beside "Basecamp"
+    /// both read this, so they can't say different things.
+    nonisolated static func waiting(in read: [BasecampRange: Basecamp], range: BasecampRange, together: Bool) -> [ReviewRow] {
+        let from = together ? read.values.max { $0.updatedAt < $1.updatedAt } : read[range]
+        return from?.review ?? []
+    }
+
+    /// The number beside "Basecamp" in an iPad's sidebar: how many of its waiting `rows` need the
+    /// person, which is what the page counts under "Needs you" (what only waits for a review isn't
+    /// counted: 11 beside the page's 10 read as a mistake). None while Basecamp is the open page:
+    /// the page says it, and the sidebar's own "Needs you" line beside it. A computer from before
+    /// the two lists doesn't say which rows need the person: there the row's own state does.
+    nonisolated static func beside(_ rows: [ReviewRow], open: Bool) -> Int {
+        open ? 0 : rows.count { $0.needsYou ?? ($0.status == .needsYou) }
+    }
 }
 
 nonisolated struct ReviewRow: Codable, Hashable, Identifiable {
@@ -465,6 +591,13 @@ nonisolated struct MacSettings: Codable, Hashable {
     /// The projects (by bare id) whose failing checks go back to their threads by themselves.
     /// Nil from a Mac before `failed_checks`.
     var sendFailedChecks: [String]? = nil
+    /// The computer stays awake while it's plugged in. Nil from one before `stay_reachable`.
+    var stayReachable: Bool? = nil
+    /// It's on, and the computer doesn't let Trek keep it awake.
+    var stayRefused: Bool? = nil
+    /// New threads start with what was last selected, not with the default above. Nil from a
+    /// computer before `last_selected`.
+    var lastSelected: Bool? = nil
 }
 
 /// Notifications on the phone through ntfy.
@@ -505,6 +638,9 @@ nonisolated struct SettingsChange: Hashable {
     var continueOnOtherAccount: Bool? = nil
     /// A project's sending failing checks by itself (its bare id, as the Mac knows it).
     var sendFailedChecks: ProjectSwitch? = nil
+    var stayReachable: Bool? = nil
+    /// Sent alone: with a default of its own the computer refuses it.
+    var lastSelected: Bool? = nil
 
     var json: [String: Any] {
         var o: [String: Any] = [:]
@@ -524,6 +660,8 @@ nonisolated struct SettingsChange: Hashable {
         if let resumeInterrupted { o["resume_interrupted"] = resumeInterrupted }
         if let continueOnOtherAccount { o["continue_on_other_account"] = continueOnOtherAccount }
         if let sendFailedChecks { o["send_failed_checks"] = sendFailedChecks.json }
+        if let stayReachable { o["stay_reachable"] = stayReachable }
+        if let lastSelected { o["last_selected"] = lastSelected }
         return o
     }
 
@@ -547,6 +685,16 @@ nonisolated struct SettingsChange: Hashable {
             on.removeAll { $0 == p.projectId }
             if p.on { on.append(p.projectId) }
             s.sendFailedChecks = on
+        }
+        if let stayReachable {
+            s.stayReachable = stayReachable
+            // Whether the computer lets it is for its answer to say.
+            s.stayRefused = nil
+        }
+        // A default picked here is what new threads start with again.
+        if s.lastSelected != nil {
+            if defaultAgent != nil || defaultModel != nil || defaultEffort != nil { s.lastSelected = false }
+            if let lastSelected { s.lastSelected = lastSelected }
         }
         return s
     }

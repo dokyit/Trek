@@ -208,6 +208,9 @@ pub struct BotPage {
     /// What it remembers: pinned first, then the newest.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub memory: Vec<BotNote>,
+    /// Trek's own bots alone: what a form to change it starts with (feature `bot_setup`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edit: Option<super::BotEditable>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -246,6 +249,9 @@ pub struct BotMay {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BotNote {
+    /// What `bot_edit` names it by (feature `bot_setup`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
     pub text: String,
     pub at: i64,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

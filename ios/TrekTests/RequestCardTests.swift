@@ -86,9 +86,83 @@ struct SessionApprovalTests {
     }
 }
 
+/// What the message box says while a card waits: what sending would do to it, as the Mac decides
+/// it (`note_for` in the computer's `permission_requests.rs`).
+struct ReplyNoteTests {
+    private func item(_ body: ItemBody) -> TItem { TItem(id: "i", seq: 1, body: body) }
+    private var approval: TItem { item(.approval(ApprovalRequest(requestId: "r", title: "Run command", detail: "ls", state: .pending))) }
+    private var plan: TItem { item(.plan(PlanRequest(requestId: "p", markdown: "Plan", state: .pending))) }
+    private func question(_ count: Int) -> TItem {
+        let asked = (0..<count).map { Question(header: "Q\($0)", question: "Which?", options: [], multi: false, secret: false) }
+        return item(.question(QuestionRequest(requestId: "q", questions: asked, state: .pending, answers: nil)))
+    }
+
+    @Test func theBoxSaysWhatAReplyDoesToTheCard() {
+        #expect(ReplyNote.of(pending: [approval], secret: nil, server: false) == .declines)
+        #expect(ReplyNote.of(pending: [question(1)], secret: nil, server: false) == .answers(count: 1))
+        #expect(ReplyNote.of(pending: [plan], secret: nil, server: false) == .changesPlan)
+        // The first card is the one a reply answers.
+        #expect(ReplyNote.of(pending: [question(3), approval], secret: nil, server: false) == .answers(count: 3))
+    }
+
+    @Test func nothingWaitsAndTheBoxSaysWhoItWritesTo() {
+        #expect(ReplyNote.of(pending: [], secret: nil, server: false) == nil)
+    }
+
+    @Test func aSecretsCardKeepsWordsOutOfTheBox() {
+        #expect(ReplyNote.of(pending: [], secret: .secretInCard, server: false) == .secretInCard)
+        #expect(ReplyNote.of(pending: [approval], secret: .secretInCard, server: true) == .secretInCard)
+        // A computer too old to take it here: the card has no field to point at.
+        #expect(ReplyNote.of(pending: [approval], secret: .held, server: false) == .held)
+        #expect(!ReplyNote.held.words.contains("card"))
+    }
+
+    /// A connection's ask: the box must not say "Message …" (the words decline it while the agent
+    /// waits), nor promise a decline (one the agent no longer waits on stays up).
+    @Test func aReplyToAConnectionsAskGoesInPlaceOfAnAnswer() {
+        #expect(ReplyNote.of(pending: [], secret: nil, server: true) == .inPlaceOfAnAnswer)
+        #expect(!ReplyNote.inPlaceOfAnAnswer.words.contains("decline"))
+        // Beside a card of the agent's own, that card's words.
+        #expect(ReplyNote.of(pending: [plan], secret: nil, server: true) == .changesPlan)
+    }
+
+    /// One line of a phone's box: a sentence the Mac has room for was cut there.
+    @Test func itsWordsAreShortEnoughForOneLine() {
+        for note in [ReplyNote.declines, .inPlaceOfAnAnswer, .answers(count: 1), .answers(count: 4), .changesPlan, .secretInCard, .held] {
+            #expect(note.words.count <= 33, "\(note.words)")
+            #expect(note.brief.count <= 18, "\(note.brief)")
+        }
+        #expect(ReplyNote.answers(count: 4).words.contains("first"), "which of them it answers")
+        #expect(!ReplyNote.answers(count: 1).words.contains("first"))
+    }
+}
+
 struct ApprovalHeadingTests {
-    @Test func anAgentsRequestNamesTheAgent() throws {
-        #expect(ApprovalCard.heading("Codex", try approval()) == "Codex wants to run a command")
+    @Test func anAgentsRequestAsksItsQuestionAndNamesTheAgent() throws {
+        let heading = ApprovalCard.heading("Codex", try approval())
+        #expect(heading.title == "Run this command?")
+        #expect(heading.who == "Codex")
+        #expect(ApprovalCard.sentence("Codex", try approval()) == "Codex wants to run a command")
+    }
+
+    @Test func eachKindOfRequestIsAQuestion() {
+        #expect(ApprovalCard.question("Run command") == "Run this command?")
+        #expect(ApprovalCard.question("Bash") == "Run this command?")
+        #expect(ApprovalCard.question("Edit file") == "Change these files?")
+        #expect(ApprovalCard.question("WebFetch") == "Go online?")
+        #expect(ApprovalCard.question("") == "Allow this?")
+        #expect(ApprovalCard.question("Linear") == "Use Linear?")
+    }
+
+    @Test func aTitleOfSeveralWordsIsTheQuestionAsItStands() {
+        // "Use Use tool?" and "Use Grant permissions?" were the card's headline.
+        #expect(ApprovalCard.question("Use tool") == "Use tool?")
+        #expect(ApprovalCard.question("Grant permissions") == "Grant permissions?")
+        #expect(ApprovalCard.question("Search the web") == "Search the web?")
+        #expect(ApprovalCard.question("Pay 12.00 USD to Example Shop") == "Pay 12.00 USD to Example Shop?")
+        // Not a command: the site it runs in stays in the question.
+        #expect(ApprovalCard.question("Run a script in example.com") == "Run a script in example.com?")
+        #expect(ApprovalCard.question("Send it now?") == "Send it now?", "one question mark")
     }
 
     @Test func aBotsOwnSaysWhoseItIs() throws {
@@ -96,7 +170,10 @@ struct ApprovalHeadingTests {
             "request_id": "trek-browser-ask-each-time-no-session-bot-send-muse-1",
             "title": "Muse wants to start this thread",
         ])
-        #expect(ApprovalCard.heading("Codex", muse) == "Muse wants to start this thread")
+        let heading = ApprovalCard.heading("Codex", muse)
+        #expect(heading.title == "Muse wants to start this thread")
+        #expect(heading.who == nil, "it says whose it is already")
+        #expect(ApprovalCard.sentence("Codex", muse) == "Muse wants to start this thread")
     }
 
     @Test func musesLongWordsAreOpenedBeforeAllow() throws {

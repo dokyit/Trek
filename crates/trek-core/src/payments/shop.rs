@@ -18,6 +18,7 @@ use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
+use trek_i18n::{Said, said};
 
 /// The name sessions get it by (`mcp__trek-shop__…`): one of Trek's own.
 pub const SERVER: &str = "trek-shop";
@@ -579,12 +580,12 @@ static WAIT_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// Why Shop didn't answer, and whether it may have done what it was asked all the same.
 struct Failed {
-    why: String,
+    why: Said,
     unsure: bool,
 }
 
-impl From<String> for Failed {
-    fn from(why: String) -> Self {
+impl From<Said> for Failed {
+    fn from(why: Said) -> Self {
         Self { why, unsure: false }
     }
 }
@@ -593,11 +594,7 @@ async fn post(method: &str, name: Option<&str>, mut params: Value) -> Result<Val
     if let Some(until) = *WAIT_UNTIL.lock().unwrap_or_else(|e| e.into_inner())
         && let Some(left) = until.checked_duration_since(Instant::now())
     {
-        return Err(format!(
-            "Shop asked Trek to slow down: try again in {} seconds.",
-            left.as_secs() + 1
-        )
-        .into());
+        return Err(said!("shop-err-wait", seconds = left.as_secs() + 1).into());
     }
     let version = env!("CARGO_PKG_VERSION");
     params["_meta"] = json!({
@@ -611,7 +608,7 @@ async fn post(method: &str, name: Option<&str>, mut params: Value) -> Result<Val
         .redirect(reqwest::redirect::Policy::none())
         .user_agent(format!("Trek/{version}"))
         .build()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| Said::from(e.to_string()))?;
     let mut request = client
         .post(address())
         .header("Accept", "application/json, text/event-stream")
@@ -625,9 +622,9 @@ async fn post(method: &str, name: Option<&str>, mut params: Value) -> Result<Val
     let cant = |e: reqwest::Error| Failed {
         unsure: !e.is_connect(),
         why: if e.is_timeout() {
-            "Shop didn't answer in time.".to_string()
+            said!("shop-err-timeout")
         } else {
-            format!("Trek can't reach Shop: {}", e.without_url())
+            said!("shop-err-unreachable", error = e.without_url().to_string())
         },
     };
     let mut answer = request.send().await.map_err(cant)?;
@@ -636,7 +633,7 @@ async fn post(method: &str, name: Option<&str>, mut params: Value) -> Result<Val
     while let Some(chunk) = answer.chunk().await.map_err(cant)? {
         if body.len() + chunk.len() > MAX_ANSWER {
             return Err(Failed {
-                why: "Shop's answer was too long.".into(),
+                why: said!("shop-err-too-long"),
                 unsure: true,
             });
         }
@@ -652,25 +649,22 @@ async fn post(method: &str, name: Option<&str>, mut params: Value) -> Result<Val
     });
     match doc {
         Some(doc) if doc.get("result").is_some() => Ok(doc["result"].clone()),
-        Some(doc) if doc.get("error").is_some() => Err(format!(
-            "Shop didn't take it: {}",
-            no_keys(&line(
-                doc["error"]["message"]
-                    .as_str()
-                    .unwrap_or("no reason given"),
-                400
-            ))
-        )
-        .into()),
+        Some(doc) if doc.get("error").is_some() => {
+            let why = match doc["error"]["message"].as_str() {
+                Some(words) => no_keys(&line(words, 400)).into(),
+                None => said!("shop-err-no-reason"),
+            };
+            Err(said!("shop-err-refused", why = why).into())
+        }
         _ => Err(Failed {
-            why: format!("Can't reach Shop (HTTP {}).", status.as_u16()),
+            why: said!("shop-err-http", code = status.as_u16()),
             unsure: !status.is_client_error(),
         }),
     }
 }
 
 /// Whether Shop answers, for its row in Settings.
-pub async fn status() -> Result<(), String> {
+pub async fn status() -> Result<(), Said> {
     post("tools/list", None, json!({}))
         .await
         .map(|_| ())
@@ -718,7 +712,7 @@ async fn ask(request: &Request) -> Result<Value, Failed> {
         });
     }
     Err(Failed {
-        why: format!("Shop didn't do it: {}", why.join(" ")),
+        why: format!("Shop didn't do it: {}", why.join(" ")).into(),
         unsure,
     })
 }
@@ -748,7 +742,7 @@ pub async fn call(thread: &str, request: Request) -> Result<String, String> {
         Ok(doc) => doc,
         Err(failed) => {
             let Some(change) = change.filter(|_| failed.unsure) else {
-                return Err(failed.why);
+                return Err(failed.why.into());
             };
             change.unsure();
             return Err(format!("{} {UNSURE}", failed.why));
@@ -1147,52 +1141,54 @@ impl Checkout {
     }
 
     /// The card: its title and what it says, all of it Shop's but the agent's reason.
-    pub fn card(&self, why: &str) -> (String, String) {
+    pub fn card(&self, why: &str) -> (Said, Said) {
         let money = |n: i64| super::money(n, &self.currency);
+        let merchant = &self.merchant;
         let title = match self.total() {
-            Some(n) => format!("Open a checkout: {} at {}", money(n), self.merchant),
-            None => format!("Open a checkout at {}", self.merchant),
+            Some(n) => said!(
+                "checkout-title-amount",
+                amount = money(n),
+                merchant = merchant
+            ),
+            None => said!("checkout-title", merchant = merchant),
         };
-        let mut lines = vec![format!("Merchant: {}", self.merchant)];
+        let mut lines = vec![said!("purchase-merchant", merchant = merchant)];
         if self.shop != self.merchant {
-            lines.push(format!("Shop: {}", self.shop));
+            lines.push(said!("checkout-shop", site = &self.shop));
         }
         if self.site() != self.shop {
-            lines.push(format!("Opens on: {}", self.site()));
+            lines.push(said!("checkout-opens-on", site = self.site()));
         }
-        lines.push("Items:".into());
+        lines.push(said!("purchase-items"));
         for (quantity, what, total) in &self.items {
             lines.push(match total {
-                Some(n) => format!("  {quantity} × {what} · {}", money(*n)),
-                None => format!("  {quantity} × {what}"),
+                Some(n) => format!("  {quantity} × {what} · {}", money(*n)).into(),
+                None => format!("  {quantity} × {what}").into(),
             });
         }
         for (_, name, n) in &self.totals {
-            lines.push(format!("{name}: {}", money(*n)));
+            lines.push(format!("{name}: {}", money(*n)).into());
         }
         let has = |what: &str| self.totals.iter().any(|(kind, ..)| kind == what);
         if !has("fulfillment") && !has("shipping") {
-            lines.push("Shipping and tax: worked out on the shop's page".into());
+            lines.push(said!("checkout-shipping"));
         }
         if !self.messages.is_empty() {
-            lines.push("The shop says:".into());
-            lines.extend(self.messages.iter().map(|m| format!("  {m}")));
+            lines.push(said!("checkout-shop-says"));
+            lines.extend(self.messages.iter().map(|m| format!("  {m}").into()));
         }
         if !self.summary.is_empty() {
-            lines.push(format!(
-                "The shop's summary: {}",
-                line(&self.summary, 4_000)
+            lines.push(said!(
+                "checkout-summary",
+                summary = line(&self.summary, 4_000)
             ));
         }
         for (name, url) in &self.links {
-            lines.push(format!("{name}: {url}"));
+            lines.push(format!("{name}: {url}").into());
         }
-        lines.push(format!("The agent says: {}", line(why, 300)));
-        lines.push(
-            "Opening it buys nothing. You give your details and pay on the shop's own page, where agents can't act."
-                .into(),
-        );
-        (title, lines.join("\n"))
+        lines.push(said!("purchase-agent-says", why = line(why, 300)));
+        lines.push(said!("checkout-buys-nothing"));
+        (title, crate::approval_text::lines(lines))
     }
 }
 

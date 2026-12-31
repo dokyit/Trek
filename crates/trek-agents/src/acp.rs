@@ -18,7 +18,7 @@ use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::process::{ChildStdin, ChildStdout};
 use trek_core::catalog::{ACP_AGENTS, ModelInfo};
 use trek_core::permission_rules::{Call, PermissionRule};
-use trek_core::{AgentId, Effort, HandHolding, TokenUsage, UsageCost, detect};
+use trek_core::{AgentId, Effort, HandHolding, TokenUsage, UsageCost, detect, grok_build};
 use trek_i18n::{Said, said};
 
 /// What `acp_probe` learns about an installed ACP agent.
@@ -61,6 +61,17 @@ fn launch_spec(agent: &AgentId) -> Result<(PathBuf, Vec<String>, String)> {
             trek_core::catalog::agent_setup("droid")
                 .map_or("curl -fsSL https://app.factory.ai/cli | sh", |s| s.install),
         ),
+        // Cursor's CLI, or the Grok Build it became where that's the one here.
+        AgentId::Acp(id) if id == grok_build::OLD_ID => {
+            let (path, args) = grok_build::command(detect::which).ok_or_else(|| {
+                anyhow!(said!(
+                    "error-not-installed-hint",
+                    agent = grok_build::NAME,
+                    command = trek_core::catalog::agent_setup(id).map_or("", |s| s.install)
+                ))
+            })?;
+            return Ok((path, args, grok_build::NAME.into()));
+        }
         AgentId::Acp(id) => match ACP_AGENTS.iter().find(|a| a.id == id) {
             Some(a) => (a.binary, a.args.to_vec(), a.name.into(), a.install_hint),
             // One the user added: its own command, as a path or a name on PATH.
@@ -96,15 +107,34 @@ fn launch_spec(agent: &AgentId) -> Result<(PathBuf, Vec<String>, String)> {
 
 /// Extra environment for the agent. OpenCode is told to ask before edits and commands (see
 /// `opencode`); Trek then answers the prompts the thread's level covers (see `auto_allow`).
-fn launch_env(agent: &AgentId, cwd: &Path) -> Vec<(String, String)> {
+/// `no_project`: `SessionConfig::ignore_project_config`.
+fn launch_env(agent: &AgentId, cwd: &Path, no_project: bool) -> Vec<(String, String)> {
     match agent {
-        AgentId::OpenCode => crate::opencode::launch_env(cwd),
+        AgentId::OpenCode => crate::opencode::launch_env(cwd, no_project),
+        // It runs what the person set up for other agents too. Its own hooks have no switch.
+        // (Under either of its ids: a thread on the old one runs on the same program.)
+        agent if no_project && grok_build::is(agent) => ["CLAUDE", "CODEX", "CURSOR"]
+            .map(|of| (format!("GROK_{of}_HOOKS_ENABLED"), "false".to_string()))
+            .into(),
         // An added agent's own variables, secrets from the Keychain.
         AgentId::Acp(id) => trek_core::catalog::added_agent(id)
             .map(|a| a.launch_env())
             .unwrap_or_default(),
         _ => vec![],
     }
+}
+
+/// Droid's settings for a session that runs no hooks of the person's (`ignore_project_config`), in
+/// a file, as it only takes one by its path.
+fn droid_without_hooks() -> Option<[String; 2]> {
+    const NAME: &str = "droid-no-hooks.json";
+    let of = trek_core::paths::data_dir();
+    let file = of.join(NAME);
+    if let Err(why) = trek_core::designs::put(&of, NAME, br#"{ "hooksDisabled": true }"#) {
+        tracing::warn!("droid: its hooks can't be turned off for a board: {why}");
+        return None;
+    }
+    Some(["--settings".into(), file.display().to_string()])
 }
 
 struct Agent {
@@ -131,9 +161,13 @@ impl Agent {
         extra: &[String],
         resume: Option<&str>,
         compact_claude_at: Option<u64>,
+        no_project: bool,
     ) -> Result<Agent> {
         let (mut bin, mut args, name) = launch_spec(agent)?;
         args.extend(extra.iter().cloned());
+        if no_project && *agent == AgentId::Droid {
+            args.extend(droid_without_hooks().into_iter().flatten());
+        }
         let mut stand_in = false;
         if *agent == AgentId::OpenCode
             && let Some(id) = resume
@@ -142,7 +176,7 @@ impl Agent {
             bin = other;
             stand_in = true;
         }
-        let mut env = launch_env(agent, cwd);
+        let mut env = launch_env(agent, cwd, no_project);
         let db = match agent {
             AgentId::OpenCode => crate::opencode::db_env(&bin, ProbeCache::stamp(&bin)).await,
             _ => Default::default(),
@@ -154,7 +188,7 @@ impl Agent {
         }
         // A Grok account has its own home. The leader socket defaults to `~/.grok/leader.sock`
         // even then, so the account names its own or the two logins share one process.
-        if *agent == AgentId::Acp("grok".into())
+        if grok_build::is(agent)
             && let Some(dir) = crate::account_dir("GROK_HOME")
             && let Some(at) = args.iter().position(|a| a == "agent")
         {
@@ -1501,6 +1535,7 @@ pub async fn run(
         &launch_flags(&config),
         config.resume.as_deref(),
         config.compact_claude_at,
+        config.ignore_project_config,
     )
     .await?;
     let mut hand_holding = config.hand_holding;
@@ -1898,7 +1933,7 @@ pub async fn run(
                         }
                     }
                     // ACP has no background work to read or stop.
-                    Command::Answer { .. } | Command::SetModes { .. } | Command::ReadTask { .. } | Command::StopTask { .. } | Command::MessageTask { .. } | Command::Replying => {}
+                    Command::Answer { .. } | Command::SetModes { .. } | Command::ReadTask { .. } | Command::StopTask { .. } | Command::MessageTask { .. } | Command::WakeBackground(_) | Command::Replying => {}
                     Command::Shutdown => break,
                 }
             }
@@ -2440,7 +2475,7 @@ pub async fn acp_probe_fresh(id: &str) -> Result<AcpInfo> {
 /// `acp_probe` with the agent run in `home` and its answer kept in `cache`.
 async fn probe_at(agent_id: &AgentId, home: &Path, cache: &Path) -> Result<AcpInfo> {
     let agent_id = agent_id.clone();
-    let (bin, _, _) = launch_spec(&agent_id)?;
+    let (bin, _, name) = launch_spec(&agent_id)?;
     if let Some(info) = ProbeCache::load(cache, &agent_id, &bin).filter(|i| !i.needs_auth) {
         return Ok(info);
     }
@@ -2448,7 +2483,7 @@ async fn probe_at(agent_id: &AgentId, home: &Path, cache: &Path) -> Result<AcpIn
     // The session the probe opened, as soon as the agent says: it's deleted however the probe ends.
     let mut opened: Option<String> = None;
     let probe = async {
-        let mut agent = Agent::spawn(&agent_id, &home, &[], None, None).await?;
+        let mut agent = Agent::spawn(&agent_id, &home, &[], None, None, false).await?;
         let fs = FsPolicy {
             cwd: home.clone(),
             full_access: false,
@@ -2509,11 +2544,13 @@ async fn probe_at(agent_id: &AgentId, home: &Path, cache: &Path) -> Result<AcpIn
     };
     // Room for each step's own limit (initialize 30s, session/new 30s), so a slow cold start
     // fails at a step rather than partway through one.
-    let probed = tokio::time::timeout(Duration::from_secs(90), probe).await;
+    let wait = Duration::from_secs(90);
+    let probed = tokio::time::timeout(wait, probe).await;
     if let Some(session) = opened {
         discard_session(&agent_id, &session, &home).await;
     }
-    let info = probed.map_err(|_| anyhow!("{} didn't respond in 90s", agent_id.key()))??;
+    let info = probed
+        .map_err(|_| said!("registry-no-answer", agent = name, seconds = wait.as_secs()))??;
     ProbeCache::store(cache, &agent_id, &bin, &info);
     Ok(info)
 }
@@ -2531,7 +2568,7 @@ pub async fn acp_authenticate(id: &str, method_id: Option<&str>) -> Result<AcpIn
     let home = trek_core::paths::home();
     let mut opened: Option<String> = None;
     let auth_task = async {
-        let mut agent = Agent::spawn(&agent_id, &home, &[], None, None).await?;
+        let mut agent = Agent::spawn(&agent_id, &home, &[], None, None, false).await?;
         let fs = FsPolicy {
             cwd: home.clone(),
             full_access: false,
@@ -2609,7 +2646,7 @@ pub async fn acp_authenticate(id: &str, method_id: Option<&str>) -> Result<AcpIn
     if let Some(session) = opened {
         discard_session(&agent_id, &session, &home).await;
     }
-    let info = run.map_err(|_| anyhow!("{id} authentication timed out"))??;
+    let info = run.map_err(|_| said!("usage-timed-out"))??;
     let cache = ProbeCache::dir();
     ProbeCache::store(&cache, &agent_id, &bin, &info);
     Ok(info)
@@ -2827,6 +2864,7 @@ mod tests {
             script: false,
             transcript: None,
             bot: None,
+            ignore_project_config: false,
         };
         let h = crate::start(config);
         assert!(!h.reopens.get(), "not known before the agent says");
@@ -2928,6 +2966,7 @@ mod tests {
             script: false,
             transcript: None,
             bot: None,
+            ignore_project_config: false,
         };
         let h = crate::start(config);
         trek_core::runtime().block_on(async {
@@ -3007,6 +3046,7 @@ mod tests {
             script: false,
             transcript: None,
             bot: None,
+            ignore_project_config: false,
         });
         let seen = trek_core::runtime().block_on(async {
             let mut say = say.iter();
@@ -3111,6 +3151,7 @@ mod tests {
                 script: false,
                 transcript: None,
                 bot: None,
+                ignore_project_config: false,
             });
             let seen = trek_core::runtime().block_on(async {
                 let send = |cmd| h.commands.try_send(cmd).unwrap();
@@ -3197,7 +3238,7 @@ mod tests {
             (fake, vec!["--acp".to_string()], "Local agent")
         );
         assert_eq!(
-            launch_env(&agent, Path::new("/")),
+            launch_env(&agent, Path::new("/"), false),
             [("LOCAL_AGENT_MODE".to_string(), "quiet".to_string())]
         );
         assert_eq!(agent.display_name(), "Local agent");
@@ -3240,6 +3281,7 @@ mod tests {
             script: false,
             transcript: None,
             bot: None,
+            ignore_project_config: false,
         };
         let h = crate::start(config);
         trek_core::runtime().block_on(async {
@@ -3289,6 +3331,7 @@ mod tests {
             script: false,
             transcript: None,
             bot: None,
+            ignore_project_config: false,
         };
         let h = crate::start(config);
         let seen = trek_core::runtime().block_on(async {
@@ -3370,6 +3413,7 @@ mod tests {
             script: false,
             transcript: None,
             bot: None,
+            ignore_project_config: false,
         };
         let h = crate::start(config);
         let ends = trek_core::runtime().block_on(async {
@@ -3441,6 +3485,7 @@ mod tests {
             script: false,
             transcript: None,
             bot: None,
+            ignore_project_config: false,
         });
         let said = trek_core::runtime().block_on(async {
             let prompt = Command::Prompt {
@@ -3525,6 +3570,7 @@ mod tests {
             script: false,
             transcript: None,
             bot: None,
+            ignore_project_config: false,
         };
         let h = crate::start(config);
         let notice = trek_core::runtime().block_on(async {
@@ -3575,6 +3621,7 @@ mod tests {
             script: false,
             transcript: None,
             bot: None,
+            ignore_project_config: false,
         };
         let h = crate::start(config);
         let efforts =
@@ -3702,6 +3749,7 @@ mod tests {
             script: false,
             transcript: None,
             bot: None,
+            ignore_project_config: false,
         };
         let h = crate::start(config);
         let seen = trek_core::runtime().block_on(async {
@@ -5380,11 +5428,37 @@ mod tests {
         // What's added depends on the user's own OpenCode config (see `opencode`); it's always
         // inline agent config, never the global permission override.
         let cwd = std::env::temp_dir();
-        for (k, v) in launch_env(&AgentId::OpenCode, &cwd) {
+        for (k, v) in launch_env(&AgentId::OpenCode, &cwd, false) {
             assert_eq!(k, "OPENCODE_CONFIG_CONTENT");
             assert!(serde_json::from_str::<Value>(&v).unwrap()["agent"].is_object());
         }
-        assert!(launch_env(&AgentId::Droid, &cwd).is_empty());
+        assert!(launch_env(&AgentId::Droid, &cwd, true).is_empty());
+        // A board's folder has a page in it, which can come from anywhere.
+        let env = launch_env(&AgentId::OpenCode, &cwd, true);
+        let off = (
+            "OPENCODE_DISABLE_PROJECT_CONFIG".to_string(),
+            "1".to_string(),
+        );
+        assert!(env.contains(&off), "{env:?}");
+    }
+
+    /// Grok Build runs the hooks the person set up for other agents, but for a board: under the id
+    /// it has, and under the one threads from before Cursor was renamed hold.
+    #[test]
+    fn grok_build_leaves_hooks_out_for_a_board_under_either_id() {
+        let hooks = |id: &str, board: bool| {
+            let env = launch_env(&AgentId::Acp(id.into()), Path::new("/"), board);
+            let off = |of: &str| {
+                let name = format!("GROK_{of}_HOOKS_ENABLED");
+                env.iter().any(|(k, v)| *k == name && v == "false")
+            };
+            ["CLAUDE", "CODEX", "CURSOR"].map(off)
+        };
+        for id in [grok_build::ID, grok_build::OLD_ID] {
+            assert_eq!(hooks(id, true), [true; 3], "{id}");
+            assert_eq!(hooks(id, false), [false; 3], "{id}");
+        }
+        assert_eq!(hooks("another-agent", true), [false; 3]);
     }
 
     #[test]

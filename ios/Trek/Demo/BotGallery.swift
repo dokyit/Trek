@@ -35,7 +35,7 @@ struct BotGallery: View {
                 }
                 .padding(20)
             }
-            .background(Trek.grouped)
+            .background(PageGround(color: Trek.grouped))
             .navigationTitle("Characters")
             .navigationBarTitleDisplayMode(part == nil ? .automatic : .inline)
         }

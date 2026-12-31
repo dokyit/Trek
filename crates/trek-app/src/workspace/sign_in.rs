@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use trek_agents::AgentEvent;
 use trek_core::AgentId;
 use trek_core::detect::Availability;
-use trek_i18n::{Said, said};
+use trek_i18n::{Said, said, t};
 
 /// How often an agent whose login terminal is open is asked whether it's signed in.
 pub const RECHECK: Duration = Duration::from_secs(4);
@@ -61,9 +61,9 @@ impl SignedIn {
     /// Settings' and the terminal's words, plain: it worked, and what's left to do.
     pub fn words(&self, name: &str) -> String {
         if self.ended {
-            format!("Signed in to {name}.")
+            t!("agent-sign-in-done", agent = name)
         } else {
-            format!("Signed in to {name}. You can close the terminal.")
+            t!("agent-sign-in-done-terminal", agent = name)
         }
     }
 }
@@ -182,7 +182,7 @@ impl Workspace {
         keys.iter()
             .find(|k| self.agents.iter().any(|a| a.agent.key() == **k))
             .or(keys.first())
-            .cloned()
+            .map(|k| self.shown_key(k))
     }
 
     /// A Trek command is about to run in a terminal. When it's the sign-in of an agent that isn't
@@ -555,6 +555,17 @@ impl Workspace {
     }
 }
 
+impl Workspace {
+    /// Whether the error `text`, the last word of `thread` on `agent`, offers **Sign in**: not
+    /// once the agent is signed in again (from Settings, say), nor on an account added beside the
+    /// normal login, which this sign-in wouldn't reach: Settings has that one's.
+    pub fn sign_in_offered(&self, thread: &str, agent: &AgentId, text: &str) -> bool {
+        offers_sign_in(agent, text)
+            && self.thread(thread).is_none_or(|t| t.account.is_none())
+            && self.agent_signed_in(&agent.key()) != Some(true)
+    }
+}
+
 /// Whether an agent's error says its login is gone (signed out, a key or token revoked or
 /// expired), in Claude Code's and Codex's words. They tell the user to run their own command
 /// (`/login`, `codex login`), which in Trek means its Sign in.
@@ -588,7 +599,7 @@ pub fn offers_sign_in(agent: &AgentId, error: &str) -> bool {
 
 /// The error as shown above its **Sign in** button: without the line that says where Trek signs
 /// the agent in, which the button does. The line stays in what's kept, for where there's no
-/// button (the phone, a bot).
+/// button (a bot, a phone app that doesn't know of it).
 pub fn without_hint(error: &Said, name: &str) -> String {
     let (shown, hint) = (error.shown(), sign_in_hint(name));
     // An error an earlier Trek kept is in English whatever language Trek is in.

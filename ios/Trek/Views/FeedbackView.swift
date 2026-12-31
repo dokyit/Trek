@@ -22,10 +22,10 @@ struct FeedbackView: View {
     }
 
     var body: some View {
-        Form {
+        CardForm {
             if sent {
                 Section {
-                    Label("Thanks, it's sent", systemImage: "checkmark.circle.fill")
+                    Label("Thanks, it's sent", symbol: TrekSymbol.done)
                         .foregroundStyle(Trek.done)
                 } footer: {
                     Text(feedback.trimmedEmail.isEmpty
@@ -85,7 +85,7 @@ struct FeedbackView: View {
         }
         .scrollContentBackground(.hidden)
         .fadesUnderBottomBars(Trek.grouped)
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle("Send feedback")
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: feedback) { problem = nil }

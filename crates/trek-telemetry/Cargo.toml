@@ -21,6 +21,7 @@ toml.workspace = true
 tracing.workspace = true
 trek-caught.workspace = true
 trek-core.workspace = true
+trek-i18n = { path = "../trek-i18n" }
 trek-logging = { path = "../trek-logging" }
 uuid.workspace = true
 # Crash and error reports (`crashes`), with the same yes as the rest.

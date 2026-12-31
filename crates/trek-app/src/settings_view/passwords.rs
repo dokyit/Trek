@@ -703,6 +703,7 @@ impl SettingsView {
                     Button::new(("password-delete", ix))
                         .small()
                         .ghost()
+                        .destructive()
                         .label(t!("connections-delete"))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             confirm_delete(cx.entity().downgrade(), &e4, window, cx);

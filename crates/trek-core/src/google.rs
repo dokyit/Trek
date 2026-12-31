@@ -19,6 +19,7 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+use trek_i18n::{Said, said};
 
 /// Where Trek explains this, for messages and Settings.
 pub const DOC_URL: &str = "https://github.com/dokyit/Trek/blob/main/docs/google-agents.md";
@@ -70,19 +71,19 @@ pub enum Driver {
 }
 
 impl Driver {
-    /// Who's doing the driving, for the refusal.
+    /// Who's doing the driving, as the refusal tells them apart.
     fn who(self) -> &'static str {
         match self {
-            Driver::SubAgent => "another agent to hand it work as a sub-agent",
-            Driver::Consult => "another agent to consult it",
-            Driver::StartThread => "another agent to start a thread on it",
-            Driver::SendToThread => "another agent to send it messages",
-            Driver::Handoff => "an agent to hand work off to it",
-            Driver::Orchestrator => "Trek to wake it with sub-agents' and started threads' reports",
-            Driver::Schedule => "a schedule to run it",
-            Driver::Bot => "a bot to run it",
-            Driver::Plugin => "a plugin to send it messages",
-            Driver::AutoResume => "Trek to resume it by itself",
+            Driver::SubAgent => "sub-agent",
+            Driver::Consult => "consult",
+            Driver::StartThread => "start-thread",
+            Driver::SendToThread => "send",
+            Driver::Handoff => "handoff",
+            Driver::Orchestrator => "orchestrator",
+            Driver::Schedule => "schedule",
+            Driver::Bot => "bot",
+            Driver::Plugin => "plugin",
+            Driver::AutoResume => "auto-resume",
         }
     }
 }
@@ -158,7 +159,7 @@ pub fn personal(agent: &AgentId, cwd: Option<&Path>) -> bool {
 
 /// `Ok` when `by` may drive `agent` (in `cwd`); else the refusal to show or return to the agent
 /// that asked.
-pub fn check(agent: &AgentId, cwd: Option<&Path>, by: Driver) -> Result<(), String> {
+pub fn check(agent: &AgentId, cwd: Option<&Path>, by: Driver) -> Result<(), Said> {
     if personal(agent, cwd) {
         Err(refusal(&agent.display_name(), by))
     } else {
@@ -168,10 +169,12 @@ pub fn check(agent: &AgentId, cwd: Option<&Path>, by: Driver) -> Result<(), Stri
 
 /// The refusal for `name` (an agent's display name) driven `by`: why, what to use instead, where
 /// it's explained.
-pub fn refusal(name: &str, by: Driver) -> String {
-    format!(
-        "{name} is on a personal Google plan, and Google doesn't allow {who}: only you, in a thread of your own. Use Gemini with an API key instead (Trek's Gemini API agent, or Gemini CLI set to an API key), or another agent. Why: {DOC_URL}",
-        who = by.who()
+pub fn refusal(name: &str, by: Driver) -> Said {
+    said!(
+        "google-refused",
+        agent = name,
+        who = by.who(),
+        url = DOC_URL
     )
 }
 

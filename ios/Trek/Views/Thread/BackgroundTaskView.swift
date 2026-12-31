@@ -7,7 +7,7 @@ struct BackgroundTaskRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: task.kind.symbol)
+            Image(symbol: task.kind.symbol)
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(Trek.muted)
                 .frame(width: 22)
@@ -20,10 +20,10 @@ struct BackgroundTaskRow: View {
             }
             Spacer(minLength: 6)
             if task.stopping == true {
-                Text("Stopping…").font(.ui(.caption)).foregroundStyle(Trek.muted)
+                Text("Stopping…").font(.ui(.footnote)).foregroundStyle(Trek.muted)
             } else if let since = task.since {
                 Text(When.duration(max(0, Int(now.timeIntervalSince1970 - Double(since) / 1000))))
-                    .font(.ui(.caption).monospacedDigit())
+                    .font(.ui(.footnote).monospacedDigit())
                     .foregroundStyle(Trek.muted)
             }
         }
@@ -52,7 +52,7 @@ struct BackgroundTaskView: View {
                     if let task {
                         TimelineView(.periodic(from: .now, by: 1)) { ctx in
                             HStack(spacing: 8) {
-                                Image(systemName: task.kind.symbol)
+                                Image(symbol: task.kind.symbol)
                                 Text(task.kind.label)
                                 if let since = task.since {
                                     Text("·")
@@ -73,7 +73,7 @@ struct BackgroundTaskView: View {
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(12)
-                            .background(Trek.foreground.opacity(0.045), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .background(Trek.foreground.opacity(0.045), in: RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous))
                     }
                     Text(note).font(.ui(.footnote)).foregroundStyle(Trek.muted)
                     Color.clear.frame(height: 1).id("end")
@@ -82,16 +82,17 @@ struct BackgroundTaskView: View {
             }
             .onChange(of: output) { proxy.scrollTo("end", anchor: .bottom) }
         }
-        .background(Trek.background)
+        .background(PageGround())
         .navigationTitle(task?.kind.label ?? "Background")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let task, task.stoppable == true {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(task.stopping == true ? "Stopping…" : "Stop", systemImage: "stop.fill", role: .destructive) { confirmingStop = true }
+                    Button(task.stopping == true ? "Stopping…" : "Stop", symbol: TrekSymbol.stop, role: .destructive) { confirmingStop = true }
                         .labelStyle(.titleAndIcon)
                         .disabled(task.stopping == true)
                 }
+                .plainInBar()
             }
         }
         .confirmationDialog("Stop this task?", isPresented: $confirmingStop, titleVisibility: .visible) {

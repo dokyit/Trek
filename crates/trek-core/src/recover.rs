@@ -149,6 +149,13 @@ pub fn classify(error: &str) -> Failure {
     Failure::Other
 }
 
+/// Whether `error` is whoever runs the model turning the request down, over the account, the key
+/// or the model: asked again as it was, it gets the same.
+pub fn refused(error: &str) -> bool {
+    let e = error.trim().to_lowercase();
+    NOT_NETWORK.iter().any(|s| e.contains(s)) || turned_down(&e)
+}
+
 /// Whether `e` (lower case) carries a 4xx status: after "status", or as Trek's own requests to
 /// a provider say it ("400 Bad Request: …", "Anthropic API 400 Bad Request: …"). Not 408,
 /// which is a timeout.
@@ -279,12 +286,12 @@ pub fn next_try(now: i64, tries: u32) -> Option<i64> {
 }
 
 /// When the next try is, as the thread says it: "Trying again in 2 min".
-pub fn trying_again(next: Option<i64>, now: i64) -> String {
+pub fn trying_again(next: Option<i64>, now: i64) -> Said {
     let secs = next.map_or(0, |at| (at - now + 999) / 1000);
     match secs {
-        ..=0 => "Trying again now".to_string(),
-        1..60 => format!("Trying again in {secs} s"),
-        _ => format!("Trying again in {} min", (secs + 59) / 60),
+        ..=0 => said!("composer-offline-now"),
+        1..60 => said!("composer-offline-seconds", seconds = secs),
+        _ => said!("composer-offline-minutes", minutes = (secs + 59) / 60),
     }
 }
 

@@ -1,7 +1,7 @@
 // make_og.mjs [SITE_DIR] [OUT.png]
-// The share picture (1200 x 630) drawn from the home page itself, in headless Chrome: Paper, the
-// mark, the first screen's headline with its three agents, large enough to read on a small link
-// card, and Trek's window rising from the foot. Nothing appears on screen. Then:
+// The share picture (1200 x 630) drawn from the home page itself, in headless Chrome: the first
+// screen's painting by day, the mark, the headline large enough to read on a small link card, and
+// Trek's window rising from the foot. Nothing appears on screen. Then:
 //   sips -s format jpeg -s formatOptions 88 OUT.png --out site/assets/img/og.jpg
 // The words beside it for screen readers are OG_ALT in ask/build.py: keep them true to the picture.
 import { writeFileSync } from "node:fs";
@@ -26,22 +26,22 @@ try {
     const style = document.createElement("style");
     style.textContent = \`
       body > :not(.og) { display: none !important; }
-      .og { position: relative; width: 1200px; height: 630px; overflow: hidden; text-align: center; color: var(--ink);
-        background: radial-gradient(circle, color-mix(in srgb, var(--bd-2) 60%, transparent) 1px, transparent 1.3px) center top / 18px 18px, linear-gradient(var(--win), var(--surface)); }
-      .og::before { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse 640px 330px at 50% 200px, var(--win) 55%, transparent); }
-      .og > * { position: relative; }
-      .og .lockup { margin-top: 44px; font-size: 40px; gap: 12px; }
-      .og .lockup .mark { width: 42px; height: 42px; }
-      .og h1 { margin: 26px 0 0; font: 600 104px/1.1 var(--display); letter-spacing: -.034em; }
-      .og > .first { position: absolute; inset: 382px 60px auto; display: block; margin: 0; padding: 0; }
-      .og .viewport { width: 100%; }\`;
+      .og { position: relative; width: 1200px; height: 630px; overflow: hidden; text-align: center; color: var(--ink); background: var(--bg); }
+      .og .art { position: absolute; inset: 0; margin: 0; border-radius: 0; }
+      .og .art img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 4%; }
+      .og > :not(.art) { position: relative; }
+      .og .lockup { display: inline-flex; margin-top: 42px; font-size: 34px; gap: 11px; text-decoration: none; }
+      .og .lockup .mark { width: 36px; height: 36px; }
+      .og h1 { margin: 22px 0 0; font: 600 88px/1.04 var(--text); letter-spacing: -0.034em; }
+      .og .og-window { position: absolute; inset: 356px 150px auto; border-radius: 12px; overflow: hidden; background: var(--win);
+        box-shadow: 0 0 0 1px rgb(23 27 36 / .16), 0 30px 70px -20px rgb(23 27 36 / .5); }
+      .og .og-window img { display: block; width: 100%; height: auto; }\`;
     document.head.append(style);
     const og = document.createElement("div");
     og.className = "og";
-    // The page's own styles for the headline and the window hang on these two.
-    og.innerHTML = '<div class="intro"></div><div class="first"></div>';
-    og.firstChild.append(pick(".mast .lockup"), pick(".intro h1"));
-    og.lastChild.append(pick(".first .viewport"));
+    og.innerHTML = '<div class="og-window"></div>';
+    og.prepend(pick(".hero .art"), pick(".head .lockup"), pick(".hero h1"));
+    og.lastChild.append(pick("[data-loop] .frame picture"));
     document.body.append(og);
     scrollTo(0, 0);
     await Promise.all([...og.querySelectorAll("img")].map((img) => { img.loading = "eager"; return img.decode(); }));

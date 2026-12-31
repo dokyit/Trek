@@ -3,11 +3,14 @@
 Every part is a real table or list, so a screen reader reads it as one, and the marks and bars are
 drawn on top: a mark is an inline SVG beside its word (the word is hidden from sight, not from a
 reader), and a bar is an SVG whose width is an attribute, since the site's CSP allows no inline
-styles. The facts are in compare_data.json, each one restating a cell of a page's own table.
+styles. The facts are in compare_data.json, each one restating a cell of a page's own table; the
+measured figures are in performance.json (perf.py).
 """
 import html
 import json
 from pathlib import Path
+
+import perf
 
 DATA = json.loads((Path(__file__).parent / "compare_data.json").read_text())
 FEATURES = DATA["features"]
@@ -103,7 +106,7 @@ def bars(fid, title, rows, unit, note, srcs, top=None, lower_better=False):
 
 
 def memory_chart(fid, keys):
-    m = DATA["memory"]
+    m = perf.memory()
     rows = [(m["trek"][0], m["trek"][1], True)] + [(m["apps"][k][0], m["apps"][k][1], False) for k in keys]
     rows = [rows[0]] + sorted(rows[1:], key=lambda r: r[1])
     return bars(fid, m["title"], rows, m["unit"], m["note"], m["sources"], lower_better=True)
@@ -119,7 +122,7 @@ def agents_chart(fid, others):
 
 
 def own_chart(fid, key):
-    o = DATA["trek_own"][key]
+    o = perf.own(key)
     rows = [(l, v, i == len(o["rows"]) - 1 if key == "idle_agents" else True) for i, (l, v) in enumerate(o["rows"])]
     return bars(fid, o["title"], rows, o["unit"], o["note"], o["sources"], top=o.get("max"), lower_better=key == "idle_agents")
 

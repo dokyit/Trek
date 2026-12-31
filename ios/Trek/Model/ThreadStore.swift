@@ -215,8 +215,14 @@ final class ThreadStore {
     /// Its host's id, for the transcript cache (each host's same-named thread keeps its own).
     let hostId: String
 
-    /// The thread's row, as the Mac last sent it.
-    private(set) var summary: ThreadSummary?
+    /// The thread's row, as the Mac last sent it. Stored before its change is announced, as
+    /// `showsWorking` is: SwiftUI may draw while it's told, and a thread opened before the list came
+    /// then read no row, and kept the title "Thread" and no Git button.
+    var summary: ThreadSummary? {
+        access(keyPath: \.summary)
+        return row
+    }
+    @ObservationIgnored private var row: ThreadSummary?
     /// What the transcript view draws.
     private(set) var blocks: [Block] = []
     /// Requests waiting on the user, pinned above the composer.
@@ -311,7 +317,7 @@ final class ThreadStore {
     init(id: String, host: String, summary: ThreadSummary?) {
         self.id = id
         self.hostId = host
-        self.summary = summary
+        row = summary
         workingShown = summary?.runState == .working
     }
 
@@ -319,7 +325,10 @@ final class ThreadStore {
     var bareId: String { id.hasPrefix("\(hostId):") ? String(id.dropFirst(hostId.count + 1)) : id }
 
     func setSummary(_ s: ThreadSummary?) {
-        if s != summary { summary = s }
+        if s != row {
+            row = s
+            withMutation(keyPath: \.summary) {}
+        }
         if s?.runState == .working {
             hold = nil
             setShowsWorking(true)

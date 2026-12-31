@@ -10,9 +10,11 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 use trek_agents::{AcpInfo, AgentStatus};
+use trek_app::settings_view::shown;
 use trek_app::workspace::{Route, SettingsPage};
 use trek_core::AgentId;
 use trek_core::detect::{Availability, DetectedAgent};
+use trek_i18n::{Said, said};
 
 fn detected(agent: AgentId, availability: Availability) -> DetectedAgent {
     DetectedAgent {
@@ -26,7 +28,7 @@ fn detected(agent: AgentId, availability: Availability) -> DetectedAgent {
     }
 }
 
-fn needs_auth(needs: bool) -> Result<AcpInfo, String> {
+fn needs_auth(needs: bool) -> Result<AcpInfo, Said> {
     Ok(AcpInfo {
         needs_auth: needs,
         ..Default::default()
@@ -88,6 +90,34 @@ fn a_login_that_never_exits_is_noticed_while_its_terminal_is_open() {
         });
         trek.render(cx);
         assert!(account_line(&trek, cx, "droid"));
+    });
+}
+
+/// Why an agent couldn't be asked is said in the language Trek is in, one picked since included.
+#[test]
+fn why_an_agent_was_not_asked_follows_the_language() {
+    run(async |cx| {
+        let trek = open(cx);
+        trek_i18n::test::preview(true);
+        let late = said!("registry-no-answer", agent = "Droid", seconds = 90);
+        trek.update(cx, |ws, cx| {
+            ws.agents = vec![detected(AgentId::Droid, Availability::Ready)];
+            ws.acp_info.insert(AgentId::Droid.key(), Err(late));
+            ws.navigate(Route::Settings(SettingsPage::Agents), cx)
+        });
+        for (code, words) in [
+            ("en", "Droid didn't answer in 90s"),
+            ("it", "Droid non ha risposto entro 90 s"),
+        ] {
+            trek_i18n::apply(Some(code));
+            shown::take();
+            trek.update(cx, |_, cx| cx.notify());
+            trek.render(cx);
+            let said = shown::take();
+            assert!(said.iter().any(|s| s == words), "{code}: {said:?}");
+        }
+        trek_i18n::set(trek_i18n::english());
+        trek_i18n::test::preview(false);
     });
 }
 

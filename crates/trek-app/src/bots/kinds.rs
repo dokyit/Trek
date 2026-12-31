@@ -5,7 +5,7 @@
 //! of it and the preview opens in their place.
 
 use super::fold::LIST_W;
-use super::{BotsView, Mood, caption, pal_image, portrait};
+use super::{BotsView, Mood, caption, first_up, pal_image, portrait};
 use crate::scale::{radius, text};
 use crate::ui;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -16,6 +16,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use trek_core::bots::{Avatar, ROLES, Role as Job, When, roles_when};
+use trek_i18n::t;
 
 /// From this wide, a kind's few words stand beside its title; under it below that.
 const COLUMNS: f32 = 920.;
@@ -237,17 +238,18 @@ impl BotsView {
             // The form's own column, beside the list of bots.
             false => px(LIST_W + 640.),
         };
-        let connect = Button::new("hire-connect").small()
+        let connect = Button::new("hire-connect")
+            .small()
             .ghost()
             .label(if self.fold.width() >= room {
-                "Connect one from Telegram, MausBot, Manus, OpenAI, xAI, Grok Bot or your own endpoint"
+                t!("bot-connect-one")
             } else {
-                "Connect it"
+                t!("bot-connect-it")
             })
             .on_click(cx.listener(|this, _, window, cx| this.start_connecting(window, cx)));
         h_flex()
             .gap(px(6.))
-            .child(caption("Have a bot already?", cx))
+            .child(caption(t!("bot-have-one"), cx))
             .child(match picking {
                 true => connect.small(),
                 false => connect.xsmall(),
@@ -275,7 +277,10 @@ impl BotsView {
                 v_flex()
                     .id(SharedString::from(format!("hire-group-{when:?}")))
                     .role(Role::Group)
-                    .aria_label(when.label().unwrap_or("Your own"))
+                    .aria_label(match when.label() {
+                        Some(label) => label.shown().into_owned(),
+                        None => t!("bot-role-own"),
+                    })
                     .w_full()
                     .gap(px(2.))
                     .map(|el| match when.label() {
@@ -286,7 +291,7 @@ impl BotsView {
                                 .text_size(px(text::LABEL))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme.muted_foreground)
-                                .child(label),
+                                .child(label.shown().into_owned()),
                         ),
                         None => (el.mt(px(8.)).pt(px(12.)).border_t_1())
                             .border_color(theme.foreground.opacity(0.06)),
@@ -326,7 +331,7 @@ impl BotsView {
                                     .small()
                                     .ghost()
                                     .icon(IconName::ChevronLeft)
-                                    .label("Bots")
+                                    .label(t!("sidebar-bots"))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.leave_kinds(window, cx)
                                     })),
@@ -341,9 +346,9 @@ impl BotsView {
                                 div()
                                     .text_size(px(text::DISPLAY_S))
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child("New bot"),
+                                    .child(t!("bot-new")),
                             )
-                            .child(caption("Pick a kind to start from.", cx)),
+                            .child(caption(t!("bot-kinds-note"), cx)),
                     )
                     .child(
                         v_flex()
@@ -351,7 +356,7 @@ impl BotsView {
                             .test_support()
                             .track_focus(&self.kinds.focus)
                             .role(Role::ListBox)
-                            .aria_label("Kinds of bots")
+                            .aria_label(t!("bot-kinds"))
                             .w_full()
                             .children(groups),
                     )
@@ -400,14 +405,15 @@ impl BotsView {
         let ringed = on && self.kinds.focus.is_focused(window) && window.last_input_was_keyboard();
         let rows = self.kinds.rows.clone();
         let scroll = self.kinds.scroll.clone();
+        let (role, what) = (r.title(), r.short());
         let title = div()
             .text_size(px(text::BODY))
             .font_weight(FontWeight::MEDIUM)
-            .child(r.title);
+            .child(role.shown().into_owned());
         let short = div()
             .text_size(px(text::LABEL))
             .text_color(ui::muted_in(on, cx))
-            .child(r.short);
+            .child(what.shown().into_owned());
         let badge = starter.then(|| {
             div()
                 .id("hire-first")
@@ -415,7 +421,7 @@ impl BotsView {
                 .flex_none()
                 .text_size(px(text::META))
                 .text_color(ui::muted_in(on, cx))
-                .child("Good first bot")
+                .child(t!("bot-kind-first"))
         });
         h_flex()
             .id(SharedString::from(format!("hire-role-{}", r.key)))
@@ -430,8 +436,12 @@ impl BotsView {
             }))
             .role(Role::ListBoxOption)
             .aria_label(match starter {
-                true => format!("{}: {}. Good first bot", r.title, r.short),
-                false => format!("{}: {}", r.title, r.short),
+                true => t!(
+                    "bot-kind-first-row",
+                    role = role.shown(),
+                    what = what.shown()
+                ),
+                false => format!("{}: {}", role.shown(), what.shown()),
             })
             .aria_selected(on)
             .aria_position_in_set(place)
@@ -502,8 +512,10 @@ impl BotsView {
         // In the smallest window "Make this bot" still shows without scrolling.
         let short = alone || window.viewport_size().height < px(SHORT);
         let line = theme.foreground.opacity(0.08);
-        let runs = r.runs();
-        let part = |label: &'static str, words: SharedString| {
+        let title = r.title().shown().into_owned();
+        let blurb = r.blurb().shown().into_owned();
+        let runs = first_up(&r.runs().shown());
+        let part = |label: String, words: String| {
             v_flex()
                 .w_full()
                 .gap(px(4.))
@@ -541,10 +553,10 @@ impl BotsView {
                             .text_size(px(text::DISPLAY_S))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_center()
-                            .child(r.title),
+                            .child(title.clone()),
                     )
-                    .child(part("What it does", r.blurb.into()))
-                    .child(part("When it runs", runs.clone().into()).border_b_1())
+                    .child(part(t!("bot-kind-does"), blurb.clone()))
+                    .child(part(t!("bot-routine-when"), runs.clone()).border_b_1())
                     .child(
                         div().w_full().pt(px(16.)).pb(px(12.)).child(
                             div()
@@ -569,20 +581,20 @@ impl BotsView {
                                         .small()
                                         .primary()
                                         .w_full()
-                                        .label("Make this bot")
+                                        .label(t!("bot-kind-make"))
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.make_kind(window, cx)
                                         })),
                                 ),
                         ),
                     )
-                    .child(caption("You can change everything about it.", cx)),
+                    .child(caption(t!("bot-kind-change"), cx)),
             );
         v_flex()
             // With the keys on it in a narrow window, it's what a screen reader is on.
             .id("hire-preview-pane")
             .role(Role::Group)
-            .aria_label(format!("{}, preview", r.title))
+            .aria_label(t!("bot-kind-preview", role = &title))
             .flex_1()
             .min_w_0()
             .h_full()
@@ -598,7 +610,7 @@ impl BotsView {
                                 .small()
                                 .ghost()
                                 .icon(IconName::ChevronLeft)
-                                .label("All kinds")
+                                .label(t!("bot-kinds-all"))
                                 .on_click(
                                     cx.listener(|this, _, _, cx| this.show_preview(false, cx)),
                                 ),
@@ -614,7 +626,7 @@ impl BotsView {
                     .overflow_hidden()
                     .role(Role::Status)
                     .aria_live(gpui_kit::accesskit::Live::Polite)
-                    .aria_value(format!("{}. {} Runs: {runs}.", r.title, r.blurb)),
+                    .aria_value(t!("bot-kind-said", role = title, what = blurb, when = runs)),
             )
             .child(
                 div()

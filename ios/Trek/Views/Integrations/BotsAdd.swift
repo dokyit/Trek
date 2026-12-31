@@ -12,7 +12,7 @@ struct AddBotView: View {
     @State private var done = false
 
     var body: some View {
-        Form {
+        CardForm {
             if own, let trek = list.platforms.first(where: \.isTrek) {
                 Section {
                     NavigationLink {
@@ -40,7 +40,7 @@ struct AddBotView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle(own ? "Add a bot" : "Add one you have")
         .navigationBarTitleDisplayMode(.inline)
         // Added from a page further in: back to the list once that page has closed.
@@ -70,14 +70,14 @@ struct HireBotView: View {
     @State private var error: String?
 
     var body: some View {
-        Form {
+        CardForm {
             Section {
                 ForEach(list.roles) { r in
                     Button {
                         pick(r)
                     } label: {
                         HStack(spacing: 12) {
-                            BotAvatar(hash: list.pal(r.pal), pal: r.pal, name: r.title, link: link, size: 38)
+                            BotAvatar(hash: list.pal(r.pal), pal: r.pal, link: link, size: 38)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(r.title).foregroundStyle(Trek.foreground)
                                 Text(r.blurb).font(.ui(.footnote)).foregroundStyle(Trek.muted)
@@ -151,7 +151,7 @@ struct HireBotView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle("New bot")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -216,7 +216,7 @@ struct ConnectBotView: View {
     }
 
     var body: some View {
-        Form {
+        CardForm {
             Section {
                 if let credential = platform.credential {
                     SecretField(label: credential, text: $secret)
@@ -270,7 +270,7 @@ struct ConnectBotView: View {
 
             if let error = check?.error {
                 Section {
-                    Label(error, systemImage: "exclamationmark.triangle")
+                    Label(error, symbol: TrekSymbol.warning)
                         .foregroundStyle(Trek.failed)
                         .font(.ui(.subheadline))
                 }
@@ -341,7 +341,7 @@ struct ConnectBotView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle(platform.name)
         .navigationBarTitleDisplayMode(.inline)
         // MausBot: ask how its Allow stands until it's pressed, it fails, or the wait ends.

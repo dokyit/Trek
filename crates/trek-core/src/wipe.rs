@@ -311,12 +311,14 @@ mod tests {
 
     #[cfg(windows)]
     fn link(to: &Path, at: &Path) {
+        // cmd.exe takes a `/` in a path for a switch.
+        let windows = |p: &Path| p.to_string_lossy().replace('/', "\\");
         // A directory symlink needs Developer Mode or admin; a junction doesn't.
         if std::os::windows::fs::symlink_dir(to, at).is_err() {
             let status = std::process::Command::new("cmd")
                 .args(["/C", "mklink", "/J"])
-                .arg(at)
-                .arg(to)
+                .arg(windows(at))
+                .arg(windows(to))
                 .status()
                 .unwrap();
             assert!(status.success());

@@ -12,6 +12,7 @@ use crate::palette;
 use crate::scale::{radius, text, to_rems};
 use crate::ui::Tip as _;
 use crate::workspace::{Scope, Workspace};
+use chrono::{Datelike as _, Timelike as _};
 use gpui_kit::base::{
     Align, MotionStatus, POPUP_PRIORITY, Placement, Positioner, Transition, transition,
     transition_with_status,
@@ -25,6 +26,7 @@ use std::time::Duration;
 use trek_agents::{CommandKind, UsageLimit};
 use trek_core::AgentId;
 use trek_core::store::{Item, Thread};
+use trek_i18n::{Said, said, t};
 
 /// Roughly four characters to a token: how the transcript's share is estimated.
 const CHARS_PER_TOKEN: usize = 4;
@@ -141,8 +143,6 @@ struct Ink {
     arc: Hsla,
     /// A limit's fill (#4281ED).
     fill: Hsla,
-    /// A split's second share (#9EC6F6).
-    fill_soft: Hsla,
     /// The message chunk being summarized (#3D6BDF).
     processing: Hsla,
     /// What summarizing has folded (#2F4FB0).
@@ -197,7 +197,6 @@ fn ink(cx: &App) -> Ink {
         free_edge: fg(if dark { 0.24 } else { 0.19 }),
         arc: pick(cx, (0x5B92F2, 0x4A7FE5)),
         fill: blue,
-        fill_soft: pick(cx, (0x3D5F9E, 0x9EC6F6)),
         processing: pick(cx, (0x8DB0F8, 0x3D6BDF)),
         stripe: pick(cx, (0xA9C2F5, 0x2F4FB0)),
         action: if dark {
@@ -349,54 +348,59 @@ impl RenderOnce for RingTrigger {
         });
         let hovered = window.use_keyed_state("context-ring-hover", cx, |_, _| false);
         let anchor = bounds.read(cx).get();
-        let tip = (*hovered.read(cx) && !self.open && anchor.size.width > px(0.)).then(|| {
-            let frac = fraction(self.used, self.window);
-            deferred(
-                Positioner::side(anchor)
-                    .placement(Placement::Top)
-                    .align(Align::Center)
-                    .offset(px(8.))
-                    .margin(px(4.))
-                    .child(
-                        small(h_flex())
-                            .id("context-ring-tip")
-                            .h(px(28.))
-                            .px(px(12.))
-                            .gap(px(8.))
-                            .items_center()
-                            .rounded(px(fluent::control(radius::BUTTON)))
-                            .bg(ink.surface)
-                            .border_1()
-                            .border_color(ink.tip_edge)
-                            .shadow(fluent::tooltip_shadow(shadow(4., 10., 0.05), cx))
-                            .whitespace_nowrap()
-                            .child(div().text_color(ink.muted).child("Context"))
-                            .child(
-                                div()
-                                    .font_medium()
-                                    .font_features(figures())
-                                    .text_color(ink.text)
-                                    .child(format!("{:.0}%", frac * 100.)),
-                            )
-                            .child(div().text_color(ink.dot).child("·"))
-                            .child(div().font_features(figures()).text_color(ink.muted).child(
-                                format!("{} of {}", fmt_tokens(self.used), fmt_tokens(self.window)),
-                            ))
-                            // A short wait, then a quick fade, with no movement.
-                            .with_animation(
-                                "context-ring-tip-in",
-                                crate::motion::timed(TIP_WAIT + crate::motion::FADE)
-                                    .with_easing(|t| t),
-                                |el, t| {
-                                    let wait = TIP_WAIT.as_secs_f32()
-                                        / (TIP_WAIT + crate::motion::FADE).as_secs_f32();
-                                    el.opacity(((t - wait) / (1. - wait)).clamp(0., 1.))
-                                },
-                            ),
-                    ),
-            )
-            .with_priority(POPUP_PRIORITY + 1)
-        });
+        let tip =
+            (*hovered.read(cx) && !self.open && anchor.size.width > px(0.)).then(|| {
+                let frac = fraction(self.used, self.window);
+                deferred(
+                    Positioner::side(anchor)
+                        .placement(Placement::Top)
+                        .align(Align::Center)
+                        .offset(px(8.))
+                        .margin(px(4.))
+                        .child(
+                            small(h_flex())
+                                .id("context-ring-tip")
+                                .h(px(28.))
+                                .px(px(12.))
+                                .gap(px(8.))
+                                .items_center()
+                                .rounded(px(fluent::control(radius::BUTTON)))
+                                .bg(ink.surface)
+                                .border_1()
+                                .border_color(ink.tip_edge)
+                                .shadow(fluent::tooltip_shadow(shadow(4., 10., 0.05), cx))
+                                .whitespace_nowrap()
+                                .child(div().text_color(ink.muted).child(t!("context-title")))
+                                .child(
+                                    div()
+                                        .font_medium()
+                                        .font_features(figures())
+                                        .text_color(ink.text)
+                                        .child(format!("{:.0}%", frac * 100.)),
+                                )
+                                .child(div().text_color(ink.dot).child("·"))
+                                .child(div().font_features(figures()).text_color(ink.muted).child(
+                                    t!(
+                                        "context-used",
+                                        used = fmt_tokens(self.used),
+                                        window = fmt_tokens(self.window)
+                                    ),
+                                ))
+                                // A short wait, then a quick fade, with no movement.
+                                .with_animation(
+                                    "context-ring-tip-in",
+                                    crate::motion::timed(TIP_WAIT + crate::motion::FADE)
+                                        .with_easing(|t| t),
+                                    |el, t| {
+                                        let wait = TIP_WAIT.as_secs_f32()
+                                            / (TIP_WAIT + crate::motion::FADE).as_secs_f32();
+                                        el.opacity(((t - wait) / (1. - wait)).clamp(0., 1.))
+                                    },
+                                ),
+                        ),
+                )
+                .with_priority(POPUP_PRIORITY + 1)
+            });
         let glyph = if self.busy && !self.open {
             Icon::new(crate::assets::Lucide::RefreshCw)
                 .small()
@@ -481,14 +485,14 @@ impl Kind {
         }
     }
 
-    fn label(self) -> &'static str {
+    fn label(self) -> Said {
         match self {
-            Kind::System => "System",
-            Kind::Mcp => "MCP",
-            Kind::Skills => "Skills",
-            Kind::Messages => "Messages",
-            Kind::Free => "Free",
-            Kind::Reserved => "Reserved",
+            Kind::System => said!("context-system"),
+            Kind::Mcp => "MCP".into(),
+            Kind::Skills => said!("context-skills"),
+            Kind::Messages => said!("context-messages"),
+            Kind::Free => said!("context-free"),
+            Kind::Reserved => said!("context-reserved"),
         }
     }
 
@@ -537,20 +541,20 @@ struct Part {
     /// Its share of the window, 0–1.
     share: f32,
     /// The flyout's breakdown rows: a label, and its value where there is one.
-    detail: Vec<(String, Option<String>)>,
+    detail: Vec<(Said, Option<String>)>,
     /// A muted line under the rows.
-    note: Option<String>,
+    note: Option<Said>,
 }
 
 /// One of the plan's usage windows.
 struct LimitRow {
     id: &'static str,
     label: String,
-    percent: f32,
+    left: f32,
     resets: String,
     /// Where an even pace would have the window by now (`trek_agents::limits::pace`).
     pace: Option<f32>,
-    /// What fills the window when the agent breaks it down (the weekly's per-model shares, say).
+    /// Independent remaining percentages for the plan’s per-model windows.
     /// Empty where the agent doesn't say: the row then keeps its plain bar on hover.
     split: Vec<(String, f32)>,
 }
@@ -562,7 +566,7 @@ struct Limits {
     session: Option<LimitRow>,
     weekly: Option<LimitRow>,
     /// The thread is paused at a limit right now.
-    paused: Option<String>,
+    paused: Option<(String, bool, bool)>,
     /// And the limit hasn't reset since.
     held: bool,
 }
@@ -580,10 +584,10 @@ pub struct Shown {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ShownPart {
     pub kind: &'static str,
-    pub label: &'static str,
+    pub label: Said,
     pub tokens: u64,
-    pub detail: Vec<(String, Option<String>)>,
-    pub note: Option<String>,
+    pub detail: Vec<(Said, Option<String>)>,
+    pub note: Option<Said>,
 }
 
 /// Everything the card shows, gathered once per render.
@@ -660,22 +664,14 @@ impl Card {
             instructions.unwrap_or(0),
         );
         let share = |n: u64| n as f32 / window as f32;
-        let count =
-            |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
         let mut parts = vec![];
         if system_tokens > 0 {
             parts.push(Part {
                 kind: Kind::System,
                 tokens: system_tokens,
                 share: share(system_tokens),
-                detail: vec![(
-                    "The agent's own prompt and its tools' definitions".into(),
-                    None,
-                )],
-                note: Some(
-                    "Estimated: what the agent counts that isn't a message, skill or server."
-                        .into(),
-                ),
+                detail: vec![(said!("context-system-detail"), None)],
+                note: Some(said!("context-system-note")),
             });
         }
         if mcp_tokens > 0 {
@@ -684,21 +680,22 @@ impl Card {
             let mut detail = vec![];
             if !mcp.is_empty() {
                 detail.push((
-                    mcp.join(", "),
+                    mcp.join(", ").into(),
                     Some(fmt_tokens(mcp_tokens - instruction_tokens)),
                 ));
             }
             if instructions.is_some() && instruction_tokens > 0 {
-                detail.push(("Instructions".into(), Some(fmt_tokens(instruction_tokens))));
+                detail.push((
+                    said!("context-instructions"),
+                    Some(fmt_tokens(instruction_tokens)),
+                ));
             }
             parts.push(Part {
                 kind: Kind::Mcp,
                 tokens: mcp_tokens,
                 share: share(mcp_tokens),
                 detail,
-                note: Some(format!(
-                    "Estimated, about {MCP_SERVER_TOKENS} tokens a server."
-                )),
+                note: Some(said!("context-mcp-note", tokens = MCP_SERVER_TOKENS)),
             });
         }
         if skill_tokens > 0 {
@@ -706,65 +703,44 @@ impl Card {
                 kind: Kind::Skills,
                 tokens: skill_tokens,
                 share: share(skill_tokens),
-                detail: vec![(
-                    format!(
-                        "{} the agent can be asked for",
-                        count(skills.len(), "skill prompt", "skill prompts")
-                    ),
-                    None,
-                )],
-                note: Some(format!(
-                    "{} · estimated, about {SKILL_TOKENS} tokens each.",
-                    skills.join(", ")
+                detail: vec![(said!("context-skills-detail", count = skills.len()), None)],
+                note: Some(said!(
+                    "context-skills-note",
+                    skills = skills.join(", "),
+                    tokens = SKILL_TOKENS
                 )),
             });
         }
         if message_tokens > 0 {
-            let mut detail = vec![(
-                count(
-                    messages,
-                    "message and tool result",
-                    "messages and tool results",
-                ),
-                None,
-            )];
+            let mut detail = vec![(said!("context-messages-detail", count = messages), None)];
             if message_tokens < transcript_tokens {
-                detail.push((
-                    "The transcript holds more than the window: the agent has summarized it."
-                        .into(),
-                    None,
-                ));
+                detail.push((said!("context-messages-summarized"), None));
             }
             parts.push(Part {
                 kind: Kind::Messages,
                 tokens: message_tokens,
                 share: share(message_tokens),
                 detail,
-                note: Some(format!(
-                    "Estimated from their text ({CHARS_PER_TOKEN} characters a token)."
-                )),
+                note: Some(said!("context-messages-note", characters = CHARS_PER_TOKEN)),
             });
         }
         parts.push(Part {
             kind: Kind::Free,
             tokens: free,
             share: share(free),
-            detail: vec![(
-                "Room for the conversation, before the agent has to compact.".into(),
-                None,
-            )],
+            detail: vec![(said!("context-free-detail"), None)],
             note: None,
         });
         parts.push(Part {
             kind: Kind::Reserved,
             tokens: reserved,
             share: share(reserved),
-            detail: vec![("Kept free so compacting has room to run".into(), None)],
+            detail: vec![(said!("context-reserved-detail"), None)],
             note: Some(match compacts_at {
                 Some(at) if at <= window => {
-                    format!("The agent compacts at {} tokens.", fmt_tokens(at))
+                    said!("context-reserved-at", tokens = fmt_tokens(at))
                 }
-                _ => "Estimated: this agent doesn't report its reserve.".into(),
+                _ => said!("context-reserved-note"),
             }),
         });
         Card {
@@ -855,7 +831,7 @@ impl Card {
             .w_full()
             .items_center()
             .gap(px(8.))
-            .child(div().text_color(ink.muted).child("Context"))
+            .child(div().text_color(ink.muted).child(t!("context-title")))
             .child(
                 div()
                     .font_medium()
@@ -868,10 +844,10 @@ impl Card {
                 div()
                     .text_color(ink.muted)
                     .font_features(figures())
-                    .child(format!(
-                        "{} of {}",
-                        fmt_tokens(shown_used),
-                        fmt_tokens(self.window)
+                    .child(t!(
+                        "context-used",
+                        used = fmt_tokens(shown_used),
+                        window = fmt_tokens(self.window)
                     )),
             );
         let dim = |kind: Kind, window: &mut Window, cx: &mut App| {
@@ -1109,7 +1085,7 @@ impl Card {
             window.request_animation_frame();
             small(div())
                 .child(crate::working_bar::shimmer(
-                    "Summarizing messages".into(),
+                    t!("context-summarizing").into(),
                     clock(),
                     !crate::motion::enabled(cx),
                     ink.muted,
@@ -1132,7 +1108,7 @@ impl Card {
                 .items_center()
                 .child(check(ink.done))
                 .child(line(
-                    format!("Freed {} tokens", fmt_tokens(tokens)),
+                    t!("context-freed", tokens = fmt_tokens(tokens)),
                     ink.muted,
                 ))
                 .with_animation(
@@ -1141,44 +1117,35 @@ impl Card {
                     |el, t| el.opacity(t),
                 )
                 .into_any_element(),
-            Compact::Unchanged { .. } => {
-                line("The agent kept the context as it was".into(), ink.muted)
-            }
+            Compact::Unchanged { .. } => line(t!("context-unchanged").into(), ink.muted),
             Compact::Idle if self.used >= self.window => {
-                line("The window is full".into(), palette::red(cx))
+                line(t!("context-full").into(), palette::red(cx))
             }
-            Compact::Idle => line(
-                format!("{} until auto-compact", fmt_round(until)),
-                ink.muted,
-            ),
+            Compact::Idle => line(t!("context-left", tokens = fmt_round(until)), ink.muted),
         };
         let (label, enabled, why) = match self.compact {
-            Compact::Running { .. } => ("Compact now", false, None),
+            Compact::Running { .. } => (t!("context-compact"), false, None),
             // Still folding, the footer still says it's summarizing: the button says Compacted
             // only once that's done.
-            Compact::Freed { .. } if folding => ("Compact now", false, None),
-            Compact::Freed { .. } => ("Compacted", false, None),
+            Compact::Freed { .. } if folding => (t!("context-compact"), false, None),
+            Compact::Freed { .. } => (t!("context-compacted"), false, None),
             Compact::Idle | Compact::Unchanged { .. } => {
+                // There with a thread.
+                let agent = self.agent.as_ref().map(|a| a.display_name());
+                let agent = agent.unwrap_or_default();
                 let why = if self.no_thread {
-                    "Nothing to compact yet: send a message first."
+                    t!("notice-nothing-to-compact")
                 } else if self.cant_compact {
-                    "{agent} can't compact on request. It does so by itself when it needs to."
+                    t!("context-cant-compact", agent = agent)
                 } else if self.running {
-                    "Stop the running turn to compact."
+                    t!("context-compact-running")
                 } else if self.limits.held {
-                    "The thread is paused at a usage limit."
+                    t!("context-compact-paused")
                 } else {
-                    "Has {agent} summarize the conversation so far and go on from that."
+                    t!("context-compact-tip", agent = agent)
                 };
-                let why = why.replace(
-                    "{agent}",
-                    &self
-                        .agent
-                        .as_ref()
-                        .map_or_else(|| "the agent".to_string(), |a| a.display_name()),
-                );
                 (
-                    "Compact now",
+                    t!("context-compact"),
                     !(self.no_thread || self.cant_compact || self.running || self.limits.held),
                     Some(SharedString::from(why)),
                 )
@@ -1411,7 +1378,7 @@ fn legend_row(
                 .truncate()
                 .opacity(label)
                 .text_color(ink.muted)
-                .child(kind.label()),
+                .child(kind.label().shown().into_owned()),
         )
         .child(
             div()
@@ -1443,7 +1410,7 @@ fn flyout(part: &Part, cx: &App) -> AnyElement {
     } else {
         format!("{:.0}%", part.share * 100.)
     };
-    let row = |(label, value): &(String, Option<String>)| {
+    let row = |(label, value): &(Said, Option<String>)| {
         h_flex()
             .gap(px(12.))
             .items_start()
@@ -1452,7 +1419,7 @@ fn flyout(part: &Part, cx: &App) -> AnyElement {
                     .flex_1()
                     .min_w_0()
                     .text_color(ink.muted)
-                    .child(label.clone()),
+                    .child(label.shown().into_owned()),
             )
             .when_some(value.clone(), |el, value| {
                 el.child(
@@ -1482,7 +1449,11 @@ fn flyout(part: &Part, cx: &App) -> AnyElement {
                 .items_center()
                 .gap(px(6.))
                 .child(dash(color))
-                .child(div().text_color(ink.text).child(part.kind.label()))
+                .child(
+                    div()
+                        .text_color(ink.text)
+                        .child(part.kind.label().shown().into_owned()),
+                )
                 .child(div().flex_1().min_w(px(12.)))
                 .child(
                     div()
@@ -1498,8 +1469,8 @@ fn flyout(part: &Part, cx: &App) -> AnyElement {
                 ),
         )
         .children(part.detail.iter().map(row))
-        .when_some(part.note.clone(), |el, note| {
-            el.child(div().text_color(ink.note).child(note))
+        .when_some(part.note.as_ref(), |el, note| {
+            el.child(div().text_color(ink.note).child(note.shown().into_owned()))
         })
         .with_animation(
             SharedString::from(format!("context-flyout-{}", part.kind.row_id())),
@@ -1507,6 +1478,11 @@ fn flyout(part: &Part, cx: &App) -> AnyElement {
             |el, t| el.opacity(t),
         )
         .into_any_element()
+}
+
+// An offline turn is waiting for a connection, not out of quota.
+fn pause_needs_caution(pause: &trek_core::limit::Pause) -> bool {
+    pause.offline || pause.wrapped
 }
 
 impl Limits {
@@ -1530,17 +1506,24 @@ impl Limits {
         let provider = status.map(|s| {
             (
                 chosen.agent.clone(),
-                ws.account_label_for(scope, &chosen),
+                ws.account_label_for(scope, &chosen)
+                    .map(|l| l.shown().into_owned()),
                 s.plan.clone(),
             )
         });
-        let paused = ws.pause(&thread.id).map(|p| match p.resets_at {
-            Some(at) => format!(
-                "Paused at a limit · resets {}",
-                crate::time::reset_clock(at, now)
-            ),
-            None if p.cleared => "Paused · its limit has reset".to_string(),
-            None => "Paused at a limit".to_string(),
+        let paused = ws.pause(&thread.id).map(|p| {
+            (
+                match p.resets_at {
+                    Some(at) => t!(
+                        "context-paused-until",
+                        time = crate::time::reset_clock(at, now).shown()
+                    ),
+                    None if p.cleared => t!("context-limit-was-reset"),
+                    None => t!("context-paused"),
+                },
+                p.cleared,
+                pause_needs_caution(p),
+            )
         });
         let session = limits
             .iter()
@@ -1570,7 +1553,7 @@ impl Limits {
                         .unwrap_or(&l.label)
                         .trim()
                         .to_string(),
-                    l.percent,
+                    crate::limit_bar::remaining(l.percent),
                 )
             })
             .collect();
@@ -1629,8 +1612,12 @@ impl Limits {
                         .iter()
                         .map(|row| limit_row(row, hovered, hover.clone(), me.clone(), window, cx)),
                 )
-                .when_some(self.paused.clone(), |el, paused| {
-                    el.child(small(div()).text_color(palette::caution(cx)).child(paused))
+                .when_some(self.paused.clone(), |el, (paused, cleared, caution)| {
+                    el.child(
+                        small(div())
+                            .text_color(crate::limit_bar::pause_tint(cleared, caution, cx))
+                            .child(paused),
+                    )
                 })
                 .into_any_element(),
         )
@@ -1639,9 +1626,9 @@ impl Limits {
 
 fn row(limit: &UsageLimit, now: i64, weekly: bool) -> LimitRow {
     let resets = match limit.resets_at {
-        Some(at) if weekly => format!("Resets {}", day_clock(at)),
-        Some(at) => format!("Resets in {}", resets_in(at - now)),
-        None => "Reset time unknown".to_string(),
+        Some(at) if weekly => t!("usage-resets", resets = day_clock(at)),
+        Some(at) => t!("context-resets-in", time = resets_in(at - now)),
+        None => t!("context-reset-unknown"),
     };
     LimitRow {
         id: if weekly {
@@ -1652,14 +1639,13 @@ fn row(limit: &UsageLimit, now: i64, weekly: bool) -> LimitRow {
         // Whatever the agent calls them ("5-hour limit", "Current session"), the rows are the
         // plan's session and weekly windows.
         label: if weekly {
-            "Weekly limit"
+            t!("context-weekly")
         } else {
-            "Session limit"
-        }
-        .into(),
-        percent: limit.percent,
+            t!("context-session")
+        },
+        left: crate::limit_bar::remaining(limit.percent),
         resets,
-        pace: trek_agents::limits::pace(limit, now),
+        pace: trek_agents::limits::pace(limit, now).map(|elapsed| 1. - elapsed),
         split: vec![],
     }
 }
@@ -1669,20 +1655,31 @@ fn resets_in(ms: i64) -> String {
     let s = (ms / 1000).max(0);
     match s {
         // Short, so it fits beside "Session limit 100%".
-        0..=59 => "<1 min".into(),
-        60..=3_599 => format!("{} min", (s + 30) / 60),
-        3_600..=86_399 => format!("{} hr {} min", s / 3_600, (s % 3_600) / 60),
-        _ => format!("{} days", (s + 86_399) / 86_400),
+        0..=59 => t!("context-under-a-minute"),
+        60..=3_599 => t!("context-minutes", minutes = (s + 30) / 60),
+        3_600..=86_399 => t!(
+            "context-hours",
+            hours = s / 3_600,
+            minutes = (s % 3_600) / 60
+        ),
+        _ => t!("context-days", days = (s + 86_399) / 86_400),
     }
 }
 
 /// "Mon 8:00 AM", for a reset within the week.
 fn day_clock(at: i64) -> String {
     chrono::DateTime::from_timestamp_millis(at)
-        .map(|d| {
-            d.with_timezone(&chrono::Local)
-                .format("%a %-I:%M %p")
-                .to_string()
+        .map(|d| d.with_timezone(&chrono::Local))
+        .map(|at| {
+            t!(
+                "context-day-clock",
+                weekday = t!("time-weekday", weekday = at.weekday().number_from_monday()),
+                time = t!(
+                    "time-clock",
+                    hour = at.hour(),
+                    minute = format!("{:02}", at.minute())
+                )
+            )
         })
         .unwrap_or_default()
 }
@@ -1704,20 +1701,14 @@ fn limit_row(
     let label_fade = fade(row.id, "-label", dimmed, DIM_LABEL, window, cx);
     let value_fade = fade(row.id, "-value", dimmed, DIM_VALUE, window, cx);
     let bar_fade = fade(row.id, "-bar", dimmed, DIM_BAR, window, cx);
-    let color = if row.percent >= 95. {
-        palette::red(cx)
-    } else if row.percent >= 85. {
-        palette::caution(cx)
-    } else {
-        ink.fill
-    };
+    let color = crate::limit_bar::tint(row.left, ink.fill, cx);
     let percent = |value: f32| {
         div()
             .font_medium()
             .font_features(figures())
             .opacity(value_fade)
-            .text_color(ink.text)
-            .child(format!("{value:.0}%"))
+            .text_color(crate::limit_bar::tint(value, ink.text, cx))
+            .child(t!("usage-left", left = format!("{value:.0}")))
     };
     let expanded = on && !row.split.is_empty();
     let header = if expanded {
@@ -1725,12 +1716,20 @@ fn limit_row(
             .w_full()
             .items_center()
             .justify_between()
-            .children(row.split.iter().enumerate().map(|(i, (name, share))| {
+            .gap(px(8.))
+            .children(row.split.iter().map(|(name, left)| {
                 h_flex()
+                    .flex_1()
+                    .min_w_0()
                     .items_center()
-                    .child(dash(split_tone(i, color, &ink)))
-                    .child(div().ml(px(6.)).text_color(ink.muted).child(name.clone()))
-                    .child(percent(*share).ml(px(8.)))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(ink.muted)
+                            .child(name.clone()),
+                    )
+                    .child(percent(*left).ml(px(8.)).flex_none())
             }))
             .into_any_element()
     } else {
@@ -1740,14 +1739,17 @@ fn limit_row(
             .gap(px(8.))
             .child(
                 div()
+                    .min_w_0()
+                    .truncate()
                     .opacity(label_fade)
                     .text_color(ink.muted)
                     .child(row.label.clone()),
             )
-            .child(percent(row.percent))
+            .child(percent(row.left).flex_none())
             .child(div().flex_1())
             .child(
                 div()
+                    .flex_none()
                     .opacity(label_fade)
                     .text_color(ink.muted)
                     .font_features(figures())
@@ -1755,24 +1757,33 @@ fn limit_row(
             )
             .into_any_element()
     };
-    let target = (row.percent / 100.).clamp(0., 1.);
+    let target = (row.left / 100.).clamp(0., 1.);
     let bar = div()
         .relative()
         .w_full()
         .h(px(6.))
         .rounded_full()
         .opacity(bar_fade)
-        .bg(ink.track)
+        .when(!expanded, |el| el.bg(ink.track))
         .child(if expanded {
+            // Each model has its own allowance. The percentages need not add up to 100.
             h_flex()
                 .size_full()
-                .gap(px(2.))
-                .children(row.split.iter().enumerate().map(|(i, (_, share))| {
+                .gap(px(8.))
+                .children(row.split.iter().map(|(_, left)| {
                     div()
+                        .flex_1()
+                        .min_w_0()
                         .h_full()
                         .rounded_full()
-                        .w(relative((share / 100.).clamp(0., 1.)))
-                        .bg(split_tone(i, color, &ink))
+                        .bg(ink.track)
+                        .child(
+                            div()
+                                .h_full()
+                                .rounded_full()
+                                .w(relative(*left / 100.))
+                                .bg(crate::limit_bar::tint(*left, ink.fill, cx)),
+                        )
                 }))
                 .into_any_element()
         } else {
@@ -1812,17 +1823,6 @@ fn limit_row(
         .child(header)
         .child(bar)
         .into_any_element()
-}
-
-/// The split's tones: the first share the row's colour, the second a light blue, the rest
-/// fainter still.
-fn split_tone(i: usize, color: Hsla, ink: &Ink) -> Hsla {
-    match i {
-        0 => color,
-        1 if color == ink.fill => ink.fill_soft,
-        1 => color.opacity(0.45),
-        _ => color.opacity(0.25),
-    }
 }
 
 /// The agent's `used` tokens, split by what fills them.
@@ -1902,6 +1902,34 @@ mod tests {
         reserve, split, transcript,
     };
     use trek_core::store::Item;
+
+    #[test]
+    fn offline_pause_uses_caution_instead_of_the_exhausted_limit_color() {
+        let mut pause = trek_core::limit::Pause::offline(String::new(), 0, 1_000, 1);
+        assert!(super::pause_needs_caution(&pause));
+        pause.offline = false;
+        assert!(!super::pause_needs_caution(&pause));
+    }
+
+    #[test]
+    fn plan_rows_show_remaining_quota_and_remaining_time() {
+        let mut limit = trek_agents::UsageLimit {
+            label: "5-hour limit".into(),
+            window: "5h".into(),
+            percent: 91.,
+            resets_at: Some(3_600_000),
+        };
+        let row = super::row(&limit, 0, false);
+        assert_eq!(row.left, 9.);
+        assert!((row.pace.unwrap() - 0.2).abs() < 0.0001);
+        limit.resets_at = None;
+        for (used, left) in [(0., 100.), (12., 88.), (100., 0.), (110., 0.), (-1., 100.)] {
+            limit.percent = used;
+            let row = super::row(&limit, 0, false);
+            assert_eq!(row.left, left);
+            assert_eq!(row.pace, None);
+        }
+    }
 
     /// "Until auto-compact" is what's free below the reserve: counted to where the agent says
     /// it compacts, or to a thirtieth below the window's end for one that doesn't say.

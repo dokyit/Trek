@@ -35,7 +35,7 @@ struct ThreadLinkRow: View {
                 if let agent {
                     AgentGlyph(agent, size: 26)
                 } else {
-                    Image(systemName: link.link.symbol).font(.system(size: 17)).foregroundStyle(Trek.muted).frame(width: 26, height: 26)
+                    Image(symbol: link.link.symbol).font(.system(size: 17)).foregroundStyle(Trek.muted).frame(width: 26, height: 26)
                 }
                 if let state {
                     BeaconDot(color: state.color, pulses: state == .working, size: 9)
@@ -56,14 +56,15 @@ struct ThreadLinkRow: View {
             }
             Spacer(minLength: 4)
             if opens {
-                Image(systemName: "chevron.right").font(.ui(.caption).weight(.semibold)).foregroundStyle(Trek.muted)
+                Image(systemName: "chevron.right").font(.ui(.footnote).weight(.semibold)).foregroundStyle(Trek.muted)
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(Trek.foreground.opacity(0.04), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Trek.border, lineWidth: 0.75))
-        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Trek.foreground.opacity(0.04), in: RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous))
+        .background(Trek.underCard, in: RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous).strokeBorder(Trek.border, lineWidth: 0.75))
+        .contentShape(RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([link.link.label, title, state?.label].compactMap { $0 }.joined(separator: ", "))
     }
@@ -71,10 +72,10 @@ struct ThreadLinkRow: View {
     /// Where this thread came from: a line across the top, like a handover's.
     private func incoming(title: String, opens: Bool) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: link.link.symbol)
+            Image(symbol: link.link.symbol)
             Text(link.link.label).fixedSize()
             Text(title).fontWeight(.medium).foregroundStyle(Trek.foreground.opacity(0.85)).lineLimit(1)
-            if opens { Image(systemName: "chevron.right").font(.ui(.caption2).weight(.semibold)) }
+            if opens { Image(systemName: "chevron.right").font(.ui(.footnote).weight(.semibold)) }
         }
         .font(.ui(.footnote))
         .foregroundStyle(Trek.muted)

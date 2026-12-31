@@ -21,13 +21,14 @@ use trek_core::bots::Platform;
 use trek_core::bots::events;
 use trek_core::bots::schedule::Schedule;
 use trek_core::settings::McpServerConfig;
-use trek_core::staff::bus::DIGEST;
+use trek_core::staff::bus::{DIGEST, role_said};
 use trek_core::staff::digest::{self, PAGE, Pick, Reading, Report, Source};
 use trek_core::staff::drafts::Draft;
 use trek_core::staff::redact::Redactor;
 use trek_core::staff::trail::{Entry, Kind};
 use trek_core::staff::writer;
 use trek_core::store::now_ms;
+use trek_i18n::{Said, said};
 
 const DAY: i64 = 24 * 60 * 60 * 1000;
 
@@ -39,7 +40,7 @@ pub type StandIn = Arc<dyn Fn(Source, &str, &Value) -> Result<Value, String> + S
 pub enum Options {
     Listing,
     Listed(Vec<Pick>),
-    Failed(String),
+    Failed(Said),
 }
 
 #[derive(Default)]
@@ -67,7 +68,7 @@ enum Line {
 }
 
 impl Through {
-    async fn open(self, source: Source) -> Result<Line, String> {
+    async fn open(self, source: Source) -> Result<Line, Said> {
         match self {
             Through::StandIn(f) => Ok(Line::StandIn(f)),
             // Both read the Keychain.
@@ -77,6 +78,7 @@ impl Through {
                     .await
                     .unwrap_or_else(|e| Err(e.to_string()))
                     .map(|h| Line::AppStore(Box::new(h)))
+                    .map_err(Said::from)
             }
             Through::Server(s) => {
                 let off = s.off_tools.clone();
@@ -88,7 +90,7 @@ impl Through {
                         Source::GitHub => Line::Remote(github_to_read(t), off),
                         _ => Line::Remote(t, off),
                     })
-                    .ok_or_else(|| "Its connection has no address.".into())
+                    .ok_or_else(|| said!("bot-digest-no-address"))
             }
         }
     }
@@ -115,13 +117,13 @@ fn github_to_read(mut t: Target) -> Target {
 
 impl Line {
     /// Call `tool`, if it's one a digest may: what it answered, as data.
-    async fn ask(&self, source: Source, tool: &str, args: Value) -> Result<Value, String> {
+    async fn ask(&self, source: Source, tool: &str, args: Value) -> Result<Value, Said> {
         if !source.may_call(tool, &args) {
-            return Err(format!("Trek doesn't call {tool} for a digest."));
+            return Err(said!("bot-digest-not-called", tool = tool));
         }
         let answer = match self {
             Line::Remote(_, off) if off.iter().any(|t| t == tool) => {
-                return Err(format!("{tool} is off in Settings › Connections."));
+                return Err(said!("bot-digest-tool-off", tool = tool));
             }
             Line::Remote(t, _) => mcp_remote::call(t, tool, args).await?,
             Line::AppStore(hub) => hub.call_json(asc::INNER, tool, args).await?,
@@ -131,9 +133,13 @@ impl Line {
     }
 
     /// What's at `source` since it was last read.
-    async fn read(&self, source: Source, r: &Reading, now: i64) -> Result<Report, String> {
+    async fn read(&self, source: Source, r: &Reading, now: i64) -> Result<Report, Said> {
         let Some(pick) = &r.pick else {
-            return Err(format!("Choose a {} first.", source.what()));
+            return Err(match source {
+                Source::Sentry => said!("bot-digest-first-sentry"),
+                Source::AppStore => said!("bot-digest-first-app-store"),
+                Source::GitHub => said!("bot-digest-first-github"),
+            });
         };
         match source {
             Source::Sentry => {
@@ -155,7 +161,7 @@ impl Line {
         }
     }
 
-    async fn read_app_store(&self, pick: &Pick, r: &Reading, now: i64) -> Result<Report, String> {
+    async fn read_app_store(&self, pick: &Pick, r: &Reading, now: i64) -> Result<Report, Said> {
         let source = Source::AppStore;
         let args = json!({ "app_id": pick.id, "sort": "-createdDate", "limit": PAGE });
         let mut out = digest::reviews(&self.ask(source, "reviews_list", args).await?)?;
@@ -201,12 +207,12 @@ impl Line {
             }
         }
         if !had {
-            out.trouble = why.map(|e| format!("No sales: {e}"));
+            out.trouble = why.map(|e| said!("bot-digest-no-sales", why = e));
         }
         Ok(out)
     }
 
-    async fn read_github(&self, pick: &Pick) -> Result<Report, String> {
+    async fn read_github(&self, pick: &Pick) -> Result<Report, Said> {
         let source = Source::GitHub;
         let (owner, repo) = pick.halves();
         let args = json!({ "query": format!("repo:{}", pick.id), "perPage": 5 });
@@ -234,14 +240,14 @@ impl Line {
         // A token may be allowed all but this: the rest is still told.
         match self.ask(source, "actions_list", args).await {
             Ok(a) => out.add(digest::runs(&a, &branch)?),
-            Err(e) => out.trouble = Some(format!("No runs: {e}")),
+            Err(e) => out.trouble = Some(said!("bot-digest-no-runs", why = e)),
         }
         out.stars = Some(stars);
         Ok(out)
     }
 
     /// What can be picked at Sentry or App Store Connect.
-    async fn options(&self, source: Source, connection: &str) -> Result<Vec<Pick>, String> {
+    async fn options(&self, source: Source, connection: &str) -> Result<Vec<Pick>, Said> {
         let pick = |id: String, label: &str, region: &str| Pick {
             connection: connection.into(),
             id,
@@ -301,8 +307,8 @@ impl Line {
 /// can't be listed only counts when none can.
 pub(super) async fn list(
     source: Source,
-    through: Vec<(String, Result<Through, String>)>,
-) -> Result<Vec<Pick>, String> {
+    through: Vec<(String, Result<Through, Said>)>,
+) -> Result<Vec<Pick>, Said> {
     let (mut picks, mut why) = (vec![], None);
     for (connection, through) in through {
         let listed = async {
@@ -324,11 +330,11 @@ pub(super) async fn list(
 /// (`super::bot_events`): one of the digest's calls, and redacted as it is. `people`: names
 /// that aren't to be in it, beside those that come with the errors and this computer's user's.
 pub(super) async fn errors_over(
-    through: Result<Through, String>,
+    through: Result<Through, Said>,
     pick: Pick,
     over: u32,
     mut people: Vec<String>,
-) -> Result<events::Read, String> {
+) -> Result<events::Read, Said> {
     let line = through?.open(Source::Sentry).await?;
     let asked = events::errors_asked(&pick, over);
     let answer = line.ask(Source::Sentry, "search_issues", asked).await?;
@@ -419,19 +425,12 @@ impl Workspace {
             .collect()
     }
 
-    pub(super) fn digest_through(
-        &self,
-        source: Source,
-        connection: &str,
-    ) -> Result<Through, String> {
+    pub(super) fn digest_through(&self, source: Source, connection: &str) -> Result<Through, Said> {
         if let Some(f) = &self.bots.staff.digest.stand_in {
             return Ok(Through::StandIn(f.clone()));
         }
         if !(self.digest_connections(source).iter()).any(|c| c == connection) {
-            return Err(format!(
-                "The {} connection is gone or off: see Settings › Connections.",
-                source.name()
-            ));
+            return Err(said!("bot-digest-connection-off", source = source.name()));
         }
         if source == Source::AppStore {
             return Ok(Through::AppStore);
@@ -439,35 +438,33 @@ impl Workspace {
         (self.settings.tools.mcp_servers.iter())
             .find(|s| s.name == connection)
             .map(|s| Through::Server(Box::new(s.clone())))
-            .ok_or_else(|| "The connection is gone.".into())
+            .ok_or_else(|| said!("bot-digest-connection-gone"))
     }
 
     /// Why no digest can be made now, in words for the owner.
-    pub fn digest_cant(&self) -> Option<String> {
+    pub fn digest_cant(&self) -> Option<Said> {
         if let Some(why) = self.staff_waits() {
             return Some(why);
         }
         let staff = self.staff();
         if staff.paused {
-            return Some("Staff is paused.".into());
+            return Some(said!("bot-staff-paused"));
         }
         let Some(to) = staff.digest_reader().and_then(|b| self.bot(b)) else {
-            return Some(format!(
-                "Give a bot on the staff the role {DIGEST} to get it. The lead can't have it."
-            ));
+            return Some(said!("bot-digest-no-reader", role = role_said(DIGEST)));
         };
         if to.platform == Platform::GrokBot && to.replies.is_none() {
-            return Some(format!("Turn on Replies in {}'s settings first.", to.name));
+            return Some(said!("bot-digest-no-replies", bot = &to.name));
         }
         if staff.digest.ready().is_empty() {
-            return Some("Turn on something for it to read.".into());
+            return Some(said!("bot-digest-reads-nothing"));
         }
         if staff.digest_open().is_some() {
             let asks = (self.staff().digest_open())
                 .is_some_and(|r| r.tasks.iter().any(|t| Self::staff_asks(t.held.as_deref())));
             return Some(match asks {
-                true => "The last one waits for your OK, in Requests.".into(),
-                false => format!("{} still has the last one.", to.name),
+                true => said!("bot-digest-waits-for-you"),
+                false => said!("bot-digest-still-read", bot = &to.name),
             });
         }
         None
@@ -578,7 +575,7 @@ impl Workspace {
         if connections.is_empty() {
             return;
         }
-        let through: Vec<(String, Result<Through, String>)> = (connections.into_iter())
+        let through: Vec<(String, Result<Through, Said>)> = (connections.into_iter())
             .map(|c| (c.clone(), self.digest_through(source, &c)))
             .collect();
         (self.bots.staff.digest.options).insert(source, Options::Listing);
@@ -602,12 +599,12 @@ impl Workspace {
                         .collect()
                 })
                 .await
-                .map_err(|e| e.to_string());
+                .map_err(|e| e.to_string().into());
             }
             list(source, through).await
         });
         cx.spawn(async move |this, cx| {
-            let listed = listing.await.unwrap_or_else(|e| Err(e.to_string()));
+            let listed = listing.await.unwrap_or_else(|e| Err(e.to_string().into()));
             let _ = this.update(cx, |ws, cx| {
                 let options = match listed {
                     Ok(picks) => {
@@ -628,7 +625,7 @@ impl Workspace {
     }
 
     /// The owner asks for a digest now.
-    pub fn digest_make(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
+    pub fn digest_make(&mut self, cx: &mut Context<Self>) -> Result<(), Said> {
         if let Some(why) = self.digest_cant() {
             return Err(why);
         }
@@ -652,10 +649,7 @@ impl Workspace {
             // The owner hasn't sent the last one, or it's being read: the next covers this time.
             let d = &mut self.bots.staff.staff.digest;
             d.started(now);
-            d.note = Some((
-                now,
-                "The last one was still with them, so none was made.".into(),
-            ));
+            d.note = Some((now, said!("bot-digest-skipped")));
             self.staff_save();
             return cx.notify();
         }
@@ -668,7 +662,7 @@ impl Workspace {
         let now = now_ms();
         let d = &mut self.bots.staff.staff.digest;
         d.started(now);
-        let ready: Vec<(Source, Reading, Result<Through, String>)> = (d.ready().into_iter())
+        let ready: Vec<(Source, Reading, Result<Through, Said>)> = (d.ready().into_iter())
             .map(|(s, r)| {
                 let connection = r.pick.as_ref().map(|p| p.connection.clone());
                 let through = self.digest_through(s, &connection.unwrap_or_default());
@@ -721,7 +715,7 @@ impl Workspace {
     /// Every source answered, or didn't: write the digest, and hand it over.
     fn digest_read(
         &mut self,
-        reports: Vec<(Source, Option<Pick>, Result<Report, String>)>,
+        reports: Vec<(Source, Option<Pick>, Result<Report, Said>)>,
         people: Vec<String>,
         cx: &mut Context<Self>,
     ) {
@@ -800,24 +794,15 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let (new, left) = (self.bots.staff.staff).take_drafts(bot, request, answer, now_ms());
-        let name = self.bot(bot).map_or("A bot".into(), |b| b.name.clone());
+        let name = (self.bot(bot)).map_or_else(|| said!("bot-someone"), |b| (&b.name).into());
         if left > 0 {
-            let full = format!(
-                "{name} wrote more posts than there's room for. They're in its answer; Done on the others makes room."
-            );
-            self.staff_alert(full, cx);
+            self.staff_alert(said!("bot-posts-full", bot = &name), cx);
         }
         if new == 0 {
             return;
         }
         self.staff_save();
-        self.staff_alert(
-            match new {
-                1 => format!("{name} wrote a post for you to look at"),
-                n => format!("{name} wrote {n} posts for you to look at"),
-            },
-            cx,
-        );
+        self.staff_alert(said!("bot-posts-new", bot = name, count = new), cx);
         cx.notify();
     }
 

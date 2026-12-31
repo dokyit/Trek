@@ -205,7 +205,7 @@ struct VizCard: View {
         .contextMenu {
             if !drawing {
                 if data != nil, !isTable {
-                    Button(showData ? "Show chart" : "Show data", systemImage: showData ? "chart.bar.xaxis" : "tablecells") {
+                    Button(showData ? "Show chart" : "Show data", symbol: showData ? TrekSymbol.bars : TrekSymbol.table) {
                         showData.toggle()
                         selected = nil
                     }
@@ -222,7 +222,7 @@ struct VizCard: View {
     @ViewBuilder
     private func copyItems(_ data: VizDataTable?) -> some View {
         if let data {
-            Button("Copy as Markdown table", systemImage: "tablecells") { copy(data.markdown, "Table copied") }
+            Button("Copy as Markdown table", symbol: TrekSymbol.table) { copy(data.markdown, "Table copied") }
             Button("Copy as CSV", systemImage: "doc.on.doc") { copy(data.csv, "CSV copied") }
         }
         Button("Copy data as JSON", systemImage: "curlybraces") { copy(drawn.notes.isEmpty ? viz.json.pretty() : drawn.source, "Visualization data copied") }
@@ -299,7 +299,7 @@ struct VizHeader<Title: View, Summary: View, Actions: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
-                Image(systemName: VizHeader.icon(kind))
+                Image(symbol: VizHeader.icon(kind))
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(look.muted)
                     .frame(width: 24, height: 24)
@@ -318,19 +318,19 @@ struct VizHeader<Title: View, Summary: View, Actions: View>: View {
     /// A type's symbol by its wire name; one not known (or not yet written) gets a plain chart.
     static func icon(_ kind: String?) -> String {
         switch kind {
-        case "bar": "chart.bar.xaxis"
-        case "line": "chart.xyaxis.line"
-        case "donut": "chart.pie"
-        case "stats": "gauge.medium"
-        case "table": "tablecells"
-        case "heatmap": "square.grid.3x3"
-        case "treemap": "rectangle.3.group"
-        case "timeline": "calendar.day.timeline.left"
-        case "flow": "flowchart"
-        case "layers": "square.3.layers.3d"
-        case "mockup": "macwindow"
-        case "text": "text.alignleft"
-        default: "chart.bar"
+        case "bar": TrekSymbol.bars
+        case "line": TrekSymbol.lines
+        case "donut": TrekSymbol.donut
+        case "stats": TrekSymbol.stats
+        case "table": TrekSymbol.table
+        case "heatmap": TrekSymbol.heatmap
+        case "treemap": TrekSymbol.treemap
+        case "timeline": TrekSymbol.timeline
+        case "flow": TrekSymbol.flow
+        case "layers": TrekSymbol.layers
+        case "mockup": TrekSymbol.mockup
+        case "text": TrekSymbol.text
+        default: TrekSymbol.chart
         }
     }
 }

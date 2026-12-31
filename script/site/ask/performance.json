@@ -1,0 +1,105 @@
+{
+ "_about": "Every performance figure the site shows, and nothing else. The home page's numbers and squares, Compare's charts and the one guide that quotes a figure all read this file (script/site/ask/perf.py), so new measurements are entered here once. In a note, {version}, {machine}, {os} and {when} stand for the values under 'trek'. Launch and memory must come from the same measurement run; say its date.",
+ "trek": {
+  "version": "0.4.72",
+  "machine": "Apple M5, 24 GB",
+  "os": "macOS 27.2",
+  "when": "27 to 29 November 2026",
+  "launch_day": "29 November 2026"
+ },
+ "memory": {
+  "title": "Memory at rest",
+  "unit": "MB",
+  "trek": 65,
+  "apps": {
+   "Claude": {
+    "name": "Claude desktop",
+    "version": "7.37095",
+    "mb": 489
+   },
+   "T3 Code": {
+    "name": "T3 Code",
+    "version": "0.0.33",
+    "mb": 720
+   },
+   "Orca": {
+    "name": "Orca",
+    "version": "1.4.222",
+    "mb": 798
+   },
+   "Conductor": {
+    "name": "Conductor",
+    "version": "0.101.2",
+    "mb": 1490
+   },
+   "Codex app": {
+    "name": "Codex app",
+    "version": "26.1023",
+    "mb": 2911
+   }
+  },
+  "note": "Memory as Activity Monitor counts it (footprint), summed over every process the app starts, 25 seconds after launch with no agent running; for the other apps, the median of three launches. Trek with 100 threads in its list. One Mac ({machine}, {os}), {when}.",
+  "home_note": "The area of each square is that app’s memory at rest, and each cell is Trek’s {mb} MB. Trek {version} with 100 threads in its list, on one Mac ({machine}), {when}, as Activity Monitor counts it.",
+  "sources": [
+   [
+    "Every app’s numbers",
+    "https://github.com/dokyit/Trek/blob/bench/competitors-2026-11/bench-report/results/apps.json"
+   ],
+   [
+    "Trek’s",
+    "https://github.com/dokyit/Trek/blob/bench/competitors-2026-11/bench-report/results/trek-perf-0472.json"
+   ],
+   [
+    "how they were measured",
+    "https://github.com/dokyit/Trek/blob/bench/competitors-2026-11/bench-report/scripts/measure_apps.py"
+   ]
+  ]
+ },
+ "launch": {
+  "title": "Launch to the first frame",
+  "unit": "ms",
+  "max": 250,
+  "rows": [
+   [
+    "No threads",
+    221
+   ],
+   [
+    "10 threads",
+    213
+   ],
+   [
+    "100 threads",
+    197
+   ]
+  ],
+  "note": "Warm launch of Trek {version} on the same Mac ({machine}), the median of five, measured {launch_day}. It doesn’t grow with the number of threads.",
+  "sources": [
+   [
+    "Trek’s numbers",
+    "https://github.com/dokyit/Trek/blob/bench/competitors-2026-11/bench-report/results/trek-perf-0472.json"
+   ]
+  ]
+ },
+ "idle_agents": {
+  "title": "10 Claude Code threads, every turn ended",
+  "rows": [
+   [
+    "Before Trek 0.4.72",
+    1623
+   ],
+   [
+    "Since Trek 0.4.72",
+    123
+   ]
+  ],
+  "unit": "MB",
+  "note": "Trek and its agents’ processes once every thread had been quiet for more than 90 seconds, measured 2026-11-28. Since 0.4.72 a quiet thread’s agent ends after 90 seconds and comes back on the next message.",
+  "sources": [
+   [
+    "Pull request 109",
+    "https://github.com/dokyit/Trek/pull/109"
+   ]
+  ]
+ }
+}

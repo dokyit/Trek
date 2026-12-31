@@ -1,6 +1,7 @@
 package dev.trek.mobile.model
 
 import dev.trek.mobile.proto.AgentOption
+import dev.trek.mobile.proto.Feature
 import dev.trek.mobile.proto.ModelOption
 
 /** Names a thread's model as the computer's composer does (its `model_name` and `default_model`). */
@@ -58,6 +59,13 @@ object ModelNaming {
         val words = query.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
         return if (words.isEmpty()) models else models.filter { m -> "${m.label} ${m.id}".lowercase().let { hay -> words.all { it in hay } } }
     }
+}
+
+/** Fast mode: some models have it, on a computer that serves it. */
+object FastMode {
+    /** Whether the model a thread runs ([modelId], else its agent's default) has it there. */
+    fun has(features: Collection<String>, agent: AgentOption?, modelId: String?): Boolean =
+        Feature.FAST in features && ModelNaming.current(modelId, agent)?.fast == true
 }
 
 /**

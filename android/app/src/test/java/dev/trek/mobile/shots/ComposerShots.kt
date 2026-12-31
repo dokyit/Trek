@@ -16,6 +16,7 @@ import dev.trek.mobile.model.AppModel
 import dev.trek.mobile.model.Dictated
 import dev.trek.mobile.model.PickedFile
 import dev.trek.mobile.model.PickedPhoto
+import dev.trek.mobile.model.Quote
 import dev.trek.mobile.store.PairingStore
 import dev.trek.mobile.store.Sealer
 import dev.trek.mobile.ui.Dictation
@@ -54,6 +55,7 @@ class ComposerShots(private val name: String, private val mode: String) {
         /** Name and thread. */
         private val shots = listOf(
             "composer-draft" to "t-ratelimit",
+            "composer-quoted" to "t-ratelimit",
             "composer-attached" to "t-ratelimit",
             "composer-uploading" to "t-ratelimit",
             "composer-listening" to "t-ratelimit",
@@ -97,6 +99,10 @@ class ComposerShots(private val name: String, private val mode: String) {
             OkHttpClient(), scope, "shots", { "Phone" },
         ).also { it.startDemo() }
         if (name.startsWith("composer-") && name != "composer-listening") model.keepDraft(key, "Please use Postgres")
+        if (name == "composer-quoted") model.keepDraft(key, Quote.prepend(listOf(
+            Quote("a sliding window", from = "assistant"),
+            Quote("The counters go in Redis, so every instance of the server sees the same ones", from = "assistant"),
+        ), "Does this still hold with Postgres?"))
         val attached = model.attachments(key)
         if (name == "composer-attached" || name == "composer-uploading") {
             attached.photos.add(photo(0xFF5B5BD6.toInt(), 0xFFF08A4B.toInt()))

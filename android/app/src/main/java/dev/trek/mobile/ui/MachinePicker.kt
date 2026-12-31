@@ -24,11 +24,11 @@ internal fun MachinePicker(ui: UiState, onPick: (String) -> Unit, onGlass: Boole
     var open by remember { mutableStateOf(false) }
     Box {
         GlassCircle("Machine", { open = true }, Modifier.testTag("machine-picker"), onGlass = onGlass) {
-            Symbol(R.drawable.ic_laptopcomputer, BarSymbol, Trek.colors.muted)
+            Symbol(TrekSymbol.computer, BarSymbol, Trek.colors.muted)
         }
         TrekMenu(open, { open = false }) {
             for (h in hosts) CheckRow(
-                h.name, h.hostId == current?.hostId, if (h.connected) R.drawable.ic_laptopcomputer else R.drawable.ic_laptopcomputer_slash,
+                h.name, h.hostId == current?.hostId, if (h.connected) TrekSymbol.computer else R.drawable.ic_wifi_exclamationmark,
             ) {
                 open = false
                 onPick(h.hostId)

@@ -7,6 +7,7 @@
 //! quick local reads, is the exception: a thread's worktree is picked as it's created).
 
 use anyhow::{Context as _, Result, anyhow, bail};
+use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 use trek_i18n::{Said, said};
 
@@ -166,7 +167,8 @@ pub fn plan(worktrees: &Path, repo: &Path, hint: &str, taken: &[Worktree]) -> Re
 
 /// Check `wt` out: its branch if that exists (a worktree whose folder vanished), else a new one
 /// off its base. Then copy `copy` (ignored files such as `.env`) in from the project folder.
-pub fn add(repo: &Path, wt: &Worktree, copy: &[String]) -> Result<()> {
+/// Returns those left out that the user is told about ([`Copied::left_out`]).
+pub fn add(repo: &Path, wt: &Worktree, copy: &[String]) -> Result<Vec<String>> {
     // Forget a checkout git still lists for a folder that's gone.
     let _ = git(repo, &["worktree", "prune"]);
     if let Some(parent) = wt.path.parent() {
@@ -182,8 +184,7 @@ pub fn add(repo: &Path, wt: &Worktree, copy: &[String]) -> Result<()> {
             &["worktree", "add", "-b", &wt.branch, &path, &wt.base],
         )?;
     }
-    copy_files(repo, &wt.path, copy);
-    Ok(())
+    Ok(copy_files(repo, &wt.path, copy).left_out)
 }
 
 /// [`plan`] and [`add`] in one go.
@@ -193,23 +194,55 @@ pub fn create(worktrees: &Path, repo: &Path, hint: &str, copy: &[String]) -> Res
     Ok(wt)
 }
 
+/// What [`copy_files`] did, by paths relative to the project.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Copied {
+    /// The entries copied.
+    pub files: Vec<String>,
+    /// What's there and was left out, which people are told: an entry that leads out of the project
+    /// (by a link, as to an `.env` they share, or by its path, `../.env`), and in a folder that was
+    /// copied, a link out of the project or to another folder.
+    pub left_out: Vec<String>,
+}
+
 /// Copy each of `entries` (paths relative to the project: files or folders) that the project has,
 /// git ignores, and the worktree doesn't. Only ignored ones: anything else would show up in the
 /// worktree as the thread's own new file, and "Commit all" would commit it (a `.env` with secrets
-/// the project never tracked). Returns what was copied.
-pub fn copy_files(repo: &Path, dest: &Path, entries: &[String]) -> Vec<String> {
-    let mut copied = vec![];
+/// the project never tracked).
+///
+/// A link is copied as the file it leads to when that's in the project too (`apps/web/.env` to the
+/// project's own `.env`). One that leads out of it is left: what it names isn't the project's.
+pub fn copy_files(repo: &Path, dest: &Path, entries: &[String]) -> Copied {
+    let mut copied = Copied::default();
+    let ignored = |path: &Path| {
+        let path = path.to_string_lossy();
+        ok(repo, &["check-ignore", "-q", "--", &path])
+    };
+    let Ok(home) = repo.canonicalize() else {
+        return copied;
+    };
     for entry in entries.iter().map(|e| e.trim()).filter(|e| !e.is_empty()) {
-        let rel = Path::new(entry);
         // Inside the project only.
-        if !rel
-            .components()
-            .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
-        {
+        let Some(rel) = in_project(repo, Path::new(entry)) else {
+            if repo.join(entry).exists() {
+                copied.left_out.push(entry.to_string());
+            }
+            continue;
+        };
+        let rel = rel.as_path();
+        let dst = dest.join(rel);
+        if dst.exists() {
             continue;
         }
-        let (src, dst) = (repo.join(rel), dest.join(rel));
-        if !src.exists() || dst.exists() || !ok(repo, &["check-ignore", "-q", "--", entry]) {
+        let Some(src) = inside(&home, &repo.join(rel)) else {
+            // Git looks no further than a link, so it's asked about the folders on the way too.
+            let mut way = rel.ancestors().filter(|a| !a.as_os_str().is_empty());
+            if leads_out(&home, &repo.join(rel)) && way.any(ignored) {
+                copied.left_out.push(entry.to_string());
+            }
+            continue;
+        };
+        if !ignored(rel) {
             continue;
         }
         // A folder on the way that's a link leads out of the worktree.
@@ -218,23 +251,78 @@ pub fn copy_files(repo: &Path, dest: &Path, entries: &[String]) -> Vec<String> {
         }
         let done = if src.is_dir() {
             walkdir::WalkDir::new(&src).into_iter().flatten().all(|e| {
-                let to = dst.join(e.path().strip_prefix(&src).unwrap_or(e.path()));
+                let within = e.path().strip_prefix(&src).unwrap_or(e.path());
+                let to = dst.join(within);
                 if e.file_type().is_dir() {
-                    std::fs::create_dir_all(&to).is_ok()
-                } else {
-                    std::fs::copy(e.path(), &to).is_ok()
+                    return std::fs::create_dir_all(&to).is_ok();
+                }
+                match inside(&home, e.path()) {
+                    Some(from) if from.is_file() => std::fs::copy(from, &to).is_ok(),
+                    // A link out of the project, to nothing or to a folder, or no file at all
+                    // (a socket): the rest of the folder is still wanted.
+                    there => {
+                        if there.is_some_and(|p| p.is_dir()) || leads_out(&home, e.path()) {
+                            let left = rel.join(within).to_string_lossy().into_owned();
+                            // (Elsewhere a backslash is part of a name.)
+                            copied.left_out.push(match cfg!(windows) {
+                                true => left.replace('\\', "/"),
+                                false => left,
+                            });
+                        }
+                        true
+                    }
                 }
             })
         } else {
-            dst.parent()
-                .is_none_or(|p| std::fs::create_dir_all(p).is_ok())
+            src.is_file()
+                && dst
+                    .parent()
+                    .is_none_or(|p| std::fs::create_dir_all(p).is_ok())
                 && std::fs::copy(&src, &dst).is_ok()
         };
         if done {
-            copied.push(entry.to_string());
+            copied.files.push(entry.to_string());
         }
     }
+    // Each once, and not a linked folder that's on the list itself and so was copied.
+    // (However the list spells it: `.env`, `./.env`.)
+    let key = |f: &String| {
+        in_project(repo, Path::new(f)).unwrap_or_else(|| {
+            let parts = Path::new(f).components();
+            parts.filter(|c| *c != Component::CurDir).collect()
+        })
+    };
+    let mut seen: HashSet<PathBuf> = copied.files.iter().map(key).collect();
+    copied.left_out.retain(|f| seen.insert(key(f)));
     copied
+}
+
+/// `entry` as a path from `repo`, with no `.` or `..` in it, if by its words alone it's in there
+/// and they name the same file: after a link, `..` is the folder above where it leads.
+fn in_project(repo: &Path, entry: &Path) -> Option<PathBuf> {
+    let mut rel = PathBuf::new();
+    for part in entry.strip_prefix(repo).unwrap_or(entry).components() {
+        match part {
+            Component::Normal(name) => rel.push(name),
+            Component::CurDir => {}
+            Component::ParentDir if rel.pop() => {}
+            _ => return None,
+        }
+    }
+    let real = |path: &Path| repo.join(path).canonicalize().ok();
+    let up = entry.components().any(|c| c == Component::ParentDir);
+    (!up || real(entry) == real(&rel)).then_some(rel)
+}
+
+/// Where `path` really is, every link on the way and at its end followed (Windows' junctions too),
+/// when that's in `home`, a project's folder as `canonicalize` gives it.
+fn inside(home: &Path, path: &Path) -> Option<PathBuf> {
+    path.canonicalize().ok().filter(|p| p.starts_with(home))
+}
+
+/// Whether `path` is there, but not in `home` (as [`inside`] has them).
+fn leads_out(home: &Path, path: &Path) -> bool {
+    path.canonicalize().is_ok_and(|p| !p.starts_with(home))
 }
 
 /// Whether one of the folders on the way to `rel` in `dest` is a symbolic link.
@@ -795,7 +883,11 @@ pub fn checkout_root(dir: &Path) -> PathBuf {
 
 /// The main checkout a linked worktree belongs to (`None` for anything else).
 pub fn main_checkout(dir: &Path) -> Option<PathBuf> {
-    let dot_git = std::fs::read_to_string(dir.join(".git")).ok()?;
+    // (Only a plain file: reading a pipe would wait for someone to write to it.)
+    let read = |file: PathBuf| {
+        (file.is_file().then_some(file)).and_then(|file| std::fs::read_to_string(file).ok())
+    };
+    let dot_git = read(dir.join(".git"))?;
     let gitdir = PathBuf::from(dot_git.trim().strip_prefix("gitdir:")?.trim());
     let gitdir = if gitdir.is_absolute() {
         gitdir
@@ -803,7 +895,7 @@ pub fn main_checkout(dir: &Path) -> Option<PathBuf> {
         dir.join(gitdir)
     };
     // Submodules have a `.git` file too, without `commondir`.
-    let relative = std::fs::read_to_string(gitdir.join("commondir")).ok()?;
+    let relative = read(gitdir.join("commondir"))?;
     // `commondir` is relative (`../..`): resolve it by hand, keeping the path as git wrote it.
     let mut common = PathBuf::new();
     for c in gitdir.join(relative.trim()).components() {
@@ -853,8 +945,249 @@ mod tests {
         std::fs::write(repo.join("config/.env"), "B=1\n").unwrap();
         std::os::unix::fs::symlink(&out, wt.join("config")).unwrap();
         let copied = copy_files(&repo, &wt, &[".env".into(), "config/.env".into()]);
-        assert_eq!(copied, [".env"]);
+        assert_eq!(copied.files, [".env"]);
         assert!(!out.join(".env").exists());
+    }
+
+    /// Make `link` a symbolic link to `to`. False on a Windows that doesn't let this process make
+    /// one (it takes Developer Mode or an administrator, which CI's is).
+    fn symlink(to: impl AsRef<Path>, link: PathBuf) -> bool {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(to, link).unwrap();
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::{symlink_dir, symlink_file};
+            let windows = |p: &Path| PathBuf::from(p.to_string_lossy().replace('/', "\\"));
+            let (to, link) = (windows(to.as_ref()), windows(&link));
+            let made = match link.parent().unwrap().join(&to).is_dir() {
+                true => symlink_dir(&to, &link),
+                false => symlink_file(&to, &link),
+            };
+            if let Err(e) = made {
+                // 1314: a privilege this process hasn't got.
+                assert_eq!(e.raw_os_error(), Some(1314), "{e}");
+                eprintln!("symbolic links need Developer Mode or an administrator here; skipped");
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Only the project's own files are copied: a link is followed inside the project, not out.
+    #[test]
+    fn copied_files_are_the_projects_own() {
+        let root = tmp().join("own-files");
+        let (repo, wt, out) = (root.join("repo"), root.join("wt"), root.join("out"));
+        for d in [&repo.join("apps/web"), &repo.join("local/deep"), &wt, &out] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        if !symlink("nowhere", repo.join(".env.gone")) {
+            return;
+        }
+        git(&repo, &["init", "-q"]).unwrap();
+        std::fs::write(repo.join(".gitignore"), ".env*\nlocal\nshared\n").unwrap();
+        std::fs::write(out.join("theirs"), "elsewhere\n").unwrap();
+        std::fs::write(repo.join(".env"), "A=1\n").unwrap();
+        // To the project's own file, by a relative link and an absolute one.
+        symlink("../../.env", repo.join("apps/web/.env"));
+        symlink(repo.join(".env"), repo.join(".env.same"));
+        // Out of it: a file, by way of another link, and a folder. (`.env.gone` leads nowhere.)
+        symlink(out.join("theirs"), repo.join(".env.local"));
+        symlink(".env.local", repo.join(".env.twice"));
+        symlink(&out, repo.join("shared"));
+        // The same in a folder that's copied whole, between files of its own, and a link to a
+        // folder of the project's.
+        std::fs::write(repo.join("local/a"), "a\n").unwrap();
+        symlink(out.join("theirs"), repo.join("local/b"));
+        symlink(&out, repo.join("local/c"));
+        symlink("../.env", repo.join("local/d"));
+        symlink("deep", repo.join("local/f"));
+        symlink("nowhere", repo.join("local/g"));
+        symlink("deep", repo.join("local/h"));
+        std::fs::write(repo.join("local/deep/e"), "e\n").unwrap();
+        std::fs::write(repo.join(".env.up"), "up\n").unwrap();
+        let entries = [
+            ".env",
+            "apps/web/.env",
+            ".env.same",
+            ".env.local",
+            ".env.twice",
+            "shared",
+            "shared/theirs",
+            ".env.gone",
+            "local/b",
+            "local",
+            // By itself it's wanted as the folder it leads to.
+            "local/h/",
+            "apps/web/../../.env.up",
+            "../out/theirs",
+            "../out/theirs",
+            "../out/nothing",
+        ]
+        .map(String::from);
+        let copied = copy_files(&repo, &wt, &entries);
+        assert_eq!(
+            copied.files,
+            [
+                ".env",
+                "apps/web/.env",
+                ".env.same",
+                "local",
+                "local/h/",
+                "apps/web/../../.env.up"
+            ]
+        );
+        // What leads out is said, and what leads nowhere isn't.
+        let mut left_out = copied.left_out;
+        left_out.sort();
+        assert_eq!(
+            left_out,
+            [
+                "../out/theirs",
+                ".env.local",
+                ".env.twice",
+                "local/b",
+                "local/c",
+                "local/f",
+                "shared",
+                "shared/theirs"
+            ]
+        );
+        for (file, text) in [
+            (".env", "A=1\n"),
+            ("apps/web/.env", "A=1\n"),
+            (".env.same", "A=1\n"),
+            ("local/a", "a\n"),
+            ("local/d", "A=1\n"),
+            ("local/deep/e", "e\n"),
+            ("local/h/e", "e\n"),
+            (".env.up", "up\n"),
+        ] {
+            let at = wt.join(file);
+            assert_eq!(std::fs::read_to_string(&at).unwrap(), text, "{file}");
+            assert!(!at.symlink_metadata().unwrap().is_symlink(), "{file}");
+        }
+        for file in [
+            ".env.local",
+            ".env.twice",
+            "shared",
+            "local/b",
+            "local/c",
+            "local/f",
+            "local/g",
+        ] {
+            assert!(wt.join(file).symlink_metadata().is_err(), "{file}");
+        }
+    }
+
+    /// `..` after a link is the folder above the one it leads to, as for any program: the file of
+    /// that name in the project isn't the one the list means.
+    #[cfg(unix)]
+    #[test]
+    fn a_path_back_out_of_a_link_is_not_another_file() {
+        use std::os::unix::fs::symlink;
+        let root = tmp().join("back-out-of-a-link");
+        let (repo, wt) = (root.join("repo"), root.join("wt"));
+        for d in [&repo.join("sub/deep"), &root.join("out/child"), &wt] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        git(&repo, &["init", "-q"]).unwrap();
+        std::fs::write(repo.join(".gitignore"), "notes*\nlocal\n").unwrap();
+        std::fs::write(repo.join("notes"), "the project's\n").unwrap();
+        std::fs::write(repo.join("notes-2"), "2\n").unwrap();
+        std::fs::write(root.join("out/notes"), "another\n").unwrap();
+        symlink("../out/child", repo.join("alias")).unwrap();
+        let list = |entries: &[&str]| {
+            let entries: Vec<String> = entries.iter().map(|e| e.to_string()).collect();
+            copy_files(&repo, &wt, &entries)
+        };
+        let copied = list(&["alias/../notes", "gone/../notes"]);
+        assert!(copied.files.is_empty(), "{copied:?}");
+        assert_eq!(copied.left_out, ["alias/../notes"]);
+        assert!(!wt.join("notes").exists());
+        // Said even where the project's own is copied; through a real folder it's the same file.
+        let copied = list(&["notes", "alias/../notes", "sub/deep/../../notes-2"]);
+        assert_eq!(copied.files, ["notes", "sub/deep/../../notes-2"]);
+        assert_eq!(copied.left_out, ["alias/../notes"]);
+        assert_eq!(
+            std::fs::read_to_string(wt.join("notes")).unwrap(),
+            "the project's\n"
+        );
+        // What's left out is named as it's called.
+        std::fs::create_dir_all(repo.join("local")).unwrap();
+        symlink(root.join("out/notes"), repo.join("local/x\\y")).unwrap();
+        assert_eq!(list(&["local"]).left_out, ["local/x\\y"]);
+    }
+
+    /// One file is one file, however the list spells it.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_listed_twice_in_other_words_counts_once() {
+        use std::os::unix::fs::symlink;
+        let root = tmp().join("spelled-twice");
+        let (repo, wt) = (root.join("repo"), root.join("wt"));
+        for d in [&repo.join("local/deep"), &wt] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        git(&repo, &["init", "-q"]).unwrap();
+        std::fs::write(repo.join(".gitignore"), "local\n.env\n").unwrap();
+        std::fs::write(repo.join("local/deep/e"), "e\n").unwrap();
+        std::fs::write(root.join("theirs"), "x\n").unwrap();
+        symlink("deep", repo.join("local/h")).unwrap();
+        symlink("../theirs", repo.join(".env")).unwrap();
+        let entries = [
+            "local",
+            "./local/h/",
+            ".env",
+            "./.env",
+            "../theirs",
+            "./../theirs",
+        ]
+        .map(String::from);
+        let copied = copy_files(&repo, &wt, &entries);
+        assert_eq!(copied.files, ["local", "./local/h/"]);
+        assert_eq!(copied.left_out, [".env", "../theirs"]);
+        assert!(wt.join("local/h/e").exists());
+    }
+
+    /// The same for a Windows junction, which needs no rights to make.
+    #[cfg(windows)]
+    #[test]
+    fn copied_files_dont_come_through_a_junction() {
+        let root = tmp().join("junction");
+        let (repo, wt, out) = (root.join("repo"), root.join("wt"), root.join("out"));
+        for d in [&repo.join("local/deep"), &wt, &out] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        git(&repo, &["init", "-q"]).unwrap();
+        std::fs::write(repo.join(".gitignore"), "local\nshared\n").unwrap();
+        std::fs::write(repo.join("local/a"), "a\n").unwrap();
+        std::fs::write(out.join("theirs"), "elsewhere\n").unwrap();
+        let local = repo.join("local");
+        for (link, to) in [
+            (repo.join("shared"), &out),
+            (local.join("b"), &out),
+            (local.join("f"), &local.join("deep")),
+        ] {
+            let made = crate::procs::command("cmd")
+                .args(["/d", "/c", "mklink", "/J"])
+                .args([&link, to])
+                .output()
+                .unwrap();
+            assert!(made.status.success(), "{made:?}");
+        }
+        let entries = ["local", "shared", "shared/theirs"].map(String::from);
+        let mut copied = copy_files(&repo, &wt, &entries);
+        copied.left_out.sort();
+        assert_eq!(copied.files, ["local"]);
+        assert_eq!(
+            copied.left_out,
+            ["local/b", "local/f", "shared", "shared/theirs"]
+        );
+        assert!(wt.join("local/a").exists());
+        for link in ["local/b", "local/f", "shared"] {
+            assert!(!wt.join(link).exists(), "{link}");
+        }
     }
 
     /// This test run's temp folder: repos, their worktrees and remotes all live in it. Folders

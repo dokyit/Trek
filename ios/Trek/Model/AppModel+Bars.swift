@@ -14,13 +14,23 @@ extension AppModel {
     }
 
     func dismissFailedChecks(_ tid: String) {
-        if let i = threads.firstIndex(where: { $0.id == tid }) {
-            withAnimation(.snappy) {
-                threads[i].checks = nil
-                if threads[i].needs?.kind == .failed, threads[i].runState != .failed { threads[i].needs = nil }
-            }
+        atOnce(tid, .dismissFailedChecks) { t in
+            t.checks = nil
+            if t.needs?.kind == .failed, t.runState != .failed { t.needs = nil }
         }
-        threadAction(tid, .dismissFailedChecks)
+    }
+
+    /// Asks for `action` with what it does shown at once. Refused, the row is as it was, unless the
+    /// Mac has sent a newer one since.
+    private func atOnce(_ tid: String, _ action: ThreadAction, _ change: (inout ThreadSummary) -> Void) {
+        guard let i = threads.firstIndex(where: { $0.id == tid }) else { return threadAction(tid, action) }
+        let before = threads[i]
+        withAnimation(.snappy) { change(&threads[i]) }
+        let after = threads[i]
+        threadAction(tid, action, refused: { [weak self] in
+            guard let self, let i = self.threads.firstIndex(where: { $0.id == tid }), self.threads[i] == after else { return }
+            withAnimation(.snappy) { self.threads[i] = before }
+        })
     }
 
     /// Whether `project` (qualified) sends its failing checks by itself, as its Mac's settings say;
@@ -33,8 +43,11 @@ extension AppModel {
     /// Turn `project`'s (qualified) sending failing checks by itself on or off.
     func setSendsFailedChecks(_ project: String, _ on: Bool) {
         guard let link = link(for: project) else { return }
-        for i in threads.indices where threads[i].project?.id == project { threads[i].checks?.auto = on }
-        changeSettings(SettingsChange(sendFailedChecks: ProjectSwitch(projectId: link.bare(project), on: on)), on: link)
+        let changed = Set(threads.filter { $0.project?.id == project && $0.checks.map { $0.auto != on } == true }.map(\.id))
+        func show(_ on: Bool) { for i in threads.indices where changed.contains(threads[i].id) { threads[i].checks?.auto = on } }
+        show(on)
+        changeSettings(SettingsChange(sendFailedChecks: ProjectSwitch(projectId: link.bare(project), on: on)), on: link,
+                       refused: { show(!on) })
     }
 
     // MARK: Continue on another account
@@ -61,14 +74,12 @@ extension AppModel {
     }
 
     func stayOnAgent(_ tid: String) {
-        if let i = threads.firstIndex(where: { $0.id == tid }) { withAnimation(.snappy) { threads[i].pendingSwitch = nil } }
-        threadAction(tid, .stayOnAgent)
+        atOnce(tid, .stayOnAgent) { $0.pendingSwitch = nil }
     }
 
     /// Muse asks again before each message to `tid`.
     func endMuseHour(_ tid: String) {
-        if let i = threads.firstIndex(where: { $0.id == tid }) { withAnimation(.snappy) { threads[i].museUntil = nil } }
-        threadAction(tid, .endMuseHour)
+        atOnce(tid, .endMuseHour) { $0.museUntil = nil }
     }
 
     func loadSwitchPreview(_ tid: String, done: @escaping (SwitchPreview) -> Void) {

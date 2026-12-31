@@ -95,9 +95,9 @@ platform-browser-unavailable = { -os.kind ->
    *[other] Il browser integrato richiede WebKitGTK e un display X11 (Xwayland in una sessione Wayland). Qui Trek non è riuscito ad avviarli.
 }
 platform-video-watcher-note = { -os.kind ->
-    [mac] Gli agenti possono guardare un file video o un link: ricevono i fotogrammi e la trascrizione dell’audio, e tu vedi un player con gli stessi fotogrammi. Per i link di YouTube e X serve yt-dlp. Se mancano, Trek scarica ffmpeg e yt-dlp al primo utilizzo. La trascrizione usa whisper, se installato, altrimenti il riconoscimento vocale del Mac. Vale per le nuove sessioni.
-    [windows] Gli agenti possono guardare un file video o un link: ricevono i fotogrammi e la trascrizione dell’audio, e tu vedi un player con gli stessi fotogrammi. Per i link di YouTube e X serve yt-dlp. Se mancano, Trek scarica ffmpeg e yt-dlp al primo utilizzo. La trascrizione usa whisper, se installato, altrimenti il modello vocale di Trek, che il microfono del composer propone di scaricare. Vale per le nuove sessioni.
-   *[other] Gli agenti possono guardare un file video o un link: ricevono i fotogrammi e la trascrizione dell’audio, e tu vedi un player con gli stessi fotogrammi. Per i link di YouTube e X serve yt-dlp. Se mancano, Trek scarica ffmpeg e yt-dlp al primo utilizzo. La trascrizione usa whisper, se installato, altrimenti il modello vocale di Trek, che il microfono del composer propone di scaricare. Vale per le nuove sessioni.
+    [mac] Gli agenti possono analizzare un video da un file o da un link: ricevono i fotogrammi e la trascrizione dell’audio, e tu vedi un player con gli stessi fotogrammi. Per i link di YouTube e X serve yt-dlp. Se mancano, Trek scarica ffmpeg e yt-dlp al primo utilizzo. La trascrizione usa whisper, se installato, altrimenti il riconoscimento vocale del Mac. Vale per le nuove sessioni.
+    [windows] Gli agenti possono analizzare un video da un file o da un link: ricevono i fotogrammi e la trascrizione dell’audio, e tu vedi un player con gli stessi fotogrammi. Per i link di YouTube e X serve yt-dlp. Se mancano, Trek scarica ffmpeg e yt-dlp al primo utilizzo. La trascrizione usa whisper, se installato, altrimenti il modello vocale di Trek, scaricabile dal pulsante del microfono nel composer. Vale per le nuove sessioni.
+   *[other] Gli agenti possono analizzare un video da un file o da un link: ricevono i fotogrammi e la trascrizione dell’audio, e tu vedi un player con gli stessi fotogrammi. Per i link di YouTube e X serve yt-dlp. Se mancano, Trek scarica ffmpeg e yt-dlp al primo utilizzo. La trascrizione usa whisper, se installato, altrimenti il modello vocale di Trek, scaricabile dal pulsante del microfono nel composer. Vale per le nuove sessioni.
 }
 platform-screen-recording = Registrazione schermo
 platform-screen-recording-note = macOS lo chiede una volta. Serve per gli screenshot di altre app.
@@ -109,7 +109,7 @@ platform-computer-use-note = { -os.kind ->
 ## Snapshots
 
 platform-window-shadow-note = Mantieni l’ombra di macOS intorno agli screenshot delle finestre.
-platform-snipping-tool-note = Strumento di cattura decide se lo screenshot riprende una finestra, un’area o lo schermo intero e Trek lo salva come PNG. Windows non chiede permessi per catturare lo schermo.
+platform-snipping-tool-note = In Strumento di cattura scegli se acquisire una finestra, un’area o lo schermo intero. Trek salva lo screenshot in PNG. Windows non richiede autorizzazioni per la cattura dello schermo.
 
 platform-firewall-note = { -os.kind ->
     [windows] Alla prima attivazione Windows Firewall chiede se Trek può comunicare sulle reti private. Consentilo, altrimenti l’iPhone non può raggiungere questo PC.

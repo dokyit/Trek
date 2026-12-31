@@ -85,6 +85,7 @@ import dev.trek.mobile.R
 import dev.trek.mobile.model.AppModel
 import dev.trek.mobile.model.AppModel.Companion.NEW_THREAD_DRAFT
 import dev.trek.mobile.model.ArtSurface
+import dev.trek.mobile.model.FastMode
 import dev.trek.mobile.model.ModelNaming
 import dev.trek.mobile.model.NewThreadStart
 import dev.trek.mobile.model.StudyKind
@@ -94,6 +95,7 @@ import dev.trek.mobile.phone.PhoneAgents
 import dev.trek.mobile.phone.ThisDevice
 import dev.trek.mobile.proto.Access
 import dev.trek.mobile.proto.AgentRef
+import dev.trek.mobile.proto.Feature
 import dev.trek.mobile.proto.effortLabel
 import dev.trek.mobile.ui.form.label
 import dev.trek.mobile.ui.integrations.serves
@@ -116,9 +118,11 @@ private const val LARGE_TEXT = 1.6f
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NewThreadSheet(model: AppModel, onClosed: () -> Unit, onStarted: (String) -> Unit, onSetUp: () -> Unit, startStudy: StudyKind? = null, startOn: String? = null,
+fun NewThreadSheet(model: AppModel, toasts: ToastState, onClosed: () -> Unit, onStarted: (String) -> Unit, onSetUp: () -> Unit, startStudy: StudyKind? = null, startOn: String? = null,
     /** Starts it on that one of the machine's agents (a plan picked in Settings). */
     startAgent: String? = null,
+    /** Starts it in that one of the machine's projects (its + in the list). */
+    startProject: String? = null,
 ) {
     val c = Trek.colors
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -139,7 +143,7 @@ fun NewThreadSheet(model: AppModel, onClosed: () -> Unit, onStarted: (String) ->
     }
     FullSheet(sheet, ::closed, c.window, Modifier.testTag("new-thread-sheet")) {
         NewThreadBody(
-            model, focus, activity, startStudy, startOn, startAgent, onSetUp,
+            model, toasts, focus, activity, startStudy, startOn, startAgent, startProject, onSetUp,
             // Whatever cuts the slide short (a finger on the sheet), what follows it still happens.
             onClose = { scope.launch { try { sheet.hide() } finally { closed() } } },
             onStarted = { scope.launch { try { sheet.hide() } finally { onStarted(it) } } },
@@ -149,7 +153,7 @@ fun NewThreadSheet(model: AppModel, onClosed: () -> Unit, onStarted: (String) ->
 
 @Composable
 private fun NewThreadBody(
-    model: AppModel, focus: FocusRequester, activity: FragmentActivity?, startStudy: StudyKind?, startOn: String?, startAgent: String?, onSetUp: () -> Unit, onClose: () -> Unit, onStarted: (String) -> Unit,
+    model: AppModel, toasts: ToastState, focus: FocusRequester, activity: FragmentActivity?, startStudy: StudyKind?, startOn: String?, startAgent: String?, startProject: String?, onSetUp: () -> Unit, onClose: () -> Unit, onStarted: (String) -> Unit,
 ) {
     val ui by model.ui.collectAsStateWithLifecycle()
     val c = Trek.colors
@@ -171,7 +175,7 @@ private fun NewThreadBody(
     val needsModel = onPhone && agents.isEmpty()
 
     // Null: not picked here, so the first project. "": no project.
-    var projectId by rememberSaveable(host?.hostId) { mutableStateOf<String?>(null) }
+    var projectId by rememberSaveable(host?.hostId) { mutableStateOf(startProject.takeIf { host?.hostId == startOn }) }
     val project = if (projectId == "") null else projects.firstOrNull { it.id == projectId } ?: projects.firstOrNull()
     // The one it opened on stays: the computer sends its projects latest first, so another at work would take its place.
     LaunchedEffect(host?.hostId, projects.isEmpty()) { if (projectId == null) projectId = projects.firstOrNull()?.id }
@@ -192,6 +196,8 @@ private fun NewThreadBody(
     }
     val agent = agents.firstOrNull { it.key == now.agent } ?: agents.firstOrNull { !it.unchosen }
     val runs = ModelNaming.current(now.model, agent)
+    // Off until it's switched on here: what the computer's own composer is on isn't known.
+    var fast by rememberSaveable(host?.hostId) { mutableStateOf(false) }
     val modelLabel = runs?.name ?: agent?.name ?: if (onPhone) "Pick a model" else "Agent"
 
     var accessWire by rememberSaveable { mutableStateOf<String?>(null) }
@@ -220,6 +226,7 @@ private fun NewThreadBody(
     // Started from a sheet closed since: its words are a thread's now, not a draft.
     LaunchedEffect(Unit) { model.draftResets.collect { if (it == NEW_THREAD_DRAFT && asked == null) text = model.draft(it) } }
     var choosingModel by rememberSaveable { mutableStateOf(false) }
+    var cloning by rememberSaveable { mutableStateOf(false) }
     // A study session of this kind instead of a thread in a project.
     var studyKey by rememberSaveable { mutableStateOf(startStudy?.key) }
     val study = StudyKind.of(studyKey)
@@ -257,6 +264,7 @@ private fun NewThreadBody(
                 effort = now.effort,
                 access = access.takeIf { study == null && !onPhone },
                 plan = plan && study == null && !onPhone,
+                fast = fast,
             )
         }
     }
@@ -283,10 +291,10 @@ private fun NewThreadBody(
             )
             val phone = model.phone
             if (phone != null && onPhone && study == null && agent != null && PhoneAgents.isChatGPT(agent.key)) ChatGPTPlanRow(phone, agent.key)
-            if (needsModel) EmberButton("Set up a model on this ${ThisDevice.NOUN}", onSetUp, Modifier.testTag("set-up-model"), icon = R.drawable.ic_key)
+            if (needsModel) EmberButton("Set up a model on this ${ThisDevice.NOUN}", onSetUp, Modifier.testTag("set-up-model"), icon = TrekSymbol.key)
             else blocker?.let {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Symbol(if (noStudyHere) R.drawable.ic_arrow_down_circle else if (agent == null && agents.isNotEmpty()) R.drawable.lucide_box else R.drawable.ic_wifi_exclamationmark, 13f, c.caution)
+                    Symbol(if (noStudyHere) TrekSymbol.update else if (agent == null && agents.isNotEmpty()) TrekSymbol.models else R.drawable.ic_wifi_exclamationmark, 13f, c.caution)
                     Text(it, style = TrekType.footnote, color = c.caution, textAlign = TextAlign.Center, modifier = Modifier.testTag("cant-start"))
                 }
             }
@@ -317,7 +325,7 @@ private fun NewThreadBody(
                 ) {
                     AttachPicker(attached, uploads, model::notice) { pick ->
                         Chip(attachWords(uploads), "attach", enabled = !attached.uploading, onClick = pick) {
-                            Symbol(if (uploads) R.drawable.ic_paperclip else R.drawable.ic_photo_on_rectangle, 14f, c.text)
+                            Symbol(if (uploads) TrekSymbol.attachment else R.drawable.ic_photo_on_rectangle, 14f, c.text)
                         }
                     }
                     if (hosts.size > 1 && host != null) MenuChip(
@@ -332,12 +340,12 @@ private fun NewThreadBody(
                     if (!onPhone) MenuChip(
                         "Study: ${study?.label ?: "off"}", "pick-study", selected = study != null,
                         label = {
-                            ChipIcon(R.drawable.lucide_graduation_cap, if (study != null) c.accent else c.muted)
+                            ChipIcon(study?.let { studySymbol(it.label) } ?: TrekSymbol.study, if (study != null) c.accent else c.muted)
                             ChipText(study?.label ?: "Study")
                         },
                     ) { close ->
                         CheckRow("Off", study == null, R.drawable.ic_hammer) { studyKey = null; close() }
-                        for (k in StudyKind.entries) CheckRow(k.label, study == k, R.drawable.lucide_graduation_cap) { studyKey = k.key; close() }
+                        for (k in StudyKind.entries) CheckRow(k.label, study == k, studySymbol(k.label)) { studyKey = k.key; close() }
                     }
                     // A session works in the learner's study folder: no project, access, plan or
                     // worktree to pick, as on the computer's Study screen.
@@ -348,13 +356,14 @@ private fun NewThreadBody(
                                 ProjectBadge(project.ref, 18.dp, hostId = host.hostId)
                                 ChipText(project.name)
                             } else {
-                                ChipIcon(R.drawable.ic_tray, c.text)
+                                ChipIcon(TrekSymbol.threads, c.text)
                                 ChipText("No project")
                             }
                         },
                     ) { close ->
                         for (p in projects) CheckRow(p.name, p.id == project?.id) { projectId = p.id; close() }
-                        CheckRow("No project", project == null, R.drawable.ic_tray) { projectId = ""; close() }
+                        CheckRow("No project", project == null, TrekSymbol.threads) { projectId = ""; close() }
+                        if (host.serves(Feature.MACHINES)) CheckRow("Clone a project…", null, TrekSymbol.branch, Modifier.testTag("clone-project")) { cloning = true; close() }
                     }
                     Chip("Model: $modelLabel${agent?.account?.let { ", account $it" } ?: ""}", "pick-agent", onClick = { if (agents.isNotEmpty()) choosingModel = true }) {
                         if (agent != null) AgentLogo(agent.logo ?: agent.key, 17.dp)
@@ -386,11 +395,11 @@ private fun NewThreadBody(
                             }
                         }
                         Chip(if (plan) "Plan first: on" else "Plan first: off", "plan", selected = plan, onClick = { plan = !plan }) {
-                            ChipIcon(R.drawable.lucide_list_checks, if (plan) c.plan else c.muted)
+                            ChipIcon(TrekSymbol.plan, if (plan) c.plan else c.muted)
                             ChipText("Plan")
                         }
                         if (project?.is_repo == true) Chip(if (worktree) "New worktree" else "Local", "worktree", onClick = { worktree = !worktree }) {
-                            ChipIcon(if (worktree) R.drawable.lucide_git_branch_plus else R.drawable.lucide_laptop, c.text)
+                            ChipIcon(if (worktree) TrekSymbol.worktree else TrekSymbol.local, c.text)
                             ChipText(if (worktree) "New worktree" else "Local")
                         }
                     }
@@ -415,14 +424,22 @@ private fun NewThreadBody(
             GlassCircle(R.drawable.ic_xmark, "Close", onClose, Modifier.testTag("back"))
         })
         Toasts(snack)
+        // The app's own, too: they're drawn behind this sheet (a clone that ended after its sheet closed).
+        Toasts(toasts, "shown")
     }
 
+    if (cloning && host != null) CloneSheet(model, host, onCloned = { projectId = it }, onDismiss = { cloning = false })
     if (choosingModel && agents.isNotEmpty()) ModelPickerSheet(
         agents, agent?.key.orEmpty(), now.model, now.effort,
-        onModel = { a, m -> pick(now.copy(agent = a, model = m)) },
+        onModel = { a, m ->
+            pick(now.copy(agent = a, model = m))
+            // A model without it leaves nothing on.
+            if (!FastMode.has(host?.features.orEmpty(), agents.firstOrNull { it.key == a }, m)) fast = false
+        },
         onEffort = { pick(now.copy(agent = agent?.key, effort = it)) },
         phone = model.phone.takeIf { onPhone },
         onDismiss = { choosingModel = false },
+        fast = fast, onFast = if (host?.serves(Feature.FAST) == true) { on -> fast = on } else null,
     )
 }
 

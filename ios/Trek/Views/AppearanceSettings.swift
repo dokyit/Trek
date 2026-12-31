@@ -6,11 +6,11 @@ import UIKit
 /// Mac's), motion and row density.
 struct AppearanceView: View {
     var body: some View {
-        Form {
+        CardForm {
             AppearanceSection()
         }
         .scrollContentBackground(.hidden)
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle("Appearance")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -284,7 +284,7 @@ private struct LookMini: View {
         .overlay(RoundedRectangle(cornerRadius: r, style: .continuous).strokeBorder(col(c.border), lineWidth: 1))
         .overlay(alignment: .topTrailing) {
             if mac {
-                Image(systemName: "laptopcomputer")
+                Image(symbol: TrekSymbol.computer)
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(col(c.muted))
                     .padding(5)
@@ -320,7 +320,7 @@ private struct BackgroundSection: View {
         } header: {
             Text("Background")
         } footer: {
-            Text("Art lies under a veil of the theme's ground, just enough that text keeps 4.5:1 against it.")
+            Text("Art lies under a veil of the theme's ground, just enough that text and grey text stay readable against it.")
                 .font(.ui(.footnote))
         }
 
@@ -442,9 +442,9 @@ private struct PieceTile: View {
                     .interpolation(.medium)
                     .scaledToFill()
                     .frame(width: 52, height: 104)
-                    .clipShape(RoundedRectangle(cornerRadius: Trek.corner(9), style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: max(Trek.corner(.control) - 3, 0), style: .continuous))
                     .padding(3)
-                    .overlay(RoundedRectangle(cornerRadius: Trek.corner(11), style: .continuous)
+                    .overlay(RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous)
                         .strokeBorder(selected ? Trek.foreground : .clear, lineWidth: 2))
                     .overlay(alignment: .topTrailing) { if locked { PlusMark().padding(6) } }
                 Text(piece.name)
@@ -503,8 +503,8 @@ private struct ThemeCard: View {
             VStack(spacing: 8) {
                 preview
                     .frame(height: 70)
-                    .clipShape(RoundedRectangle(cornerRadius: Trek.corner(12), style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: Trek.corner(12), style: .continuous)
+                    .clipShape(RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous)
                         .strokeBorder(selected ? Trek.foreground : Trek.border, lineWidth: selected ? 2 : 0.75))
                 HStack(spacing: 4) {
                     if selected { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)) }
@@ -593,7 +593,7 @@ private struct TextSample: View {
                 .environment(\.trekConversation, true)
             HStack(spacing: 6) {
                 StatusPill(look: StatusLook(label: "Working", color: Trek.working, symbol: nil, pulses: false))
-                StatusPill(look: StatusLook(label: "Approval", color: Trek.needsYou, symbol: "hand.raised.fill", pulses: false))
+                StatusPill(look: StatusLook(label: "Approval", color: Trek.needsYou, symbol: TrekSymbol.needsYou, pulses: false))
             }
         }
         .padding(.vertical, 4)

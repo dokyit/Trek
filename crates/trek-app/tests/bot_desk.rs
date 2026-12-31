@@ -171,7 +171,11 @@ async fn card(trek: &Trek, cx: &mut TestAppContext, thread: &str) -> (String, St
     .await;
     trek.read(cx, |ws, _| {
         let p = &ws.live[thread].permissions[0];
-        (p.request_id.clone(), p.title.clone(), p.detail.clone())
+        (
+            p.request_id.clone(),
+            p.title.to_string(),
+            p.detail.to_string(),
+        )
     })
 }
 

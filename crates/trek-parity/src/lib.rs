@@ -406,7 +406,7 @@ pub fn checks(step: &str) -> bool {
         | "programs-ended" | "native" | "self-contained" => true,
         // `mark` only notes what is there.
         "console-windows" => words.next() == Some("new"),
-        "browser" => words.next() == Some("expect"),
+        "browser" | "designs" => words.next() == Some("expect"),
         "banners" => words.next() == Some("new"),
         "renders" => words.next().is_some_and(|w| w != "mark"),
         "within" | "signed-out" => true,

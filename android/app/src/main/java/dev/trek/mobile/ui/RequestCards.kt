@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,8 +24,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -130,6 +129,8 @@ fun RequestCard(
     /** The computer serves `rules`, and whether its Settings › Phone lets this phone write one. */
     rulesServed: Boolean = false,
     phoneRules: Boolean? = null,
+    /** It serves `approval_about`: what the agent says a command is for. */
+    aboutServed: Boolean = false,
     /** "Add rule and allow": `done(true)` once the computer has kept it. */
     alwaysAllow: (pattern: String, done: (Boolean) -> Unit) -> Unit = { _, done -> done(false) },
 ) {
@@ -164,7 +165,7 @@ fun RequestCard(
         }
     }
     when (item.kind) {
-        "approval" -> ApprovalCard(item, agentName, sessionAllowed, busy, send, onNotice, ApprovalWords.offersRule(item, rulesServed, phoneRules), alwaysAllow)
+        "approval" -> ApprovalCard(item, agentName, sessionAllowed, busy, send, onNotice, ApprovalWords.offersRule(item, rulesServed, phoneRules), alwaysAllow, item.about.takeIf { aboutServed })
         "question" -> QuestionCard(item, agentName, busy, send)
         "plan" -> PlanCard(item, agentName, busy, send, onNotice)
     }
@@ -223,7 +224,7 @@ internal fun CardLink(text: String, onClick: () -> Unit) {
 @Composable
 private fun ApprovalCard(
     item: Item, agentName: String, sessionAllowed: Boolean?, busy: Boolean, send: (AnswerResponse) -> Unit, onNotice: (String) -> Unit,
-    offersRule: Boolean, alwaysAllow: (String, (Boolean) -> Unit) -> Unit,
+    offersRule: Boolean, alwaysAllow: (String, (Boolean) -> Unit) -> Unit, about: String?,
 ) {
     val c = Trek.colors
     val detail = item.detail.orEmpty()
@@ -239,7 +240,7 @@ private fun ApprovalCard(
     // "Always allow…": the rule being written (its sheet is up).
     var writingRule by remember(item.id) { mutableStateOf(false) }
 
-    CardChrome(R.drawable.ic_checkmark_shield, ApprovalWords.heading(agentName, item.request_id.orEmpty(), title), "approval-card", strong = true) {
+    CardChrome(TrekSymbol.permissions, ApprovalWords.heading(agentName, item.request_id.orEmpty(), title), "approval-card", strong = true) {
         // The command or file in full: wrapped, monospaced. A long one folds at about seven lines.
         Box(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(Trek.corner(8f))).background(c.text.copy(alpha = 0.05f))
@@ -251,9 +252,11 @@ private fun ApprovalCard(
             Text(detail, style = TrekType.mono(13f), color = c.text, modifier = Modifier.testTag("approval-detail"))
         }
         if (long) CardLink(if (expanded) "Show less" else "Show all ${ApprovalWords.estimatedLines(detail)} lines") { expanded = !expanded }
+        // Its agent's word for it, which nobody has checked: small, and over the warning.
+        if (!about.isNullOrEmpty()) Text(about, color = c.muted, style = TrekType.footnote, modifier = Modifier.testTag("approval-about"))
         warning?.let {
             Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(painterResource(R.drawable.ic_exclamationmark_triangle_fill), null, tint = c.failed, modifier = Modifier.padding(top = 1.dp).size(sym(13f)))
+                Icon(painterResource(TrekSymbol.warning), null, tint = c.failed, modifier = Modifier.padding(top = 1.dp).size(sym(13f)))
                 Text(
                     "Looks destructive: $it. Read it all before allowing.", color = c.failed,
                     style = TrekType.inter(13f, FontWeight.Medium), modifier = Modifier.testTag("destructive"),
@@ -279,36 +282,29 @@ private fun ApprovalCard(
             if (session || offersRule) {
                 Box {
                     val source = remember { MutableInteractionSource() }
+                    val pressed by source.collectIsPressedAsState()
+                    val shape = controlShape(50.dp)
                     Box(
-                        Modifier.size(width = 60.dp, height = 50.dp).pressable(source).glass(CircleShape, onCard = true)
+                        Modifier.size(width = 62.dp, height = 50.dp).pressable(source).clip(shape).controlLine(shape, pressed)
                             .clickable(source, indication = null, role = Role.Button) { menu = true }
                             .semantics { contentDescription = "More options" }
                             .testTag("approval-more"),
                         contentAlignment = Alignment.Center,
                     ) { Icon(painterResource(R.drawable.ic_ellipsis), null, tint = c.text, modifier = Modifier.size(sym(17f))) }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = c.raised, shape = RoundedCornerShape(14.dp)) {
-                        if (session) DropdownMenuItem(
-                            text = { Text("Allow for this session…", style = TrekType.body, color = c.text) },
-                            leadingIcon = { Icon(painterResource(R.drawable.ic_checkmark_seal), null, tint = c.text, modifier = Modifier.size(sym(15f))) },
-                            onClick = {
-                                menu = false
-                                // It stops the agent asking for this kind of action: the owner first.
-                                val a = activity ?: return@DropdownMenuItem
-                                scope.launch {
-                                    when (val r = DeviceOwner.confirm(a, "Let $agentName ${ApprovalWords.phrase(title)} without asking again this session.")) {
-                                        DeviceOwner.Result.Confirmed -> send(AnswerResponse.Approval("allow_for_session", read))
-                                        DeviceOwner.Result.Cancelled -> Unit
-                                        is DeviceOwner.Result.Refused -> onNotice(r.message)
-                                    }
+                    TrekMenu(menu, { menu = false }) {
+                        if (session) MenuRow("Allow for this session…", R.drawable.ic_checkmark_seal) {
+                            menu = false
+                            // It stops the agent asking for this kind of action: the owner first.
+                            val a = activity ?: return@MenuRow
+                            scope.launch {
+                                when (val r = DeviceOwner.confirm(a, "Let $agentName ${ApprovalWords.phrase(title)} without asking again this session.")) {
+                                    DeviceOwner.Result.Confirmed -> send(AnswerResponse.Approval("allow_for_session", read))
+                                    DeviceOwner.Result.Cancelled -> Unit
+                                    is DeviceOwner.Result.Refused -> onNotice(r.message)
                                 }
-                            },
-                        )
-                        if (offersRule) DropdownMenuItem(
-                            text = { Text("Always allow…", style = TrekType.body, color = c.text) },
-                            leadingIcon = { Icon(painterResource(R.drawable.ic_checkmark_shield), null, tint = c.text, modifier = Modifier.size(sym(15f))) },
-                            onClick = { menu = false; writingRule = true },
-                            modifier = Modifier.testTag("always-allow"),
-                        )
+                            }
+                        }
+                        if (offersRule) MenuRow("Always allow…", TrekSymbol.permissions, modifier = Modifier.testTag("always-allow")) { menu = false; writingRule = true }
                     }
                 }
             }
@@ -342,7 +338,7 @@ private fun QuestionCard(item: Item, agentName: String, busy: Boolean, send: (An
         val value = own.ifEmpty { chosen.joinToString(", ") }
         if (value.isEmpty()) null else QA(q.question, value)
     }
-    CardChrome(R.drawable.ic_bubble_left, "$agentName has a question", "question-card") {
+    CardChrome(TrekSymbol.question, "$agentName has a question", "question-card") {
         questions.forEachIndexed { qi, q ->
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(q.question, style = TrekType.inter(17f, FontWeight.Medium), color = c.text)
@@ -411,7 +407,7 @@ private fun PlanCard(item: Item, agentName: String, busy: Boolean, send: (Answer
     var all by rememberSaveable(item.id) { mutableStateOf(false) }
     var revising by rememberSaveable(item.id) { mutableStateOf(false) }
     var feedback by rememberSaveable(item.id) { mutableStateOf("") }
-    CardChrome(R.drawable.lucide_list_checks, "$agentName's plan", "plan-card") {
+    CardChrome(TrekSymbol.plan, "$agentName's plan", "plan-card") {
         val scroll = rememberScrollState()
         val folds = all || scroll.maxValue > 0
         Box(

@@ -1,21 +1,101 @@
 import SwiftUI
 
-// Basecamp as the Mac draws it now (`basecamp_v2`): what needs the user, what's ready for review,
-// then the range in numbers: totals, turns over time, and tables by project and by model. Laid out
-// for a phone: the Mac's row of figures in two rows of three, its tables as two-line rows.
+// Basecamp's numbers, as the Mac draws them now (`basecamp_v2`): the range's totals, turns over
+// time, how long agents waited, and tables by project and by model. On the page's own ground, no
+// card: on a phone the Mac's row of figures stands three to a row and its tables are two-line
+// rows; in a wide pane they are one column beside what needs the user (`BasecampNow`).
 
-/// The Mac's Basecamp, top to bottom (below the range picker).
-struct BasecampSections: View {
+/// "Usage", and the range its numbers are for, picked at the title's end.
+struct BasecampRangeTitle: View {
+    @Binding var range: BasecampRange
+    /// The picked range is still being read, with another's numbers under the title meanwhile.
+    var reading = false
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 8) {
+            BasecampTitle(title: "Usage")
+            if reading { ProgressView().controlSize(.small) }
+            Spacer(minLength: 8)
+            BasecampRangeMenu(range: $range, reading: reading)
+        }
+        // 44 to the finger, a title's height in the column.
+        .padding(.vertical, -10)
+    }
+}
+
+/// The range as a word that opens the three to pick from.
+struct BasecampRangeMenu: View {
+    @Binding var range: BasecampRange
+    var reading = false
+
+    var body: some View {
+        Menu {
+            Picker("Range", selection: $range.animation(.snappy)) {
+                ForEach(BasecampRange.allCases) { Text($0.label).tag($0) }
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Text(range.label)
+                Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold))
+            }
+            .font(.ui(.subheadline))
+            .foregroundStyle(Trek.muted)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Range")
+        .accessibilityValue(reading ? Text("\(range.label), reading") : Text(range.label))
+    }
+}
+
+/// The range as three words in a row over its figures (a wide pane's column): the picked one in
+/// ink, on the accent's line. Where they don't fit side by side (large text), the menu.
+struct BasecampRangeTabs: View {
+    @Binding var range: BasecampRange
+    var reading = false
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 0) {
+                ForEach(Array(BasecampRange.allCases.enumerated()), id: \.element) { i, r in
+                    if i > 0 { Spacer(minLength: 10) }
+                    Button { withAnimation(.snappy) { range = r } } label: {
+                        Text(r.label)
+                            .font(.ui(.subheadline))
+                            .foregroundStyle(r == range ? Trek.foreground : Trek.muted)
+                            .fixedSize()
+                            .frame(minHeight: 44)
+                            .overlay(alignment: .bottom) {
+                                if r == range { Rectangle().fill(Trek.accent).frame(height: 2) }
+                            }
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.press)
+                    .accessibilityAddTraits(r == range ? .isSelected : [])
+                    .accessibilityValue(r == range && reading ? Text("reading") : Text(verbatim: ""))
+                }
+            }
+            .background(alignment: .bottom) { BasecampHairline() }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Range")
+            BasecampRangeMenu(range: $range, reading: reading)
+        }
+    }
+}
+
+/// A range in numbers, under its title: totals, turns over time, how long agents waited, and the
+/// tables by project and by model.
+struct BasecampNumbers: View {
     var recap: Basecamp
     var newThread: () -> Void
 
     var body: some View {
-        NeedsSections(rows: recap.review)
         if recap.empty == true {
             NoActivity(range: recap.range, newThread: newThread)
         } else {
-            if let totals = recap.totals { TotalsGrid(totals: totals) }
+            if let totals = recap.totals { Totals(totals: totals) }
             if let chart = recap.chart, !chart.bars.isEmpty { TurnsCard(chart: chart) }
+            if let waits = recap.waits { WaitedSection(waits: waits) }
             if let rows = recap.projects, !rows.isEmpty { UsageTable(title: "Projects", rows: rows) }
             if let rows = recap.models, !rows.isEmpty { UsageTable(title: "Models", rows: rows) }
         }
@@ -35,128 +115,100 @@ private struct SectionTitle: View {
             }
         }
         .font(.ui(.subheadline))
-        .padding(.horizontal, 4)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
 }
 
-// MARK: Needs you, Needs review
-
-/// Rows of "Needs review" shown before "Show more", as on the Mac.
-private let reviewRows = 8
-
-/// "Needs you" (questions, approvals, plans, failures), then "Needs review" (finished threads not
-/// looked at yet), split where the Mac splits them. A row opens its thread.
-private struct NeedsSections: View {
-    var rows: [ReviewRow]
-    @State private var expanded = false
-
-    var body: some View {
-        let needs = rows.filter { $0.needsYou == true }
-        let review = rows.filter { $0.needsYou != true }
-        let shown = expanded ? review : Array(review.prefix(reviewRows))
-        VStack(alignment: .leading, spacing: 8) {
-            SectionTitle(title: "Needs you", count: needs.count)
-            if needs.isEmpty {
-                Text("Nothing is waiting on you.")
-                    .font(.ui(.subheadline))
-                    .foregroundStyle(Trek.muted)
-                    .padding(.horizontal, 4)
-            } else {
-                ReviewList(rows: needs)
-            }
-        }
-        if !review.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                SectionTitle(title: "Needs review", count: review.count)
-                ReviewList(rows: shown)
-                if review.count > reviewRows {
-                    Button(expanded ? "Show less" : "Show \(review.count - reviewRows) more") {
-                        withAnimation(.snappy) { expanded.toggle() }
-                    }
-                    .font(.ui(.footnote))
-                    .foregroundStyle(Trek.muted)
-                    .padding(.horizontal, 4)
-                }
-            }
-        }
-    }
-}
-
-/// Rows between hairlines, in a card.
-private struct ReviewList: View {
-    var rows: [ReviewRow]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
-                if i > 0 { Divider().overlay(Trek.foreground.opacity(0.04)) }
-                NavigationLink(value: BasecampRoute.thread(row.threadId)) {
-                    ReviewRowView(row: row, showsAgent: false)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .card(padding: 14)
-    }
-}
-
 // MARK: Totals
 
-/// The range's totals: the Mac's row of figures, three to a row.
-private struct TotalsGrid: View {
+/// The range's totals. On a phone the cost leads and the rest stand three to a row; in a wide
+/// pane's column they are a list, a figure a line.
+private struct Totals: View {
     var totals: BasecampTotals
+    @Environment(\.basecampWide) private var wide
 
-    private var figures: [(label: String, value: String, alert: Bool)] {
+    private struct Figure: Identifiable {
+        var label: String
+        var value: String
+        var alert = false
+        var id: String { label }
+    }
+
+    private var figures: [Figure] {
         [
-            ("Threads", "\(totals.threads)", false),
-            ("Turns", "\(totals.turns)", false),
-            ("Tokens", totals.tokensLabel, false),
-            ("Cost", totals.cost, false),
-            ("Failures", "\(totals.failed ?? 0)", (totals.failed ?? 0) > 0),
-            ("Agent time", totals.agentTime, false),
+            Figure(label: "Threads", value: "\(totals.threads)"),
+            Figure(label: "Turns", value: "\(totals.turns)"),
+            Figure(label: "Tokens", value: totals.tokensLabel),
+            Figure(label: "Failures", value: "\(totals.failed ?? 0)", alert: (totals.failed ?? 0) > 0),
+            Figure(label: "Agent time", value: totals.agentTime),
         ]
     }
 
+    /// Some of it has a price ("—" when none has).
+    private var priced: Bool { totals.cost.contains(where: \.isNumber) }
+
     var body: some View {
-        let line = Trek.foreground.opacity(0.07)
-        Grid(horizontalSpacing: 0, verticalSpacing: 0) {
-            ForEach(0..<2, id: \.self) { r in
-                if r > 0 {
-                    Rectangle().fill(line).frame(height: 0.75).gridCellUnsizedAxes(.horizontal)
+        if wide {
+            VStack(alignment: .trailing, spacing: 0) {
+                ForEach(figures + [Figure(label: "Cost", value: priced ? "≈ \(totals.cost)" : totals.cost)]) { f in
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(f.label).foregroundStyle(Trek.muted)
+                        Spacer(minLength: 8)
+                        Text(f.value).monospacedDigit().foregroundStyle(f.alert ? Trek.failed : Trek.foreground)
+                    }
+                    .font(.ui(.subheadline))
+                    .lineLimit(1)
+                    .frame(minHeight: 32)
+                    .accessibilityElement(children: .combine)
                 }
-                GridRow {
-                    ForEach(0..<3, id: \.self) { c in
-                        let f = figures[r * 3 + c]
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(f.label)
-                                .font(.ui(.caption))
-                                .foregroundStyle(Trek.muted)
-                                .lineLimit(1)
-                            Text(f.value)
-                                .scaledFont(19, weight: .medium)
-                                .monospacedDigit()
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.6)
-                                .foregroundStyle(f.alert ? Trek.failed : Trek.foreground)
+                if priced {
+                    Text("at API prices").font(.ui(.footnote)).foregroundStyle(Trek.muted)
+                }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(priced ? "≈ \(totals.cost)" : totals.cost)
+                        .scaledFont(28, weight: .semibold)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                    Text(priced ? "At API prices" : "No price for these tokens")
+                        .font(.ui(.footnote))
+                        .foregroundStyle(Trek.muted)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(priced ? "Cost, about \(totals.cost) at API prices" : "Cost: no price for these tokens")
+                Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 16) {
+                    ForEach(0..<2, id: \.self) { r in
+                        GridRow {
+                            ForEach(0..<3, id: \.self) { c in
+                                if r * 3 + c < figures.count {
+                                    let f = figures[r * 3 + c]
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(f.label)
+                                            .font(.ui(.footnote))
+                                            .foregroundStyle(Trek.muted)
+                                            .lineLimit(1)
+                                        Text(f.value)
+                                            .scaledFont(20, weight: .medium)
+                                            .monospacedDigit()
+                                            .lineLimit(1)
+                                            .minimumScaleFactor(0.6)
+                                            .foregroundStyle(f.alert ? Trek.failed : Trek.foreground)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .accessibilityElement(children: .combine)
+                                } else {
+                                    Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                                }
+                            }
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.vertical, 12)
-                        .padding(.leading, c > 0 ? 14 : 0)
-                        .overlay(alignment: .leading) {
-                            if c > 0 { Rectangle().fill(line).frame(width: 0.75) }
-                        }
-                        .accessibilityElement(children: .combine)
                     }
                 }
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 2)
-        .frame(maxWidth: .infinity)
-        .background(Trek.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Trek.border, lineWidth: 0.75))
     }
 }
 
@@ -185,7 +237,6 @@ private struct TurnsCard: View {
             .foregroundStyle(selected == nil ? Trek.muted : Trek.foreground)
             TurnsChart(chart: chart, progress: grown, selected: $selected)
         }
-        .card(padding: 16)
         .onAppear {
             guard motion else { grown = 1; return }
             grown = 0
@@ -228,7 +279,7 @@ private struct TurnsChart: View, Animatable {
         .sensoryFeedback(.selection, trigger: selected) { _, new in new != nil }
         .accessibilityElement()
         .accessibilityLabel("Turns per \(chart.step)")
-        .accessibilityValue(selected.map { chart.bars[$0].line } ?? chart.total)
+        .accessibilityValue(selected.flatMap { chart.bars.indices.contains($0) ? chart.bars[$0].line : nil } ?? chart.total)
         .accessibilityAdjustableAction { direction in
             let n = chart.bars.count
             switch direction {
@@ -283,6 +334,96 @@ private struct TurnsChart: View, Animatable {
     }
 }
 
+// MARK: Waited on you
+
+/// Threads of "Waited on you" shown before "Show more".
+private let waitedRows = 5
+
+/// How long agents waited for the user's answers, and in which threads, longest first.
+private struct WaitedSection: View {
+    var waits: BasecampWaits
+    @State private var expanded = false
+
+    var body: some View {
+        let shown = expanded ? waits.threads : Array(waits.threads.prefix(waitedRows))
+        let line = Trek.foreground.opacity(0.07)
+        VStack(alignment: .leading, spacing: 8) {
+            SectionTitle(title: "Waited on you")
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .top, spacing: 0) {
+                    figure("Median", waits.median)
+                    figure("Average", waits.average).padding(.leading, 14).overlay(alignment: .leading) { Rectangle().fill(line).frame(width: 0.75) }
+                    figure("Longest", waits.longest).padding(.leading, 14).overlay(alignment: .leading) { Rectangle().fill(line).frame(width: 0.75) }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                Text("From an agent asking to your answer · \(waits.asks) \(waits.asks == 1 ? "ask" : "asks")")
+                    .font(.ui(.footnote))
+                    .foregroundStyle(Trek.muted)
+                    .padding(.top, 10)
+                    .padding(.bottom, shown.isEmpty ? 0 : 6)
+                ForEach(shown) { t in
+                    BasecampHairline()
+                    NavigationLink(value: BasecampRoute.thread(t.threadId)) { WaitedRow(thread: t) }
+                        .buttonStyle(.plain)
+                }
+            }
+            if waits.threads.count > waitedRows {
+                Button { withAnimation(.snappy) { expanded.toggle() } } label: {
+                    Text(expanded ? "Show less" : "Show \(waits.threads.count - waitedRows) more")
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .font(.ui(.footnote))
+                .foregroundStyle(Trek.muted)
+            }
+            if let more = waits.more, more > 0, expanded || waits.threads.count <= waitedRows {
+                Text("and \(more) more on the computer")
+                    .font(.ui(.footnote))
+                    .foregroundStyle(Trek.muted)
+            }
+        }
+    }
+
+    private func figure(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(.ui(.footnote)).foregroundStyle(Trek.muted).lineLimit(1)
+            Text(value).scaledFont(20, weight: .medium).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct WaitedRow: View {
+    var thread: WaitedThread
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            AgentGlyph(thread.agent, size: 18).frame(minWidth: 22, minHeight: 20)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(thread.title).font(.ui(.body)).lineLimit(1)
+                Text(under).font(.ui(.footnote)).foregroundStyle(Trek.muted).lineLimit(1)
+            }
+            Spacer(minLength: 6)
+            VStack(alignment: .trailing, spacing: 3) {
+                Text(thread.waited).font(.ui(.subheadline).weight(.medium)).monospacedDigit()
+                Text("longest \(thread.longest)").font(.ui(.footnote)).monospacedDigit().foregroundStyle(Trek.muted)
+            }
+            .fixedSize()
+        }
+        .padding(.vertical, 9)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(thread.title), \(under). Waited \(thread.waited), longest \(thread.longest)")
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private var under: String {
+        [thread.project?.name ?? "No project", thread.subAgent == true ? "sub-agent" : nil].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
 // MARK: Tables
 
 /// A table by project or by model, a two-line row each: badge and name with its tokens, then its
@@ -296,11 +437,10 @@ private struct UsageTable: View {
             SectionTitle(title: title)
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
-                    if i > 0 { Divider().overlay(Trek.foreground.opacity(0.04)) }
+                    if i > 0 { BasecampHairline() }
                     UsageTableRow(row: row)
                 }
             }
-            .card(padding: 14)
         }
     }
 }
@@ -325,7 +465,7 @@ private struct UsageTableRow: View {
                 } else if let project = row.project {
                     ProjectBadge(project: project, size: 18)
                 } else {
-                    Image(systemName: "tray").font(.system(size: 13)).foregroundStyle(Trek.muted)
+                    Image(symbol: TrekSymbol.threads).font(.system(size: 13)).foregroundStyle(Trek.muted)
                 }
             }
             .frame(minWidth: 22, minHeight: 20)
@@ -365,14 +505,28 @@ private struct NoActivity: View {
     }
 
     var body: some View {
-        HStack(spacing: 12) {
-            Text(text).font(.ui(.subheadline)).foregroundStyle(Trek.muted)
-            Spacer(minLength: 8)
-            Button(action: newThread) {
-                Label("New thread", systemImage: "square.and.pencil").fontWeight(.semibold)
+        // Side by side, or one under the other in a narrow column.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                words
+                Spacer(minLength: 8)
+                button
             }
-            .buttonStyle(.content)
+            VStack(alignment: .leading, spacing: 10) {
+                words
+                button
+            }
         }
-        .card(padding: 14)
+    }
+
+    private var words: some View {
+        Text(text).font(.ui(.subheadline)).foregroundStyle(Trek.muted).fixedSize()
+    }
+
+    private var button: some View {
+        Button(action: newThread) {
+            Label("New thread", symbol: TrekSymbol.newThread).fontWeight(.semibold).fixedSize()
+        }
+        .buttonStyle(.content)
     }
 }

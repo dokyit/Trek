@@ -159,7 +159,7 @@ struct ConnectionAccountView: View {
     }
 
     var body: some View {
-        Form {
+        CardForm {
             if let account, let group {
                 Section {
                     if let words = account.words, !words.isEmpty {
@@ -222,7 +222,7 @@ struct ConnectionAccountView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle(account?.title ?? "Account")
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Remove \(account?.title ?? "this account")?", isPresented: $removing, titleVisibility: .visible) {
@@ -306,7 +306,7 @@ struct SignInStepSection: View {
             Section {
                 if step != nil {
                     HStack(spacing: 10) {
-                        Image(systemName: "macbook").foregroundStyle(Trek.foreground)
+                        Image(symbol: TrekSymbol.computer).foregroundStyle(Trek.foreground)
                         Text("Finish signing in on \(link.name): its browser has the page open.")
                             .foregroundStyle(Trek.foreground)
                     }
@@ -343,7 +343,7 @@ struct CatalogGroupView: View {
     private var family: String { entry.access.vendorName ?? "Google" }
 
     var body: some View {
-        Form {
+        CardForm {
             Section {
                 HStack(spacing: 14) {
                     IntegrationLogo(hash: entry.logo, entry: entry.id, name: entry.name, link: link, size: 44)
@@ -408,7 +408,7 @@ struct CatalogGroupView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle(entry.name)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { if picked.isEmpty { picked = Set(apps.map(\.id)) } }
@@ -459,7 +459,7 @@ struct GroupSetUpView: View {
             if let entry = catalog?.entries.first(where: { $0.group == group }) {
                 CatalogEntryView(link: link, entry: entry, added: added)
             } else {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).background(Trek.grouped)
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).background(PageGround(color: Trek.grouped))
             }
         }
         .task { model.loadCatalog(on: link) { catalog = $0 } }

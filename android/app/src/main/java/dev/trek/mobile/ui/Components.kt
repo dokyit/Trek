@@ -78,6 +78,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -168,32 +169,29 @@ internal fun Color.lit(amount: Float): Color = Color(
     red + (1f - red) * amount, green + (1f - green) * amount, blue + (1f - blue) * amount, alpha + (1f - alpha) * amount,
 )
 
-/** A capsule button about 50dp tall, as Trek on iPhone draws its large buttons. */
+/**
+ * The large button of a page or a card, 50dp tall, as the iPhone's: filled with [fill], or a thin
+ * line with no fill until it's pressed. Its corner is the theme's own and stops short of a pill.
+ */
 @Composable
-private fun Capsule(
+private fun LargeButton(
     text: String, onClick: () -> Unit, modifier: Modifier, enabled: Boolean,
     fill: Color?, ink: Color, weight: FontWeight, icon: Int? = null, shorter: List<String> = emptyList(),
 ) {
+    val c = Trek.colors
     val source = remember { MutableInteractionSource() }
-    val shape = CircleShape
-    // A filled one is iOS's prominent glass: flat in its colour, top to bottom, with a brighter rim
-    // just inside its edge. Unavailable, its tint goes grey (iOS's), its words muted.
-    val ember = fill == Trek.colors.ember
-    val tint = fill?.let { if (enabled) it else Trek.colors.muted.copy(alpha = if (Trek.colors.dark) 0.30f else 0.32f) }
-    val base = if (tint == null) modifier.glass(shape, onCard = true)
-    // Ember's shadow takes its colour; the ink's (and a greyed one's) stays a plain one.
-    else modifier.shadow(5.dp, shape, ambientColor = Color.Black.copy(alpha = 0.10f),
-        spotColor = if (enabled && ember) tint.copy(alpha = 0.45f) else Color.Black.copy(alpha = 0.14f))
-        .clip(shape).background(tint)
-        // Ember's rim stays warm, a brighter orange as the iPhone draws it; the others lighten.
-        .border(1.dp, if (enabled && ember) lerp(tint, Color(0xFFFFAA5A), 0.45f) else tint.lit(0.2f), shape)
+    val pressed by source.collectIsPressedAsState()
+    val shape = controlShape(50.dp)
+    // What can't be pressed now is grey where it would be filled, and fainter where it's a line.
+    val base = if (fill == null) modifier.alpha(if (enabled) 1f else 0.5f).clip(shape).controlLine(shape, pressed)
+    else modifier.alpha(if (pressed) 0.75f else 1f).clip(shape).background(if (enabled) fill else c.text.copy(alpha = 0.08f))
     Row(
         base.heightIn(min = 50.dp).pressable(source)
             .clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 20.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
     ) {
-        val color = if (enabled) ink else Trek.colors.muted
+        val color = if (enabled || fill == null) ink else c.muted
         icon?.let {
             Symbol(it, 17f, color)
             Spacer(Modifier.width(8.dp))
@@ -218,29 +216,55 @@ private fun Capsule(
 /** Ember: the action on what needs you, and Send. Dark text on it in both modes. */
 @Composable
 fun EmberButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: Int? = null, short: String? = null) =
-    Capsule(text, onClick, modifier, enabled, Trek.colors.ember, Trek.colors.onEmber, FontWeight.SemiBold, icon, listOfNotNull(short))
+    LargeButton(text, onClick, modifier, enabled, Trek.colors.ember, Trek.colors.onEmber, FontWeight.SemiBold, icon, listOfNotNull(short))
 
 /** The screen's main button when nothing needs the user: the ink, filled. */
 @Composable
 fun InkButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: Int? = null, shorter: List<String> = emptyList()) =
-    Capsule(text, onClick, modifier, enabled, Trek.colors.text, Trek.colors.window, FontWeight.SemiBold, icon, shorter)
+    LargeButton(text, onClick, modifier, enabled, Trek.colors.text, Trek.colors.window, FontWeight.SemiBold, icon, shorter)
 
-/** A glass button in the ink: never competes with what needs the user. */
+/** A button in the ink with a line round it: never competes with what needs the user. */
 @Composable
 fun QuietButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color? = null, icon: Int? = null, enabled: Boolean = true, shorter: List<String> = emptyList(), weight: FontWeight = FontWeight.Normal) =
-    Capsule(text, onClick, modifier, enabled, null, color ?: Trek.colors.text, weight, icon, shorter)
+    LargeButton(text, onClick, modifier, enabled, null, color ?: Trek.colors.text, weight, icon, shorter)
+
+/** A control's corner [height] high: the theme's, and never a pill's. */
+@Composable
+internal fun controlShape(height: Dp): Shape = RoundedCornerShape(minOf(Trek.corner(10f), height * 0.4f))
+
+/** A button's thin line, and its fill under the finger. */
+@Composable
+internal fun Modifier.controlLine(shape: Shape, pressed: Boolean): Modifier {
+    val c = Trek.colors
+    return background(c.text.copy(alpha = if (pressed) (if (c.dark) 0.08f else 0.06f) else 0f)).border(1.dp, c.text.copy(alpha = 0.18f), shape)
+}
+
+/**
+ * A button in the content, as the iPhone's: a thin line, no fill until it's pressed, and the
+ * theme's own corner, which stops short of a pill. [height] is the least it's drawn at.
+ */
+@Composable
+fun CalmButton(
+    onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, height: Dp = 48.dp, onClickLabel: String? = null,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val shape = controlShape(height)
+    Row(
+        modifier.heightIn(min = height).alpha(if (enabled) 1f else 0.5f).pressable(source).clip(shape).controlLine(shape, pressed)
+            .clickable(source, indication = null, enabled = enabled, onClickLabel = onClickLabel, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
 
 /**
  * An iPhone symbol's size here: its points times its drawing's factor, from the icon table (1.2
  * for most; the wide drawings fill their square side to side, so theirs is larger).
  */
 fun sym(points: Float, factor: Float = 1.2f): Dp = (points * factor).dp
-
-/**
- * A Lucide icon's box at an iPhone point size: the iPhone's custom symbols (`TrekSymbol`) draw a
- * Lucide unit at 4.5% of the size, so the 24-unit drawable is 1.08 times the size across.
- */
-fun lucide(points: Float): Dp = (points * 1.08f).dp
 
 /** A bar button's symbol: 17 points at iOS's large image scale, as its toolbars draw them. */
 const val BarSymbol = 17f * 1.27f
@@ -367,12 +391,12 @@ fun AgentLogo(key: String, size: Dp = 18.dp, modifier: Modifier = Modifier, labe
             modifier.size(size).clip(RoundedCornerShape(size * 0.22f)),
         )
         key.startsWith("direct:" + CustomServers.PREFIX) -> Icon(
-            painterResource(R.drawable.ic_server_rack), label, modifier.size(size).padding(size * 0.1f), tint = Trek.colors.text,
+            painterResource(TrekSymbol.server), label, modifier.size(size).padding(size * 0.05f), tint = Trek.colors.text,
         )
         hash != null -> AddedAgentIcon(key, hash, size, modifier, label)
         else -> Icon(
-            painterResource(if (key.startsWith("direct:")) R.drawable.lucide_box else R.drawable.lucide_circle_user_round), label,
-            modifier.size(size).padding(size * 0.06f), tint = Trek.colors.muted,
+            painterResource(if (key.startsWith("direct:")) TrekSymbol.models else TrekSymbol.agents), label,
+            modifier.size(size), tint = Trek.colors.muted,
         )
     }
 }
@@ -411,7 +435,7 @@ object AgentLogos {
     private val aliases = mapOf(
         "phone:chatgpt" to "openai", "kimi-code" to "kimi", "opencode-go" to "opencode", "ollama-cloud" to "ollama",
         "antigravity" to "gemini", "gemini-cli" to "gemini", "copilot" to "github-copilot",
-        "qwen" to "qwen-code", "factory" to "droid",
+        "qwen" to "qwen-code", "factory" to "droid", "cursor" to "grok",
     )
     private val known = mapOf(
         "amp" to R.drawable.logo_amp, "anthropic" to R.drawable.logo_anthropic, "claude-code" to R.drawable.logo_claude_code,
@@ -486,8 +510,8 @@ fun StatusDot(kind: StatusKind, modifier: Modifier = Modifier) {
         StatusKind.DoneUnseen -> Box(m.clip(CircleShape).background(c.done))
         StatusKind.Background -> Box(m.clip(CircleShape).background(c.working))
         StatusKind.Paused -> Box(m.clip(CircleShape).background(c.text))
-        StatusKind.Pinned -> Icon(painterResource(R.drawable.ic_pin_fill), kind.label, modifier.size(sym(10f)), tint = c.muted.copy(alpha = 0.8f))
-        StatusKind.Snoozed -> Icon(painterResource(R.drawable.ic_moon_zzz), kind.label, modifier.size(sym(11f)), tint = c.muted)
+        StatusKind.Pinned -> Icon(painterResource(TrekSymbol.pin), kind.label, modifier.size(sym(10f)), tint = c.muted.copy(alpha = 0.8f))
+        StatusKind.Snoozed -> Icon(painterResource(TrekSymbol.snooze), kind.label, modifier.size(sym(11f)), tint = c.muted)
         StatusKind.Idle -> Box(m)
     }
 }

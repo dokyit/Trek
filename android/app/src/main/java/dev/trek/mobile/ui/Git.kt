@@ -50,6 +50,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import dev.trek.mobile.ui.form.rowGround
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.rememberCoroutineScope
@@ -116,16 +117,13 @@ fun GitButton(changed: Int, onClick: () -> Unit, modifier: Modifier = Modifier) 
             .padding(horizontal = if (changed > 0) 13.dp else 0.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(painterResource(R.drawable.ic_arrow_triangle_branch), null, tint = Trek.colors.text, modifier = Modifier.requiredSize(sym(BarSymbol)))
+        Icon(painterResource(TrekSymbol.branch), null, tint = Trek.colors.text, modifier = Modifier.requiredSize(sym(BarSymbol)))
         if (changed > 0) Text(
             "$changed", style = TrekType.subheadline.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = TrekType.tabular),
             color = Trek.colors.text,
         )
     }
 }
-
-/** A row's own fill in a sheet: white, or the system's raised grey in the dark, as the iPhone's sheets have it. */
-internal val TrekColors.sheetRow: Color get() = if (dark) Color(0xFF2C2C2E) else Color.White
 
 /**
  * The thread's Git sheet. A diff opens over it, in the sheet; what's written on a diff's lines
@@ -146,7 +144,7 @@ fun GitSheet(model: AppModel, key: String, onDismiss: () -> Unit) {
             DiffCommenting(model, key, onSent = onDismiss) {
                 GitSheetBody(model, key, onDone = onDismiss)
             }
-            ShownToasts(model, remember(key) { model.git.shown(key) })
+            ShownToasts(remember(key) { model.git.shown(key) })
         }
     }
 }
@@ -285,11 +283,11 @@ fun GitPanel(
                 Section(first = false, footerBefore = false, bare = true, footer = "Commit takes every change, as the computer's Git panel does.") {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         SheetButton(
-                            "Commit", R.drawable.ic_checkmark_circle, enabled = canCommit, filled = true, modifier = Modifier.weight(1f).testTag("commit"),
+                            "Commit", TrekSymbol.done, enabled = canCommit, filled = true, modifier = Modifier.weight(1f).testTag("commit"),
                         ) {
                             onCommit(message.trim()) { ok -> if (ok) message = "" }
                         }
-                        SheetButton("Push", R.drawable.ic_arrow_up_circle, enabled = !busy, filled = false, modifier = Modifier.weight(1f).testTag("push"), onClick = onPush)
+                        SheetButton("Push", TrekSymbol.push, enabled = !busy, filled = false, modifier = Modifier.weight(1f).testTag("push"), onClick = onPush)
                     }
                 }
                 if (base != null) {
@@ -301,7 +299,7 @@ fun GitPanel(
                     ) {
                         val canMerge = !busy && blocked == null
                         SheetRow(textStart = 16.dp + 24.dp + 15.dp, onClick = onMerge, enabled = canMerge, tag = "merge") {
-                            LabelIcon(R.drawable.ic_arrow_triangle_merge, if (canMerge) c.text else c.muted)
+                            LabelIcon(TrekSymbol.merge, if (canMerge) c.text else c.muted)
                             Text("Merge into $base", style = TrekType.body, color = if (canMerge) c.text else c.muted)
                         }
                         SheetRow(last = true, onClick = { removing = true }, enabled = !busy, tag = "remove-worktree") {
@@ -352,7 +350,7 @@ private fun BoxScope.Unavailable(why: String) {
         Modifier.align(Alignment.Center).padding(horizontal = 40.dp).testTag("no-git"),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Icon(painterResource(R.drawable.ic_folder_badge_questionmark), null, tint = c.muted, modifier = Modifier.padding(bottom = 6.dp).requiredSize(sym(40f, 1.38f)))
+        Icon(painterResource(TrekSymbol.folder), null, tint = c.muted, modifier = Modifier.padding(bottom = 6.dp).requiredSize(sym(40f)))
         Text("No Git here", style = TrekType.inter(22f, FontWeight.Bold), color = c.label, textAlign = TextAlign.Center)
         Text(why, style = TrekType.body, color = c.muted, textAlign = TextAlign.Center)
     }
@@ -368,7 +366,7 @@ private fun BranchSection(status: GitStatus?, thread: ThreadSummary?, base: Stri
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    painterResource(if (base != null) R.drawable.ic_arrow_triangle_branch else R.drawable.ic_point_topleft_down_to_point_bottomright_curvepath),
+                    painterResource(TrekSymbol.branch),
                     null, tint = c.text, modifier = Modifier.requiredSize(sym(17f)),
                 )
             }
@@ -409,8 +407,8 @@ private fun AheadBehind(status: GitStatus?, thread: ThreadSummary?, base: String
         Modifier.clearAndSetSemantics { contentDescription = "$ahead ahead, $behind behind ${base ?: "upstream"}" },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Tight(R.drawable.ic_arrow_up, ahead, if (ahead > 0) c.text else c.muted)
-        Tight(R.drawable.ic_arrow_down, behind, if (behind > 0) c.caution else c.muted)
+        Tight(TrekSymbol.push, ahead, if (ahead > 0) c.text else c.muted)
+        Tight(TrekSymbol.pull, behind, if (behind > 0) c.caution else c.muted)
     }
 }
 
@@ -442,7 +440,7 @@ private fun ChangesSection(status: GitStatus?, base: String?, onOpen: (String) -
             status == null -> SheetRow(last = true) { Loading() }
             else -> {
                 if (status.files.isEmpty()) SheetRow(last = true) {
-                    LabelIcon(R.drawable.ic_checkmark_circle, c.muted)
+                    LabelIcon(TrekSymbol.done, c.muted)
                     Text("Nothing to commit", style = TrekType.body, color = c.muted)
                 }
                 status.files.forEachIndexed { i, f ->
@@ -646,7 +644,7 @@ internal fun Section(
     Column(Modifier.fillMaxWidth().padding(top = top)) {
         header?.let { Box(Modifier.padding(start = 32.dp, end = 36.dp, bottom = 10.dp)) { it() } }
         if (bare) Column(content = rows)
-        else Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Trek.colors.sheetRow), content = rows)
+        else Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Trek.colors.rowGround), content = rows)
         footer?.let {
             // Lines broken as the iPhone's are: no word left alone on the last.
             Text(

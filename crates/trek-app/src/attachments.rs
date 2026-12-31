@@ -17,6 +17,7 @@ use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::{Path, PathBuf};
+use trek_i18n::{Said, said, t};
 
 /// Images and files going out with a view's next message.
 #[derive(Debug, Default)]
@@ -85,7 +86,7 @@ impl Outbox {
         for (label, result) in results {
             match result {
                 Ok(path) => self.add([path]),
-                Err(e) => failures.push((label, e.to_string().trim_end_matches('.').to_string())),
+                Err(e) => failures.push((label, why(&e))),
             }
         }
         let failed = not_attached(&failures);
@@ -101,23 +102,37 @@ impl Outbox {
     }
 }
 
+/// Why a picture couldn't be attached, for the middle of a sentence.
+pub(crate) fn why(e: &anyhow::Error) -> String {
+    let why = match e.downcast_ref::<Said>() {
+        Some(said) => said.shown().into_owned(),
+        None => e.to_string(),
+    };
+    why.trim_end_matches('.').to_string()
+}
+
 /// What a toast says of the pictures that couldn't be attached (name and reason each): the one,
 /// or all of them at once with the first reason.
 fn not_attached(failures: &[(String, String)]) -> Option<String> {
     match failures {
         [] => None,
-        [(label, why)] => Some(format!("Couldn't attach {label}: {why}.")),
+        [(label, why)] => Some(t!("attachment-failed", label = label, why = why)),
         [(first, why), rest @ ..] => {
-            let more = match rest {
-                [(second, _)] => format!("{first} and {second}"),
-                [(second, _), others @ ..] => {
-                    format!("{first}, {second} and {} more", others.len())
-                }
+            let names = match rest {
+                [(second, _)] => t!("notice-and", first = first, last = second),
+                [(second, _), others @ ..] => t!(
+                    "attachment-names",
+                    first = first,
+                    second = second,
+                    count = others.len()
+                ),
                 [] => first.clone(),
             };
-            Some(format!(
-                "Couldn't attach {} pictures ({more}): {why}.",
-                failures.len()
+            Some(t!(
+                "attachments-failed",
+                count = failures.len(),
+                names = names,
+                why = why
             ))
         }
     }
@@ -215,15 +230,19 @@ pub fn timestamp() -> String {
 /// are kept as they are; TIFF, BMP and the like (what some apps put on the clipboard) become PNG.
 pub fn save_image(image: &Image, dir: &Path) -> Result<PathBuf> {
     if image.format() == ImageFormat::Svg {
-        bail!("SVG isn't supported, paste a PNG or JPEG instead");
+        bail!(said!("attachment-svg"));
     }
-    std::fs::create_dir_all(dir)
-        .with_context(|| format!("{} couldn't be created", dir.display()))?;
+    std::fs::create_dir_all(dir).with_context(|| {
+        said!(
+            "attachment-folder-not-made",
+            folder = dir.display().to_string()
+        )
+    })?;
     let stem = format!("pasted-{}-{:08x}", timestamp(), image.id() as u32);
     let (ext, bytes) = image_bytes(image)?;
     let path = dir.join(format!("{stem}.{ext}"));
     std::fs::write(&path, bytes)
-        .with_context(|| format!("{} couldn't be written", path.display()))?;
+        .with_context(|| said!("attachment-not-written", path = path.display().to_string()))?;
     Ok(path)
 }
 
@@ -244,11 +263,11 @@ pub fn image_bytes(image: &Image) -> Result<(&'static str, Vec<u8>)> {
                 _ => image::ImageFormat::Pnm,
             };
             let decoded = image::load_from_memory_with_format(image.bytes(), format)
-                .context("its data couldn't be read")?;
+                .context(said!("attachment-unreadable"))?;
             let mut png = Vec::new();
             decoded
                 .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-                .context("it couldn't be converted to PNG")?;
+                .context(said!("attachment-not-converted"))?;
             ("png", png)
         }
     })
@@ -259,8 +278,12 @@ pub fn image_bytes(image: &Image) -> Result<(&'static str, Vec<u8>)> {
 /// Mac, WIC on Windows (where the HEIF Image Extensions are installed). Then the `image` crate
 /// reads TIFF and BMP.
 pub fn convert_file(path: &Path, dir: &Path) -> Result<PathBuf> {
-    std::fs::create_dir_all(dir)
-        .with_context(|| format!("{} couldn't be created", dir.display()))?;
+    std::fs::create_dir_all(dir).with_context(|| {
+        said!(
+            "attachment-folder-not-made",
+            folder = dir.display().to_string()
+        )
+    })?;
     let stem = path
         .file_stem()
         .map(|s| s.to_string_lossy().to_string())
@@ -278,11 +301,9 @@ pub fn convert_to(path: &Path, out: &Path) -> Result<()> {
         // A photo Windows could read with an extension it doesn't have: say which.
         #[cfg(windows)]
         if is_heif(path) && !wic::reads_heif() {
-            bail!(
-                "Windows reads HEIC photos only with the HEIF Image Extensions from the Microsoft Store"
-            );
+            bail!(said!("attachment-heif"));
         }
-        bail!("it couldn't be converted to PNG");
+        bail!(said!("attachment-not-converted"));
     }
     Ok(())
 }
@@ -315,13 +336,14 @@ pub fn fit_file(path: &Path, dir: &Path) -> Result<PathBuf> {
     }
     let size = std::fs::metadata(path).map_or(0, |m| m.len());
     let decoded = image::open(path).map_err(|_| {
-        anyhow::anyhow!(
-            "it is {} and Trek can't read it to make it smaller",
-            size_label(size)
+        anyhow::anyhow!(said!("attachment-too-big-to-read", size = size_label(size)))
+    })?;
+    std::fs::create_dir_all(dir).with_context(|| {
+        said!(
+            "attachment-folder-not-made",
+            folder = dir.display().to_string()
         )
     })?;
-    std::fs::create_dir_all(dir)
-        .with_context(|| format!("{} couldn't be created", dir.display()))?;
     let stem = path
         .file_stem()
         .map(|s| s.to_string_lossy().to_string())
@@ -347,22 +369,23 @@ pub fn fit_file(path: &Path, dir: &Path) -> Result<PathBuf> {
         };
         if bytes.len() as u64 <= MAX_IMAGE_BYTES {
             let out = dir.join(format!("{stem}-{}.{ext}", timestamp()));
-            std::fs::write(&out, bytes)
-                .with_context(|| format!("{} couldn't be written", out.display()))?;
+            std::fs::write(&out, bytes).with_context(|| {
+                said!("attachment-not-written", path = out.display().to_string())
+            })?;
             return Ok(out);
         }
         edge = edge * 4 / 5;
     }
-    bail!(
-        "it is still over {} after making it smaller",
-        size_label(MAX_IMAGE_BYTES)
-    )
+    bail!(said!(
+        "attachment-still-too-big",
+        size = size_label(MAX_IMAGE_BYTES)
+    ))
 }
 
 fn encoded_png(img: &image::DynamicImage) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
-        .context("it couldn't be made smaller")?;
+        .context(said!("attachment-not-reduced"))?;
     Ok(out)
 }
 
@@ -382,7 +405,7 @@ fn encoded_jpeg(img: &image::DynamicImage) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 85)
         .encode_image(&rgb)
-        .context("it couldn't be made smaller")?;
+        .context(said!("attachment-not-reduced"))?;
     Ok(out)
 }
 
@@ -658,7 +681,7 @@ impl Job {
     /// How a failure names it.
     fn label(&self) -> String {
         match self {
-            Job::Data(_) => "the pasted image".into(),
+            Job::Data(_) => t!("attachment-pasted-image"),
             Job::File(path) => path
                 .file_name()
                 .map(|n| n.to_string_lossy().to_string())
@@ -1232,17 +1255,17 @@ pub fn size_label(bytes: u64) -> String {
         b if b >= K * K * K => format!("{:.1} GB", b as f64 / (K * K * K) as f64),
         b if b >= K * K => format!("{:.1} MB", b as f64 / (K * K) as f64),
         b if b >= K => format!("{} KB", b.div_ceil(K)),
-        b => format!("{b} bytes"),
+        b => t!("attachment-bytes", count = b),
     }
 }
 
 /// What a tile says under a file's name: `PDF · 13 KB`, `Folder`, or that it's gone.
 fn kind_and_size(path: &Path, folder: bool) -> String {
     if folder {
-        return "Folder".into();
+        return t!("attachment-folder");
     }
     let Ok(meta) = std::fs::metadata(path) else {
-        return "Not found".into();
+        return t!("attachment-not-found");
     };
     let size = size_label(meta.len());
     match path.extension().and_then(|e| e.to_str()) {

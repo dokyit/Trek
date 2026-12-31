@@ -67,7 +67,16 @@ notice-remote-servers-left-out = { $agent } can't connect to remote MCP servers,
 }.
 notice-lost-session = { $agent } couldn't reopen this conversation, so it continues in a new session without the earlier context.
 notice-lost-session-recap = { $agent } couldn't reopen this conversation, so it continues in a new session with a recap of it.
+notice-project-config-off = This project's own Claude Code setup (hooks, servers, skills or settings) is off until you allow it: in Trek on the computer it's on, over the message box or in Settings › Project. This folder's CLAUDE.md is still read.
+notice-project-config-changed = This project's Claude Code setup changed. The new one stays out of this thread until you allow it.
+notice-project-config-unchecked = Trek can't check all of this project's own Claude Code setup (hooks, servers, skills or settings), so all of it stays off. This folder's CLAUDE.md is still read.
+notice-project-config-changed-unchecked = This project's Claude Code setup changed, and Trek can't check all of it. All of it stays out of this thread.
+notice-project-local-off = What's new in this project's local Claude Code settings is off until you allow it: in Trek on the computer it's on, over the message box or in Settings › Project. The rest of its setup is on.
+notice-project-local-changed = This project's local Claude Code settings changed. What's new in them stays out of this thread until you allow it.
+notice-project-local-unchecked = Trek can't check all of this project's local Claude Code settings, so what it can't check stays off. The rest of its setup is on.
+notice-project-local-changed-unchecked = This project's local Claude Code settings changed, and Trek can't check all of them. What it can't check stays out of this thread.
 notice-claude-not-cut-back = Claude Code couldn't take its session back to that point, so it continues in a new session with a recap of this conversation.
+notice-codex-reads-anywhere = Codex can't be kept to the project's files here, so its commands may read others without asking. A newer Codex may change that.
 notice-codex-not-cut-back = Codex couldn't take its thread back to that point, so it continues in a new thread with a recap of this conversation.
 notice-image-left-out = Image left out: { $why }
 error-image-type = unsupported image type .{ $type } ({ $path })
@@ -220,6 +229,14 @@ notice-stopped-waiting = Stopped waiting for the connection. Send a message to c
 notice-recap = { $agent } can't take its own session back to this point, so your next message starts a new session with a recap of the conversation so far.
 notice-worktree-left = Runs in the project folder now. The agent starts a new session there; this transcript stays.
 notice-worktree-removed = Its worktree was removed. The thread runs in the project folder now, in a new agent session.
+# $files are the names of up to three, $more how many there are besides, $count how many in all.
+notice-worktree-left-out = { $files }{ $more ->
+    [0] {""}
+   *[other] {" "}and { $more } more
+} { $count ->
+    [one] wasn't copied into the worktree: it leads outside the project or is a link to a folder.
+   *[other] weren't copied into the worktree: they lead outside the project or are links to a folder.
+}
 notice-ci-still-failing = CI is still failing after { $tries } tries. Trek won't send it again by itself.
 # The end of a notice from another computer ($machine) with an older Trek.
 notice-machine-too-old = { $machine } needs Trek { $version } or later to take it from here.
@@ -251,6 +268,15 @@ limit-other = Usage limit
 notice-wrap-up = { $limit } { $percent }% used: asked the agent to wrap up
 # $at is `time-clock`, `time-tomorrow` or `time-date`.
 notice-wrap-up-resets = { $limit } { $percent }% used (resets { $at }): asked the agent to wrap up
+limit-daily = Daily limit
+limit-monthly = Monthly limit
+# A window for one model or surface alone, its $name.
+limit-window-of = { $window ->
+    [session] 5-hour
+    [daily] Daily
+    [monthly] Monthly
+   *[weekly] Weekly
+} · { $name }
 
 ## What an MCP server asked the user
 
@@ -371,3 +397,13 @@ error-endpoint-moved = { $name } sends this address to { $place }. An endpoint's
 error-endpoint-moved-elsewhere = somewhere else
 error-endpoint-not-a-reply = { $name } answered, but not with a chat reply (it began with “{ $start }”). Is the address the API's base URL? It usually ends in /v1.
 error-endpoint-empty-reply = { $name } answered, but not with a chat reply (it began with nothing). Is the address the API's base URL? It usually ends in /v1.
+
+# Sending a thread, or a test, to the phone as a notification.
+push-turn-on-first = Turn on phone notifications first: the thread goes to your phone as one, which opens it when tapped.
+push-thread-sent = Sent to your phone. Tap the notification to open the thread there.
+push-thread-not-sent = Couldn't send it to your phone
+push-test-sent = Sent. It should be on your phone in a moment.
+push-test-not-sent = Couldn't send it
+# $failed is `push-thread-not-sent` or `push-test-not-sent`.
+push-failed-why = { $failed }: { $error }
+push-failed-no-phone = { $failed }: no phone takes notifications yet

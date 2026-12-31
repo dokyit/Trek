@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Over the composer, as the Mac's (`checks_bar`): a pull request the thread opened is failing.
+/// In the message box, as the Mac's (`checks_bar`): a pull request the thread opened is failing.
 /// What's failing, and the way to hand it to the agent; View on GitHub and Dismiss beside it, and
 /// in its menu whether the project sends failing checks by itself.
 struct ChecksBar: View {
@@ -18,7 +18,7 @@ struct ChecksBar: View {
                 if checks.sending {
                     RingSpinner(size: 13)
                 } else {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(Trek.failed)
+                    Image(symbol: TrekSymbol.failed).foregroundStyle(Trek.failed)
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(checks.title)
@@ -41,7 +41,7 @@ struct ChecksBar: View {
             }
         }
         .padding(12)
-        .glassPanel(rim: Trek.failed.opacity(0.4))
+        .notice(tint: Trek.failed)
         .accessibilityElement(children: .contain)
     }
 
@@ -63,23 +63,25 @@ struct ChecksBar: View {
         if let project {
             Menu {
                 Toggle(isOn: Binding(get: { checks.auto }, set: { model.setSendsFailedChecks(project, $0) })) {
-                    Label("Send by itself in \(projectName)", systemImage: "arrow.uturn.left.circle")
+                    Label("Send by itself in \(projectName)", symbol: TrekSymbol.send)
                     Text("Up to \(FailingChecks.autoTries) tries a pull request")
                 }
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Trek.muted)
-                    .frame(width: 28, height: 28)
+                    .frame(width: ControlLook.touch, height: ControlLook.touch)
                     .contentShape(Rectangle())
             }
+            // A finger's 44, of which it takes 28 of its row (a menu is touched in its own frame).
+            .padding(-8)
             .accessibilityLabel("More for the failing checks")
             .task { if model.sendsFailedChecks(project) == nil { model.loadSettings(on: model.link(for: thread.id)) } }
         }
     }
 }
 
-/// Over the composer while a move to another agent waits for the next message, as the Mac's
+/// A row at the message box's top while a move to another agent waits for the next message, as the Mac's
 /// (`switch_bar`): what happens, what goes with it (its size, and the text a tap away), and the
 /// way to stay.
 struct SwitchBar: View {
@@ -93,7 +95,7 @@ struct SwitchBar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: "arrow.left.arrow.right").foregroundStyle(Trek.muted)
+                Image(symbol: TrekSymbol.handoff).foregroundStyle(Trek.muted)
                 // The whole sentence, wrapped: the phone's bar has the room the Mac's narrow one lacks.
                 sentence(compact: false)
                 Spacer(minLength: 0)
@@ -106,7 +108,7 @@ struct SwitchBar: View {
             }
         }
         .padding(12)
-        .glassPanel()
+        .notice()
         .accessibilityElement(children: .contain)
         .onAppear { if Launch.sheet == "switch-preview" { previewing = true } }
         .sheet(isPresented: $previewing) { SwitchPreviewSheet(threadID: thread.id, pending: pending) }
@@ -148,7 +150,7 @@ struct MuseHourBar: View {
                         .accessibilityIdentifier("muse-hour-end")
                 }
                 .padding(12)
-                .glassPanel()
+                .notice()
                 .accessibilityElement(children: .contain)
             }
         }
@@ -196,6 +198,7 @@ struct SwitchPreviewSheet: View {
                     Button { dismiss() } label: { Image(systemName: "checkmark") }
                         .accessibilityLabel("Done")
                 }
+                .plainInBar()
             }
         }
         .presentationDetents([.medium, .large])
@@ -204,8 +207,8 @@ struct SwitchPreviewSheet: View {
 }
 
 /// "Compact", once a large thread's prompt cache has gone: the next message would re-read the
-/// whole context at full price. Why is a tap on the info mark away; ✕ dismisses it until the
-/// thread is next active (as the Mac's `compact_chip`).
+/// whole context at full price. A row of the message box. Why is a tap on the info mark away; ✕
+/// dismisses it until the thread is next active (as the Mac's `compact_chip`).
 struct CompactChip: View {
     var threadID: String
     var offer: CompactOffer
@@ -225,12 +228,16 @@ struct CompactChip: View {
                         .foregroundStyle(Trek.muted)
                     Text("Compact").foregroundStyle(Trek.foreground)
                 }
+                .frame(minHeight: ControlLook.touch)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Compact the conversation")
             .accessibilityHint(offer.why)
             Button { why = true } label: {
-                Image(systemName: "info.circle").font(.system(size: 12)).foregroundStyle(Trek.muted)
+                Image(symbol: TrekSymbol.about).font(.system(size: 12)).foregroundStyle(Trek.muted)
+                    .frame(width: ControlLook.touch, height: ControlLook.touch)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Why compact")
@@ -243,20 +250,19 @@ struct CompactChip: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .presentationCompactAdaptation(.popover)
             }
+            Spacer(minLength: 0)
             Button(action: dismiss) {
-                Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Trek.muted.opacity(0.8))
-                    .frame(width: 18, height: 18)
-                    .contentShape(Circle())
+                Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(Trek.muted)
+                    .frame(width: ControlLook.touch, height: ControlLook.touch)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Dismiss")
         }
         .font(.ui(size: 13, relativeTo: .footnote))
         .padding(.leading, 12)
-        .padding(.trailing, 6)
-        .frame(minHeight: 32)
         .barText()
-        .glassPill(pressed: false)
+        .notice()
     }
 }
 
@@ -271,9 +277,7 @@ struct BarButton: View {
             Text(title)
                 .font(.ui(.footnote).weight(strong ? .semibold : .medium))
                 .foregroundStyle(strong ? CardInk.onButton : Trek.foreground)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 32)
-                .background(strong ? CardInk.button : Trek.foreground.opacity(0.06), in: Capsule())
+                .barButton(strong: strong)
                 .fixedSize()
         }
         .buttonStyle(CardPress())

@@ -94,6 +94,7 @@ mod tests {
                 id: "gpt-6".into(),
                 label: "GPT-6".into(),
                 efforts: vec!["low".into(), "high".into(), "warp".into()],
+                fast: true,
             },
         );
         assert_eq!(

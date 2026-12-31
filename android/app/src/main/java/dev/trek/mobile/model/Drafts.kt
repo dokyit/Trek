@@ -3,6 +3,8 @@ package dev.trek.mobile.model
 import dev.trek.mobile.proto.wireJson
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
@@ -67,6 +69,9 @@ class DraftStore(private val prefs: Prefs, private val scope: CoroutineScope? = 
     private var book = read()
     private var dirty = false
     private var scheduled = false
+    private val _kept = MutableStateFlow(book.entries.keys.toSet())
+    /** Whose drafts there are, for the list's pencil: the same with every letter typed in one. */
+    val kept: StateFlow<Set<String>> = _kept
 
     init {
         val pruned = book.prune(now())
@@ -102,6 +107,7 @@ class DraftStore(private val prefs: Prefs, private val scope: CoroutineScope? = 
 
     private fun changed() {
         dirty = true
+        _kept.value = book.entries.keys.toSet()
         val scope = scope ?: return flush()
         if (scheduled) return
         scheduled = true

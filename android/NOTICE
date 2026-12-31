@@ -4,12 +4,12 @@ Trek for Android
 The app in this folder is part of Trek and under the same licence (../LICENSE). It bundles:
 
 * Lucide icons (Lucide Icons and Contributors), ISC, some derived from Feather (Cole Bemis), MIT,
-  converted to Android vector drawables: app/src/main/res/drawable/lucide_*.xml, card_*.xml (with
-  heavier strokes), and ic_paperclip.xml and ic_paperplane.xml (adjusted). Both licence texts are
-  in LICENSE-Lucide.txt.
+  converted to Android vector drawables (tools/trek-symbols.py makes the ones the app draws Trek's
+  own symbols with): app/src/main/res/drawable/lucide_*.xml and card_*.xml (with heavier strokes).
+  Both licence texts are in LICENSE-Lucide.txt.
 * The icon set app/src/main/res/drawable/ic_*.xml (other than the launcher icon), drawn for Trek
-  and under its licence, except the two from Lucide above and ic_touchid.xml, which is adjusted
-  from Phosphor Icons (MIT, LICENSE-Phosphor.txt).
+  and under its licence, except ic_touchid.xml, which is adjusted from Phosphor Icons (MIT,
+  LICENSE-Phosphor.txt).
 * One-colour agent marks from Lobe Icons (MIT, LICENSE-LobeIcons.txt), as the iPhone app has them:
   app/src/main/res/drawable/glyph_*.xml and drawable-xxhdpi/glyph_droid.png (cut from its logo).
   The marks belong to their respective owners and only identify an agent or provider.

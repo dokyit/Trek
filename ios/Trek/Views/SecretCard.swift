@@ -32,7 +32,7 @@ struct SecretCard: View {
         case .given, .declined:
             outcome
         case .typing, .sending:
-            CardChrome(tint: Trek.ember, symbol: "key", title: "\(agentName) needs a secret") {
+            CardChrome(tint: Trek.ember, title: "A secret is needed", who: agentName) {
                 asked
                 if !served {
                     line("\(machine) needs Trek \(SecretAsk.since) or later to take it from here.")
@@ -131,8 +131,8 @@ struct SecretCard: View {
         .padding(.leading, 12)
         .padding(.trailing, 5)
         .frame(minHeight: 46)
-        .fieldGround(radius: 10)
-        .overlay(RoundedRectangle(cornerRadius: Trek.corner(10), style: .continuous)
+        .fieldGround(radius: .control)
+        .overlay(RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous)
             .strokeBorder(typing ? Trek.accent.opacity(0.7) : Trek.foreground.opacity(0.12), lineWidth: 1))
         .id(fieldID)
     }
@@ -207,7 +207,7 @@ struct SecretCard: View {
             Label {
                 Text(note)
             } icon: {
-                Image(systemName: "exclamationmark.triangle.fill")
+                Image(symbol: TrekSymbol.warning)
             }
             .font(.ui(.footnote))
             .foregroundStyle(Trek.caution)

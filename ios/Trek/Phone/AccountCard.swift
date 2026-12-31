@@ -20,11 +20,11 @@ enum AccountState: Equatable {
 
     fileprivate var symbol: String {
         switch self {
-        case .ready: "checkmark.circle.fill"
-        case .busy: "arrow.triangle.2.circlepath"
-        case .limit: "clock.badge.exclamationmark.fill"
-        case .off: "person.crop.circle.badge.xmark"
-        case .refused: "xmark.octagon.fill"
+        case .ready: TrekSymbol.done
+        case .busy: TrekSymbol.retry
+        case .limit: TrekSymbol.usage
+        case .off: TrekSymbol.agents
+        case .refused: TrekSymbol.failed
         case .unknown: "wifi.exclamationmark"
         }
     }
@@ -74,7 +74,7 @@ struct AccountCard<Actions: View>: View {
                         Text(title).font(.ui(.headline)).lineLimit(2).truncationMode(.middle)
                         if isDefault {
                             Text("New threads")
-                                .font(.ui(.caption2).weight(.semibold))
+                                .font(.ui(.footnote).weight(.semibold))
                                 .foregroundStyle(Trek.muted)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 3)
@@ -83,7 +83,7 @@ struct AccountCard<Actions: View>: View {
                         }
                     }
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Image(systemName: state.symbol).font(.system(size: symbol)).foregroundStyle(state.tint).accessibilityHidden(true)
+                        Image(symbol: state.symbol).font(.system(size: symbol)).foregroundStyle(state.tint).accessibilityHidden(true)
                         Text(standing).foregroundStyle(Trek.muted).fixedSize(horizontal: false, vertical: true)
                     }
                     .font(.ui(.subheadline))
@@ -154,7 +154,7 @@ struct AccountCard<Actions: View>: View {
                 .font(.ui(.footnote).weight(.medium))
                 UsageBar(percent: limit.percent)
                 if let at = limit.resetsAt {
-                    Text("Resets \(Resets.until(at))").font(.ui(.caption)).foregroundStyle(Trek.muted)
+                    Text("Resets \(Resets.until(at))").font(.ui(.footnote)).foregroundStyle(Trek.muted)
                 }
             }
             .accessibilityElement(children: .combine)

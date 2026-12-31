@@ -273,7 +273,7 @@ fn a_plans_feedback_from_the_phone_waits_for_a_secrets_card_too() {
                 .push(PendingPermission {
                     request_id: "plan-1".into(),
                     title: "Plan".into(),
-                    detail: String::new(),
+                    detail: Default::default(),
                     prompt: Some(trek_agents::Prompt::Plan("1. Do it".into())),
                     after_turn: false,
                     call: None,
@@ -821,7 +821,7 @@ fn a_command_only_described_is_allowed_once_and_makes_no_rule() {
         assert!(trek.visible(cx, "deny"));
         assert!(!trek.visible(cx, "allow-session"));
         assert!(!trek.visible(cx, "always-allow"));
-        let says = trek.read(cx, |ws, _| ws.live[&id].permissions[0].detail.clone());
+        let says = trek.read(cx, |ws, _| ws.live[&id].permissions[0].detail.to_string());
         assert!(says.ends_with(" says: Tidy the folder"), "{says}");
 
         // The phone's card, and what it's refused.
@@ -829,7 +829,7 @@ fn a_command_only_described_is_allowed_once_and_makes_no_rule() {
         assert!(
             t.items.iter().any(|i| matches!(&i.body,
                 tr::ItemBody::Approval { request_id, detail, asked_by: Some(_), asked_by_trek: true, always_allow: None, .. }
-                    if request_id == "r1" && *detail == says)),
+                    if request_id == "r1" && says == *detail)),
             "{t:?}"
         );
         let answer = ask(&trek, cx, |reply| tr::HostRequest::Answer {
@@ -1005,6 +1005,7 @@ fn a_thread_started_on_the_phone_runs_on_the_agents_own_login() {
                 effort: None,
                 access: None,
                 plan: false,
+                fast: false,
                 images: vec![],
                 files: vec![],
                 study: None,
@@ -1067,7 +1068,7 @@ fn an_account_picked_with_a_switch_waiting_goes_with_the_switch() {
                 &Scope::Main,
                 &ws.chosen_prefs_in(&Scope::Main)
             )),
-            Some("Work".to_string())
+            Some("Work".into())
         );
         trek.send(cx, "go on");
         assert_eq!(
@@ -1205,7 +1206,7 @@ fn diff_comments_wait_for_a_question_and_make_the_switch() {
                 .push(PendingPermission {
                     request_id: "q1".into(),
                     title: "Question".into(),
-                    detail: String::new(),
+                    detail: Default::default(),
                     prompt: Some(trek_agents::Prompt::Questions(vec![
                         trek_agents::Question {
                             header: "DB".into(),

@@ -27,8 +27,11 @@ import dev.trek.mobile.ui.phone.ChatGPTPlanRow
 import dev.trek.mobile.model.ArtSurface
 import dev.trek.mobile.model.ThreadStore
 import dev.trek.mobile.model.CommandRules
+import dev.trek.mobile.model.ComposerDraft
 import dev.trek.mobile.model.ComposerRules
+import dev.trek.mobile.model.Quote
 import dev.trek.mobile.model.SideCommand
+import dev.trek.mobile.model.SlashCommand
 import dev.trek.mobile.model.MessageText
 import dev.trek.mobile.model.RestateCheck
 import dev.trek.mobile.proto.Uploads
@@ -102,6 +105,8 @@ import dev.trek.mobile.model.canWakeHeld
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import dev.trek.mobile.proto.Consult
+import dev.trek.mobile.proto.Feature
+import dev.trek.mobile.proto.HomeMessage
 import dev.trek.mobile.proto.Item
 import dev.trek.mobile.proto.SubAgentLink
 import dev.trek.mobile.ui.theme.Trek
@@ -279,7 +284,12 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
 
     // The composer.
     val working = row?.thread?.runState == RunState.WORKING
-    var text by remember(key) { mutableStateOf(model.draft(key)) }
+    // What it holds: the words typed, and the words of answers quoted ahead of them.
+    var composed by remember(key) { mutableStateOf(ComposerDraft.of(model.draft(key))) }
+    fun compose(draft: ComposerDraft, secret: Boolean = false) {
+        composed = draft
+        model.keepDraft(key, draft.unsent, secret = secret)
+    }
     var picked by remember(key) { mutableStateOf<String?>(null) }
     var busy by remember(key) { mutableStateOf(false) }
     // Who to consult with the next message: kept on the phone, cleared once it goes.
@@ -287,7 +297,7 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
     // Photos, videos and files to send with it.
     val attached = remember(key) { model.attachments(key) }
     // The draft changed behind this screen (a message with files went, or one came back): shown as it is.
-    LaunchedEffect(key) { model.draftResets.collect { if (it == key) text = model.draft(key) } }
+    LaunchedEffect(key) { model.draftResets.collect { if (it == key) composed = ComposerDraft.of(model.draft(key)) } }
     // What's attached changed: a message that waits for its computer isn't the one that was to go.
     LaunchedEffect(key) { snapshotFlow { attached.photos.map { it.id } + attached.files.map { it.id } }.collect { model.held.edited(key) } }
     val holding by model.held.all.collectAsStateWithLifecycle()
@@ -303,7 +313,7 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
     // The `/` picker: the thread's commands that match what's typed after the slash, asked for
     // afresh each time a slash starts the message (the agent's may have changed).
     val commands by model.commands.collectAsStateWithLifecycle()
-    val query = CommandRules.query(text)
+    val query = CommandRules.query(composed.words)
     LaunchedEffect(key, query != null) { if (query != null) model.loadCommands(key) }
     val listed = commands[key].orEmpty().let { if (offersSide) SideCommand.adding(it) else it }
     val picks = query?.let { CommandRules.matches(listed, it) }.orEmpty()
@@ -323,16 +333,31 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
     val lastUser = blocks.lastOrNull { TurnRows.isPrompt(it) }?.id
     // The latest turn restated what it was asked: under it, "Is that what you meant?".
     val goAhead = remember(blocks, lastTurn, working) { if (working) null else lastTurn?.let { RestateCheck.goAhead(blocks, it) } }
+    // A turn that failed for want of a sign-in: its button is under the transcript, and says where in place of the error's last line.
+    val signIn = row?.thread?.offeredSignIn(host?.features.orEmpty())
+    val signing = remember(key, signIn) { TurnSignInAsk() }
+    val lastBlock = blocks.lastOrNull()?.id
+    fun shown(b: Block.One): Item =
+        if (signIn != null && b.id == lastBlock && b.item.kind == "error") b.item.copy(text = signIn.without(b.item.text.orEmpty())) else b.item
     val retryModels = row?.thread?.let { t ->
         ui.agents[row.hostId].orEmpty().firstOrNull { it.key == t.agent.key }
             .let { a -> TurnRows.retryModels(a?.models.orEmpty(), t.model, a?.default_model, t.agent.key) }
     }.orEmpty()
+    // The answer opened to select from, and whether that's to quote it. A bot's chat opens it from a held answer's menu, as on the iPhone.
+    var selecting by remember(key) { mutableStateOf<Pair<String, Boolean>?>(null) }
+    val select: ((String) -> Unit)? = if (chatBot == null) ({ selecting = it to false }) else null
     fun perform(action: RowAction) {
         when (action) {
             is RowAction.Copy -> {
                 clipboard.setText(AnnotatedString(action.text))
                 // Android 13 on shows its own notice for what was copied.
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) model.notice("Copied")
+            }
+            is RowAction.SelectResponse -> selecting = TurnRows.responseText(state.store.items, action.end).ifEmpty { null }?.let { it to false }
+            is RowAction.Quote -> selecting = action.text to true
+            is RowAction.QuoteResponse -> {
+                val words = TurnRows.responseText(state.store.items, action.end)
+                if (words.isEmpty()) model.notice("Nothing to quote in this turn") else selecting = words to true
             }
             is RowAction.CopyResponse -> {
                 val words = TurnRows.responseText(state.store.items, action.end)
@@ -440,7 +465,7 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                                     }
                                     // The turn's footer: copy, when and how long, then undo, retry and fork.
                                     b.item.kind == "turn_end" -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        if (chatBot != null) b.item.at?.let { Text(botClock(it), color = c.muted, style = TrekType.caption) }
+                                        if (chatBot != null) b.item.at?.let { BotAnswered(botClock(it), b.id, ::perform) }
                                         else TurnActions(
                                             b.id, b.item.took_secs, b.item.at, latest = b.id == lastTurn, busy = working, models = retryModels, act = ::perform,
                                         )
@@ -450,10 +475,13 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                                     }
                                     // A turn that stopped with an error, a limit or a notice: its actions go under it.
                                     b.id in ends -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        TranscriptItem(b.item)
+                                        TranscriptItem(shown(b), select)
                                         TurnActions(b.id, null, null, latest = b.id == lastTurn, busy = working, models = retryModels, act = ::perform)
                                     }
-                                    else -> CompositionLocalProvider(LocalMessagePictures provides pictures) { TranscriptItem(b.item) }
+                                    chatBot != null && b.item.kind == "assistant" -> BotAnswer(b.item.text.orEmpty(), ::perform) {
+                                        CompositionLocalProvider(LocalMessagePictures provides pictures) { TranscriptItem(b.item) }
+                                    }
+                                    else -> CompositionLocalProvider(LocalMessagePictures provides pictures) { TranscriptItem(shown(b), select) }
                                 }
                             }
                         }
@@ -472,6 +500,11 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                                         s.thread_id?.let { kid -> scope.launch { model.interrupt("${r.hostId}:$kid")?.let(model::notice) } }
                                     } else null,
                                 )
+                            }
+                            if (signIn != null) item(key = "sign-in") {
+                                TurnSignInRow(signIn, host?.name ?: "your computer", signing) {
+                                    model.later { signing.ask { model.tell(r.hostId, HomeMessage.AgentSignIn(signIn.agent)) } }
+                                }
                             }
                         }
                     }
@@ -547,7 +580,7 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                                     answer = { r, done -> model.answerLater(owner, p.request_id.orEmpty(), r, done) },
                                     onNotice = model::notice,
                                     arm = armKey,
-                                    rulesServed = serves("rules"), phoneRules = host?.phoneRules,
+                                    rulesServed = serves("rules"), phoneRules = host?.phoneRules, aboutServed = serves(Feature.APPROVAL_ABOUT),
                                     alwaysAllow = { pattern, done -> model.alwaysAllow(owner, p.request_id.orEmpty(), pattern, done) },
                                 )
                             }
@@ -581,27 +614,30 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                     onEdit = { i, q, words -> model.queueAction(key, i, q, edit = words) },
                     onDontSend = { i, q ->
                         model.queueAction(key, i, q) { taken ->
-                            text = if (text.isEmpty()) taken else text + "\n\n" + taken
-                            model.keepDraft(key, text)
+                            compose(composed.adding(taken))
                             focusRequest++
                         }
                     },
                 )
-                // Another agent picked: the move waits for the next message, as on the computer.
+                // What stopped it, in the computer's order: the network, a limit or a closed Trek, failing checks.
+                if (row != null) OfflineBar(model, row)
                 if (row != null && !asking && !working) PauseNotice(model, row)
+                if (row != null && !asking && serves(Feature.FAILED_CHECKS)) ChecksBar(model, row)
+                // Another agent picked: the move waits for the next message, as on the computer.
                 val switchRow = row?.thread
                 val switching = switchRow?.pending_switch
                 if (switchRow != null && switching != null && serves("switch_preview")) SwitchBar(
                     switchRow, switching, onStay = { model.stayOnAgent(key) }, onPreview = { previewing = true },
                 )
+                if (row != null) MuseHourBar(model, row)
                 val agents = ui.agents[row?.hostId].orEmpty()
                 val canConsult = host?.features?.contains("consult") == true
                 if (picks.isNotEmpty()) {
                     CommandPicker(picks, onPick = { cmd ->
-                        text = "/${cmd.name} "
-                        model.keepDraft(key, text)
+                        compose(composed.copy(words = "/${cmd.name} "))
                     })
                 } else {
+                    if (row?.thread?.shares_folder == true) FolderSharedLine()
                     if (canConsult) ConsultLine(agents, consult) { consult = consult.copy(with = emptyList()) }
                     model.phone?.takeIf { host?.isPhone == true && row?.thread?.pause == null }?.let { p ->
                         val plan by p.accounts.state.collectAsStateWithLifecycle()
@@ -613,32 +649,35 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                             r.thread, agents, fullAccessAllowed = r.hostId in ui.fullAccess, canConsult = canConsult,
                             consult = consult, onConsult = { consult = it },
                             onPrefs = { model.setPrefs(key, it) }, onNotice = model::notice, onPhone = host?.isPhone == true,
+                            servesFast = serves(Feature.FAST),
                         )
                     }
                 }
                 // Sends what's in the box, as it is when it runs: at the tap, or once a computer that
                 // was asleep is back.
                 fun deliver() {
-                    val typed = text.trim()
+                    val unsent = composed.unsent.trim()
+                    val typed = composed.words.trim()
+                    val quotes = composed.quotes
                     val photos = attached.photos.toList()
                     val files = attached.files.toList()
                     val mode = ComposerRules.mode(model.row(key)?.thread?.runState == RunState.WORKING, picked, model.followUp.value.name)
-                    val words = typed.ifEmpty {
-                        Uploads.caption(photos.size, files.count { it.video }, files.count { !it.video })
-                    }
+                    // Quotes say enough by themselves; attachments alone get a line of their own.
+                    val said = if (typed.isNotEmpty() || (photos.isEmpty() && files.isEmpty())) typed
+                        else Uploads.caption(photos.size, files.count { it.video }, files.count { !it.video })
+                    val words = Quote.prepend(quotes, said)
                     val asking = consult.takeIf { it.with.isNotEmpty() && host?.features?.contains("consult") == true }
                     // Sent while at the latest: the message joins the end and the reader with it,
                     // as following does. Sent from further up: the reader keeps their place.
                     if (files.isEmpty()) {
-                        text = ""
-                        model.keepDraft(key, "")
+                        compose(ComposerDraft())
                         attached.photos.clear()
                         busy = true
                         // Sent from the app's own scope: a message that doesn't go comes back in
                         // the draft, ahead of anything typed since, and its photos with it, even
                         // if this screen went.
                         model.sendLater(key, words, mode, asking, photos) { failed ->
-                            if (failed != null) text = model.draft(key)
+                            if (failed != null) composed = ComposerDraft.of(model.draft(key))
                             else if (asking != null && consult == asking) consult = Consult()
                             scope.launch {
                                 // The button turns to Stop as the turn runs: a quick second tap
@@ -650,15 +689,16 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                     } else {
                         // Videos and files go up first, a piece at a time; the message waits as it
                         // is, and stays in the composer if they, or it, don't go.
-                        model.sendWithFiles(key, words, typed, mode, asking, photos, files) { failed ->
+                        model.sendWithFiles(key, words, unsent, mode, asking, photos, files) { failed ->
                             if (failed == null && asking != null && consult == asking) consult = Consult()
                         }
                     }
                 }
                 val waits = holding[key]
+                QuoteStrip(composed.quotes) { i -> compose(composed.copy(quotes = composed.quotes.filterIndexed { at, _ -> at != i }), secret = secret) }
                 Composer(
-                    text = text,
-                    onText = { text = it; model.keepDraft(key, it, secret = secret) },
+                    text = composed.words,
+                    onText = { compose(composed.copy(words = it), secret = secret) },
                     placeholder = "Message ${row?.thread?.agent?.name?.ifEmpty { null } ?: "the agent"}",
                     working = working,
                     mode = mode ?: "steer",
@@ -676,20 +716,28 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                             return@send
                         }
                         row?.let { r -> model.beforeSharing(r.hostId, r.thread.agent) {
-                        val typed = text.trim()
+                        val typed = composed.words.trim()
+                        val quotes = composed.quotes
                         val photos = attached.photos.toList()
                         val files = attached.files.toList()
                         // `/side`: the side chat's sheet opens over the thread, with what followed the
                         // command as the first thing asked there. Nothing goes to this thread's agent.
-                        val aside = if (offersSide) SideCommand.question(typed) else null
+                        val aside = if (offersSide) composed.aside(model.asides[key]) else null
                         if (aside != null) {
-                            if (photos.isNotEmpty() || files.isNotEmpty()) {
+                            // (One that came back leaves what else is here, attachments too.)
+                            if (!aside.cameBack && (photos.isNotEmpty() || files.isNotEmpty())) {
                                 model.notice("A side chat takes words only. Take the attachments off, then send /side again.")
                                 return@beforeSharing
                             }
-                            text = ""
-                            model.keepDraft(key, "")
-                            sideAsk = aside
+                            model.asides.remove(key)
+                            compose(aside.left)
+                            // What was quoted here goes along: it's what the question is about.
+                            sideAsk = aside.question
+                            return@beforeSharing
+                        }
+                        // With a quote ahead of it a command would go to the agent as words.
+                        if (quotes.isNotEmpty() && SlashCommand.starts(typed, listed)) {
+                            model.notice(SlashCommand.NOT_QUOTED)
                             return@beforeSharing
                         }
                         // Its computer doesn't answer: the message stays, and the composer says what can be done.
@@ -702,7 +750,7 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                             busy = false
                         }
                     },
-                    focusRequest = focusRequest,
+                    focusRequest = focusRequest, quoted = composed.quotes.isNotEmpty(),
                     notice = if (waits == null || host == null) null else ({
                         HeldNotice(
                             waits, host, room = (cardsMax - 140.dp).coerceAtLeast(140.dp),
@@ -730,7 +778,7 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
             }.ifEmpty { null },
             trailing = {
                 // In its sheet: another side chat started. Beside a thread: Git, and its menu.
-                if (side != null) GlassCircle(R.drawable.ic_square_and_pencil, "New side chat", side.startNew, Modifier.testTag("side-new"))
+                if (side != null) GlassCircle(TrekSymbol.newThread, "New side chat", side.startNew, Modifier.testTag("side-new"))
                 else {
                     if (gitThread != null) GitButton(gitThread.git?.changed ?: 0, onClick = { gitOpen = true })
                     // Apart, as the iPhone's fixed spacer keeps them: 12 between.
@@ -754,7 +802,11 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                 .padding(horizontal = 14.dp),
         )
         if (usageOpen) UsageSheet(model, row?.hostId) { usageOpen = false }
-        if (costOpen) ContextSheet(t?.context, t?.cost, onDismiss = { costOpen = false })
+        if (costOpen) ContextSheet(
+            t?.context, t?.cost,
+            parts = if (row != null && serves(Feature.CONTEXT_CARD)) ({ ContextBreakdown(model, row) }) else null,
+            onDismiss = { costOpen = false },
+        )
         if (workOpen && t != null) AtWorkSheet(
             t, earlier,
             opens = { s -> opener(s.asLink(), s.thread_id, s.call_id, orSheet = true) != null },
@@ -769,6 +821,22 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
         if (gitOpen) GitSheet(model, key, onDismiss = { gitOpen = false })
         diff?.let { (files, path, turn) -> DiffSheet(model, key, files, path, turn = turn, onDismiss = { diff = null }) }
         sideAsk?.let { q -> SideChatSheet(model, key, q, onDismiss = { sideAsk = null }) }
+        selecting?.let { (answer, quotes) ->
+            val quoted = remember { booleanArrayOf(false) }
+            SelectAnswerSheet(
+                answer, quotes,
+                onQuote = { q ->
+                    val more = composed.quoting(q)
+                    if (more != null) {
+                        compose(more, secret = secret)
+                        quoted[0] = true
+                    }
+                    more != null
+                },
+                // With a quote, what to ask about it is typed next, once the sheet is down.
+                onDismiss = { selecting = null; if (quoted[0]) focusRequest++ },
+            )
+        }
         if (previewing) SwitchPreviewSheet(model, key, onDismiss = { previewing = false })
         confirming?.let { c ->
             ConfirmTurn(
@@ -777,8 +845,8 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                 run = { restore ->
                     model.turnAction(key, c.item, c.action, c.model?.id, restore) { taken, _ ->
                         if (taken != null) {
-                            text = taken
-                            model.keepDraft(key, taken)
+                            model.asides.remove(key)
+                            compose(ComposerDraft.of(taken))
                         }
                         if (c.edit) focusRequest++
                     }
@@ -810,15 +878,18 @@ private fun LatestButton(modifier: Modifier, onClick: () -> Unit) {
     }
 }
 
-/** One transcript item, as Trek on iPhone draws it. */
+/** One transcript item, as Trek on iPhone draws it. [onSelect]: an answer, held, opens to select part of it. */
 @Composable
-fun TranscriptItem(item: Item) {
+fun TranscriptItem(item: Item, onSelect: ((String) -> Unit)? = null) {
     val c = Trek.colors
     when (item.kind) {
         "user" -> UserMessage(item)
-        "assistant" -> Markdown(item.text.orEmpty(), live = item.streaming == true)
+        "assistant" -> Markdown(
+            item.text.orEmpty(), if (onSelect != null) Modifier.holdToSelect { onSelect(item.text.orEmpty()) }.testTag("answer") else Modifier,
+            live = item.streaming == true,
+        )
         "tool" -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            Icon(painterResource(R.drawable.ic_apple_terminal), null, tint = c.muted, modifier = Modifier.size(sym(13f)))
+            Icon(painterResource(TrekSymbol.command), null, tint = c.muted, modifier = Modifier.size(sym(13f)))
             Text(
                 listOfNotNull(item.title, item.detail?.ifEmpty { null }).joinToString(" "),
                 style = TrekType.mono(13f), color = c.text.copy(alpha = 0.85f), maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -826,7 +897,7 @@ fun TranscriptItem(item: Item) {
         }
         "approval", "question", "plan" -> Line(requestIcon(item), requestLine(item), c.muted)
         // A notice's marks read as on the Mac: "**Compacted**" comes with its asterisks.
-        "notice" -> Line(R.drawable.ic_info_circle, item.text.orEmpty(), c.muted, marked = true)
+        "notice" -> Line(TrekSymbol.about, item.text.orEmpty(), c.muted, marked = true)
         "handoff" -> Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
             val agents = mapOf("Claude Code" to "claude-code", "Codex" to "codex")
             val from = agents[item.from]
@@ -839,7 +910,7 @@ fun TranscriptItem(item: Item) {
             Text(item.text ?: "Handed over from ${item.from} to ${item.to}", style = TrekType.subheadline, color = c.muted)
         }
         "limit" -> Column {
-            Line(R.drawable.ic_clock_fill, item.text.orEmpty(), c.caution)
+            Line(TrekSymbol.usage, item.text.orEmpty(), c.caution)
             item.resets_at?.let { at ->
                 val left = (at - rememberNow()) / 1000
                 if (left > 0) Text("Resets " + dev.trek.mobile.model.Clock.duration(left), Modifier.padding(start = 24.dp),
@@ -850,11 +921,11 @@ fun TranscriptItem(item: Item) {
             Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.failed.copy(alpha = 0.08f)).padding(12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(painterResource(R.drawable.ic_exclamationmark_triangle_fill), null, tint = c.failed, modifier = Modifier.padding(top = 1.dp).size(sym(15f)))
+            Icon(painterResource(TrekSymbol.warning), null, tint = c.failed, modifier = Modifier.padding(top = 1.dp).size(sym(15f)))
             Text(item.text.orEmpty(), style = TrekType.subheadline, color = c.failed)
         }
         "turn_end", "reasoning", "changes", "card", "thread_link" -> Unit
-        else -> Line(R.drawable.ic_arrow_down_circle, "Update Trek on this phone to see this", c.muted.copy(alpha = 0.8f))
+        else -> Line(TrekSymbol.update, "Update Trek on this phone to see this", c.muted.copy(alpha = 0.8f))
     }
 }
 
@@ -869,9 +940,9 @@ private fun Line(icon: Int, text: String, color: androidx.compose.ui.graphics.Co
 
 /** An answered request's mark, as the iPhone's `ResolvedRequestRow` picks it. */
 internal fun requestIcon(item: Item): Int = when (item.kind) {
-    "approval" -> if (item.state == "denied") R.drawable.ic_xmark_circle else R.drawable.ic_checkmark_circle
-    "question" -> R.drawable.ic_questionmark_bubble
-    "plan" -> if (item.state == "rejected") R.drawable.ic_arrow_uturn_left_circle else R.drawable.lucide_list_checks
+    "approval" -> if (item.state == "denied") TrekSymbol.failed else TrekSymbol.done
+    "question" -> TrekSymbol.question
+    "plan" -> if (item.state == "rejected") TrekSymbol.undo else TrekSymbol.plan
     else -> R.drawable.ic_circle
 }
 

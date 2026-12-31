@@ -158,8 +158,8 @@ fun NotesScreen(model: AppModel, onOpen: (hostId: String, noteId: String) -> Uni
             when {
                 q.isNotEmpty() -> NoResults(q)
                 host == null -> Unit
-                held.loaded -> Unavailable(R.drawable.ic_note_text, "No notes yet", "Jot something down here or in Notes on your computer.") {
-                    SmallGlass("New note", R.drawable.ic_square_and_pencil, Modifier.testTag("first-note"), ::newNote)
+                held.loaded -> Unavailable(TrekSymbol.notes, "No notes yet", "Jot something down here or in Notes on your computer.") {
+                    SmallGlass("New note", R.drawable.ic_plus, Modifier.testTag("first-note"), ::newNote)
                 }
                 // Not the computer's word yet: still asking, or it can't be reached.
                 held.failed || !host.connected -> Unavailable(R.drawable.ic_wifi_exclamationmark, "Can't load your notes", "${host.name} isn't answering. Your notes are on it.") {
@@ -176,7 +176,7 @@ fun NotesScreen(model: AppModel, onOpen: (hostId: String, noteId: String) -> Uni
                 Row(if (several) Modifier.glass() else Modifier) {
                     MachinePicker(ui, model::pickMachine, onGlass = true)
                     GlassCircle("New note", ::newNote, Modifier.testTag("new-note"), enabled = host?.connected == true, onGlass = several) {
-                        Symbol(R.drawable.ic_square_and_pencil, BarSymbol, c.text)
+                        Symbol(R.drawable.ic_plus, BarSymbol, c.text)
                     }
                 }
             },

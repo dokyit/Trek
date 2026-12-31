@@ -322,6 +322,7 @@ impl FamilyPage {
                                 Button::new("mkt-client-forget")
                                     .ghost()
                                     .small()
+                                    .destructive()
                                     .label(t!("mcp-forget-client"))
                                     .on_click(
                                         cx.listener(|this, _, window, cx| this.forget(window, cx)),
@@ -476,7 +477,7 @@ impl Render for FamilyPage {
                                 .text_ellipsis()
                                 .whitespace_nowrap()
                                 .overflow_hidden()
-                                .child(entry.about),
+                                .child(entry.about().shown().into_owned()),
                         )
                 });
                 let ticks: Vec<_> = ticks.collect();

@@ -11,7 +11,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use trek_core::import::worktree_apps::{AppPlan, FoundWorktree, WorktreeApp};
+use trek_core::import::worktree_apps::{AppPlan, WorktreeApp};
+use trek_i18n::t;
 
 /// What's on offer from each app, for a row each: (app, its folder as the user knows it, the
 /// counts).
@@ -19,17 +20,11 @@ pub fn offers(ws: &Workspace) -> Vec<(WorktreeApp, String, String)> {
     ws.worktree_apps
         .plans
         .iter()
-        .map(|p| (p.app, ws.worktree_app_path(&p.folder), p.counts()))
+        .map(|p| {
+            let counts = p.counts().shown().into_owned();
+            (p.app, ws.worktree_app_path(&p.folder), counts)
+        })
         .collect()
-}
-
-/// "2 agent sessions", or what a worktree with none gets instead.
-fn sessions_word(w: &FoundWorktree) -> String {
-    match w.sessions.len() {
-        0 => "new thread".to_string(),
-        1 => "1 session".to_string(),
-        n => format!("{n} sessions"),
-    }
 }
 
 fn plan_list(ws: &Workspace, plan: &AppPlan, cx: &App) -> AnyElement {
@@ -103,7 +98,8 @@ fn plan_list(ws: &Workspace, plan: &AppPlan, cx: &App) -> AnyElement {
                                 .flex_none()
                                 .text_size(px(text::LABEL))
                                 .text_color(muted)
-                                .child(sessions_word(w)),
+                                // A worktree with no session gets a new thread instead.
+                                .child(t!("worktree-app-sessions", count = w.sessions.len())),
                         )
                 }))
         }))
@@ -121,7 +117,12 @@ pub fn review(ws: Entity<Workspace>, app: WorktreeApp, window: &mut Window, cx: 
         let muted = theme.muted_foreground;
         let foreground = theme.foreground;
         let list = plan_list(ws.read(cx), &plan, cx);
-        let left_out = plan.left_out.words();
+        let left_out: Vec<String> = plan
+            .left_out
+            .words()
+            .iter()
+            .map(|said| said.shown().into_owned())
+            .collect();
         let moving = plan.moving();
         let body = v_flex()
             .id("worktree-app-review")
@@ -135,17 +136,21 @@ pub fn review(ws: Entity<Workspace>, app: WorktreeApp, window: &mut Window, cx: 
                     .test_support()
                     .font_medium()
                     .text_color(foreground)
-                    .child(plan.counts()),
+                    .child(plan.counts().shown().into_owned()),
             )
-            .child(div().text_color(muted).child(format!(
-                "Each worktree stays where it is, on its branch. Trek only reads {name}'s folders, and {name} goes on working as before. Trek never removes them."
-            )))
+            .child(
+                div()
+                    .text_color(muted)
+                    .child(t!("worktree-app-note", app = name)),
+            )
             .child(list)
             .when(moving > 0, |el| {
-                el.child(div().text_size(px(text::LABEL)).text_color(muted).child(match moving {
-                    1 => "1 thread already in Trek moves under its project.".to_string(),
-                    n => format!("{n} threads already in Trek move under their projects."),
-                }))
+                el.child(
+                    div()
+                        .text_size(px(text::LABEL))
+                        .text_color(muted)
+                        .child(t!("worktree-app-moving", count = moving)),
+                )
             })
             .when(!left_out.is_empty(), |el| {
                 el.child(
@@ -154,24 +159,29 @@ pub fn review(ws: Entity<Workspace>, app: WorktreeApp, window: &mut Window, cx: 
                         .test_support()
                         .text_size(px(text::LABEL))
                         .text_color(muted)
-                        .child(format!("Not coming: {}.", left_out.join(", "))),
+                        .child(t!("worktree-app-left-out", list = left_out.join(", "))),
                 )
             });
         let ws = ws.clone();
         alert
-            .title(format!("Bring over from {name}?"))
+            .title(t!("worktree-app-title", app = name))
             .description(body.into_any_element())
             .footer(
                 DialogFooter::new()
                     .child(
-                        DialogClose::new()
-                            .child(Button::new("worktree-app-cancel").small().ghost().label("Cancel")),
+                        DialogClose::new().child(
+                            Button::new("worktree-app-cancel")
+                                .small()
+                                .ghost()
+                                .label(t!("connections-cancel")),
+                        ),
                     )
                     .child(
                         DialogAction::new().child(
-                            Button::new("worktree-app-adopt").small()
+                            Button::new("worktree-app-adopt")
+                                .small()
                                 .with_variant(ButtonVariant::Primary)
-                                .label("Bring over")
+                                .label(t!("worktree-app-bring"))
                                 .on_click(move |_, _, cx| {
                                     ws.update(cx, |ws, cx| ws.adopt_from(app, cx))
                                 }),

@@ -27,7 +27,7 @@ struct AgentGlyph: View {
                 Image(symbol: TrekSymbol.models).resizable().scaledToFit().fontWeight(.light).foregroundStyle(Trek.foreground).padding(size * 0.1)
             } else if key.hasPrefix("direct:" + CustomServers.prefix) {
                 // A server of the user's own that isn't one Trek has a logo for.
-                Image(systemName: "server.rack").resizable().scaledToFit().fontWeight(.light).foregroundStyle(Trek.foreground).padding(size * 0.1)
+                Image(symbol: TrekSymbol.server).resizable().scaledToFit().fontWeight(.light).foregroundStyle(Trek.foreground).padding(size * 0.1)
             } else if let hash = IconStore.shared.agentIcons[key] {
                 // An agent added on the Mac: its registry icon.
                 StoredIcon(hash: hash, agent: key, inset: size * 0.06)
@@ -53,7 +53,7 @@ struct AgentMenuIcon: View {
         } else if agent.key == PhoneAgents.local {
             Image(symbol: TrekSymbol.models)
         } else if agent.key.hasPrefix("direct:" + CustomServers.prefix) {
-            Image(systemName: "server.rack")
+            Image(symbol: TrekSymbol.server)
         } else {
             Image(symbol: TrekSymbol.unmarked(agent.key))
         }
@@ -187,7 +187,7 @@ struct StatusPill: View {
 struct DiffStat: View {
     var additions: Int
     var deletions: Int
-    var font: Font = .ui(.caption).monospacedDigit()
+    var font: Font = .ui(.footnote).monospacedDigit()
 
     var body: some View {
         HStack(spacing: 4) {
@@ -252,6 +252,25 @@ struct FileChip: View {
     }
 }
 
+/// A form (Settings and what it opens) whose rows are cards in the look's own colour: the system's
+/// are a plain grey, which is no colour of a dark theme's.
+struct CardForm<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View { Form { Group { content }.cardRows() } }
+}
+
+/// The same for a grouped list.
+struct CardList<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View { List { Group { content }.cardRows() } }
+}
+
+private extension View {
+    func cardRows() -> some View { listRowBackground(Trek.row).listRowSeparatorTint(Trek.border) }
+}
+
 /// The ground behind a screen, with the background art Settings › Appearance (or the Mac) has
 /// there (`ArtBackdrop`): edge to edge under its scrim, or at the top fading into the ground.
 /// `always` is the welcome screen's ridge, there whatever the setting. Otherwise the plain
@@ -264,10 +283,15 @@ struct RidgeBackdrop: View {
     /// A column's own ground, which beside an iPad's sidebar is the window's one ground
     /// (`SharedGround`), so the art doesn't start again at the columns' edge.
     var yields = false
+    /// A screen with little written on it: art that fills it is drawn as it is (`QuietGround`),
+    /// and its words stand on `overArt()`.
+    var quiet = false
     @Environment(\.sharedBackdrop) private var shared
 
     var body: some View {
-        if yields, shared {
+        if quiet, ArtBackdrop.fills(surface) {
+            QuietGround(surface: surface)
+        } else if yields, shared {
             SharedGround(sidebar: surface == .threadList)
         } else {
             ground
@@ -393,7 +417,8 @@ struct ToastView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 11)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Trek.corner(.panel), style: .continuous))
+        .groundsGlass(RoundedRectangle(cornerRadius: Trek.corner(.panel), style: .continuous))
         .padding(.horizontal, 24)
     }
 }

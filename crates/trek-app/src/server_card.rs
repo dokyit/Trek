@@ -21,6 +21,7 @@ use serde_json::{Map, Value};
 use std::time::{Duration, Instant};
 use trek_agents::Decision;
 use trek_core::server_form::{Choice, Field, Kind, ServerForm};
+use trek_i18n::{Said, t};
 
 /// The tallest the server's message grows before it scrolls.
 const MESSAGE_MAX: f32 = 220.;
@@ -55,7 +56,7 @@ pub struct ServerCard {
     inputs: Vec<(usize, Entity<InputState>, Subscription)>,
     /// What's picked in the others, by the server's names.
     picked: Map<String, Value>,
-    error: Option<String>,
+    error: Option<Said>,
     read: Option<CardRead>,
     read_fields: Option<CardRead>,
     up: Instant,
@@ -284,7 +285,7 @@ impl ServerCard {
         for (n, field) in self.form.fields.iter().enumerate() {
             let named = match field.required {
                 true => field.title.clone(),
-                false => format!("{} (optional)", field.title),
+                false => t!("server-optional", field = &field.title),
             };
             let takes: AnyElement = match &field.kind {
                 Kind::Text { .. } | Kind::Number { .. } => {
@@ -298,11 +299,13 @@ impl ServerCard {
                 }
                 Kind::YesNo => h_flex()
                     .gap(px(6.))
-                    .children([("Yes", true), ("No", false)].map(|(label, value)| {
-                        let open = lasting || !field.lasting || !value;
-                        self.pick(n, field, value as usize, label, value.into(), open, cx)
-                            .flex_1()
-                    }))
+                    .children([(t!("server-yes"), true), (t!("server-no"), false)].map(
+                        |(label, value)| {
+                            let open = lasting || !field.lasting || !value;
+                            self.pick(n, field, value as usize, &label, value.into(), open, cx)
+                                .flex_1()
+                        },
+                    ))
                     .into_any_element(),
                 Kind::Choice { choices } | Kind::Several { choices, .. } => v_flex()
                     .gap(px(6.))
@@ -481,12 +484,8 @@ impl Render for ServerCard {
                     .child(fields)
             });
         let kept = form.lasts().then(|| match lasting {
-            true => format!("An “always” choice is kept at {}, not in Trek.", form.from),
-            false => format!(
-                "An “always” choice is kept at {}, not in Trek. It's made on the computer this \
-                 thread runs on.",
-                form.from
-            ),
+            true => t!("server-kept", server = &form.from),
+            false => t!("server-kept-elsewhere", server = &form.from),
         });
         let buttons = buttons.unwrap_or_else(|| {
             let ready = form.check(&self.given(cx)).is_ok();
@@ -498,14 +497,14 @@ impl Render for ServerCard {
                     self.sized(Button::new("server-cancel"))
                         .ghost()
                         .map(card_button)
-                        .label("Cancel")
+                        .label(t!("connections-cancel"))
                         .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
                 )
                 .child(
                     crate::ui::ember_button(answer, cx)
                         .label(match form.fields.is_empty() {
-                            true => "Continue",
-                            false => "Answer",
+                            true => t!("server-continue"),
+                            false => t!("server-answer"),
                         })
                         // What's missing is said when they press it; nothing filled in at all
                         // needs no words.
@@ -515,15 +514,10 @@ impl Render for ServerCard {
                 .track_focus(&self.focus)
                 .into_any_element()
         });
-        let more = seen
-            .more
-            .then(|| quiet("There's more: scroll to read it all".into()));
-        let again = form.again.then(|| {
-            quiet(format!(
-                "{} asks again: what it asked before ran out, or it has more to ask.",
-                form.from
-            ))
-        });
+        let more = seen.more.then(|| quiet(t!("server-more")));
+        let again = form
+            .again
+            .then(|| quiet(t!("server-asks-again", server = &form.from)));
         let message = (!form.message.is_empty()).then(|| {
             div()
                 .id("server-message")
@@ -571,7 +565,7 @@ impl Render for ServerCard {
                 .chain(more.map(|e| e.into_any_element()))
                 .chain(fields.map(|e| e.into_any_element()))
                 .chain((boxes && seen_fields.more).then(|| {
-                    quiet("There's more to fill in: scroll to see it all".into())
+                    quiet(t!("server-more-fields"))
                         .id("server-more-fields")
                         .test_support()
                         .into_any_element()
@@ -612,7 +606,7 @@ impl Render for ServerCard {
                                         let tool = SharedString::from(form.tool.clone());
                                         crate::ui::card_heading()
                                             .id("server-title")
-                                            .child(form.title())
+                                            .child(form.title().shown().into_owned())
                                             .tooltip(move |window, cx| {
                                                 Tooltip::new(tool.clone()).build(window, cx)
                                             })
@@ -622,7 +616,7 @@ impl Render for ServerCard {
                                             div()
                                                 .flex_none()
                                                 .text_color(theme.muted_foreground)
-                                                .child(format!("1 of {waiting}")),
+                                                .child(t!("ask-count", waiting = waiting)),
                                         )
                                     }),
                             )
@@ -637,7 +631,7 @@ impl Render for ServerCard {
                                 Icon::new(crate::assets::Lucide::X)
                                     .text_color(theme.muted_foreground),
                             )
-                            .tooltip("Close: nothing is done")
+                            .tooltip(t!("server-close"))
                             .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
                     ),
             )
@@ -649,7 +643,7 @@ impl Render for ServerCard {
                     .test_support()
                     .text_size(to_rems(text::META))
                     .text_color(theme.danger)
-                    .child(why)
+                    .child(why.shown().into_owned())
             }))
             .child(buttons)
             .children(kept)

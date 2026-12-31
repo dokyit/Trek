@@ -881,6 +881,7 @@ fn a_machines_items_become_the_thread_views_and_requests_its_cards() {
                 asked_by_trek: false,
                 session_label: None,
                 always_allow: None,
+                about: None,
             },
         ),
         item(
@@ -894,6 +895,7 @@ fn a_machines_items_become_the_thread_views_and_requests_its_cards() {
                 asked_by_trek: false,
                 session_label: None,
                 always_allow: None,
+                about: None,
             },
         ),
         item(
@@ -912,7 +914,11 @@ fn a_machines_items_become_the_thread_views_and_requests_its_cards() {
         ["i0", "i1", "i2"],
         "the turn's files and the cards aren't transcript rows"
     );
-    assert!(matches!(&mapped.rows[0].1, Item::User { text, .. } if text == "fix it\n\n(1 image)"));
+    assert!(matches!(&mapped.rows[0].1, Item::User { text, .. } if text == "fix it"));
+    assert_eq!(
+        mapped.parts.messages["i0"].untold, 1,
+        "a picture it can't send is counted"
+    );
     assert!(
         matches!(&mapped.rows[1].1, Item::Tool { id, status: trek_core::store::ToolStatus::Done, .. } if id == "call-1")
     );
@@ -1796,7 +1802,7 @@ fn a_machine_known_only_on_its_local_network_says_to_put_tailscale_on_both() {
     assert!(
         machines::tailnet_route("100.77.1.2:7420")
             && machines::tailnet_route("[fd7a:115c:a1e0::4]:7420")
-            && machines::tailnet_route("t-book.tail1234.ts.net:7420")
+            && machines::tailnet_route("w-desk.tail1234.ts.net:7420")
     );
     assert!(
         !machines::tailnet_route("100.20.1.2:7420"),
@@ -1807,14 +1813,14 @@ fn a_machine_known_only_on_its_local_network_says_to_put_tailscale_on_both() {
     let nowhere = Addresses::default();
     let this = trek_app::words::words().this_computer;
     assert_eq!(
-        machines::reach_advice("T-Book", &lan, &nowhere),
+        machines::reach_advice("W-Desk", &lan, &nowhere),
         Some(format!(
-            "T-Book is only reachable on its local network. Install Tailscale on it and on {this}, signed in to the same account, to reach it from anywhere."
+            "W-Desk is only reachable on its local network. Install Tailscale on it and on {this}, signed in to the same account, to reach it from anywhere."
         ))
     );
-    assert!(machines::tailnet_routes("T-Book", &lan, &nowhere).is_empty());
+    assert!(machines::tailnet_routes("W-Desk", &lan, &nowhere).is_empty());
 
-    // On this Mac, signed in as dokyit@; T-Book isn't in the tailnet.
+    // On this Mac, signed in as dokyit@; W-Desk isn't in the tailnet.
     let mut here = Addresses {
         lan: Some("10.220.61.2".parse().unwrap()),
         tailscale: Some("100.120.68.5".parse().unwrap()),
@@ -1823,7 +1829,7 @@ fn a_machine_known_only_on_its_local_network_says_to_put_tailscale_on_both() {
             ..Default::default()
         }),
     };
-    let advice = machines::reach_advice("T-Book", &lan, &here).unwrap();
+    let advice = machines::reach_advice("W-Desk", &lan, &here).unwrap();
     assert!(
         advice.contains(&format!(
             "Install Tailscale on it, signed in as dokyit@ like {this}"
@@ -1831,11 +1837,11 @@ fn a_machine_known_only_on_its_local_network_says_to_put_tailscale_on_both() {
         "{advice}"
     );
 
-    // T-Book joins it: its tailnet address is what the client also tries, on its port, IPv4
+    // W-Desk joins it: its tailnet address is what the client also tries, on its port, IPv4
     // first; while it's online there there's nothing more to say.
     here.tailnet.as_mut().unwrap().peers = vec![TailnetPeer {
-        host_name: "T-BOOK".into(),
-        dns_name: "t-book.tail1234.ts.net.".into(),
+        host_name: "W-DESK".into(),
+        dns_name: "w-desk.tail1234.ts.net.".into(),
         ips: vec![
             "fd7a:115c:a1e0::4".parse().unwrap(),
             "100.77.1.2".parse().unwrap(),
@@ -1843,16 +1849,16 @@ fn a_machine_known_only_on_its_local_network_says_to_put_tailscale_on_both() {
         online: true,
     }];
     assert_eq!(
-        machines::tailnet_routes("T-Book", &lan, &here),
+        machines::tailnet_routes("W-Desk", &lan, &here),
         vec![
             "100.77.1.2:7420".to_string(),
             "[fd7a:115c:a1e0::4]:7420".to_string()
         ]
     );
-    assert_eq!(machines::reach_advice("T-Book", &lan, &here), None);
+    assert_eq!(machines::reach_advice("W-Desk", &lan, &here), None);
     here.tailnet.as_mut().unwrap().peers[0].online = false;
     assert!(
-        machines::reach_advice("T-Book", &lan, &here)
+        machines::reach_advice("W-Desk", &lan, &here)
             .unwrap()
             .contains("offline in your tailnet")
     );
@@ -1863,7 +1869,7 @@ fn a_machine_known_only_on_its_local_network_says_to_put_tailscale_on_both() {
 
     // Its tailnet address known (it said so while it was reachable), Tailscale off here.
     let tailnet = ["100.77.1.2:7420".to_string()];
-    let advice = machines::reach_advice("T-Book", &tailnet, &nowhere).unwrap();
+    let advice = machines::reach_advice("W-Desk", &tailnet, &nowhere).unwrap();
     assert!(
         advice.contains(&format!("Tailscale isn't on on {this}")),
         "{advice}"
@@ -2295,6 +2301,42 @@ fn a_finished_clone_sends_the_draft_only_while_that_draft_is_on_screen() {
         })
         .await;
         assert_eq!(heard.lock().unwrap().sent_draft, 1);
+    });
+}
+
+/// A machine paired before devices said what they are takes no files from here and doesn't say
+/// where its home is: a clone with files to copy says why before it starts, one with none goes
+/// ahead, and the sheet's folder is under `~`.
+#[test]
+fn a_clone_to_a_machine_to_pair_again_says_so_before_it_starts() {
+    run(async |cx| {
+        let project = ignoring_project();
+        let trek = open(cx);
+        trek.update(cx, |ws, cx| ws.add_project(project.clone(), cx));
+        let _asked = pair_c(&trek, cx).await;
+        trek.update(cx, |ws, _| {
+            let m = ws.machines.list.iter_mut().find(|m| m.id() == "machine-c");
+            let m = m.unwrap();
+            let features = &mut m.entry.paired.features;
+            features.push(tr::feature::PAIR_AGAIN.into());
+            m.info.as_mut().unwrap().home = String::new();
+        });
+        assert_eq!(trek.read(cx, |ws, _| ws.machine_home("machine-c")), None);
+        let clone = |cx: &mut TestAppContext, files: &[&str]| {
+            let (project, files) = (project.clone(), files.iter().map(|f| f.to_string()));
+            let files = files.collect();
+            let url = "https://example.com/a.git".to_string();
+            trek.update(cx, |ws, cx| {
+                ws.clone_to_machine("machine-c", project, url, "~/a".into(), files, cx);
+                ws.machines.clone.clone().unwrap().stage
+            })
+        };
+        let stage = clone(cx, &[".env"]);
+        assert!(
+            matches!(&stage, CloneStage::Failed(why) if why.contains("Pair them again")),
+            "{stage:?}"
+        );
+        assert!(matches!(clone(cx, &[]), CloneStage::Cloning));
     });
 }
 
@@ -4232,6 +4274,32 @@ fn agent_threads_are_refused_plainly_when_the_machine_cant_take_them() {
             .await
             .unwrap();
         assert_eq!(listed["machines"][0]["starts_threads"], false, "{listed}");
+
+        // Paired before devices said what they are: a newer Trek isn't what's needed.
+        trek.update(cx, |ws, _| {
+            let m = (ws.machines.list.iter_mut()).find(|m| m.id() == "machine-b");
+            let features = &mut m.unwrap().entry.paired.features;
+            features.push(tr::feature::PAIR_AGAIN.into());
+        });
+        let again = start(serde_json::json!({}));
+        let err = (agent_call(&trek, cx, &caller, "start_thread", again).await).unwrap_err();
+        for part in [
+            "Machine B takes this ",
+            "Pair them again",
+            "“Show pairing code”",
+            // (On Windows and Linux the code for a phone's browser comes up first.)
+            "“Trek on iPhone”",
+            "“Pair another machine”",
+            "“Add a machine…”",
+        ] {
+            assert!(err.contains(part), "{part}: {err}");
+        }
+        assert!(!err.contains("0.4.84") && err.ends_with("Nothing was started."));
+        let listed = agent_call(&trek, cx, &caller, "list_threads", serde_json::json!({}))
+            .await
+            .unwrap();
+        let note = listed["machines"][0]["note"].as_str().unwrap();
+        assert!(note.contains("Pair them again"), "{note}");
         trek.update(cx, |ws, _| {
             let m = ws
                 .machines
@@ -4290,6 +4358,7 @@ fn agent_threads_are_refused_plainly_when_the_machine_cant_take_them() {
                         effort: None,
                         access: None,
                         plan: false,
+                        fast: false,
                         images: vec![],
                         files: vec![],
                         study: None,
@@ -4322,6 +4391,7 @@ fn agent_threads_are_refused_plainly_when_the_machine_cant_take_them() {
                         effort: None,
                         access: None,
                         plan: false,
+                        fast: false,
                         images: vec![],
                         files: vec![],
                         study: None,
@@ -4453,6 +4523,7 @@ fn a_thread_another_computers_agent_starts_here_waits_for_the_users_yes_and_keep
                 effort: None,
                 access: None,
                 plan: false,
+                fast: false,
                 images: vec![],
                 files: vec![],
                 study: None,

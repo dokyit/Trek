@@ -165,7 +165,7 @@ fun SubAgentPage(
             ) { Text("Done", style = TrekType.body, color = c.text) }
             Text("Sub-agent", style = TrekType.headline, color = c.text, modifier = Modifier.align(Alignment.Center).semantics { heading() })
             if (log?.can_stop == true) GlassCircle(
-                R.drawable.ic_stop_fill, "Stop", { confirming = true },
+                TrekSymbol.stop, "Stop", { confirming = true },
                 Modifier.align(Alignment.CenterEnd).testTag("sub-agent-stop"), enabled = !sending,
             )
         }
@@ -177,7 +177,7 @@ fun SubAgentPage(
             when {
                 log != null -> Content(log, onDone, output)
                 failure != null -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(painterResource(R.drawable.ic_exclamationmark_triangle), null, tint = c.muted, modifier = Modifier.size(sym(15f)))
+                    Icon(painterResource(TrekSymbol.warning), null, tint = c.muted, modifier = Modifier.size(sym(15f)))
                     Text(failure, style = TrekType.subheadline, color = c.muted)
                 }
                 else -> Box(Modifier.fillMaxWidth().padding(top = 40.dp), contentAlignment = Alignment.Center) {
@@ -264,7 +264,7 @@ private fun Content(log: SubAgentView, onDone: () -> Unit, output: @Composable (
         style = TrekType.footnote, color = c.muted,
     )
     if (log.gone) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Icon(painterResource(R.drawable.ic_clock_arrow_circlepath), null, tint = c.muted, modifier = Modifier.padding(top = 1.dp).size(sym(13f)))
+        Icon(painterResource(TrekSymbol.rewind), null, tint = c.muted, modifier = Modifier.padding(top = 1.dp).size(sym(13f)))
         Text("The computer no longer has its steps: its session ended, or Trek restarted since.", style = TrekType.footnote, color = c.muted)
     } else if (log.steps.isEmpty() && log.link.live()) {
         Text("Nothing yet: its steps show here as it takes them.", style = TrekType.footnote, color = c.muted)
@@ -303,7 +303,7 @@ private fun Asking(onDone: () -> Unit) {
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.ember.copy(alpha = 0.1f)).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Icon(painterResource(R.drawable.ic_hand_raised_fill), null, tint = c.ember, modifier = Modifier.size(sym(13f)))
+        Icon(painterResource(TrekSymbol.needsYou), null, tint = c.ember, modifier = Modifier.size(sym(13f)))
         Text("A request waits on the thread it works for. Answer it there.", style = TrekType.footnote, color = c.text, modifier = Modifier.weight(1f))
         Text(
             "Go to thread", style = TrekType.footnote.copy(fontWeight = FontWeight.SemiBold), color = c.text,
@@ -354,8 +354,8 @@ private fun Steering(log: SubAgentView, sending: Boolean, onSend: (String, faile
         } else log.no_message?.let { why ->
             Row(Modifier.fillMaxWidth().testTag("sub-agent-no-message"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(
-                    painterResource(R.drawable.ic_bubble_left_and_exclamationmark_bubble_right), null, tint = c.muted,
-                    modifier = Modifier.padding(top = 1.dp).requiredSize(sym(13f, 1.45f)),
+                    painterResource(TrekSymbol.alert), null, tint = c.muted,
+                    modifier = Modifier.padding(top = 1.dp).requiredSize(sym(13f)),
                 )
                 Text(why, style = TrekType.footnote, color = c.muted)
             }

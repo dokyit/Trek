@@ -49,12 +49,12 @@ fun CompactChip(offer: CompactOffer, onCompact: () -> Unit, onDismiss: () -> Uni
                 .semantics(mergeDescendants = true) { contentDescription = "Compact the conversation" }.testTag("compact"),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(painterResource(R.drawable.lucide_chevrons_down_up_semibold), null, tint = c.muted, modifier = Modifier.size(lucide(11f)))
+            Icon(painterResource(TrekSymbol.compactSemibold), null, tint = c.muted, modifier = Modifier.size(sym(11f)))
             Text("Compact", style = TrekType.inter(13f), color = c.text, maxLines = 1)
         }
         Box {
             Icon(
-                painterResource(R.drawable.ic_info_circle), "Why compact", tint = c.muted,
+                painterResource(TrekSymbol.about), "Why compact", tint = c.muted,
                 modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { why = true }.size(sym(12f)).testTag("compact-why"),
             )
             AnchoredMenu(why, { why = false }) {

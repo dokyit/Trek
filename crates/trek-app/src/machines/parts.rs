@@ -8,6 +8,7 @@
 //! (`media` asks the machine for the files), and of its addresses only web ones are kept.
 
 use crate::pr_card::{self, Card, Check, CheckState, Commit, Kind, Phase, Stage};
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -15,6 +16,7 @@ use trek_core::changes::{Counted, FileChange, FileStatus, TurnChanges};
 use trek_core::lineage::{self, Link};
 use trek_core::store::{Item, ToolStatus};
 use trek_core::verification::Verdict;
+use trek_i18n::t;
 use trek_remote as tr;
 
 use super::files::{self, SentCopy};
@@ -54,6 +56,18 @@ pub struct Message {
     pub videos: Vec<Attached>,
     /// This computer's own files it sent, as the message names them.
     pub files: Vec<PathBuf>,
+    /// How many of its pictures a machine too old to send them has.
+    pub untold: u32,
+}
+
+impl Message {
+    /// `words`, and how many pictures came with them that aren't shown.
+    pub fn counted<'a>(&self, words: &'a str) -> Cow<'a, str> {
+        match self.untold {
+            0 => words.into(),
+            n => format!("{words}\n\n({})", t!("composer-images", count = n)).into(),
+        }
+    }
 }
 
 /// Whether a row with this id would be read as a card or link of Trek's own.
@@ -289,6 +303,7 @@ pub(super) fn message(
             .map(|v| here(v).unwrap_or_else(|| Attached::There(v.clone())))
             .collect(),
         files: named,
+        untold: 0,
     }
 }
 

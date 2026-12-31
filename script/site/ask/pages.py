@@ -23,8 +23,10 @@ import json
 import re
 from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import urljoin
 
 import build as b
+import perf
 import tour
 import viz
 
@@ -33,50 +35,47 @@ UPDATED = "2026-12-16"  # the home page and the hubs, when their words last chan
 
 # The captures a body may place: width, height, class, alt.
 PICS = {
-    "approval": (1260, 212, "crop-wide", "Trek's Inbox with Migrate the schema on top, waiting to run ./scripts/migrate.sh --apply, beside Claude Code's approval card with Deny, Allow for session, Always allow and Allow."),
-    "review": (930, 405, "crop-mid", b.ALT["changes"]),
-    "subagents": (894, 302, "crop-sub", "A Codex thread in Trek. It has sent two sub-agents ahead, Map the HTTP routes and Audit error handling, and both show as running in the thread."),
-    "worktree": (253, 134, "crop-menu", "Trek's menu for where a new thread runs: Local, the project folder, or New worktree, a branch of its own."),
-    "pr": (611, 246, "crop-pr", "A pull request card in a Trek thread: Refresh sessions in the auth middleware, number 128, its branch feat/session-refresh drawn beside main, ready to merge with no conflicts and three checks passed, with a Merge button."),
+    "approval": (802, 207, "crop-wide", "Trek's Inbox with Add discounts to orders on top, waiting to run cargo run --bin migrate, beside Claude Code's approval card with Deny, Allow for session, Always allow and Allow."),
+    "subagents": (809, 344, "crop-sub", "A Codex thread in Trek. It has sent two sub-agents ahead, GPT-6.3 Astra to map the HTTP routes and Haiku 5.5 to check error handling, and both show as running in the thread."),
+    "worktree": (270, 131, "crop-menu", "Trek's menu for where a new thread runs: Local, the project folder, or New worktree, a branch of its own."),
+    "pr": (618, 255, "crop-pr", "A pull request card in a Trek thread: Refresh sessions in the auth middleware, number 128, its branch feat/session-refresh drawn beside main, ready to merge with no conflicts and three checks passed, with a Merge button."),
     "w-a-split": (1360, 850, "crop-win", b.ALT["split"]),
-    "detail-consult": (428, 194, "crop-detail", "Trek's message box in a Claude Code thread. It says Ask Codex to check the invoice query before editing, with Codex chosen as the model to consult."),
-    "detail-advice": (359, 310, "crop-detail", "A Claude Code thread in Trek with Codex's advice in it: sum refunds by invoice before the join, otherwise two refunds can count the same invoice twice."),
-    "terminal": (611, 240, "crop-term", "The terminal under a Trek thread after cargo test: 14 passed, 0 failed."),
+    "detail-consult": (459, 150, "crop-detail", "Trek's message box in a Claude Code thread. It says Ask Codex to check the invoice query before editing, with Codex chosen as the model to consult."),
+    "detail-advice": (459, 326, "crop-detail", "A Claude Code thread in Trek with Codex's advice in it: sum refunds by invoice before the join, otherwise two refunds can count the same invoice twice."),
     # The In Trek steps of the guides, taken from the app on its calmer look.
-    "g-place": (640, 236, "crop-ui", "Trek's message box for a new thread in billing-api. Below it, Local is open: New thread runs in Local, the project folder, or New worktree, a branch of its own."),
-    "g-split": (1360, 850, "crop-win", "A Trek window with two threads side by side. On the left Claude Code adds a CSV export, on the right Codex fixes a sign-up form, each in its own worktree. In the sidebar's Inbox a third thread waits for an answer."),
+    "g-place": (640, 242, "crop-ui", "Trek's message box for a new thread in billing-api. Below it, Local is open: New thread runs in Local, the project folder, or New worktree, a branch of its own."),
+    "g-split": (1360, 850, "crop-win", b.ALT["split"]),
     "g-git": (1360, 850, "crop-win", "Trek's Git tool beside a thread. It draws the thread's branch against main and lists three changed files, one with its diff open. Below are a commit message, Commit all, Create pull request, Merge into main and Remove worktree."),
     "g-browser": (1360, 850, "crop-win", "A Claude Code thread in Trek with the Browser beside it, open on a sign-in page at localhost. The thread says the passkey button was under the fold, that it moved it, and that it checked the page again."),
-    "g-inbox": (1000, 560, "crop-win", "Trek's Inbox with two threads that wait. The open one shows Claude Code's approval card for cargo run --bin migrate, with Deny, Allow for session, Always allow and Allow."),
+    "g-inbox": (1000, 576, "crop-win", "Trek's Inbox with two threads that wait. The open one shows Claude Code's approval card for cargo run --bin migrate, with Deny, Allow for session, Always allow and Allow."),
     "g-account-add": (600, 216, "crop-ui", "Claude Code in Trek's settings with its default login, an account called Work, and a new row with the name Client in its field, not signed in yet, with a Sign in button."),
     "g-account-pick": (640, 206, "crop-ui", "The model menu in Trek's message box, open at Account. The choices are Default, Work and Client, which isn't signed in."),
     "g-conn": (600, 212, "crop-ui", "Connections in Trek's settings. The box to add one holds npx @playwright/mcp@latest, with the name playwright below it and an Add button."),
     "g-notify": (600, 274, "crop-ui", "Notifications in Trek's settings. Alerts is set to Banner and sound; the other choices are Banner, Sound and Off. Only when Trek is in the background is on."),
     "g-project": (600, 232, "crop-ui", "A project's settings in Trek. Runs in is set to New worktree, and Copy into new worktrees holds .env and .env.local."),
-    "g-consult": (640, 392, "crop-ui", "Trek's Consult menu in a Claude Code thread. A Codex model is chosen, with Advise and Just report selected."),
-    "g-advice": (640, 396, "crop-ui", "A Claude Code thread in Trek after a review. Codex read the changes and reports one bug and one missing test. Nothing was changed."),
-    "g-undo-button": (640, 232, "crop-ui", "The end of an agent's turn in Trek, with three edited files. The pointer is on the arrow below them, Undo this turn."),
-    "g-undo": (640, 292, "crop-ui", "Trek's question, Undo this turn? Also restore files is on, over three files: legacy-login.ts, bring back; login.test.ts, delete; login.ts, revert. Below are Cancel and Undo turn."),
-    "g-discard": (820, 296, "crop-mid", "Source Control in Trek's Editor. Three files are under Changes and the pointer is on Discard Changes for login.ts, whose diff is open beside the list."),
+    "g-consult": (640, 334, "crop-ui", "Trek's Consult menu in a Claude Code thread. A Codex model is chosen, with Advise and Just report selected."),
+    "g-advice": (640, 406, "crop-ui", "A Claude Code thread in Trek after a review. Codex read the changes and reports one bug and one missing test. Nothing was changed."),
+    "g-undo-button": (640, 187, "crop-ui", "The end of an agent's turn in Trek, with three edited files. The pointer is on the arrow below them, Undo this turn."),
+    "g-undo": (640, 301, "crop-ui", "Trek's question, Undo this turn? Also restore files is on, over three files: legacy-login.ts, bring back; login.test.ts, delete; login.ts, revert. Below are Cancel and Undo turn."),
+    "g-discard": (829, 286, "crop-mid", "Source Control in Trek's Editor. Three files are under Changes and the pointer is on Discard Changes for login.ts, whose diff is open beside the list."),
 }
 
 # Captures too small to read on a phone: there, a close crop of the part the step is about (NAME-narrow).
-NARROW = {"g-git": (440, 816), "g-browser": (440, 590), "g-consult": (356, 384), "g-undo": (356, 286), "g-undo-button": (360, 232),
-          "g-place": (380, 144), "g-discard": (260, 250), "g-account-pick": (536, 176)}
+NARROW = {"g-git": (431, 806), "g-browser": (431, 522), "g-consult": (343, 334), "g-undo": (348, 260), "g-undo-button": (360, 187),
+          "g-place": (372, 139), "g-discard": (260, 250), "g-account-pick": (536, 176)}
 
-# The iPhone captures (docs/assets/screenshots/iphone, copied by build.py), which the home page shows too.
+# The guides share the home page’s screen assets and track them for build.py --prune.
 PHONES = {
-    "iphone-threads": "Trek on an iPhone. Eight threads sit under Needs you, each with its reason: a question, or an approval such as Run ./migrate.",
-    "iphone-approval": "The thread Migrate the schema in Trek on an iPhone. A card says Claude Code wants to run a command, ./migrate, with Deny, Allow and a menu.",
+    "iphone-threads": ("iphone-list", "Trek on an iPhone. Ten threads sit under Needs you, each with its reason: a question, an approval such as Run ./migrate, a plan to read, or a failure."),
+    "iphone-approval": ("iphone-approval", "The thread Migrate the schema in Trek on an iPhone, from its request down. A card says Claude Code wants to run a command, ./migrate, with Deny, Allow and a menu."),
 }
 
 
 def figure(name, caption=""):
     cap = f"<figcaption>{caption}</figcaption>" if caption else ""
     if name in PHONES:
-        src = f"/assets/img/ask/{name}"
-        return (f'<figure class="crop fig crop-phone"><picture><source media="(prefers-color-scheme: dark)" srcset="{src}-dark.png" width="576" height="1210">'
-                f'<img src="{src}-light.png" width="576" height="1210" alt="{html.escape(PHONES[name])}" loading="lazy" decoding="async"></picture>{cap}</figure>')
+        file, alt = PHONES[name]
+        return f'<figure class="crop fig crop-phone">{b.valley.handset(file, alt)}{cap}</figure>'
     w, h, cls, alt = PICS[name]
     pic = b.pic(name, w, h, alt)
     if name in NARROW:
@@ -111,7 +110,7 @@ def place_pics(body):
 def load(kind):
     out = []
     for f in sorted((CONTENT / kind).glob("*.html")):
-        top, body = f.read_text().split("\n", 1)
+        top, body = perf.fill(f.read_text()).split("\n", 1)
         m = json.loads(top)
         m["body"], m["kind"] = body.strip(), kind
         # A top-level page (content/pages/<slug>.html) lives at /<slug>/, under no hub.
@@ -125,7 +124,7 @@ DOCS = load("docs")
 DOCS[0]["path"] = "/docs/"
 # Keep the existing article URLs while grouping them by what readers come to do.
 ROUNDUPS = [m for m in GUIDES if m["slug"] in {
-    "best-apps-to-run-coding-agents", "t3-code-alternatives", "conductor-alternatives",
+    "best-apps-to-run-coding-agents", "t3-code-alternatives", "conductor-alternatives", "herdr-alternatives",
 }]
 HOWTOS = [m for m in GUIDES if m not in ROUNDUPS]
 GUIDE_LABELS = {
@@ -264,7 +263,7 @@ def features_hub(reg):
     updated = max(m.get("modified", m["date"]) for m in items)
     title = "What Trek does for Claude Code, Codex and other agents"
     page = b.read(path=path, title=title, desc=desc, og_desc=desc, ld=ld, og_type="website",
-                  h1=h1, lede=lede, after=listing, date=updated, parts=[(m["path"], m.get("link", m["h1"])) for m in items])
+                  h1=h1, lede=lede, after=listing, date=updated, parts=[(m["path"], m.get("link", m["h1"])) for m in items], top="window")
     stamp = f'<time class="read-date" datetime="{updated}">{b.long_date(updated)}</time>'
     return page.replace(stamp, f'<time class="read-date" datetime="{updated}">Updated {b.long_date(updated)}'
                                f'{", for Trek " + b.VERSION if b.VERSION else ""}</time>', 1)
@@ -315,7 +314,7 @@ def compare_hub(reg):
     listing = (f'<nav class="doc-also vs" aria-labelledby="each-h"><h2 id="each-h" data-rise>Compare Trek with each app</h2>'
                f'<ul class="vs-list">{vs_items([f"/compare/{s}/" for s, _ in rows], reg)}</ul></nav>')
     comparisons = [(m["path"], m["link"]) for m in ROUNDUPS] + [(f"/compare/{s}/", fm["link"]) for s, fm in rows]
-    desc = ("Trek beside Claude Code’s apps, the Codex app, Conductor, Paradev, Nimbalyst, T3 Code, Orca, cmux and tmux, and Vibe Kanban. "
+    desc = ("Trek beside Claude Code’s apps, the Codex app, Conductor, Paradev, Nimbalyst, T3 Code, Orca, Herdr, cmux, tmux and Vibe Kanban. "
             f"{when}.")
     ld = [b.crumbs("Compare", "/compare/"),
           {"@context": "https://schema.org", "@type": "CollectionPage", "name": "Trek compared with other apps for coding agents", "url": b.ORIGIN + "/compare/",
@@ -325,11 +324,11 @@ def compare_hub(reg):
     return b.read(path="/compare/", title="Trek compared with other apps for coding agents", desc=desc, og_desc=desc, ld=ld,
                   og_type="website", h1="Trek compared with other apps for coding agents",
                   lede="Trek ADE is a free, open-source desktop app that runs Claude Code, Codex and other coding agents with one inbox. "
-                       "See it beside ten other apps: the agents each one runs, where it works and how it shows a thread that needs you.",
+                       "See it beside twelve other apps: the agents each one runs, where it works and how it shows a thread that needs you.",
                   after=f'<div class="read-after read-wide">{roundups}{table}</div>{listing}', date=checked,
                   parts=[("#rankings", "Rankings and alternatives"), ("#table", "Feature comparison"), ("#numbers", "Measurements"),
-                         ("#details", "Agents, platforms and licences"), ("#each-h", "Individual comparisons")]
-                  ).replace(f'<time class="read-date" datetime="{checked}">{b.long_date(checked)}</time>', f'<time class="read-date" datetime="{checked}">{when}</time>', 1)
+                         ("#details", "Agents, platforms and licences"), ("#each-h", "Individual comparisons")],
+                  top="art").replace(f'<time class="read-date" datetime="{checked}">{b.long_date(checked)}</time>', f'<time class="read-date" datetime="{checked}">{when}</time>', 1)
 
 
 # ---- what search engines and AI assistants read ----
@@ -341,8 +340,9 @@ class Text(HTMLParser):
             "music", "cat-page", "try-pick", "dispatch", "try-inbox"}
     BLOCK = {"p", "li", "h1", "h2", "h3", "tr", "pre", "figcaption", "time", "summary"}
 
-    def __init__(self):
+    def __init__(self, page="/"):
         super().__init__(convert_charrefs=True)
+        self.base = b.ORIGIN + page  # what a link such as #rex or /docs/ is read against
         self.out, self.buf, self.depth, self.skip, self.inmain, self.pre, self.href = [], [], 0, 0, False, False, None
         self.stack = []
         self.mxcell = 0
@@ -394,8 +394,7 @@ class Text(HTMLParser):
         if tag == "code" and not self.pre:
             self.buf.append("`")
         if tag == "a" and self.href:
-            href = self.href if self.href.startswith("http") or self.href.startswith("mailto") else b.ORIGIN + self.href
-            self.buf.append(f"]({href})"); self.href = None
+            self.buf.append(f"]({urljoin(self.base, self.href)})"); self.href = None
         if tag in self.BLOCK:
             prefix = {"h1": "# ", "h2": "## ", "h3": "### ", "li": "- ", "summary": "### "}.get(tag, "")
             if tag == "pre":
@@ -422,8 +421,8 @@ class Text(HTMLParser):
         return "\n\n".join(self.out)
 
 
-def page_text(path):
-    t = Text()
+def page_text(path, page="/"):
+    t = Text(page)
     t.feed(path.read_text())
     return t.text()
 
@@ -492,7 +491,7 @@ def llms_full(pages):
             f"Each page below starts with its address and the date it was last changed. Built {max(d for _, _, d, _, _ in pages)}.\n")
     parts = [head]
     for p, f, d, t, _ in pages:
-        parts.append(f"\n---\n\nURL: {b.ORIGIN}{p}\nUpdated: {d}\n\n{page_text(f)}\n")
+        parts.append(f"\n---\n\nURL: {b.ORIGIN}{p}\nUpdated: {d}\n\n{page_text(f, p)}\n")
     return "".join(parts)
 
 

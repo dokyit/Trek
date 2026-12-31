@@ -10,14 +10,15 @@ use std::time::Duration;
 use trek_agents::opencode_free::{self, FreeModel};
 use trek_core::AgentId;
 use trek_core::detect::{Availability, DetectedAgent};
+use trek_i18n::{Said, said, t};
 
 /// How long an install or a sign-in may take before Trek stops waiting for it.
 const CONNECT_LIMIT: Duration = Duration::from_secs(15 * 60);
 
 /// What a command run for the connect panel said: a line, or that it ended (and how).
 enum Out {
-    Line(String),
-    Done(Result<(), String>),
+    Line(Said),
+    Done(Result<(), Said>),
 }
 
 /// How OpenRouter's sign-in is going, from its task to the panel. No `Debug`: one carries the
@@ -25,17 +26,13 @@ enum Out {
 enum Free {
     /// OpenRouter's page, to open in the browser.
     Page(String),
-    Line(String),
-    Failed(String),
+    Line(Said),
+    Failed(Said),
     Key {
         key: String,
         model: String,
     },
 }
-
-/// An install that ended well, and nothing to show for it.
-const NOT_FOUND_YET: &str =
-    "It installed, but Trek can't find it yet. Try again, or open a new terminal and run it once.";
 
 /// What an agent's install prints, as the isolated app plays it.
 const REHEARSED_INSTALL: &[&str] = &["Downloading the installer…", "Installed to ~/.local/bin"];
@@ -208,7 +205,7 @@ impl Workspace {
             self.navigate(Route::Settings(SettingsPage::General), cx);
         }
         cx.emit(WorkspaceEvent::Toast {
-            message: "Setup is in Settings › General if you want it again.".into(),
+            message: t!("setup-hidden"),
             undo: None,
         });
     }
@@ -316,7 +313,7 @@ impl Workspace {
                     agent,
                     stage: Stage::SigningIn,
                     installed: true,
-                    line: String::new(),
+                    line: Said::default(),
                     url: None,
                 });
                 // The isolated app's agent is made up: nothing may run on it.
@@ -339,7 +336,7 @@ impl Workspace {
                 Stage::Installing
             },
             installed,
-            line: String::new(),
+            line: Said::default(),
             url: None,
         });
         cx.notify();
@@ -356,7 +353,7 @@ impl Workspace {
         self.connect_task = Some(cx.spawn(async move |this, cx| {
             if let Err(why) = run_for_panel(&this, shell(&install), cx).await {
                 let _ = this.update(cx, |ws, cx| {
-                    ws.connect_failed(format!("The install stopped: {why}."), cx)
+                    ws.connect_failed(said!("setup-install-stopped", why = why), cx)
                 });
                 return;
             }
@@ -369,7 +366,7 @@ impl Workspace {
             let _ = this.update(cx, |ws, cx| match found {
                 Some(Availability::Ready) => ws.connected(false, cx),
                 Some(Availability::NeedsLogin) => ws.connect_installed(cx),
-                _ => ws.connect_failed(NOT_FOUND_YET.into(), cx),
+                _ => ws.connect_failed(said!("setup-installed-not-found"), cx),
             });
         }));
     }
@@ -383,14 +380,11 @@ impl Workspace {
         };
         c.installed = true;
         c.stage = Stage::ToSignIn;
-        c.line.clear();
+        c.line = Said::default();
         c.url = None;
         // Elsewhere in Trek, the panel isn't there to say so.
         if !matches!(self.route, Route::Draft { .. }) {
-            let message = format!(
-                "{} is installed. Sign in to start using it.",
-                c.agent.display_name()
-            );
+            let message = t!("agent-installed-sign-in", name = c.agent.display_name());
             cx.emit(WorkspaceEvent::Toast {
                 message,
                 undo: None,
@@ -440,8 +434,8 @@ impl Workspace {
                 }
                 let name = agent.display_name();
                 let why = match signed {
-                    Err(why) => format!("{name}'s sign-in stopped: {why}."),
-                    Ok(()) => format!("It ended, but {name} still says it isn't signed in."),
+                    Err(why) => said!("setup-sign-in-stopped", name = name, why = why),
+                    Ok(()) => said!("setup-still-signed-out", name = name),
                 };
                 ws.connect_failed(why, cx)
             });
@@ -470,7 +464,7 @@ impl Workspace {
                 false => Stage::Installing,
             },
             installed,
-            line: String::new(),
+            line: Said::default(),
             url: None,
         });
         cx.notify();
@@ -490,14 +484,14 @@ impl Workspace {
         self.connect_task = Some(cx.spawn(async move |this, cx| {
             if let Err(why) = install_for_panel(&this, &install, cx).await {
                 let _ = this.update(cx, |ws, cx| {
-                    ws.connect_failed(format!("The install stopped: {why}."), cx)
+                    ws.connect_failed(said!("setup-install-stopped", why = why), cx)
                 });
                 return;
             }
             let found = look_again(&this, &agent, cx).await;
             let _ = this.update(cx, |ws, cx| match found {
                 Some(Availability::Ready | Availability::NeedsLogin) => ws.free_installed(cx),
-                _ => ws.connect_failed(NOT_FOUND_YET.into(), cx),
+                _ => ws.connect_failed(said!("setup-installed-not-found"), cx),
             });
         }));
     }
@@ -510,7 +504,7 @@ impl Workspace {
         crate::privacy::count_setup_step_of("installed", &c.agent);
         c.installed = true;
         c.stage = Stage::Choosing;
-        c.line.clear();
+        c.line = Said::default();
         self.choose_free(cx);
     }
 
@@ -530,7 +524,7 @@ impl Workspace {
             let mut listed = listed
                 .recv()
                 .await
-                .unwrap_or_else(|_| Err("Trek stopped asking OpenCode what's free.".into()));
+                .unwrap_or_else(|_| Err(said!("setup-asking-stopped")));
             if listed.as_ref().is_ok_and(|free| !free.is_empty())
                 && let Err(why) = opencode_answers(&this, cx).await
             {
@@ -580,7 +574,7 @@ impl Workspace {
     }
 
     /// Ask the OpenCode on this computer what it offers for nothing.
-    fn ask_whats_free(&self) -> async_channel::Receiver<Result<Vec<FreeModel>, String>> {
+    fn ask_whats_free(&self) -> async_channel::Receiver<Result<Vec<FreeModel>, Said>> {
         // By the path the scan found it at: a fresh install may not be on PATH yet.
         let bin = self
             .agents
@@ -591,7 +585,7 @@ impl Workspace {
         trek_core::runtime().spawn(async move {
             let listed = match bin.or_else(trek_core::detect::opencode) {
                 Some(bin) => opencode_free::free_models(&bin).await,
-                None => Err("Trek can't find OpenCode on this computer.".into()),
+                None => Err(said!("setup-no-opencode")),
             };
             let _ = tx.send(listed).await;
         });
@@ -646,11 +640,7 @@ impl Workspace {
         if let Some(model) = opencode_free::pick(&free) {
             self.started_free(crate::setup::free_agent(), model.id.clone(), cx);
         } else if free.is_empty() {
-            self.connect_failed(
-                "OpenCode has no free model right now, and Trek won't start you on a paid one."
-                    .into(),
-                cx,
-            );
+            self.connect_failed(said!("setup-nothing-free"), cx);
         } else if let Some(c) = self.connect.as_mut() {
             c.stage = Stage::Choose(free);
             cx.notify();
@@ -684,7 +674,7 @@ impl Workspace {
             stage: Stage::SigningIn,
             // Trek's own agent answers: there's nothing to install.
             installed: true,
-            line: String::new(),
+            line: Said::default(),
             url: None,
         });
         cx.notify();
@@ -699,9 +689,9 @@ impl Workspace {
                 let sign_in = trek_agents::free_start::begin().await?;
                 let _ = tx.send(Free::Page(sign_in.url.clone())).await;
                 let key = sign_in.finish().await?;
-                let _ = tx.send(Free::Line("Choosing a free model…".into())).await;
+                let _ = tx.send(Free::Line(said!("setup-choosing-model"))).await;
                 let model = trek_agents::free_start::free_model().await;
-                Ok::<_, String>((key, model))
+                Ok::<_, Said>((key, model))
             };
             // The panel's Cancel, or Trek closing: the port closes with the sign-in.
             let closed = async {
@@ -767,7 +757,7 @@ impl Workspace {
                                         // Not another agent's setup, started since a Cancel.
                                         if ws.starting_openrouter() {
                                             ws.connect_failed(
-                                                format!("Trek couldn't keep the key: {e}"),
+                                                said!("setup-key-not-kept", error = e.to_string()),
                                                 cx,
                                             )
                                         }
@@ -820,7 +810,7 @@ impl Workspace {
         self.settings.general.default_account = None;
         self.save_settings(cx);
         cx.emit(WorkspaceEvent::Toast {
-            message: "You're set up with a free model. Ask it anything.".into(),
+            message: t!("setup-free-ready"),
             undo: None,
         });
         cx.emit(WorkspaceEvent::FocusComposer);
@@ -868,7 +858,7 @@ impl Workspace {
         cx.notify();
     }
 
-    fn connect_failed(&mut self, why: String, cx: &mut Context<Self>) {
+    fn connect_failed(&mut self, why: Said, cx: &mut Context<Self>) {
         if let Some(c) = self.connect.as_mut() {
             crate::privacy::count_setup_step_of("failed", &c.agent);
             c.stage = Stage::Failed(why);
@@ -918,7 +908,7 @@ impl Workspace {
             self.save_settings(cx);
         }
         cx.emit(WorkspaceEvent::Toast {
-            message: format!("{} is ready. Ask it anything.", agent.display_name()),
+            message: t!("setup-agent-ready", agent = agent.display_name()),
             undo: None,
         });
         cx.emit(WorkspaceEvent::FocusComposer);
@@ -940,7 +930,7 @@ impl Workspace {
                         let Some(c) = ws.connect.as_mut() else {
                             return true;
                         };
-                        c.line = line.to_string();
+                        c.line = (*line).into();
                         cx.notify();
                         false
                     })
@@ -984,7 +974,7 @@ async fn install_for_panel(
     this: &gpui_kit::WeakEntity<Workspace>,
     install: &str,
     cx: &mut gpui_kit::AsyncApp,
-) -> Result<(), String> {
+) -> Result<(), Said> {
     use trek_core::node;
     let mut command = shell(install);
     if node::needs_node(install) {
@@ -1000,12 +990,12 @@ async fn install_for_panel(
 async fn node_for_panel(
     this: &gpui_kit::WeakEntity<Workspace>,
     cx: &mut gpui_kit::AsyncApp,
-) -> Result<(), String> {
+) -> Result<(), Said> {
     let (tx, rx) = async_channel::unbounded::<Out>();
     trek_core::runtime().spawn(async move {
         let lines = tx.clone();
         let progress = move |p: trek_core::node::Progress| {
-            let _ = lines.try_send(Out::Line(p.said().shown().into_owned()));
+            let _ = lines.try_send(Out::Line(p.said()));
         };
         // The panel's Cancel, or Trek closing, ends the download.
         let closed = async {
@@ -1019,7 +1009,7 @@ async fn node_for_panel(
         };
         let done = done.map(drop).map_err(|e| {
             tracing::warn!("installing Node.js: {e:#}");
-            format!("Node.js, which it needs, didn't install ({e})")
+            said!("setup-node-failed", error = e.to_string())
         });
         let _ = tx.send(Out::Done(done)).await;
     });
@@ -1032,11 +1022,11 @@ async fn node_for_panel(
                         cx.notify();
                     }
                 })
-                .map_err(|_| "Trek closed".to_string())?,
+                .map_err(|_| said!("setup-trek-closed"))?,
             Out::Done(done) => return done,
         }
     }
-    Err("it was stopped".into())
+    Err(said!("setup-stopped"))
 }
 
 /// The sign-in line `login` ("claude auth login") with its program at `path` where the scan
@@ -1059,7 +1049,7 @@ async fn run_for_panel(
     this: &gpui_kit::WeakEntity<Workspace>,
     mut command: tokio::process::Command,
     cx: &mut gpui_kit::AsyncApp,
-) -> Result<(), String> {
+) -> Result<(), Said> {
     use tokio::io::AsyncBufReadExt as _;
     command
         .stdin(std::process::Stdio::null())
@@ -1071,7 +1061,7 @@ async fn run_for_panel(
         let mut child = match command.spawn() {
             Ok(c) => c,
             Err(e) => {
-                let _ = tx.send(Out::Done(Err(e.to_string()))).await;
+                let _ = tx.send(Out::Done(Err(e.to_string().into()))).await;
                 return;
             }
         };
@@ -1081,7 +1071,7 @@ async fn run_for_panel(
                 let Some(r) = r else { return };
                 let mut lines = tokio::io::BufReader::new(r).lines();
                 while let Ok(Some(l)) = lines.next_line().await {
-                    if tx.send(Out::Line(l)).await.is_err() {
+                    if tx.send(Out::Line(l.into())).await.is_err() {
                         break;
                     }
                 }
@@ -1104,12 +1094,12 @@ async fn run_for_panel(
             } => match status {
                 Ok(s) if s.success() => Ok(()),
                 Ok(s) => Err(match s.code() {
-                    Some(code) => format!("it exited with code {code}"),
-                    None => "it was stopped".into(),
+                    Some(code) => said!("setup-exited", code = code),
+                    None => said!("setup-stopped"),
                 }),
-                Err(e) => Err(e.to_string()),
+                Err(e) => Err(e.to_string().into()),
             },
-            _ = tokio::time::sleep(CONNECT_LIMIT) => Err("it took too long".into()),
+            _ = tokio::time::sleep(CONNECT_LIMIT) => Err(said!("setup-too-long")),
             // The panel's Cancel, or Trek closing: the process ends with `child` (kill_on_drop).
             _ = closed => return,
         };
@@ -1129,18 +1119,18 @@ async fn run_for_panel(
                         if c.url.is_none() {
                             c.url = crate::setup::first_url(&line);
                         }
-                        c.line = line;
+                        c.line = line.into();
                         cx.notify();
                     }
                 });
                 if alive.is_err() {
-                    return Err("Trek closed".into());
+                    return Err(said!("setup-trek-closed"));
                 }
             }
             Out::Done(done) => return done,
         }
     }
-    Err("it was stopped".into())
+    Err(said!("setup-stopped"))
 }
 
 /// Wait until OpenCode has answered Trek (`probe_acp_agents`, after the scan that found it): an
@@ -1148,19 +1138,17 @@ async fn run_for_panel(
 async fn opencode_answers(
     this: &gpui_kit::WeakEntity<Workspace>,
     cx: &mut gpui_kit::AsyncApp,
-) -> Result<(), String> {
+) -> Result<(), Said> {
     let key = crate::setup::free_agent().key();
     for _ in 0..240 {
         let said = this
             .read_with(cx, |ws, _| match ws.acp_info.get(&key) {
-                Some(Ok(info)) if info.needs_auth => Some(Err("OpenCode asks for a sign-in \
-                                                               before it answers here."
-                    .to_string())),
+                Some(Ok(info)) if info.needs_auth => Some(Err(said!("setup-needs-sign-in"))),
                 Some(Ok(_)) => Some(Ok(())),
-                Some(Err(e)) => Some(Err(format!("OpenCode didn't start: {e}"))),
+                Some(Err(e)) => Some(Err(said!("setup-not-started", error = e))),
                 None => None,
             })
-            .map_err(|_| "Trek closed".to_string())?;
+            .map_err(|_| said!("setup-trek-closed"))?;
         if let Some(said) = said {
             return said;
         }
@@ -1168,7 +1156,7 @@ async fn opencode_answers(
             .timer(Duration::from_millis(250))
             .await;
     }
-    Err("OpenCode took too long to start.".into())
+    Err(said!("setup-start-late"))
 }
 
 /// Look for agents again and wait for the scan: where `agent` stands now.

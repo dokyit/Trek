@@ -1,0 +1,4 @@
+# Another thread of the second computer's own, for its list. It ends at the cue `mini`.
+run pnpm search:rebuild => 84,000 pages
+hold @CUE@/mini
+say The search index is rebuilt.

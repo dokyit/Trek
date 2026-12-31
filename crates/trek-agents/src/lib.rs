@@ -7,6 +7,7 @@ pub use title::{generate_commit_message, generate_title};
 mod acp;
 mod claude;
 mod codex;
+mod codex_reads;
 mod direct;
 pub mod free_start;
 pub mod limits;
@@ -97,7 +98,7 @@ pub struct SessionConfig {
     /// first message, so Trek gives a session that resumes only notes it hasn't told the thread.
     pub instructions: Option<String>,
     /// Folders outside `cwd` the agent may read without asking (the guides Trek ships): Claude
-    /// Code gets them with `--add-dir`; Codex reads anywhere already.
+    /// Code gets them with `--add-dir`, Codex in what its commands may read (`codex_reads`).
     pub read_dirs: Vec<PathBuf>,
     /// Claude Code keeps the built-in tools Trek does its own way or can't show
     /// (`claude::LEFT_OUT_TOOLS`); without it they're left out of the session. Other agents
@@ -119,6 +120,18 @@ pub struct SessionConfig {
     /// A bot's session (`trek_core::bots::access`): only the servers in `mcp_servers`, and the
     /// bot's own rules before the user's.
     pub bot: Option<BotSession>,
+    /// What lies in `cwd` came from elsewhere (a board's page and what it loads), so no config
+    /// found there counts. OpenCode is told so. For the others no file is laid out there under a
+    /// name they'd read as theirs (`trek_core::designs::page`).
+    ///
+    /// Nor do the person's own hooks run, where the agent has a switch for them (Claude Code,
+    /// Codex, Droid, and those Grok borrows from others): one that checks code sends the agent
+    /// back over a drawn page, and what it answers to that isn't about the page. Trek's own rules
+    /// hold all the same.
+    ///
+    /// Claude Code gets no shell, web or skills here; the others are told to leave them, and ask
+    /// before they run anything that isn't harmless.
+    pub ignore_project_config: bool,
 }
 
 /// What's different about a bot's session.
@@ -342,11 +355,15 @@ pub(crate) fn start_failed(
 }
 
 /// What a thread says of `error`: the message it carries, else its words.
-pub(crate) fn error_said(error: &anyhow::Error) -> Said {
+pub fn error_said(error: &anyhow::Error) -> Said {
     if let Some(failed) = error.downcast_ref::<direct::failure::RequestFailure>() {
         return failed.message.clone();
     }
     if let Some(codex::ResponseTimeout(said)) = error.downcast_ref() {
+        return said.clone();
+    }
+    // Given as a context too, which its source hides from `Said::of`.
+    if let Some(said) = error.downcast_ref::<Said>() {
         return said.clone();
     }
     Said::of(&**error)
@@ -718,6 +735,8 @@ pub enum Command {
         text: String,
         images: Vec<PathBuf>,
     },
+    /// The workspace has applied the turn's outcome and permits this pending follow-up.
+    WakeBackground(i64),
     Interrupt,
     /// The user's message has waited long enough behind the step the agent is on (`STEER_GRACE`):
     /// let the agent read it, if that can be done with nothing cut short. Claude Code moves the
@@ -824,11 +843,8 @@ impl SubAgentControl {
     }
 
     /// Why there's no message for `agent`'s own sub-agents, in the words the row says it.
-    pub fn no_message(agent: &AgentId) -> String {
-        format!(
-            "{} doesn't take messages for its sub-agents while they run. Write to the thread, and its agent can pass it on.",
-            agent.display_name()
-        )
+    pub fn no_message(agent: &AgentId) -> Said {
+        said!("sub-agent-no-message", agent = agent.display_name())
     }
 }
 
@@ -977,6 +993,9 @@ pub enum AgentEvent {
     /// The work the agent has running in the background now, all of it: it replaces the last
     /// set. A turn can end with some still running.
     Background(Vec<BackgroundTask>),
+    /// The session goes on in a new process, and what the last one had running in the background
+    /// ended with it.
+    BackgroundGone,
     /// The end of background task `id`'s output, as it stands (the answer to `Command::ReadTask`).
     TaskOutput {
         id: String,
@@ -1004,10 +1023,13 @@ pub enum AgentEvent {
     /// too of the message a turn had begun with that failed before the agent did anything, once it
     /// has gone on to one behind it. Claude Code says so.
     Kept(String),
+    /// Ask the workspace whether this session may continue after a background command.
+    BackgroundWake(i64),
     /// The agent has begun a turn, for a message or by itself: a sub-agent of its own wrote or
     /// reported back, a background command ended, a prompt it had scheduled came due. Its first
     /// output may be a while; what's sent to it from now on goes into this turn. Claude Code says
-    /// so; one that another agent begins by itself is known by its first output.
+    /// so, and Codex's session of the turns it starts for it (`codex::Session::wake`); one that
+    /// another agent begins by itself is known by its first output.
     TurnBegan,
     /// Something the user should know that isn't an error (the transcript shows it as a note).
     Notice(Said),
@@ -3219,6 +3241,7 @@ mod tests {
             script: false,
             transcript: None,
             bot: None,
+            ignore_project_config: false,
         });
         assert!(h.reopens.get());
         let _ = h.commands.try_send(Command::Shutdown);
@@ -3307,6 +3330,7 @@ mod live_usage {
             read_only: false,
             transcript: None,
             bot: None,
+            ignore_project_config: false,
         });
         trek_core::runtime().block_on(async {
             session
@@ -3433,6 +3457,7 @@ mod live_usage {
             read_only: false,
             transcript: None,
             bot: None,
+            ignore_project_config: false,
         });
         let prompt = "Use the Bash tool with run_in_background=true to run: echo started-bg; sleep 8; echo done-bg. Then immediately reply with just the word: started. When it completes, reply with just: finished.";
         let seen = trek_core::runtime().block_on(async {
@@ -3520,6 +3545,7 @@ mod live_usage {
             read_only: false,
             transcript: None,
             bot: None,
+            ignore_project_config: false,
         });
         let prompt = "Use the Agent tool with run_in_background=true and subagent_type general-purpose, description \"Wait a while\", prompt: \"Run the Bash command `sleep 45` and then reply with just: waited.\" Then immediately reply with just the word: started.";
         let seen = trek_core::runtime().block_on(async {

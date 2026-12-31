@@ -35,7 +35,7 @@ struct CodeBlockView: View {
                         Image(systemName: copied ? "checkmark" : "doc.on.doc").font(.system(size: 11, weight: .medium))
                         Text(copied ? "Copied" : "Copy")
                     }
-                    .font(.ui(.caption).weight(.medium))
+                    .font(.ui(.footnote).weight(.medium))
                     .foregroundStyle(copied ? Trek.done : Trek.muted)
                     .padding(.horizontal, 6)
                     .frame(minHeight: 30)
@@ -54,7 +54,7 @@ struct CodeBlockView: View {
                     .padding(12)
             }
         }
-        .background(Trek.surface, in: RoundedRectangle(cornerRadius: Trek.corner(12), style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Trek.corner(12), style: .continuous).strokeBorder(Trek.border, lineWidth: 0.5))
+        // The one ground for code: the same under a command in a request card.
+        .codeGround()
     }
 }

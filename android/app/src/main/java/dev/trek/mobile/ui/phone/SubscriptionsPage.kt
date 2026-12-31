@@ -20,7 +20,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.trek.mobile.R
 import dev.trek.mobile.model.AppModel
 import dev.trek.mobile.model.HostUi
 import dev.trek.mobile.net.RequestFailed
@@ -43,6 +42,7 @@ import dev.trek.mobile.ui.form.label
 import dev.trek.mobile.ui.place
 import dev.trek.mobile.ui.theme.Trek
 import dev.trek.mobile.ui.theme.TrekType
+import dev.trek.mobile.ui.TrekSymbol
 
 /**
  * Settings › This phone › Add a subscription: every one that can be used here, on this phone by
@@ -117,7 +117,7 @@ fun SubscriptionsPage(model: AppModel, nav: Nav) {
                         Column(m, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(plan.name, style = TrekType.headline, color = c.text)
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (ready != null) Symbol(R.drawable.ic_checkmark_circle_fill, TrekType.grown(13f), c.done, Modifier.padding(top = 2.dp))
+                                if (ready != null) Symbol(TrekSymbol.done, TrekType.grown(13f), c.done, Modifier.padding(top = 2.dp))
                                 Text(planWords(plan, ready, there, waits, only != null), style = TrekType.subheadline, color = c.muted)
                             }
                             refused[plan.id]?.takeIf { ready == null }?.let { Text(it, style = TrekType.footnote, color = c.failed) }

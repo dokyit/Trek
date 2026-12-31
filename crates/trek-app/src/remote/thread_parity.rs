@@ -172,9 +172,12 @@ impl Workspace {
                     detail: p
                         .detail
                         .into_iter()
-                        .map(|(label, value)| tr::ContextDetail { label, value })
+                        .map(|(label, value)| tr::ContextDetail {
+                            label: label.into(),
+                            value,
+                        })
                         .collect(),
-                    note: p.note,
+                    note: p.note.map(String::from),
                 })
                 .collect(),
             compact: compact_state(self, id, items),
@@ -294,6 +297,7 @@ impl Workspace {
             self.no_checkpoint(id, &message)
                 .unwrap_or(crate::workspace::NoCheckpoint::Missing)
                 .explain()
+                .into()
         });
         Ok((recap, files))
     }

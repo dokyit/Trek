@@ -1,0 +1,3 @@
+read src/invoices/totals.sql
+hold @CUE@/invoices
+say Sum refunds before the join.

@@ -29,8 +29,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -76,11 +74,14 @@ import dev.trek.mobile.proto.CardKind
 import dev.trek.mobile.proto.CheckState
 import dev.trek.mobile.proto.RemoteCard
 import dev.trek.mobile.model.summary
+import dev.trek.mobile.ui.MenuRow
+import dev.trek.mobile.ui.TrekMenu
 import dev.trek.mobile.ui.pressable
 import dev.trek.mobile.ui.reduceMotion
 import dev.trek.mobile.ui.sym
 import dev.trek.mobile.ui.theme.Trek
 import dev.trek.mobile.ui.theme.TrekType
+import dev.trek.mobile.ui.TrekSymbol
 import kotlinx.coroutines.delay
 
 // What the live cards (PrCard, RunCard, ReleaseCard) and the composer's chip are made of, as Trek
@@ -413,26 +414,15 @@ private fun CardMenu(card: RemoteCard, open: Boolean, onDismiss: () -> Unit) {
     val c = Trek.colors
     val uri = LocalUriHandler.current
     val context = LocalContext.current
-    DropdownMenu(open, onDismiss, shape = RoundedCornerShape(16.dp), containerColor = c.raised) {
+    TrekMenu(open, onDismiss) {
         card.url?.let { url ->
             MenuRow("Open on GitHub", R.drawable.ic_safari) { onDismiss(); runCatching { uri.openUri(url) } }
             MenuRow("Copy link", R.drawable.ic_link) { onDismiss(); copyLink(context, url) }
         }
         card.notesUrl?.let { notes ->
-            MenuRow("Release notes", R.drawable.ic_doc_text) { onDismiss(); runCatching { uri.openUri(notes) } }
+            MenuRow("Release notes", TrekSymbol.read) { onDismiss(); runCatching { uri.openUri(notes) } }
         }
     }
-}
-
-@Composable
-private fun MenuRow(label: String, icon: Int, onClick: () -> Unit) {
-    val c = Trek.colors
-    DropdownMenuItem(
-        text = { Text(label, style = TrekType.body, color = c.text) },
-        // SF Symbols at the size of the row's text (17 points x 1.2).
-        leadingIcon = { Icon(painterResource(icon), null, tint = c.text, modifier = Modifier.size(sym(17f))) },
-        onClick = onClick,
-    )
 }
 
 /** What a header's meta line holds. */
@@ -579,7 +569,7 @@ fun LiveCard(card: RemoteCard, act: CardAct?) {
         CardKind.RUN -> RunCard(card, act)
         CardKind.RELEASE -> ReleaseCard(card, act)
         CardKind.OTHER -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(painterResource(R.drawable.ic_info_circle), null, tint = Trek.colors.muted, modifier = Modifier.padding(top = 1.dp).size(sym(15f)))
+            Icon(painterResource(TrekSymbol.about), null, tint = Trek.colors.muted, modifier = Modifier.padding(top = 1.dp).size(sym(15f)))
             Text(card.summary, style = TrekType.subheadline, color = Trek.colors.muted)
         }
     }

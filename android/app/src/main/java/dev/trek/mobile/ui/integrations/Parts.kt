@@ -84,6 +84,7 @@ import dev.trek.mobile.ui.pressable
 import dev.trek.mobile.ui.theme.Trek
 import dev.trek.mobile.ui.theme.TrekColors
 import dev.trek.mobile.ui.theme.TrekType
+import dev.trek.mobile.ui.TrekSymbol
 
 // What Bots and Connections draw with: a listed server's logo (the one the computer draws), a
 // bot's picture, how each stands in Trek's status colours, and the lines about where a key goes.
@@ -308,7 +309,7 @@ fun PlaceMissing(nav: Nav, title: String, icon: Int, about: String, runs: String
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Box(Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(c.text.copy(alpha = 0.06f)), contentAlignment = Alignment.Center) {
-                            Icon(painterResource(R.drawable.ic_laptopcomputer), null, tint = c.text, modifier = Modifier.size(23.dp))
+                            Icon(painterResource(TrekSymbol.computer), null, tint = c.text, modifier = Modifier.size(19.2.dp))
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(h.name, style = TrekType.inter(15f, FontWeight.SemiBold), color = c.text)

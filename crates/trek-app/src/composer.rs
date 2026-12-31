@@ -44,6 +44,7 @@ mod machine_chip;
 mod model_names;
 mod muse_chip;
 mod predict;
+mod slim;
 pub use machine_chip::reach_dot;
 mod machine_upload;
 mod machine_wake;
@@ -53,6 +54,7 @@ mod switch_bar;
 pub mod voice;
 
 pub use pickers::{PickerHost, Pickers};
+pub use slim::{BoardEvent, OnBoard};
 
 pub struct Composer {
     workspace: Entity<Workspace>,
@@ -115,6 +117,8 @@ pub struct Composer {
     chip_dismissed: Option<(String, crate::pr_card::Phase)>,
     /// When the chip took its current state, for its fade in (row, phase, then).
     chip_since: Option<(String, crate::pr_card::Phase, std::time::Instant)>,
+    /// How tall the strip of background tasks right above is (`Composer::element_under`).
+    strip_above: f32,
     /// Create PR was clicked and the turn it started is still going.
     creating_pr: bool,
     /// Models to consult with the next message, and how (see `trek_core::orchestrate`).
@@ -152,7 +156,7 @@ pub struct Composer {
     prediction: predict::Prediction,
     /// Whether Plan mode was on when last shown, for the thread or draft of this key, and what a
     /// screen reader was told of it since (`plan_announcer`).
-    plan_heard: (String, bool, Option<&'static str>),
+    plan_heard: (String, bool, Option<Said>),
     /// What was typed for the threads and drafts not on screen, by `draft_key`. A split's two
     /// composers share theirs: a thread's message is there for whichever pane it next opens in.
     drafts: std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, Draft>>>,
@@ -160,6 +164,8 @@ pub struct Composer {
     machine_upload: Option<machine_upload::MachineUpload>,
     /// A message waiting for its computer to wake (`machine_wake`).
     machine_wake: Option<machine_wake::MachineWake>,
+    /// The board of designs this is the message box of (`Scope::Design`).
+    on_board: Option<OnBoard>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -293,7 +299,7 @@ pub fn find_model(ws: &crate::workspace::Workspace, query: &str) -> Option<(Agen
         return None;
     }
     let all: Vec<(AgentId, ModelInfo)> = ws
-        .ready_agents()
+        .offered_agents()
         .into_iter()
         .flat_map(|a| ws.models_for(&a).into_iter().map(move |m| (a.clone(), m)))
         .collect();
@@ -319,13 +325,13 @@ pub fn find_model(ws: &crate::workspace::Workspace, query: &str) -> Option<(Agen
 
 /// Why `agent` can't be consulted: a Google agent on a personal plan, which only the user may
 /// drive (`trek_core::google`). `None`: it can.
-pub fn consult_refusal(agent: &AgentId) -> Option<String> {
+pub fn consult_refusal(agent: &AgentId) -> Option<trek_i18n::Said> {
     trek_core::google::check(agent, None, trek_core::google::Driver::Consult).err()
 }
 
 /// The agents a consult can ask: those the user can pick, but Google's on a personal plan.
 pub fn consult_agents(ws: &crate::workspace::Workspace) -> Vec<AgentId> {
-    ws.ready_agents()
+    ws.offered_agents()
         .into_iter()
         .filter(|a| consult_refusal(a).is_none())
         .collect()
@@ -482,9 +488,10 @@ impl Composer {
                     let note = ws
                         .thread_id_in(&this.scope)
                         .and_then(|id| ws.reply_note(id));
-                    match note {
-                        Some(note) => reply_placeholder(note),
-                        None => {
+                    match (&this.on_board, note) {
+                        (Some(board), _) => board.hint.to_string().into(),
+                        (_, Some(note)) => reply_placeholder(note),
+                        (_, None) => {
                             placeholder(running.then_some(ws.settings.general.follow_up), prompt)
                         }
                     }
@@ -555,6 +562,7 @@ impl Composer {
             _chip_expiry: None,
             chip_dismissed: None,
             chip_since: None,
+            strip_above: 0.,
             creating_pr: false,
             consult: Consult {
                 implement: true,
@@ -581,6 +589,7 @@ impl Composer {
             drafts: Default::default(),
             machine_upload: None,
             machine_wake: None,
+            on_board: None,
             _subscriptions: subscriptions,
         };
         this.draft_key = this.target(cx);
@@ -657,12 +666,19 @@ impl Composer {
                 let looking = self.workspace.read(cx).first_look();
                 self.toast(
                     match looking {
-                        true => "Trek is still looking for your agents. Your message stays here.",
-                        false => "Set up an agent first. Your message stays here until then.",
+                        true => t!("composer-no-agent-looking"),
+                        false => t!("composer-no-agent-send"),
                     }
                     .into(),
                     cx,
                 );
+            }
+            return;
+        }
+        // Nothing on the board could be changed by it: what's typed stays.
+        if let Some(why) = self.on_board.as_ref().and_then(|b| b.cant.clone()) {
+            if !state.read(cx).value().trim().is_empty() || !self.outbox.is_empty() {
+                self.toast(why.to_string(), cx);
             }
             return;
         }
@@ -678,7 +694,7 @@ impl Composer {
             if prefs.plan
                 && let Some(why) = ws.plan_unavailable(&prefs.agent)
             {
-                self.toast(format!("{why} Turn Plan off to send this."), cx);
+                self.toast(t!("composer-plan-off-to-send-this", why = why), cx);
                 return;
             }
         }
@@ -699,7 +715,9 @@ impl Composer {
             return;
         }
         // `/consult <models>: <message>` picks consultants (and sends, when there's a message).
-        let text = match self.consult_command(&text, cx) {
+        let boards = self.on_board.is_some();
+        let command = (!boards).then(|| self.consult_command(&text, cx));
+        let text = match command.flatten() {
             Some(Ok(Some(message))) => message,
             Some(Ok(None)) => {
                 state.update(cx, |s, cx| s.set_value("", window, cx));
@@ -725,7 +743,7 @@ impl Composer {
         // that on (or off) for the first message.
         let under_way =
             self.editing.is_none() && self.workspace.read(cx).thread_in(&self.scope).is_some();
-        let text = match restate_command(&text) {
+        let text = match restate_command(&text).filter(|_| !boards) {
             Some(None) if under_way => {
                 self.restate = true;
                 trek_core::restate::THREAD.to_string()
@@ -758,7 +776,7 @@ impl Composer {
             if let Some(why) = self.workspace.read(cx).consult_unavailable(&agent) {
                 self.workspace.update(cx, |_, cx| {
                     cx.emit(WorkspaceEvent::Toast {
-                        message: format!("Can't consult: {why}."),
+                        message: t!("composer-consult-refused", why = why.shown()),
                         undo: None,
                     })
                 });
@@ -778,14 +796,14 @@ impl Composer {
         if let Some(why) = trek_core::orchestrate::arena_problem(&consult).filter(|_| consulting) {
             self.workspace.update(cx, |_, cx| {
                 cx.emit(WorkspaceEvent::Toast {
-                    message: format!("{why}."),
+                    message: why.shown().into_owned(),
                     undo: None,
                 })
             });
             return;
         }
         let text = if consulting {
-            let names = self.consultant_names(cx);
+            let names = self.consultant_names(|e| e.label().to_string(), cx);
             trek_core::orchestrate::consult_prompt(&text, &consult, |c| names(c))
         } else {
             text
@@ -793,11 +811,11 @@ impl Composer {
         if let Some(e) = &self.editing {
             let ws = self.workspace.read(cx);
             let why = if ws.turn_running(&e.thread) {
-                Some("Stop the running turn to send the edited message.")
+                Some(t!("composer-edit-while-running"))
             } else if !ws.can_rewind(&e.thread, &e.item)
                 || ws.live.get(&e.thread).map_or(0, |l| l.replaced) != e.replaced
             {
-                Some("That message can't be edited any more.")
+                Some(t!("composer-edit-too-late"))
             } else {
                 None
             };
@@ -820,7 +838,7 @@ impl Composer {
         {
             self.workspace.update(cx, |_, cx| {
                 cx.emit(WorkspaceEvent::Toast {
-                    message: crate::workspace::permission_requests::SECRET_IN_CARD.into(),
+                    message: t!("secret-in-card"),
                     undo: None,
                 })
             });
@@ -1204,26 +1222,30 @@ impl Composer {
         use crate::workspace::resume::{ResumeState, how_it_resumes};
         let ws = self.workspace.read(cx);
         let offer = ws.interrupted_offer(id)?.clone();
-        let how = how_it_resumes(ws.thread(id)?);
+        let how = how_it_resumes(ws.thread(id)?).shown().into_owned();
         let theme = cx.theme().clone();
         let (title, detail, tint) = match (&offer.state, offer.turn.waiting) {
             (ResumeState::Going, _) => return None,
-            (ResumeState::Resuming, _) => ("Resuming…", how, theme.muted_foreground),
+            (ResumeState::Resuming, _) => (t!("sidebar-resuming"), how, theme.muted_foreground),
             (ResumeState::Failed(why), _) => (
-                "Couldn't resume",
+                t!("sidebar-not-resumed"),
                 why.shown().into_owned(),
                 palette::failed(cx),
             ),
             (ResumeState::Offered, true) => (
-                "Waiting for you when Trek closed",
-                offer.turn.asked.clone().unwrap_or_else(|| {
-                    "Its question went with Trek. Ask again to bring it back.".into()
-                }),
+                t!("composer-was-waiting"),
+                offer
+                    .turn
+                    .asked
+                    .clone()
+                    .unwrap_or_else(|| t!("composer-question-gone")),
                 palette::needs_you(cx),
             ),
-            (ResumeState::Offered, false) => ("Interrupted", how, palette::needs_you(cx)),
+            (ResumeState::Offered, false) => {
+                (t!("sidebar-interrupted"), how, palette::needs_you(cx))
+            }
         };
-        let action = |key: &'static str, label: &'static str, strong: bool| {
+        let action = |key: &'static str, label: String, strong: bool| {
             div()
                 .id(key)
                 .test_support()
@@ -1257,12 +1279,12 @@ impl Composer {
         match (&offer.state, offer.turn.waiting) {
             (ResumeState::Offered, false) => {
                 actions.push(
-                    action("resume-thread", "Resume", true)
+                    action("resume-thread", t!("sidebar-resume"), true)
                         .on_click(on(|ws, id, cx| ws.resume_interrupted(id, cx)))
                         .into_any_element(),
                 );
                 actions.push(
-                    action("resume-edit", "Edit message", false)
+                    action("resume-edit", t!("composer-edit-message"), false)
                         .on_click(
                             cx.listener(|this, _, window, cx| this.edit_resume_message(window, cx)),
                         )
@@ -1270,12 +1292,12 @@ impl Composer {
                 );
             }
             (ResumeState::Offered, true) => actions.push(
-                action("resume-thread", "Ask again", true)
+                action("resume-thread", t!("composer-ask-again"), true)
                     .on_click(on(|ws, id, cx| ws.resume_interrupted(id, cx)))
                     .into_any_element(),
             ),
             (ResumeState::Failed(_), _) => actions.push(
-                action("resume-retry", "Retry", true)
+                action("resume-retry", t!("sidebar-retry"), true)
                     .on_click(on(|ws, id, cx| ws.resume_interrupted(id, cx)))
                     .into_any_element(),
             ),
@@ -1283,7 +1305,7 @@ impl Composer {
         }
         if offer.open() {
             actions.push(
-                action("resume-dismiss", "Dismiss", false)
+                action("resume-dismiss", t!("composer-dismiss"), false)
                     .on_click(on(|ws, id, cx| ws.dismiss_interrupted(id, cx)))
                     .into_any_element(),
             );
@@ -1397,27 +1419,28 @@ impl Composer {
             }
         };
         let restore = match (e.restore, &e.files) {
-            (Some(_), EditFiles::Changes(changes)) if changes.is_empty() => {
-                ui::check_row("edit-restore", "Restore files", false, true, cx).tooltip(tooltip(
-                    "The files are as they were when this message was first sent.".into(),
-                ))
-            }
+            (Some(_), EditFiles::Changes(changes)) if changes.is_empty() => ui::check_row(
+                "edit-restore",
+                t!("composer-restore-files"),
+                false,
+                true,
+                cx,
+            )
+            .tooltip(tooltip(t!("composer-restore-unchanged"))),
             (Some(on), files) => {
                 // What sending it puts back, before it's sent: restoring reverts edits made since
                 // (yours too) and removes files created since.
                 let (label, tip) = match files {
                     EditFiles::Checking => (
-                        "Restore files".to_string(),
-                        "Checking which files changed…".to_string(),
+                        t!("composer-restore-files"),
+                        t!("composer-restore-checking"),
                     ),
                     EditFiles::Failed(why) => (
-                        "Restore files".to_string(),
-                        format!("Couldn't check the files: {why}"),
+                        t!("composer-restore-files"),
+                        t!("composer-restore-unchecked", why = why),
                     ),
                     EditFiles::Changes(changes) => {
-                        let mut tip = String::from(
-                            "Put the files back as they were when this message was first sent:",
-                        );
+                        let mut tip = String::from(t!("composer-restore-tip"));
                         for f in changes
                             .iter()
                             .filter(|f| {
@@ -1429,12 +1452,16 @@ impl Composer {
                             })
                             .take(FILES_LISTED)
                         {
-                            let what = match f.change {
-                                trek_core::checkpoint::Change::Added => "delete",
-                                trek_core::checkpoint::Change::Deleted => "bring back",
-                                _ => "revert",
-                            };
-                            tip.push_str(&format!("\n{what} {}", f.path));
+                            tip.push('\n');
+                            tip.push_str(&match f.change {
+                                trek_core::checkpoint::Change::Added => {
+                                    t!("composer-restore-deletes", path = &f.path)
+                                }
+                                trek_core::checkpoint::Change::Deleted => {
+                                    t!("composer-restore-brings-back", path = &f.path)
+                                }
+                                _ => t!("composer-restore-reverts", path = &f.path),
+                            });
                         }
                         let n = changes
                             .iter()
@@ -1447,12 +1474,10 @@ impl Composer {
                             })
                             .count();
                         if n > FILES_LISTED {
-                            tip.push_str(&format!("\nand {} more", n - FILES_LISTED));
+                            tip.push('\n');
+                            tip.push_str(&t!("composer-restore-more", count = n - FILES_LISTED));
                         }
-                        (
-                            format!("Restore {n} file{}", if n == 1 { "" } else { "s" }),
-                            tip,
-                        )
+                        (t!("composer-restore-count", n = n), tip)
                     }
                 };
                 ui::check_row("edit-restore", label, on, false, cx)
@@ -1464,8 +1489,14 @@ impl Composer {
                         cx.notify();
                     }))
             }
-            (None, _) => ui::check_row("edit-restore", "Restore files", false, true, cx)
-                .tooltip(tooltip(e.why_not.shown().into_owned())),
+            (None, _) => ui::check_row(
+                "edit-restore",
+                t!("composer-restore-files"),
+                false,
+                true,
+                cx,
+            )
+            .tooltip(tooltip(e.why_not.shown().into_owned())),
         };
         Some(
             h_flex()
@@ -1482,7 +1513,7 @@ impl Composer {
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .child("Editing message · Esc to cancel"),
+                        .child(t!("composer-editing")),
                 )
                 .child(restore)
                 .child(
@@ -1490,7 +1521,7 @@ impl Composer {
                         .ghost()
                         .xsmall()
                         .icon(Icon::new(IconName::Close).text_color(theme.muted_foreground))
-                        .tooltip("Cancel editing")
+                        .tooltip(t!("composer-edit-cancel"))
                         .on_click(cx.listener(|this, _, window, cx| this.cancel_edit(window, cx))),
                 )
                 .into_any_element(),
@@ -1645,8 +1676,11 @@ impl Composer {
             let ws = self.workspace.read(cx);
             let id = thread.clone();
             // An approval, question or plan card sits right above the composer (the thread's
-            // live footer); the row would lie over its buttons, so it waits for the answer.
-            if ws.live.get(&id).is_some_and(|l| !l.permissions.is_empty()) {
+            // live footer), as does the one about a project's own setup; the row would lie over
+            // its buttons, so it waits for the answer.
+            if ws.live.get(&id).is_some_and(|l| !l.permissions.is_empty())
+                || ws.setup_card_over(&self.scope)
+            {
                 return None;
             }
             let keyed = ws.pr_chip_keyed(&id);
@@ -1763,7 +1797,13 @@ impl Composer {
             )
         });
         let action: Option<AnyElement> = if creating {
-            Some(main_chip("create-pr", true, "Creating PR", None, cx))
+            Some(main_chip(
+                "create-pr",
+                true,
+                t!("composer-pr-creating"),
+                None,
+                cx,
+            ))
         } else if let Some((_, card)) = status.as_ref() {
             Some(pr_card::status_chip(card, opacity, cx))
         } else if can_open_pr && !has_pr && !running {
@@ -1772,7 +1812,7 @@ impl Composer {
             Some(main_chip(
                 "create-pr",
                 false,
-                "Create PR",
+                t!("composer-pr-create"),
                 Some(Box::new(move |_, _, cx| {
                     let id = id.clone();
                     let _ = me.update(cx, |this, cx| {
@@ -1801,7 +1841,7 @@ impl Composer {
                 .bottom_full()
                 .right_0()
                 .pb(px(8.))
-                .when(checks_bar_up, |el| el.mb(px(37.))) // scale: ok, over the bar of checks
+                .mb(px(self.strip_above))
                 .gap(px(6.))
                 .items_center()
                 .children(muse_chip)
@@ -1954,37 +1994,37 @@ impl Composer {
             return Some(self.offline_bar(id, &pause, compact, now, cx));
         }
         let theme = cx.theme().clone();
-        // A limit stops the turn until it resets: a caution in the ink, its words saying what to do.
-        let tone = palette::caution(cx);
+        let tone = crate::limit_bar::pause_tint(pause.cleared, pause.wrapped, cx);
         // Another account of the agent with room: the quickest way on, and the user's to take. The
         // bar says less of the rest then, so there's still room for when the limit resets.
         let next = self.workspace.read(cx).next_account(id);
         let offered = next.is_some();
         let when = |at: i64| {
             let clock = crate::time::reset_clock(at, now);
+            let clock = clock.shown();
             if compact || offered {
                 clock.into()
             } else {
-                format!("{clock} (in {})", crate::time::countdown(at, now))
+                let countdown = crate::time::countdown(at, now);
+                t!("composer-limit-clock", clock = clock, countdown = countdown)
             }
         };
         // Stopped ahead of the limit, as Trek asked, rather than by it.
         let title = if pause.cleared {
-            "Usage limit reset"
+            t!("composer-limit-reset")
         } else if pause.wrapped {
-            "Wrapped up before the limit"
+            t!("composer-limit-wrapped")
         } else {
-            "Usage limit reached"
-        }
-        .to_string();
+            t!("composer-limit-reached")
+        };
         let detail = match (pause.resets_at, pause.resume) {
-            (Some(at), true) => format!(
-                "Resumes at {}",
-                when(at + trek_core::limit::RESUME_GRACE_MS)
+            (Some(at), true) => t!(
+                "composer-limit-resumes",
+                when = when(at + trek_core::limit::RESUME_GRACE_MS)
             ),
-            (Some(at), false) => format!("Resets {}", when(at)),
-            (None, _) if pause.cleared => "Ready to go on".to_string(),
-            (None, _) => "Reset time unknown".to_string(),
+            (Some(at), false) => t!("composer-limit-resets", when = when(at)),
+            (None, _) if pause.cleared => t!("composer-limit-ready"),
+            (None, _) => t!("context-reset-unknown"),
         };
         let action = |key: &'static str, label: SharedString, strong: bool| {
             div()
@@ -2022,10 +2062,10 @@ impl Composer {
             actions.push(
                 action(
                     "limit-continue",
-                    format!("Continue on {}", next.label).into(),
+                    t!("composer-limit-continue", account = next.label.shown()).into(),
                     true,
                 )
-                .tip("Goes on now in a new session there, from a recap of this thread")
+                .tip(t!("composer-limit-continue-tip"))
                 .on_click(move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
                     ws.update(cx, |ws, cx| {
                         ws.pick_continue_on_account(&id, account.clone(), cx)
@@ -2036,19 +2076,24 @@ impl Composer {
         }
         match (pause.resets_at.is_some(), pause.resume) {
             (true, false) => actions.push(
-                action("limit-resume", "Resume at reset".into(), true)
+                action("limit-resume", t!("composer-limit-resume").into(), true)
                     .on_click(on(|ws, id, cx| ws.resume_at_reset(id, cx)))
                     .into_any_element(),
             ),
             (true, true) => actions.push(
-                action("limit-cancel", "Cancel".into(), false)
+                action("limit-cancel", t!("connections-cancel").into(), false)
                     .on_click(on(|ws, id, cx| ws.cancel_resume(id, cx)))
                     .into_any_element(),
             ),
             (false, _) => actions.push(
                 action(
                     "limit-retry",
-                    if pause.cleared { "Resume" } else { "Try again" }.into(),
+                    if pause.cleared {
+                        t!("sidebar-resume")
+                    } else {
+                        t!("connections-try-again")
+                    }
+                    .into(),
                     true,
                 )
                 .on_click(on(|ws, id, cx| ws.end_pause(id, true, cx)))
@@ -2057,9 +2102,9 @@ impl Composer {
         }
         if pause.resets_at.is_some() && !snoozed && !offered {
             let label = if compact {
-                "Snooze"
+                t!("composer-snooze")
             } else {
-                "Snooze until reset"
+                t!("composer-snooze-until-reset")
             };
             actions.push(
                 action("limit-snooze", label.into(), false)
@@ -2071,9 +2116,9 @@ impl Composer {
             action(
                 "limit-switch",
                 if compact || offered {
-                    "Switch…"
+                    t!("composer-switch")
                 } else {
-                    "Switch agent…"
+                    t!("composer-switch-agent")
                 }
                 .into(),
                 false,
@@ -2085,9 +2130,9 @@ impl Composer {
         );
         // Without a reset time, nothing sends them on its own: "Try again" (or the next message) does.
         let waits_for = if pause.resets_at.is_some() {
-            "Sends when your limit resets"
+            t!("composer-queued-for-reset")
         } else {
-            "Sends when you try again"
+            t!("composer-queued-for-retry")
         };
         // Drawn from here on: its place in the stack of bars.
         let corners = self.bar_corners();
@@ -2102,11 +2147,7 @@ impl Composer {
                 }
             };
             let text = if q.text.trim().is_empty() {
-                format!(
-                    "{} image{}",
-                    q.images.len(),
-                    if q.images.len() == 1 { "" } else { "s" }
-                )
+                t!("composer-images", count = q.images.len())
             } else {
                 q.text.lines().next().unwrap_or_default().to_string()
             };
@@ -2141,7 +2182,7 @@ impl Composer {
                         div()
                             .flex_none()
                             .text_color(theme.muted_foreground)
-                            .child(waits_for),
+                            .child(waits_for.clone()),
                     )
                 })
                 // The way to reorder them, with the pointer on the row.
@@ -2159,7 +2200,7 @@ impl Composer {
                                         Icon::new(IconName::ArrowUp)
                                             .text_color(theme.muted_foreground),
                                     )
-                                    .tooltip("Move up")
+                                    .tooltip(t!("composer-move-up"))
                                     .on_click(moved(ix - 1)),
                             )
                         })
@@ -2172,7 +2213,7 @@ impl Composer {
                                         Icon::new(IconName::ArrowDown)
                                             .text_color(theme.muted_foreground),
                                     )
-                                    .tooltip("Move down")
+                                    .tooltip(t!("composer-move-down"))
                                     .on_click(moved(ix + 1)),
                             )
                         }),
@@ -2182,7 +2223,7 @@ impl Composer {
                         .ghost()
                         .xsmall()
                         .icon(Icon::new(IconName::Close).text_color(theme.muted_foreground))
-                        .tooltip("Don't send this at the reset")
+                        .tooltip(t!("composer-limit-unqueue"))
                         .on_click(move |_, _, cx| {
                             ws.update(cx, |ws, cx| ws.unqueue_for_reset(&id, ix, cx))
                         }),
@@ -2245,14 +2286,17 @@ impl Composer {
     ) -> AnyElement {
         let theme = cx.theme().clone();
         let tone = palette::caution(cx);
-        let mut detail = trek_core::recover::trying_again(pause.resets_at, now);
+        let next = trek_core::recover::trying_again(pause.resets_at, now);
+        let mut detail = next.shown().into_owned();
         if !pause.queued.is_empty() {
-            detail.push_str(&format!(" · {} waiting to send", pause.queued.len()));
+            detail.push_str(" · ");
+            detail.push_str(&t!("composer-offline-queued", count = pause.queued.len()));
         }
         if !compact && pause.tries > 0 {
-            detail.push_str(&format!(" · {} tries so far", pause.tries));
+            detail.push_str(" · ");
+            detail.push_str(&t!("composer-offline-tries", count = pause.tries));
         }
-        let action = |key: &'static str, label: &'static str, strong: bool| {
+        let action = |key: &'static str, label: String, strong: bool| {
             div()
                 .id(key)
                 .test_support()
@@ -2276,14 +2320,14 @@ impl Composer {
                 .child(label)
         };
         let (ws, thread) = (self.workspace.clone(), id.to_string());
-        let try_now = action("offline-retry", "Try now", true).on_click(
+        let try_now = action("offline-retry", t!("composer-offline-try-now"), true).on_click(
             move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
                 ws.update(cx, |ws, cx| ws.retry_offline_now(&thread, cx))
             },
         );
         let (ws, thread) = (self.workspace.clone(), id.to_string());
-        let stop = action("offline-stop", "Stop", false)
-            .tip("Leaves the turn where it stopped")
+        let stop = action("offline-stop", t!("composer-stop"), false)
+            .tip(t!("composer-offline-stop-tip"))
             .on_click(move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
                 ws.update(cx, |ws, cx| ws.interrupt(&thread, cx))
             });
@@ -2314,7 +2358,7 @@ impl Composer {
                             .flex_none()
                             .font_medium()
                             .text_color(theme.foreground)
-                            .child(trek_core::recover::OFFLINE_TITLE),
+                            .child(t!("composer-offline")),
                     )
                     .child(
                         div()
@@ -2336,7 +2380,8 @@ impl Composer {
     /// has its word at the caret, so counting it left the Browser's page hidden (black) while a
     /// draft held a path or a mention.
     fn sync_overlay(&self, cx: &mut Context<Self>) {
-        if !self.scope.in_main_window() {
+        // The board's box is over pages that run in web views.
+        if !self.scope.in_main_window() && self.scope != Scope::Design {
             return;
         }
         let open = self.pickers.model_open || self.pickers.access_open || self.consult_open;
@@ -2464,6 +2509,8 @@ impl Composer {
     /// The composer as a window lays it out: cached at its last height on frames where it didn't
     /// change (the working animation's frames, chiefly), laid out from its content when it did.
     /// `changed` is the window's flag, set when the composer notifies and cleared here.
+    ///
+    /// Under a strip of background tasks it's [`Composer::element_under`].
     pub fn element(composer: &Entity<Composer>, changed: &mut bool, cx: &App) -> AnyElement {
         let height = composer.read(cx).height();
         if std::mem::take(changed) || height <= px(0.) {
@@ -2473,6 +2520,23 @@ impl Composer {
             .clone()
             .cached(StyleRefinement::default().w_full().flex_none().h(height))
             .into_any_element()
+    }
+
+    /// [`Composer::element`] right under `strip`. The chips float up from the composer's card, out
+    /// of the layout, to just where the strip is laid out: they're told how tall it is, and stand
+    /// above it.
+    pub fn element_under(
+        composer: &Entity<Composer>,
+        strip: &Entity<crate::background_strip::BackgroundStrip>,
+        changed: &mut bool,
+        cx: &mut App,
+    ) -> AnyElement {
+        let height = strip.read(cx).height();
+        if composer.read(cx).strip_above != height {
+            composer.update(cx, |composer, _| composer.strip_above = height);
+            *changed = true;
+        }
+        Self::element(composer, changed, cx)
     }
 
     pub fn focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -3118,7 +3182,7 @@ impl Composer {
             files,
             directories,
             multiple: true,
-            prompt: Some("Attach".into()),
+            prompt: Some(t!("composer-attach").into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = rx.await {
@@ -3153,7 +3217,7 @@ impl Composer {
                 Ok(selection) => {
                     this.outbox.add(selection.picture);
                     this.outbox.add_files([selection.note]);
-                    this.toast(format!("From Paper: {}", selection.summary), cx);
+                    this.toast(t!("composer-from-paper", selection = selection.summary), cx);
                     cx.notify();
                 }
                 Err(why) => this.toast(why, cx),
@@ -3342,7 +3406,7 @@ impl Composer {
     pub fn snapshot_default(&mut self, cx: &mut Context<Self>) {
         if !Self::snapshots_offered() {
             // The shortcut is bound all the same: say why nothing happens.
-            self.toast(screenclip::desktop::NOTHING_TO_CAPTURE_WITH.into(), cx);
+            self.toast(t!("composer-snapshot-impossible"), cx);
             return;
         }
         let mode = match self.workspace.read(cx).settings.snapshots.default_mode {
@@ -3366,7 +3430,7 @@ impl Composer {
                 };
                 return match session.nearest(wanted) {
                     Some(mode) => self.snapshot_by_desktop(mode, cx),
-                    None => self.toast(screenclip::desktop::NOTHING_TO_CAPTURE_WITH.into(), cx),
+                    None => self.toast(t!("composer-snapshot-impossible"), cx),
                 };
             }
             // Snipping Tool's overlay picks the window or area itself, so `mode` has no say.
@@ -3421,7 +3485,10 @@ impl Composer {
                 }
                 match taken {
                     Some(Ok(path)) => this.outbox.add([path]),
-                    Some(Err(e)) => this.toast(format!("Couldn't attach the snapshot: {e}."), cx),
+                    Some(Err(e)) => this.toast(
+                        t!("composer-snapshot-failed", why = attachments::why(&e)),
+                        cx,
+                    ),
                     None => {}
                 }
                 cx.notify();
@@ -3446,7 +3513,7 @@ impl Composer {
         // Taken before the overlay opens, so only an image copied after it counts.
         let seen = source.sequence();
         if let Err(e) = backend.launch() {
-            self.toast(format!("Couldn't open the snipping tool: {e}."), cx);
+            self.toast(t!("composer-snipping-tool-failed", why = e), cx);
             return;
         }
         self.snapshotting = true;
@@ -3458,7 +3525,9 @@ impl Composer {
             let arrived = loop {
                 cx.background_executor().timer(interval).await;
                 // The window was closed meanwhile: nobody is left to attach it to.
-                let open = this.update(cx, |this, cx| cx.windows().contains(&this.window)).unwrap_or(false);
+                let open = this
+                    .update(cx, |this, cx| cx.windows().contains(&this.window))
+                    .unwrap_or(false);
                 if !open {
                     let _ = this.update(cx, |this, _| {
                         this.snapshotting = false;
@@ -3485,7 +3554,15 @@ impl Composer {
             let saved = match arrived {
                 Some(clip) => {
                     let out = path.clone();
-                    Some(cx.background_executor().spawn(async move { screenclip::to_png(clip).and_then(|png| Ok(std::fs::write(&out, png)?)).and_then(|()| attachments::fit_in_place(&out)) }).await)
+                    Some(
+                        cx.background_executor()
+                            .spawn(async move {
+                                screenclip::to_png(clip)
+                                    .and_then(|png| Ok(std::fs::write(&out, png)?))
+                                    .and_then(|()| attachments::fit_in_place(&out))
+                            })
+                            .await,
+                    )
                 }
                 None => None,
             };
@@ -3497,8 +3574,14 @@ impl Composer {
                 }
                 match saved {
                     Some(Ok(path)) => this.outbox.add([path]),
-                    Some(Err(e)) => this.toast(format!("Couldn't attach the snapshot: {e}."), cx),
-                    None => this.toast(crate::keys::localize("Nothing was picked in a minute, so no snapshot was attached. ⌘⇧S tries again.").into_owned(), cx),
+                    Some(Err(e)) => this.toast(
+                        t!("composer-snapshot-failed", why = attachments::why(&e)),
+                        cx,
+                    ),
+                    None => this.toast(
+                        crate::keys::localize(&t!("composer-snapshot-timed-out")).into_owned(),
+                        cx,
+                    ),
                 }
                 cx.notify();
             });
@@ -3509,14 +3592,14 @@ impl Composer {
     /// from the X server: `screenclip::desktop`) and attach it. Hide Trek and Format apply as on a
     /// Mac; a picker the user closes attaches nothing and says nothing.
     pub fn snapshot_by_desktop(&mut self, mode: screenclip::desktop::Mode, cx: &mut Context<Self>) {
-        use screenclip::desktop::{Format, NOTHING_TO_CAPTURE_WITH, Taken};
+        use screenclip::desktop::{Format, Taken};
         if self.snapshotting {
             return;
         }
         let route = screenclip::desktop::capture()
             .and_then(|desktop| Some((desktop.session().route(mode)?, desktop)));
         let Some((route, desktop)) = route else {
-            return self.toast(NOTHING_TO_CAPTURE_WITH.into(), cx);
+            return self.toast(t!("composer-snapshot-impossible"), cx);
         };
         self.snapshotting = true;
         cx.notify();
@@ -3542,9 +3625,9 @@ impl Composer {
                     async move {
                         match screenclip::desktop::take(desktop.as_ref(), route, format, &out) {
                             // A screen of a large display is over what agents take: made smaller here.
-                            Taken::Saved => {
-                                Some(attachments::fit_in_place(&out).map_err(|e| e.to_string()))
-                            }
+                            Taken::Saved => Some(
+                                attachments::fit_in_place(&out).map_err(|e| attachments::why(&e)),
+                            ),
                             Taken::Cancelled => None,
                             Taken::Failed(why) => Some(Err(why)),
                         }
@@ -3558,7 +3641,7 @@ impl Composer {
                 this.snapshotting = false;
                 match taken {
                     Some(Ok(path)) => this.outbox.add([path]),
-                    Some(Err(e)) => this.toast(format!("Couldn't attach the snapshot: {e}."), cx),
+                    Some(Err(e)) => this.toast(t!("composer-snapshot-failed", why = e), cx),
                     None => {}
                 }
                 cx.notify();
@@ -3606,8 +3689,8 @@ impl Composer {
         } else if self.plan_heard.1 != plan {
             self.plan_heard.1 = plan;
             self.plan_heard.2 = Some(match plan {
-                true => "Plan mode on",
-                false => "Plan mode off",
+                true => said!("composer-plan-heard-on"),
+                false => said!("composer-plan-heard-off"),
             });
         }
         div()
@@ -3617,7 +3700,9 @@ impl Composer {
             .overflow_hidden()
             .role(gpui_kit::Role::Status)
             .aria_live(gpui_kit::accesskit::Live::Polite)
-            .when_some(self.plan_heard.2, |el, words| el.aria_value(words))
+            .when_some(self.plan_heard.2.as_ref(), |el, words| {
+                el.aria_value(words.shown().into_owned())
+            })
     }
 
     /// Enter reaches us before the textarea: it picks a row while a picker is open, and sends on
@@ -3713,7 +3798,7 @@ impl Composer {
                 .pt(px(6.))
                 .text_size(px(text::LABEL))
                 .text_color(cx.theme().muted_foreground)
-                .child(crate::keys::localize("Pick a region… ⌘⇧S cancels").into_owned())
+                .child(crate::keys::localize(&t!("composer-snapshot-pick")).into_owned())
         });
         Some(
             div()
@@ -3792,12 +3877,14 @@ impl Composer {
         } else {
             Vec::new()
         };
+        // A board's box: what a design can start from, and nothing that's for work in a project.
+        let on_board = self.on_board.is_some();
         let theme = cx.theme().clone();
         let restate = self.restate;
         let paper_on = self.workspace.read(cx).settings.tools.paper;
         gpui_kit::component::button::Button::new("attach")
             .ghost()
-            .accessibility_label("Attach")
+            .accessibility_label(t!("composer-attach"))
             .with_size(px(look::CONTROL))
             .w(px(look::CONTROL))
             .h(px(look::CONTROL))
@@ -3824,14 +3911,53 @@ impl Composer {
                 // The Mac's open panel can't reach the Photos library: the Mac has its picker
                 // beside it (`photos::menu`).
                 let sources = crate::photos::menu();
-                let photos_beside = sources.iter().any(|(_, s)| *s == Source::Photos);
-                for &(label, source) in sources {
+                let photos_beside = sources.contains(&Source::Photos);
+                if on_board {
+                    use crate::assets::Lucide;
+                    menu = menu.label(t!("designs-plus-board"));
+                    for (label, id, icon, browser) in [
+                        (
+                            t!("designs-bring-browser"),
+                            "plus-from-browser",
+                            Lucide::AppWindow,
+                            true,
+                        ),
+                        (
+                            t!("designs-bring-files"),
+                            "plus-from-files",
+                            Lucide::ImagePlus,
+                            false,
+                        ),
+                    ] {
+                        let me = me.clone();
+                        menu = menu.item(named(label, id).icon(icon).on_click(move |_, _, cx| {
+                            me.update(cx, |_, cx| {
+                                cx.emit(match browser {
+                                    true => BoardEvent::FromBrowser,
+                                    false => BoardEvent::PickFiles,
+                                })
+                            })
+                        }));
+                    }
+                    menu = menu.separator().label(t!("designs-plus-words"));
+                }
+                for &source in sources {
+                    // The agent of a design reads nothing outside its own folder.
+                    if on_board && source == Source::Folders {
+                        continue;
+                    }
+                    use crate::assets::Lucide;
                     let me = a.clone();
-                    let icon = match source {
+                    let (label, icon) = match source {
                         // Files beside the Photos picker; alone, photos are picked there too.
-                        Source::Files if photos_beside => crate::assets::Lucide::Paperclip,
-                        Source::Photos | Source::Files => crate::assets::Lucide::Image,
-                        Source::Folders => crate::assets::Lucide::FolderOpen,
+                        Source::Files if photos_beside => {
+                            (t!("composer-attach-files"), Lucide::Paperclip)
+                        }
+                        Source::Files => (t!("composer-attach-photos-files"), Lucide::Image),
+                        // A design is drawn from pictures: its agent can't watch a video.
+                        Source::Photos if on_board => (t!("designs-plus-photos"), Lucide::Image),
+                        Source::Photos => (t!("composer-attach-photos-videos"), Lucide::Image),
+                        Source::Folders => (t!("composer-attach-folder"), Lucide::FolderOpen),
                     };
                     menu = menu.item(PopupMenuItem::new(label).icon(icon).on_click(
                         move |_, window, cx| {
@@ -3842,6 +3968,9 @@ impl Composer {
                             })
                         },
                     ));
+                }
+                if on_board {
+                    return menu;
                 }
                 // What this platform's tool can take, and on Linux this session's: Snipping Tool
                 // and a desktop's portal have the window, area and screen choice in a picker of
@@ -3857,21 +3986,26 @@ impl Composer {
                     use crate::assets::Lucide;
                     use screenclip::Row;
                     let (label, id, icon, mode) = match row {
-                        Row::Any => ("Take a snapshot", "plus-snapshot", Lucide::Camera, "area"),
+                        Row::Any => (
+                            t!("composer-snapshot"),
+                            "plus-snapshot",
+                            Lucide::Camera,
+                            "area",
+                        ),
                         Row::Window => (
-                            "Snapshot a window",
+                            t!("composer-snapshot-window"),
                             "plus-snapshot-window",
                             Lucide::Camera,
                             "window",
                         ),
                         Row::Area => (
-                            "Snapshot an area",
+                            t!("composer-snapshot-area"),
                             "plus-snapshot-area",
                             Lucide::Crosshair,
                             "area",
                         ),
                         Row::Screen => (
-                            "Snapshot the screen",
+                            t!("composer-snapshot-screen"),
                             "plus-snapshot-screen",
                             Lucide::Monitor,
                             "screen",
@@ -3901,28 +4035,28 @@ impl Composer {
                 {
                     let me = h.clone();
                     menu = menu.separator().item(
-                        named("Paper's selection", "plus-paper")
+                        named(t!("composer-paper-selection"), "plus-paper")
                             .icon(crate::assets::Lucide::Layers)
                             .on_click(move |_, _, cx| me.update(cx, |c, cx| c.attach_paper(cx))),
                     );
                 }
                 menu.separator()
                     .item(
-                        hinted("Mention a file", "@", "plus-mention")
+                        hinted(t!("composer-mention-file"), "@", "plus-mention")
                             .icon(IconName::File)
                             .on_click(move |_, window, cx| {
                                 e.update(cx, |c, cx| c.insert_trigger("@", window, cx))
                             }),
                     )
                     .item(
-                        hinted("Use a skill", "$", "plus-skill")
+                        hinted(t!("composer-use-skill"), "$", "plus-skill")
                             .icon(crate::icons::Mark::Skills)
                             .on_click(move |_, window, cx| {
                                 f.update(cx, |c, cx| c.insert_trigger("$", window, cx))
                             }),
                     )
                     .item(
-                        hinted("Run a command", "/", "plus-command")
+                        hinted(t!("composer-run-command"), "/", "plus-command")
                             .icon(IconName::SquareTerminal)
                             .on_click(move |_, window, cx| {
                                 g.update(cx, |c, cx| c.insert_trigger("/", window, cx))
@@ -3934,14 +4068,12 @@ impl Composer {
                             v_flex()
                                 .id("plus-restate")
                                 .test_support()
-                                .child("Restate first")
+                                .child(t!("composer-restate"))
                                 .child(
                                     div()
                                         .text_size(to_rems(text::META))
                                         .text_color(cx.theme().muted_foreground)
-                                        .child(
-                                            "The agent says back what you asked before it starts",
-                                        ),
+                                        .child(t!("composer-restate-note")),
                                 )
                         })
                         .icon(crate::assets::Lucide::MessageSquareQuote)
@@ -3977,8 +4109,13 @@ impl Composer {
 
     // ---------- consult ----------
 
-    /// "Sol · High": a consultant as the menu and the agent's instructions name it.
-    fn consultant_names(&self, cx: &App) -> Box<dyn Fn(&Consultant) -> String> {
+    /// "Sol · High": a consultant as the menu and the agent's instructions name it. `effort`
+    /// names its effort: in English for the agent (`Effort::label`).
+    fn consultant_names(
+        &self,
+        effort: fn(Effort) -> String,
+        cx: &App,
+    ) -> Box<dyn Fn(&Consultant) -> String> {
         let ws = self.workspace.read(cx);
         let models: Vec<(AgentId, Vec<ModelInfo>)> = self
             .consult
@@ -3992,7 +4129,7 @@ impl Composer {
                 .find(|(a, _)| *a == c.agent)
                 .map(|(_, m)| model_name(m, &c.model))
                 .unwrap_or_else(|| c.model.clone());
-            format!("{name} · {}", c.effort.label())
+            format!("{name} · {}", effort(c.effort))
         })
     }
 
@@ -4010,7 +4147,7 @@ impl Composer {
         }
         let agent = self.workspace.read(cx).chosen_prefs_in(&self.scope).agent;
         if let Some(why) = self.workspace.read(cx).consult_unavailable(&agent) {
-            return Some(Err(format!("Can't consult: {why}.")));
+            return Some(Err(t!("composer-consult-refused", why = why.shown())));
         }
         let (targets, message) = match consult_split(rest) {
             Some((t, m)) => (t, Some(m.trim().to_string()).filter(|m| !m.is_empty())),
@@ -4055,21 +4192,17 @@ impl Composer {
             }
             let query = words.join(" ");
             let Some((agent, model)) = find_model(ws, &query) else {
-                return Some(Err(format!(
-                    "There's no model called “{query}” to consult."
-                )));
+                return Some(Err(t!("composer-consult-unknown", query = query)));
             };
             if let Some(why) = consult_refusal(&agent) {
-                return Some(Err(why));
+                return Some(Err(why.shown().into_owned()));
             }
             picked.push(consultant(agent, &model, effort));
         }
         // An arena's designs all run at once, so there are no more than can.
         let most = trek_core::orchestrate::MAX_RUNNING;
         if self.consult.style == Style::Arena && picked.len() > most {
-            return Some(Err(format!(
-                "An arena drafts {most} designs at most, all at once: name up to {most} models."
-            )));
+            return Some(Err(t!("composer-arena-name-up-to", most = most)));
         }
         if !picked.is_empty() {
             self.consult.consultants = picked;
@@ -4084,9 +4217,9 @@ impl Composer {
             self.consult.consultants = self.arena_defaults(cx);
         }
         match message {
-            Some(_) if self.consult.consultants.is_empty() => Some(Err(
-                "Name a model to consult: /consult sol high: your question".into(),
-            )),
+            Some(_) if self.consult.consultants.is_empty() => {
+                Some(Err(t!("composer-consult-name-one")))
+            }
             message => Some(Ok(message)),
         }
     }
@@ -4167,7 +4300,7 @@ impl Composer {
                     .flex_1()
                     .text_size(px(text::BODY))
                     .font_medium()
-                    .child("Consult other models"),
+                    .child(t!("composer-consult-others")),
             )
             .when(!empty, |el| {
                 el.child(
@@ -4178,7 +4311,7 @@ impl Composer {
                         .text_color(muted)
                         .cursor_pointer()
                         .hover(|s| s.text_color(theme.foreground))
-                        .child("Clear")
+                        .child(t!("composer-consult-clear"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.consult.consultants.clear();
                             this.consult.judge = None;
@@ -4206,9 +4339,9 @@ impl Composer {
                         }),
                     )
                     .tooltip(if self.consult_pinned {
-                        "Kept for every message: click to clear after sending"
+                        t!("composer-consult-pinned")
                     } else {
-                        "Keep for the next messages too"
+                        t!("composer-consult-pin")
                     })
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.consult_pinned = !this.consult_pinned;
@@ -4216,30 +4349,28 @@ impl Composer {
                     })),
             );
         let note = match self.consult.style {
-            Style::Advise => format!("They review and suggest; {main_agent} decides."),
-            Style::Discuss => format!(
-                "{main_agent} and they go back and forth until they agree ({} rounds at most).",
-                trek_core::orchestrate::DISCUSS_ROUNDS
+            Style::Advise => t!("composer-consult-advise-note", agent = main_agent),
+            Style::Discuss => t!(
+                "composer-consult-discuss-note",
+                agent = main_agent,
+                rounds = trek_core::orchestrate::DISCUSS_ROUNDS
             ),
             Style::Arena => {
                 let (agent, model) = self.main_model(cx);
                 let own = trek_core::orchestrate::family(&agent, &model);
-                let judge = match self.arena_judge(cx) {
+                match self.arena_judge(cx) {
                     Some(j) if trek_core::orchestrate::family(&j.agent, &j.model) == own => {
-                        "another model"
+                        t!("composer-consult-arena-note-any", agent = main_agent)
                     }
-                    _ => "a model of another family",
-                };
-                format!(
-                    "{main_agent} grounds the problem; each drafts a design on its own; {judge} judges them blind; {main_agent} synthesises the best."
-                )
+                    _ => t!("composer-consult-arena-note", agent = main_agent),
+                }
             }
         };
         // An arena's designs all run at once: no more than can.
         let most = trek_core::orchestrate::MAX_RUNNING;
         let full = self.consult.style == Style::Arena && self.consult.consultants.len() >= most;
         let note = if full {
-            format!("{note} {most} designs at most.")
+            t!("composer-consult-arena-full", note = note, most = most)
         } else {
             note
         };
@@ -4263,7 +4394,7 @@ impl Composer {
                             .gap(px(2.))
                             .text_color(muted)
                             .hover(|s| s.text_color(theme.foreground))
-                            .child(c.effort.label())
+                            .child(pickers::effort_name(c.effort))
                             .child(Icon::new(IconName::ChevronRight).xsmall())
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
@@ -4309,10 +4440,10 @@ impl Composer {
                     format!(
                         "{} · {}",
                         model_name(&ws.models_for(&j.agent), &j.model),
-                        j.effort.label()
+                        pickers::effort_name(j.effort)
                     )
                 })
-                .unwrap_or_else(|| "No other model on offer".into());
+                .unwrap_or_else(|| t!("composer-consult-no-judge").into());
             v_flex().px(px(6.)).pt(px(2.)).child(
                 look::row("consult-judge", self.consult_judge, cx)
                     .test_support()
@@ -4322,7 +4453,12 @@ impl Composer {
                             .small()
                             .text_color(muted),
                     )
-                    .child(div().flex_none().text_color(muted).child("Judged by"))
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_color(muted)
+                            .child(t!("composer-consult-judge")),
+                    )
                     .children(j.as_ref().map(|j| ui::agent_glyph(&j.agent, cx)))
                     .child(div().flex_1().min_w_0().truncate().child(name))
                     .child(Icon::new(IconName::ChevronRight).xsmall().text_color(muted))
@@ -4447,9 +4583,9 @@ impl Composer {
                     .child(crate::ui::segmented(
                         "consult-style",
                         vec![
-                            (Style::Advise, "Advise"),
-                            (Style::Discuss, "Discuss"),
-                            (Style::Arena, "Arena"),
+                            (Style::Advise, t!("composer-consult-advise")),
+                            (Style::Discuss, t!("composer-consult-discuss")),
+                            (Style::Arena, t!("composer-consult-arena")),
                         ],
                         self.consult.style,
                         move |v, _, cx| {
@@ -4474,7 +4610,10 @@ impl Composer {
                     ))
                     .child(crate::ui::segmented(
                         "consult-then",
-                        vec![(true, "Then implement"), (false, "Just report")],
+                        vec![
+                            (true, t!("composer-consult-implement")),
+                            (false, t!("composer-consult-report")),
+                        ],
                         self.consult.implement,
                         move |v, _, cx| {
                             m2.update(cx, |c, cx| {
@@ -4501,7 +4640,7 @@ impl Composer {
                             .p(px(8.))
                             .text_size(px(text::BODY))
                             .text_color(muted)
-                            .child("There's no other model on offer to judge."),
+                            .child(t!("composer-consult-no-judges")),
                     )
                 })
                 .children(options.into_iter().map(|(agent, m)| {
@@ -4552,7 +4691,7 @@ impl Composer {
                             cx,
                         )
                         .test_support()
-                        .child(div().flex_1().child(e.label()))
+                        .child(div().flex_1().child(pickers::effort_name(e)))
                         .when(e == current, |el| {
                             el.child(Icon::new(IconName::Check).small())
                         })
@@ -4581,26 +4720,23 @@ impl Composer {
         let muted = theme.muted_foreground;
         let open = self.consult_open;
         let empty = self.consult.consultants.is_empty();
-        let names = self.consultant_names(cx);
+        let names = self.consultant_names(pickers::effort_name, cx);
         let tip: SharedString = if empty {
-            "Consult other models before answering".into()
+            t!("composer-consult-tip").into()
         } else {
             let who: Vec<String> = self.consult.consultants.iter().map(|c| names(c)).collect();
-            format!(
-                "Consulting {}{}",
-                who.join(", "),
-                if self.consult_pinned {
-                    " · kept for every message"
-                } else {
-                    ""
-                }
-            )
+            let who = who.join(", ");
+            if self.consult_pinned {
+                t!("composer-consulting-pinned", models = who)
+            } else {
+                t!("composer-consulting", models = who)
+            }
             .into()
         };
         let style = match self.consult.style {
-            Style::Advise => "Advise",
-            Style::Discuss => "Discuss",
-            Style::Arena => "Arena",
+            Style::Advise => t!("composer-consult-advise"),
+            Style::Discuss => t!("composer-consult-discuss"),
+            Style::Arena => t!("composer-consult-arena"),
         };
         let logos = h_flex().children(self.consult.consultants.iter().take(4).enumerate().map(
             |(i, c)| {
@@ -4617,14 +4753,18 @@ impl Composer {
         let agent = self.workspace.read(cx).chosen_prefs_in(&self.scope).agent;
         if let (Some(why), true) = (self.workspace.read(cx).consult_unavailable(&agent), empty) {
             return Pill::new("consult-pill")
-                .tooltip(format!("Can't consult: {why}"))
+                .tooltip(t!("composer-consult-refused-tip", why = why.shown()))
                 .child(
                     Icon::new(crate::assets::Lucide::MessagesSquare)
                         .size(px(look::ICON))
                         .text_color(muted.opacity(0.5)),
                 )
                 .when(!compact, |p| {
-                    p.child(div().text_color(muted.opacity(0.5)).child("Consult"))
+                    p.child(
+                        div()
+                            .text_color(muted.opacity(0.5))
+                            .child(t!("composer-consult")),
+                    )
                 })
                 .into_any_element();
         }
@@ -4655,7 +4795,7 @@ impl Composer {
                                 .text_color(muted),
                         )
                         .when(!compact, |p| {
-                            p.child(div().text_color(muted).child("Consult"))
+                            p.child(div().text_color(muted).child(t!("composer-consult")))
                         })
                     })
                     .when(!empty, |p| {
@@ -4679,11 +4819,10 @@ impl Composer {
     // ---------- project + clone ----------
 
     fn project_label(&self, cx: &App) -> String {
-        (self.workspace.read(cx).draft_project_in(&self.scope))
-            .as_ref()
-            .and_then(|p| p.file_name())
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_else(|| "No project".into())
+        let ws = self.workspace.read(cx);
+        ws.draft_project_in(&self.scope)
+            .map(|p| ws.project_name(&p))
+            .unwrap_or_else(|| t!("sidebar-no-project").into())
     }
 
     fn project_chip(&self, fit: FooterFit, cx: &mut Context<Self>) -> AnyElement {
@@ -4695,15 +4834,7 @@ impl Composer {
         let projects: Vec<(String, std::path::PathBuf)> = ws
             .workspace_projects()
             .into_iter()
-            .map(|p| {
-                (
-                    p.remote
-                        .clone()
-                        .map(|r| format!("{}  ·  {r}", p.name))
-                        .unwrap_or_else(|| p.name.clone()),
-                    p.path.clone(),
-                )
-            })
+            .map(|p| (p.label(), p.path.clone()))
             .collect();
         let ws_entity = self.workspace.clone();
         let composer = cx.entity();
@@ -4733,14 +4864,14 @@ impl Composer {
                     menu.check_side(gpui_kit::component::Side::Right)
                 })
                 .item(
-                    PopupMenuItem::new("No project")
+                    PopupMenuItem::new(t!("sidebar-no-project"))
                         .checked(project.is_none())
                         .on_click(move |_, _, cx| {
                             ws.update(cx, |ws, cx| ws.navigate(Route::Draft { project: None }, cx))
                         }),
                 )
                 .separator()
-                .label("Projects");
+                .label(t!("sidebar-projects"));
             for (name, path) in projects.clone() {
                 let ws = ws_entity.clone();
                 let checked = project.as_ref() == Some(&path);
@@ -4765,12 +4896,12 @@ impl Composer {
             let c = composer.clone();
             menu.separator()
                 .item(
-                    PopupMenuItem::new("Open folder…")
+                    PopupMenuItem::new(t!("sidebar-open-folder"))
                         .icon(IconName::FolderOpen)
                         .on_click(move |_, _, cx| ws.update(cx, |ws, cx| ws.open_folder(cx))),
                 )
                 .item(
-                    PopupMenuItem::new("Clone from GitHub…")
+                    PopupMenuItem::new(t!("sidebar-clone"))
                         .icon(IconName::Github)
                         .on_click(move |_, window, cx| {
                             let ws = c.read(cx).workspace.clone();
@@ -4787,7 +4918,7 @@ impl Composer {
     fn place_chip(
         &self,
         worktree: bool,
-        blocked: Option<&'static str>,
+        blocked: Option<String>,
         words: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -4813,13 +4944,13 @@ impl Composer {
                     .into_any_element(),
             ]
             .into_iter()
-            .chain(words.then(|| div().child(label).into_any_element()))
+            .chain(words.then(|| div().child(label.clone()).into_any_element()))
             .collect(),
             cx,
         )
         .when(!words, |b| b.tooltip(label))
         .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, _, _| {
-            let pick = |label: &'static str, on: bool| {
+            let pick = |label: String, on: bool| {
                 let (ws, scope) = (ws.clone(), scope.clone());
                 PopupMenuItem::new(label)
                     .checked(worktree == on)
@@ -4835,17 +4966,17 @@ impl Composer {
             let menu = menu
                 .min_w(px(240.))
                 .check_side(gpui_kit::component::Side::Right)
-                .label("New thread runs in")
+                .label(t!("composer-place-title"))
                 .item(
-                    pick("Local: the project folder", false)
+                    pick(t!("composer-place-local-option"), false)
                         .icon(crate::assets::Lucide::FolderGit2),
                 )
                 .item(
-                    pick("New worktree: a branch of its own", true)
+                    pick(t!("composer-place-worktree-option"), true)
                         .icon(crate::assets::Lucide::GitBranchPlus)
                         .disabled(blocked.is_some() && !worktree),
                 );
-            match blocked {
+            match blocked.clone() {
                 Some(why) => menu.separator().label(why),
                 None => menu,
             }
@@ -4879,22 +5010,22 @@ impl Composer {
         let worktree = (ws.thread_in(&self.scope)).and_then(|t| t.worktree.as_ref());
         let draft_worktree = is_draft && ws.prefs_in(&self.scope).worktree;
         if worktree.is_some() {
-            lead.word(wide("Worktree"));
+            lead.word(wide(&t!("composer-worktree")));
         } else if is_draft && !(elsewhere && project.is_none()) {
-            lead.word(wide(place_words(draft_worktree)));
+            lead.word(wide(&place_words(draft_worktree)));
         }
         match ws.git_in(&self.scope) {
             _ if elsewhere => {}
             _ if worktree.is_some() => {
                 let wt = worktree.unwrap();
                 lead.name(wide(&wt.branch));
-                lead.words += space::S + wide(&format!("off {}", wt.base));
+                lead.words += space::S + wide(&t!("composer-worktree-base", base = &wt.base));
             }
             Some(g) if g.is_repo => {
-                let name = g.branch.as_deref().unwrap_or(DETACHED);
+                let name = &branch_name(g);
                 if draft_worktree {
                     lead.name(wide(name));
-                    lead.fixed += space::S + wide("off");
+                    lead.fixed += space::S + wide(&t!("composer-worktree-from"));
                 } else {
                     lead.name(wide(name));
                     lead.changes = changes_words(g).map(|(whole, short)| {
@@ -4903,7 +5034,7 @@ impl Composer {
                     });
                 }
             }
-            Some(_) if ws.cwd_in(&self.scope).is_some() => lead.word(wide("Not a git repo")),
+            Some(_) if ws.cwd_in(&self.scope).is_some() => lead.word(wide(&t!("composer-not-git"))),
             _ => {}
         }
         lead
@@ -4945,20 +5076,16 @@ impl Composer {
         // what it says is what sending does, and it can always go back to Local.
         let is_repo = git.as_ref().is_some_and(|g| g.is_repo);
         let blocked = match &git {
-            Some(g) if g.is_repo && g.branch.is_none() => {
-                Some("The project folder isn't on a branch to start from.")
-            }
-            Some(g) if g.is_repo && g.branches.is_empty() => {
-                Some("The repository has no commits to start from.")
-            }
+            Some(g) if g.is_repo && g.branch.is_none() => Some(t!("composer-place-no-branch")),
+            Some(g) if g.is_repo && g.branches.is_empty() => Some(t!("composer-place-no-commits")),
             _ => None,
         };
         let place = if is_draft && (is_repo || draft_worktree) {
             Some(self.place_chip(draft_worktree, blocked, words, cx))
         } else if let Some(wt) = worktree.clone() {
-            let tip = format!(
-                "Runs in a worktree of its own: {}",
-                trek_core::paths::tildify(&wt.path)
+            let tip = t!(
+                "composer-worktree-tip",
+                path = trek_core::paths::tildify(&wt.path)
             );
             Some(
                 chip("env-worktree")
@@ -4968,7 +5095,7 @@ impl Composer {
                             .size(px(look::ICON))
                             .text_color(theme.muted_foreground),
                     )
-                    .when(words, |el| el.child("Worktree"))
+                    .when(words, |el| el.child(t!("composer-worktree")))
                     .tip(tip.clone())
                     .into_any_element(),
             )
@@ -4982,10 +5109,7 @@ impl Composer {
                             .text_color(theme.muted_foreground),
                     )
                     .when(words, |el| el.child(place_words(false)))
-                    .tip(format!(
-                        "Runs on {}, in the project folder",
-                        crate::words::words().this_computer
-                    ))
+                    .tip(t!("composer-place-local-tip"))
                     .into_any_element(),
             )
         } else {
@@ -4998,14 +5122,17 @@ impl Composer {
                 chip("env-branch")
                     .test_support()
                     .min_w_0()
-                    .tip(format!("{} off {}", wt.branch, wt.base))
+                    .tip(t!(
+                        "composer-worktree-branch-tip",
+                        branch = &wt.branch,
+                        base = &wt.base
+                    ))
                     .child(
-                        Icon::new(crate::assets::Lucide::GitBranch).size(px(look::ICON))
+                        Icon::new(crate::assets::Lucide::GitBranch)
+                            .size(px(look::ICON))
                             .text_color(theme.muted_foreground),
                     )
-                    .child(
-                        fit.name(wt.branch.clone()),
-                    )
+                    .child(fit.name(wt.branch.clone()))
                     .when(words, |el| {
                         el.child(
                             div()
@@ -5013,7 +5140,7 @@ impl Composer {
                                 .truncate()
                                 .text_size(to_rems(text::META))
                                 .text_color(theme.muted_foreground)
-                                .child(format!("off {}", wt.base)),
+                                .child(t!("composer-worktree-base", base = wt.base)),
                         )
                     })
                     .into_any_element()
@@ -5025,7 +5152,8 @@ impl Composer {
                     .test_support()
                     .min_w_0()
                     .child(
-                        Icon::new(crate::assets::Lucide::GitBranch).size(px(look::ICON))
+                        Icon::new(crate::assets::Lucide::GitBranch)
+                            .size(px(look::ICON))
                             .text_color(theme.muted_foreground),
                     )
                     .when_some(g.branch.clone(), |el, b| {
@@ -5033,23 +5161,22 @@ impl Composer {
                             div()
                                 .text_size(to_rems(text::META))
                                 .text_color(theme.muted_foreground)
-                                .child("off"),
+                                .child(t!("composer-worktree-from")),
                         )
-                        .child(
-                            fit.name(b),
-                        )
+                        .child(fit.name(b))
                     })
                     .when(g.branch.is_none(), |el| {
-                        el.text_color(palette::caution(cx)).child(DETACHED)
+                        el.text_color(palette::caution(cx))
+                            .child(t!("composer-detached-head"))
                     })
                     .tip(match &g.branch {
-                        Some(b) => format!("The worktree's branch starts from {b}, the branch the project folder is on"),
-                        None => "The worktree's branch starts from the branch the project folder is on".into(),
+                        Some(b) => t!("composer-worktree-base-branch-tip", branch = b),
+                        None => t!("composer-worktree-base-tip").into(),
                     })
                     .into_any_element(),
             ),
             Some(g) if g.is_repo => {
-                let name = g.branch.clone().unwrap_or_else(|| DETACHED.into());
+                let name = branch_name(&g);
                 let ws_entity = self.workspace.clone();
                 let branches = g.branches.clone();
                 let elsewhere = g.elsewhere.clone();
@@ -5088,11 +5215,15 @@ impl Composer {
                                 .when(fluent::WINDOWS, |menu| {
                                     menu.check_side(gpui_kit::component::Side::Right)
                                 })
-                                .label(blocked.clone().unwrap_or_else(|| "Switch branch".into()));
+                                .label(
+                                    blocked
+                                        .clone()
+                                        .unwrap_or_else(|| t!("composer-branch-switch").into()),
+                                );
                             if let Some(cwd) = cwd.clone() {
                                 let ws = ws_entity.clone();
                                 menu = menu.item(
-                                    PopupMenuItem::new("New branch…")
+                                    PopupMenuItem::new(t!("composer-branch-new"))
                                         .disabled(blocked.is_some())
                                         .on_click(move |_, window, cx| {
                                             crate::panels::git::open_new_branch_dialog(
@@ -5110,8 +5241,8 @@ impl Composer {
                                 // Git won't check out a branch another worktree has (a worktree thread's).
                                 let taken = elsewhere.contains(&b);
                                 let label = match (Some(&b) == default.as_ref(), taken) {
-                                    (_, true) => format!("{b}  (in another worktree)"),
-                                    (true, false) => format!("{b}  (default)"),
+                                    (_, true) => t!("composer-branch-taken", branch = &b),
+                                    (true, false) => t!("composer-branch-default", branch = &b),
                                     (false, false) => b.clone(),
                                 };
                                 menu = menu.item(
@@ -5134,10 +5265,13 @@ impl Composer {
                     // What's changed, beside the branch: it opens Source control, where they are.
                     // Uncommitted work is normal, not a warning: quiet, like the branch's details.
                     let (s, tip) = match (status, fit.changes) {
-                        (Some((whole, _)), Changes::Whole) => (whole, "Source control".into()),
-                        (Some((whole, short)), Changes::Short) => {
-                            (short, format!("Source control: {whole}"))
+                        (Some((whole, _)), Changes::Whole) => {
+                            (whole, t!("composer-source-control").into())
                         }
+                        (Some((whole, short)), Changes::Short) => (
+                            short,
+                            t!("composer-source-control-changes", changes = whole),
+                        ),
                         _ => return branch,
                     };
                     let ws = self.workspace.clone();
@@ -5159,7 +5293,8 @@ impl Composer {
                                         .text_size(to_rems(look::LABEL))
                                         .text_color(muted)
                                         .child(
-                                            Icon::new(crate::assets::Lucide::GitCompare).size(px(look::ICON)),
+                                            Icon::new(crate::assets::Lucide::GitCompare)
+                                                .size(px(look::ICON)),
                                         )
                                         .child(s),
                                 )
@@ -5179,8 +5314,8 @@ impl Composer {
                 chip("env-nogit")
                     .text_color(theme.muted_foreground)
                     .child(Icon::new(crate::assets::Lucide::GitBranch).size(px(look::ICON)))
-                    .when(words, |el| el.child("Not a git repo"))
-                    .when(!words, |el| el.tip("Not a git repo"))
+                    .when(words, |el| el.child(t!("composer-not-git")))
+                    .when(!words, |el| el.tip(t!("composer-not-git")))
                     .into_any_element(),
             ),
             _ => None,
@@ -5235,23 +5370,57 @@ impl Composer {
             .gap(px(8.))
             .border_b_1()
             .border_color(theme.foreground.opacity(0.07))
-            .child(Icon::new(IconName::TriangleAlert).small().text_color(palette::caution(cx)))
+            .child(
+                Icon::new(IconName::TriangleAlert)
+                    .small()
+                    .text_color(palette::caution(cx)),
+            )
             .child(
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .child(div().text_size(to_rems(text::LABEL)).font_medium().child("Worktree missing"))
-                    .child(div().text_size(to_rems(text::META)).text_color(theme.muted_foreground).child(format!("The folder for {} is gone. Messages wait until the thread has a folder again.", wt.branch))),
+                    .child(
+                        div()
+                            .text_size(to_rems(text::LABEL))
+                            .font_medium()
+                            .child(t!("composer-worktree-missing")),
+                    )
+                    .child(
+                        div()
+                            .text_size(to_rems(text::META))
+                            .text_color(theme.muted_foreground)
+                            .child(t!("composer-worktree-missing-note", branch = &wt.branch)),
+                    ),
             )
             // Where another app's worktree was is that app's to fill again.
-            .when(self.workspace.read(cx).worktree_owner(&id).is_none(), |el| el.child(gpui_kit::component::button::Button::new("wt-recreate").small().outline().label("Recreate from branch").on_click({ let id = id.clone(); move |_, _, cx| {
-                let id = id.clone();
-                ws1.update(cx, |ws, cx| ws.recreate_worktree(&id, cx))
-            }})))
-            .child(gpui_kit::component::button::Button::new("wt-local").small().ghost().label("Run in project folder").on_click(move |_, _, cx| {
-                let id = id2.clone();
-                ws2.update(cx, |ws, cx| ws.run_in_project_folder(&id, cx))
-            }))
+            .when(
+                self.workspace.read(cx).worktree_owner(&id).is_none(),
+                |el| {
+                    el.child(
+                        gpui_kit::component::button::Button::new("wt-recreate")
+                            .small()
+                            .outline()
+                            .label(t!("composer-worktree-recreate"))
+                            .on_click({
+                                let id = id.clone();
+                                move |_, _, cx| {
+                                    let id = id.clone();
+                                    ws1.update(cx, |ws, cx| ws.recreate_worktree(&id, cx))
+                                }
+                            }),
+                    )
+                },
+            )
+            .child(
+                gpui_kit::component::button::Button::new("wt-local")
+                    .small()
+                    .ghost()
+                    .label(t!("composer-worktree-run-local"))
+                    .on_click(move |_, _, cx| {
+                        let id = id2.clone();
+                        ws2.update(cx, |ws, cx| ws.run_in_project_folder(&id, cx))
+                    }),
+            )
             .into_any_element()
     }
 }
@@ -5360,6 +5529,10 @@ impl Attaching for Composer {
     }
 
     fn target(&self, cx: &App) -> String {
+        // A board's is the same before its thread is made and after.
+        if let Some(board) = &self.on_board {
+            return format!("design:{}", board.board);
+        }
         let ws = self.workspace.read(cx);
         match ws.thread_id_in(&self.scope) {
             Some(id) => format!("thread:{id}"),
@@ -5400,6 +5573,8 @@ impl Attaching for Composer {
 const COMPACT: f32 = 600.;
 /// Below this card width the composer's pills get their narrowest form.
 const NARROW: f32 = 472.;
+/// The same beside a board, where the row has no access level, Consult or Plan to share with.
+const NARROW_BESIDE_BOARD: f32 = 330.;
 /// How much sooner they do with the context ring out: its own place, and room for a model name
 /// longer than most.
 const RING_ROOM: f32 = 75.;
@@ -5482,21 +5657,30 @@ pub(crate) fn row_fit(width: f32, ask: RowAsk) -> RowFit {
     }
 }
 
-/// A branch's name when there is none.
-const DETACHED: &str = "detached HEAD";
+/// A branch's name, or what stands for it when there is none.
+fn branch_name(g: &crate::workspace::GitInfo) -> String {
+    (g.branch.clone()).unwrap_or_else(|| t!("composer-detached-head"))
+}
 
 /// Where a new thread runs: the project's folder, or a worktree of its own.
-fn place_words(worktree: bool) -> &'static str {
-    if worktree { "New worktree" } else { "Local" }
+fn place_words(worktree: bool) -> String {
+    if worktree {
+        t!("composer-place-worktree")
+    } else {
+        t!("composer-place-local")
+    }
 }
 
 /// What's changed on a branch, whole ("2 changed · ↑1") and short ("2 ↑1").
 fn changes_words(g: &crate::workspace::GitInfo) -> Option<(String, String)> {
     match (g.changed, g.ahead) {
         (0, 0) => None,
-        (c, 0) => Some((format!("{c} changed"), c.to_string())),
+        (c, 0) => Some((t!("composer-branch-changed", changed = c), c.to_string())),
         (0, a) => Some((format!("↑{a}"), format!("↑{a}"))),
-        (c, a) => Some((format!("{c} changed · ↑{a}"), format!("{c} ↑{a}"))),
+        (c, a) => Some((
+            t!("composer-branch-changed-ahead", changed = c, ahead = a),
+            format!("{c} ↑{a}"),
+        )),
     }
 }
 
@@ -5713,13 +5897,15 @@ pub(crate) fn footer_fit(width: f32, ask: FooterAsk) -> FooterFit {
 }
 
 /// A menu row that answers to an id of its own.
-fn named(label: &'static str, id: &'static str) -> PopupMenuItem {
-    PopupMenuItem::element(move |_, _| h_flex().id(id).test_support().w_full().child(label))
+fn named(label: impl Into<SharedString>, id: &'static str) -> PopupMenuItem {
+    let label = label.into();
+    PopupMenuItem::element(move |_, _| h_flex().id(id).test_support().w_full().child(label.clone()))
 }
 
 /// A + menu row that names a key typed in the prompt, the key in the quiet text to its right (as
 /// the thread menu shows its shortcuts).
-fn hinted(label: &'static str, key: &'static str, id: &'static str) -> PopupMenuItem {
+fn hinted(label: impl Into<SharedString>, key: &'static str, id: &'static str) -> PopupMenuItem {
+    let label = label.into();
     PopupMenuItem::element(move |_, cx| {
         h_flex()
             .id(id)
@@ -5727,7 +5913,7 @@ fn hinted(label: &'static str, key: &'static str, id: &'static str) -> PopupMenu
             .w_full()
             .gap_4()
             .justify_between()
-            .child(label)
+            .child(label.clone())
             .child(
                 div()
                     .flex_none()
@@ -5755,7 +5941,11 @@ impl Render for Composer {
         self.redraw_when_cache_lapses(cx);
         let ws = self.workspace.read(cx);
         let prefs = ws.prefs_in(&self.scope);
-        let thread = ws.thread_in(&self.scope).cloned();
+        // A board's box starts something each time: none of it is a turn of the thread beside it.
+        let thread = match self.on_board {
+            Some(_) => None,
+            None => ws.thread_in(&self.scope).cloned(),
+        };
         let is_draft = ws.is_draft_in(&self.scope);
         // Study's composer starts a session: no project, worktree or plan mode to choose.
         let study = ws.is_study_in(&self.scope);
@@ -5828,8 +6018,11 @@ impl Render for Composer {
         // A side bar's width (the editor's AI side bar): the model pill drops its effort and
         // cuts its name shorter, so the send button stays in view. What sits beside the send
         // button takes room from them.
-        let narrow_below = NARROW
-            + if ring_out { RING_ROOM } else { 0. }
+        let narrow_below = if self.on_board.is_some() {
+            NARROW_BESIDE_BOARD
+        } else {
+            NARROW
+        } + if ring_out { RING_ROOM } else { 0. }
             + if dictate::available() || dictate::fallback().is_some() {
                 MIC_ROOM
             } else {
@@ -5888,7 +6081,7 @@ impl Render for Composer {
                 crowded: thread.as_ref().is_some_and(|t| ws.sharing_folder(&t.id)),
                 terminal: terminal.then(|| {
                     let icon = look::ICON + if on_art { look::GROUND_LINE } else { 0. };
-                    (icon + space::S + wide("Terminal"), icon)
+                    (icon + space::S + wide(&t!("palette-terminal")), icon)
                 }),
             }
         };
@@ -5939,7 +6132,8 @@ impl Render for Composer {
         });
         let model_pill = pickers::model_pill(
             self,
-            narrow,
+            // The effort is in its menu, and beside it in the whole box.
+            narrow || self.is_slim(),
             compact,
             account_room,
             false,
@@ -5985,8 +6179,11 @@ impl Render for Composer {
                 .gap(px(6.))
                 .rounded_control()
                 .role(Role::Label)
-                .aria_value(words)
-                .tip(crate::keys::localize(&format!("{words} · ⌘. stops the turn")).into_owned())
+                .aria_value(words.clone())
+                .tip(crate::keys::shared(&t!(
+                    "composer-awaiting-tip",
+                    waiting = words
+                )))
                 .bg(ember.opacity(0.14))
                 .text_size(to_rems(text::META))
                 .font_weight(FontWeight::MEDIUM)
@@ -5999,7 +6196,7 @@ impl Render for Composer {
             square("stop")
                 .test_support()
                 .cursor_pointer()
-                .tip(crate::keys::localize(&format!("Stop ⌘. · {hint}")).into_owned())
+                .tip(crate::keys::localize(&t!("composer-stop-tip", hint = hint)).into_owned())
                 .bg(theme.foreground)
                 .hover(|s| s.opacity(0.85))
                 // scale: ok, the stop glyph
@@ -6014,7 +6211,7 @@ impl Render for Composer {
             square("send")
                 .test_support()
                 .aria_disabled(true)
-                .tip("Set up an agent above to send this")
+                .tip(t!("composer-no-agent-send-tip"))
                 .bg(theme.foreground.opacity(0.08))
                 .child(
                     Icon::new(IconName::ArrowUp)
@@ -6377,6 +6574,28 @@ impl Render for Composer {
         } else {
             None
         };
+        if self.is_slim() {
+            let card = self.slim_card(
+                model_pill,
+                send,
+                voice_row,
+                measure.into_any_element(),
+                window,
+                cx,
+            );
+            return self
+                .keyed(div().relative().w_full(), cx)
+                .child(card)
+                .into_any_element();
+        }
+        if self.on_board.is_some() {
+            let measure = measure.into_any_element();
+            let card = self.whole_card(model_pill, mic, send, voice_row, measure, window, cx);
+            return self
+                .keyed(div().relative().w_full(), cx)
+                .child(card)
+                .into_any_element();
+        }
         // How the agent runs: which model, what it may touch, and the modes that are on.
         let pills = h_flex()
             .min_w_0()
@@ -6388,9 +6607,13 @@ impl Render for Composer {
                 el.child(
                     Pill::new("restate-pill")
                         .selected(true)
-                        .tooltip("The agent says back what you asked, in its own words, before it does anything. Click to turn off.")
-                        .child(Icon::new(crate::assets::Lucide::MessageSquareQuote).size(px(look::ICON)).text_color(theme.foreground.opacity(0.85)))
-                        .when(!compact, |p| p.child("Restate first"))
+                        .tooltip(t!("composer-restate-tip"))
+                        .child(
+                            Icon::new(crate::assets::Lucide::MessageSquareQuote)
+                                .size(px(look::ICON))
+                                .text_color(theme.foreground.opacity(0.85)),
+                        )
+                        .when(!compact, |p| p.child(t!("composer-restate")))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.restate = false;
                             cx.notify();
@@ -6399,29 +6622,59 @@ impl Render for Composer {
             })
             .child(access_pill)
             // The same pill on a new thread and in one under way (⇧⇥ either way).
-            .when(!study && !session, |el| el.child(
-                Pill::new("plan-pill")
-                    .selected(plan)
-                    .tooltip(match &no_plan {
-                        Some(why) => SharedString::from(if plan { format!("{why} Turn Plan off to send.") } else { why.clone() }),
-                        None => crate::keys::shared(if plan { "Plan mode is on: the agent plans before it changes anything (⇧⇥)" } else { "Plan mode: the agent plans before it changes anything (⇧⇥)" }),
-                    })
-                    .child(Icon::new(crate::assets::Lucide::ListChecks).size(px(look::ICON)).text_color(plan_ink))
-                    .when(!compact, |p| p.child(div().id("plan-pill-label").test_support().text_color(plan_ink).when(plan, |el| el.font_medium()).child("Plan")))
-                    .on_click({
-                        let unavailable = no_plan.is_some();
-                        cx.listener(move |this, _, _, cx| pickers::update_prefs(this, cx, |p| p.plan = !p.plan && !unavailable))
-                    }),
-            ))
+            .when(!study && !session, |el| {
+                el.child(
+                    Pill::new("plan-pill")
+                        .selected(plan)
+                        .tooltip(match &no_plan {
+                            Some(why) => SharedString::from(if plan {
+                                t!("composer-plan-off-to-send", why = why)
+                            } else {
+                                why.clone()
+                            }),
+                            None if plan => crate::keys::shared(&t!("composer-plan-on-tip")),
+                            None => crate::keys::shared(&t!("composer-plan-tip")),
+                        })
+                        .child(
+                            Icon::new(crate::assets::Lucide::ListChecks)
+                                .size(px(look::ICON))
+                                .text_color(plan_ink),
+                        )
+                        .when(!compact, |p| {
+                            p.child(
+                                div()
+                                    .id("plan-pill-label")
+                                    .test_support()
+                                    .text_color(plan_ink)
+                                    .when(plan, |el| el.font_medium())
+                                    .child(t!("composer-plan")),
+                            )
+                        })
+                        .on_click({
+                            let unavailable = no_plan.is_some();
+                            cx.listener(move |this, _, _, cx| {
+                                pickers::update_prefs(this, cx, |p| {
+                                    p.plan = !p.plan && !unavailable
+                                })
+                            })
+                        }),
+                )
+            })
             // In a study session: a side question, asked in a side chat beside it, that
             // can't give away the answer the session is waiting for.
-            .when(session && !empty, |el| el.child(
-                Pill::new("study-aside")
-                    .tooltip(t!("composer-aside-tip"))
-                    .child(Icon::new(crate::assets::Lucide::MessageSquare).size(px(look::ICON)).text_color(theme.muted_foreground))
-                    .when(!narrow, |p| p.child(t!("composer-aside")))
-                    .on_click(cx.listener(|this, _, window, cx| this.send_aside(window, cx))),
-            ));
+            .when(session && !empty, |el| {
+                el.child(
+                    Pill::new("study-aside")
+                        .tooltip(t!("composer-aside-tip"))
+                        .child(
+                            Icon::new(crate::assets::Lucide::MessageSquare)
+                                .size(px(look::ICON))
+                                .text_color(theme.muted_foreground),
+                        )
+                        .when(!narrow, |p| p.child(t!("composer-aside")))
+                        .on_click(cx.listener(|this, _, window, cx| this.send_aside(window, cx))),
+                )
+            });
         // The message is the card's first line, with no row over it.
         let waits = !is_draft && (preparing || updating.is_some());
         let text_first = !waits || session || !self.outbox.is_empty() || self.editing.is_some();
@@ -6466,7 +6719,7 @@ impl Render for Composer {
                                             .xsmall()
                                             .color(theme.muted_foreground),
                                     )
-                                    .child("Creating the worktree…"),
+                                    .child(t!("composer-worktree-creating")),
                             )
                         })
                         .when_some(updating, |el, name| {
@@ -6481,9 +6734,12 @@ impl Render for Composer {
                                             .xsmall()
                                             .color(theme.muted_foreground),
                                     )
-                                    .child(div().min_w_0().truncate().child(format!(
-                                        "Updating {name}. Messages go when it's done."
-                                    ))),
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .truncate()
+                                            .child(t!("composer-agent-updating", name = name)),
+                                    ),
                             )
                         })
                         .child(div().flex_1()),
@@ -6539,33 +6795,7 @@ impl Render for Composer {
                                         cx,
                                     ))
                                 })
-                                .child(
-                                    Textarea::new(&self.input)
-                                        .aria_label("Message")
-                                        .appearance(false)
-                                        .text_size(rems(look::TEXT))
-                                        .token(|token, _, cx| {
-                                            // An accepted `/` command or skill: plain blue text, no pill.
-                                            div()
-                                                .text_color(crate::palette::token(cx))
-                                                .child(token.token().label().clone())
-                                        })
-                                        .on_paste({
-                                            let me = cx.entity().downgrade();
-                                            move |item, window, cx| match attachments::pasted(item)
-                                            {
-                                                Some(p) => me
-                                                    .update(cx, |this, cx| {
-                                                        let input = this.input.clone();
-                                                        attachments::paste(
-                                                            this, p, &input, window, cx,
-                                                        )
-                                                    })
-                                                    .is_ok(),
-                                                None => false,
-                                            }
-                                        }),
-                                )
+                                .child(self.textarea(cx))
                                 .children(pickers::slash_ghost_overlay(self, cx))
                                 .children(self.prediction_overlay(cx))
                                 .children(crate::plugins::render::text_effects(&self.input, cx))
@@ -6599,9 +6829,9 @@ impl Render for Composer {
                                         Icon::new(crate::icons::Mark::Models).size(px(look::ICON)),
                                     )
                                     .child(div().min_w_0().truncate().child(if first_look {
-                                        "Looking for agents…"
+                                        t!("composer-agents-looking")
                                     } else {
-                                        "No agent yet"
+                                        t!("composer-no-agent")
                                     })),
                             )
                         })
@@ -6658,7 +6888,7 @@ impl Render for Composer {
             .as_ref()
             .and_then(|t| self.queue_bar(&t.id, compact, cx));
         let status_chips = self.chip_row(running, window, cx);
-        let picker = pickers::picker(self, cx);
+        let picker = pickers::picker(self, window, cx);
         let drop_tint = palette::accent(cx);
         // Another of the user's computers has the thread: where it is, in place of the prompt.
         let carried = thread
@@ -6747,16 +6977,17 @@ impl Render for Composer {
                         }),
                 )
                 .when_some(cost_label.filter(|_| footer.cost), |el, label| {
+                    let label = label.shown().into_owned();
                     el.child(cost_chip(label, billing.clone(), spend, cx))
                 })
                 .when_some(cache_hits.filter(|_| footer.cache), |el, c| {
-                    let tip = c.detail();
+                    let tip = c.detail().shown().into_owned();
                     el.child(
                         div()
                             .id("cache-hits")
                             .test_support()
                             .flex_none()
-                            .child(c.label())
+                            .child(c.label().shown().into_owned())
                             .tip(tip.clone()),
                     )
                 })
@@ -6775,13 +7006,13 @@ impl Render for Composer {
                                     .text_color(palette::caution(cx)),
                             )
                             // The words give way before the link does; whole under the pointer.
-                            .tip("Another thread is also editing this folder")
+                            .tip(t!("composer-folder-shared"))
                             .child(
                                 div()
                                     .min_w_0()
                                     .flex_shrink(20.)
                                     .truncate()
-                                    .child("Another thread is also editing this folder"),
+                                    .child(t!("composer-folder-shared")),
                             )
                             .when_some(crowded_repo, |el, project| {
                                 el.child(
@@ -6794,8 +7025,8 @@ impl Render for Composer {
                                         .text_color(theme.foreground.opacity(0.85))
                                         .hover(|s| s.text_color(theme.foreground).underline())
                                         // Cut short in a narrow pane.
-                                        .tip("Use a worktree next time")
-                                        .child("Use a worktree next time")
+                                        .tip(t!("composer-folder-use-worktree"))
+                                        .child(t!("composer-folder-use-worktree"))
                                         .on_click(move |_, _, cx| {
                                             let project = project.clone();
                                             ws.update(cx, |ws, cx| {
@@ -6811,10 +7042,10 @@ impl Render for Composer {
                 // out. Study has no dock under it.
                 .when(terminal, |el| {
                     let open = self.workspace.read(cx).settings.layout.terminal_open;
-                    let tip = crate::keys::shared(if open {
-                        "Hide the terminal (⌃`)" // keys::shared
+                    let tip = crate::keys::shared(&if open {
+                        t!("composer-terminal-hide-tip") // keys::shared
                     } else {
-                        "A terminal under the chat (⌃`)" // keys::shared
+                        t!("composer-terminal-show-tip") // keys::shared
                     });
                     el.child(
                         h_flex()
@@ -6828,7 +7059,7 @@ impl Render for Composer {
                             .when(open, |el| el.text_color(theme.foreground))
                             .hover(|s| s.text_color(theme.foreground))
                             .child(Icon::new(IconName::SquareTerminal).size(px(look::ICON)))
-                            .when(footer.words, |el| el.child("Terminal"))
+                            .when(footer.words, |el| el.child(t!("palette-terminal")))
                             .tip(tip.clone())
                             .on_click(|_, window, cx| {
                                 window.dispatch_action(Box::new(crate::ToggleTerminal), cx)
@@ -6837,26 +7068,8 @@ impl Render for Composer {
                 })
         });
 
-        // Record the composer's height for the window's cache; a change re-renders it uncached.
-        let height_cell = self.height.clone();
-        let me = cx.entity().downgrade();
-        let measure_height = canvas(
-            move |bounds, _, cx| {
-                if height_cell.replace(bounds.size.height) != bounds.size.height {
-                    let me = me.clone();
-                    cx.defer(move |cx| {
-                        let _ = me.update(cx, |_, cx| cx.notify());
-                    });
-                }
-            },
-            |_, _, _, _| {},
-        )
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full();
-
-        h_flex()
+        let measure_height = self.measure_height(cx);
+        let all = h_flex()
             .relative()
             .w_full()
             .justify_center()
@@ -6864,8 +7077,56 @@ impl Render for Composer {
             .when(self.scope == Scope::Ide, |el| el.px_3())
             .when(self.scope != Scope::Ide, |el| el.px_6())
             .pb(px(if is_draft { 0. } else { 12. }))
-            .child(measure_height)
-            .key_context("Composer")
+            .child(measure_height);
+        self.keyed(all, cx)
+            .child(
+                v_flex()
+                    .w_full()
+                    .max_w(self.workspace.read(cx).column())
+                    // Room for the hiker to walk the card's edge, above it and below.
+                    .when(ringed, |el| {
+                        el.child(div().h(px(crate::plugins::focus::CLEARANCE)).flex_none())
+                    })
+                    .child(card)
+                    .when(ringed, |el| {
+                        el.child(div().h(px(crate::plugins::focus::CLEARANCE)).flex_none())
+                    })
+                    // On Study the agent shows in the model pill; the strip would float alone.
+                    .when(!study && !closed, |el| el.children(status)),
+            )
+            .into_any_element()
+    }
+}
+
+impl Composer {
+    fn textarea(&self, cx: &mut Context<Self>) -> Textarea {
+        Textarea::new(&self.input)
+            .aria_label(t!("composer-message"))
+            .appearance(false)
+            .text_size(rems(look::TEXT))
+            .token(|token, _, cx| {
+                // An accepted `/` command or skill: plain blue text, no pill.
+                div()
+                    .text_color(crate::palette::token(cx))
+                    .child(token.token().label().clone())
+            })
+            .on_paste({
+                let me = cx.entity().downgrade();
+                move |item, window, cx| match attachments::pasted(item) {
+                    Some(p) => me
+                        .update(cx, |this, cx| {
+                            let input = this.input.clone();
+                            attachments::paste(this, p, &input, window, cx)
+                        })
+                        .is_ok(),
+                    None => false,
+                }
+            })
+    }
+
+    /// `el` with the keys the message box has, whatever it looks like.
+    fn keyed(&self, el: Div, cx: &mut Context<Self>) -> Div {
+        el.key_context("Composer")
             .capture_action(
                 cx.listener(|this, _: &gpui_kit::component::input::Undo, _, cx| {
                     if this
@@ -6938,18 +7199,28 @@ impl Render for Composer {
                 pickers::picker_key(this, ev, window, cx)
             }))
             // The textarea binds these keys to actions, which never reach key listeners.
-            .capture_action(
-                cx.listener(|this, _: &MoveUp, window, cx| this.picker_action("up", window, cx)),
-            )
-            .capture_action(
-                cx.listener(|this, _: &MoveDown, window, cx| {
+            .capture_action(cx.listener(|this, _: &MoveUp, window, cx| {
+                if !this.walks_board(false, cx) {
+                    this.picker_action("up", window, cx)
+                }
+            }))
+            .capture_action(cx.listener(|this, _: &MoveDown, window, cx| {
+                if !this.walks_board(true, cx) {
                     this.picker_action("down", window, cx)
-                }),
-            )
+                }
+            }))
             .capture_action(cx.listener(|this, _: &Escape, window, cx| {
                 // A prediction is put away first (none is up while a picker or menu is).
                 if this.dismiss_prediction(window, cx) {
                     cx.stop_propagation();
+                    return;
+                }
+                if this.on_board.is_some()
+                    && this.pickers.trigger.is_none()
+                    && !this.pickers.model_open
+                {
+                    cx.stop_propagation();
+                    cx.emit(BoardEvent::Leave);
                     return;
                 }
                 this.picker_action("escape", window, cx)
@@ -6989,21 +7260,6 @@ impl Render for Composer {
                     .is_some();
                 pickers::update_prefs(this, cx, |p| p.plan = !p.plan && !unavailable)
             }))
-            .child(
-                v_flex()
-                    .w_full()
-                    .max_w(self.workspace.read(cx).column())
-                    // Room for the hiker to walk the card's edge, above it and below.
-                    .when(ringed, |el| {
-                        el.child(div().h(px(crate::plugins::focus::CLEARANCE)).flex_none())
-                    })
-                    .child(card)
-                    .when(ringed, |el| {
-                        el.child(div().h(px(crate::plugins::focus::CLEARANCE)).flex_none())
-                    })
-                    // On Study the agent shows in the model pill; the strip would float alone.
-                    .when(!study && !closed, |el| el.children(status)),
-            )
     }
 }
 
@@ -7030,24 +7286,24 @@ fn placeholder(running: Option<FollowUp>, prompt: Prompt) -> std::borrow::Cow<'s
     }
     match running {
         None if prompt == Prompt::Session => t!("composer-placeholder-session").into(),
-        None if prompt == Prompt::NoAgent => "Write now, and send once an agent is ready".into(),
-        None => "Ask or build · / commands · @ files".into(),
-        Some(FollowUp::Steer) => {
-            crate::keys::localize("Steer the running turn · ⌥↩ queues for after it")
-        }
-        Some(FollowUp::Queue) => {
-            crate::keys::localize("Queue a follow-up · ⌥↩ steers the running turn")
-        }
+        None if prompt == Prompt::NoAgent => t!("composer-placeholder-no-agent").into(),
+        None => t!("composer-placeholder").into(),
+        Some(FollowUp::Steer) => crate::keys::localize(&t!("composer-placeholder-steer"))
+            .into_owned()
+            .into(),
+        Some(FollowUp::Queue) => crate::keys::localize(&t!("composer-placeholder-queue"))
+            .into_owned()
+            .into(),
     }
 }
 
 /// The prompt's quiet note while a card waits: what sending would do to it.
 fn reply_placeholder(note: ReplyNote) -> std::borrow::Cow<'static, str> {
     match note {
-        ReplyNote::Declines => "Reply to decline this and say why".into(),
-        ReplyNote::KeepsPlanning => "Reply to keep planning and say what to change".into(),
-        ReplyNote::SecretInCard => "The secret goes in the card above, not here".into(),
-        ReplyNote::Answers => "Type your own answer to the first question".into(),
+        ReplyNote::Declines => t!("composer-placeholder-declines").into(),
+        ReplyNote::KeepsPlanning => t!("composer-placeholder-keeps-planning").into(),
+        ReplyNote::SecretInCard => t!("composer-placeholder-secret").into(),
+        ReplyNote::Answers => t!("composer-placeholder-answers").into(),
     }
 }
 
@@ -7055,13 +7311,13 @@ fn reply_placeholder(note: ReplyNote) -> std::borrow::Cow<'static, str> {
 fn reply_hint(cmd_enter: bool, follow: FollowUp, note: ReplyNote) -> String {
     let send = if cmd_enter { "⌘↩" } else { "↩" }; // keys::localize below
     let text = match (note, follow) {
-        (ReplyNote::SecretInCard, _) => "The secret goes in the card above".to_string(),
-        (ReplyNote::Answers, _) => format!("{send} answers the first question"), // keys::localize below
+        (ReplyNote::SecretInCard, _) => t!("composer-reply-secret"),
+        (ReplyNote::Answers, _) => t!("composer-reply-answers", send = send), // keys::localize below
         // The other key queues: the card stays, and the words wait for the turn to end.
         (_, FollowUp::Steer) => {
-            format!("{send} declines the card and sends this · ⌥↩ queues for after the turn") // keys::localize below
+            t!("composer-reply-declines-or-queues", send = send) // keys::localize below
         }
-        (_, FollowUp::Queue) => format!("{send} declines the card and sends this"), // keys::localize below
+        (_, FollowUp::Queue) => t!("composer-reply-declines", send = send), // keys::localize below
     };
     crate::keys::localize(&text).into_owned()
 }
@@ -7075,11 +7331,11 @@ pub fn delivery_hint(cmd_enter: bool, follow: FollowUp, running: bool) -> String
         ("↩", "⇧↩") // keys::localize below
     }; // keys::localize below
     let text = if !running {
-        format!("Send {send} · New line {line}")
+        t!("composer-send-tip", send = send, line = line)
     } else {
         match follow {
-            FollowUp::Steer => format!("{send} steers the running turn · ⌥↩ queues for after it"), // keys::localize below
-            FollowUp::Queue => format!("{send} queues for after the turn · ⌥↩ steers it now"), // keys::localize below
+            FollowUp::Steer => t!("composer-steers", send = send), // keys::localize below
+            FollowUp::Queue => t!("composer-queues", send = send), // keys::localize below
         }
     };
     crate::keys::localize(&text).into_owned()
@@ -7486,11 +7742,7 @@ fn changes_chip(
                 .id("changes-chip-files")
                 .test_support()
                 .text_color(theme.foreground)
-                .child(if files == 1 {
-                    "1 file".to_string()
-                } else {
-                    format!("{files} files")
-                }),
+                .child(t!("composer-changes", count = files)),
         )
         .child(div().text_color(green).child(format!("+{added}")))
         .child(div().text_color(red).child(format!("−{removed}")))
@@ -7517,16 +7769,17 @@ fn changes_chip(
 fn main_chip(
     id: &'static str,
     busy: bool,
-    label: &'static str,
+    label: String,
     on_click: Option<Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
     cx: &App,
 ) -> AnyElement {
+    let label = SharedString::from(label);
     let theme = cx.theme();
     let (fg, bg, over) = (theme.primary_foreground, theme.primary, theme.primary_hover);
     h_flex()
         .id(id)
         .test_support()
-        .aria_label(label)
+        .aria_label(label.clone())
         .flex_none()
         .h(px(height::REGULAR))
         .px(px(space::M))
@@ -7553,29 +7806,33 @@ fn main_chip(
 
 /// What the composer shows in place of Stop while a turn waits on the user: a glyph and a word
 /// for what it waits for, and the words a screen reader and the tooltip give.
-fn awaiting_glyph(
-    prompt: Option<&trek_agents::Prompt>,
-) -> (crate::assets::Lucide, &'static str, &'static str) {
+fn awaiting_glyph(prompt: Option<&trek_agents::Prompt>) -> (crate::assets::Lucide, String, String) {
     use crate::assets::Lucide;
     match prompt {
         Some(trek_agents::Prompt::Plan(_)) => (
             Lucide::ListChecks,
-            "Plan to review",
-            "Waiting for you to approve the plan",
+            t!("composer-awaiting-plan"),
+            t!("composer-awaiting-plan-note"),
         ),
         Some(trek_agents::Prompt::Questions(_)) => (
             Lucide::MessageCircleQuestionMark,
-            "Question for you",
-            "Waiting for your answer",
+            t!("composer-awaiting-question"),
+            t!("composer-awaiting-question-note"),
         ),
-        Some(trek_agents::Prompt::Secret { .. }) => {
-            (Lucide::KeyRound, "Secret asked for", "Waiting for a secret")
-        }
+        Some(trek_agents::Prompt::Secret { .. }) => (
+            Lucide::KeyRound,
+            t!("composer-awaiting-secret"),
+            t!("composer-awaiting-secret-note"),
+        ),
         Some(trek_agents::Prompt::Server(_)) => (
             Lucide::ShieldCheck,
-            "Question for you",
-            "Waiting for your answer",
+            t!("composer-awaiting-question"),
+            t!("composer-awaiting-question-note"),
         ),
-        None => (Lucide::Hand, "Needs your yes", "Waiting for your approval"),
+        None => (
+            Lucide::Hand,
+            t!("composer-awaiting-approval"),
+            t!("composer-awaiting-approval-note"),
+        ),
     }
 }

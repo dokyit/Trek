@@ -26,6 +26,7 @@ import dev.trek.mobile.proto.*
 import dev.trek.mobile.ui.*
 import dev.trek.mobile.ui.theme.Trek
 import dev.trek.mobile.ui.theme.TrekType
+import dev.trek.mobile.ui.TrekSymbol
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -192,12 +193,12 @@ private fun BotTalk(model: AppModel, nav: Nav, host: HostUi, bot: BotRow, mode: 
         if (person != null || !chat?.conversations.isNullOrEmpty()) Box(Modifier.align(Alignment.CenterHorizontally)) {
             Text(person?.let { "with $it" } ?: "Choose a conversation", Modifier.clickable { menu = true }.padding(6.dp),
                 style = TrekType.caption, color = c.muted)
-            DropdownMenu(menu, { menu = false }) {
+            TrekMenu(menu, { menu = false }) {
                 chat?.conversations?.forEach { conv ->
-                    DropdownMenuItem({ Text(conv.title ?: "Conversation") }, {
+                    CheckRow(conv.title ?: "Conversation", conversation == conv.id) {
                         menu = false
                         if (conversation != conv.id) { chat = null; chosen = conv.id; refresh++ }
-                    })
+                    }
                 }
             }
         }
@@ -241,7 +242,7 @@ private fun BotTalk(model: AppModel, nav: Nav, host: HostUi, bot: BotRow, mode: 
                     Column(Modifier.align(who).then(frame), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (m.text.isNotEmpty() || m.cut) Text(m.text + if (m.cut) "…" else "", style = TrekType.message, color = c.text)
                         for (file in m.files) Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(painterResource(R.drawable.ic_paperclip), null, Modifier.size(14.dp), tint = c.muted)
+                            Icon(painterResource(TrekSymbol.attachment), null, Modifier.size(14.dp), tint = c.muted)
                             Text(" $file", style = TrekType.footnote, color = c.muted)
                         }
                     }

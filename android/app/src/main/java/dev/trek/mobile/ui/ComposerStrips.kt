@@ -26,8 +26,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -70,6 +68,7 @@ import dev.trek.mobile.model.Clock
 import dev.trek.mobile.R
 import dev.trek.mobile.model.BackgroundWords
 import dev.trek.mobile.model.QueueRows
+import dev.trek.mobile.model.Quote
 import dev.trek.mobile.proto.BackgroundOutput
 import dev.trek.mobile.proto.BackgroundTask
 import dev.trek.mobile.proto.Queued
@@ -116,7 +115,7 @@ private fun FollowUpRow(
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(Modifier.width(18.dp), contentAlignment = Alignment.Center) {
-            Icon(painterResource(if (read) R.drawable.ic_checkmark else R.drawable.ic_clock), null, tint = c.muted, modifier = Modifier.size(sym(13f)))
+            Icon(painterResource(if (read) R.drawable.ic_checkmark else TrekSymbol.paused), null, tint = c.muted, modifier = Modifier.size(sym(13f)))
         }
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(preview, style = TrekType.subheadline, color = c.text.copy(alpha = 0.9f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -169,31 +168,22 @@ private fun QueuedMenu(q: Queued, canSendNow: Boolean, sendNow: () -> Unit, edit
                 .semantics { contentDescription = "Actions for “${QueueRows.preview(q.text, q.images)}”" }.testTag("queued-menu"),
             contentAlignment = Alignment.Center,
         ) { Icon(painterResource(R.drawable.ic_ellipsis), null, tint = c.muted, modifier = Modifier.size(sym(14f))) }
-        DropdownMenu(open, { open = false }, shape = RoundedCornerShape(16.dp), containerColor = c.raised) {
-            QueuedLine("Don't send", R.drawable.ic_arrow_uturn_backward, "queued-dont-send") { open = false; dontSend() }
-            if (q.from == null) QueuedLine("Edit", R.drawable.ic_pencil, "queued-edit") { open = false; edit() }
-            if (!q.reset && canSendNow) QueuedLine("Send now", R.drawable.ic_paperplane, "queued-send-now") { open = false; sendNow() }
+        TrekMenu(open, { open = false }) {
+            MenuRow("Don't send", R.drawable.ic_xmark, modifier = Modifier.testTag("queued-dont-send")) { open = false; dontSend() }
+            if (q.from == null) MenuRow("Edit", TrekSymbol.rename, modifier = Modifier.testTag("queued-edit")) { open = false; edit() }
+            if (!q.reset && canSendNow) MenuRow("Send now", TrekSymbol.send, modifier = Modifier.testTag("queued-send-now")) { open = false; sendNow() }
         }
     }
 }
 
-@Composable
-private fun QueuedLine(label: String, icon: Int, tag: String, onClick: () -> Unit) {
-    val c = Trek.colors
-    DropdownMenuItem(
-        text = { Text(label, style = TrekType.body, color = c.text) },
-        leadingIcon = { Icon(painterResource(icon), null, tint = c.text, modifier = Modifier.size(sym(17f))) },
-        onClick = onClick,
-        modifier = Modifier.testTag(tag),
-    )
-}
-
-/** A queued message's words, changed before it goes. */
+/** A queued message's words, changed before it goes. What it quotes stays ahead of them. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EditQueued(q: Queued, onDismiss: () -> Unit, save: (String) -> Unit) {
     val c = Trek.colors
-    var text by remember { mutableStateOf(q.text) }
+    val (quotes, words) = remember { Quote.split(q.text) }
+    var text by remember { mutableStateOf(words) }
+    val savable = text.isNotBlank() || quotes.isNotEmpty()
     val focus = remember { FocusRequester() }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.raised) {
         Column(Modifier.fillMaxWidth().padding(bottom = 24.dp).testTag("edit-queued")) {
@@ -204,9 +194,9 @@ private fun EditQueued(q: Queued, onDismiss: () -> Unit, save: (String) -> Unit)
                     Text(if (q.reset) "Sends when your limit resets" else "Sends after this turn", style = TrekType.footnote, color = c.muted)
                 }
                 TextButton(
-                    { save(text); onDismiss() }, Modifier.align(Alignment.CenterEnd).testTag("edit-queued-save"),
-                    enabled = text.isNotBlank(),
-                ) { Text("Save", style = TrekType.inter(17f, FontWeight.SemiBold), color = if (text.isNotBlank()) c.text else c.muted) }
+                    { save(Quote.prepend(quotes, text)); onDismiss() }, Modifier.align(Alignment.CenterEnd).testTag("edit-queued-save"),
+                    enabled = savable,
+                ) { Text("Save", style = TrekType.inter(17f, FontWeight.SemiBold), color = if (savable) c.text else c.muted) }
             }
             BasicTextField(
                 text, { text = it },
@@ -340,7 +330,7 @@ private fun BackgroundRow(
             ) {
                 Box(Modifier.size(28.dp).clip(CircleShape).background(c.text.copy(alpha = 0.06f)), contentAlignment = Alignment.Center) {
                     Icon(
-                        painterResource(R.drawable.ic_stop_fill), null,
+                        painterResource(TrekSymbol.stop), null,
                         tint = if (stopping) c.muted.copy(alpha = 0.5f) else c.text.copy(alpha = 0.75f), modifier = Modifier.size(sym(10f)),
                     )
                 }
@@ -378,7 +368,7 @@ private fun BackgroundOutputSheet(task: BackgroundTask?, agentName: String, onDi
                     modifier = Modifier.align(Alignment.Center),
                 )
                 if (task?.stoppable == true) GlassCircle(
-                    R.drawable.ic_stop_fill, if (task.stopping) "Stopping" else "Stop", onStop,
+                    TrekSymbol.stop, if (task.stopping) "Stopping" else "Stop", onStop,
                     Modifier.align(Alignment.CenterEnd).testTag("background-output-stop"), enabled = !task.stopping,
                 )
             }
@@ -416,9 +406,9 @@ private fun BackgroundOutputSheet(task: BackgroundTask?, agentName: String, onDi
 
 /** A background task's symbol by its kind, as the iPhone's. */
 private fun kindIcon(kind: String?) = when (kind) {
-    "shell" -> R.drawable.ic_apple_terminal
-    "monitor" -> R.drawable.ic_dot_radiowaves_left_and_right
-    else -> R.drawable.ic_waveform_path_ecg
+    "shell" -> TrekSymbol.shell
+    "monitor" -> TrekSymbol.monitor
+    else -> TrekSymbol.background
 }
 
 /** A thin ring turning, as the iPhone's `RingSpinner`: three quarters of a circle over a faint whole one. */

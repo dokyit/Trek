@@ -54,7 +54,7 @@ internal fun FirstLaunchEmpty(onPair: () -> Unit, onSetUp: () -> Unit, onDemo: (
         Modifier.fillMaxWidth().wrapContentWidth().widthIn(max = 420.dp + 80.dp).fillMaxWidth().padding(horizontal = 40.dp, vertical = 48.dp).testTag("first-launch"),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Symbol(R.drawable.ic_bubble_left_and_text_bubble_right, 44f, c.muted, Modifier.padding(bottom = 4.dp))
+        Symbol(TrekSymbol.threads, 44f, c.muted, Modifier.padding(bottom = 4.dp))
         Text("No threads yet", style = TrekType.inter(20f, FontWeight.SemiBold), color = c.text, modifier = Modifier.semantics { heading() })
         Text(
             "Start one here: it runs on this ${ThisDevice.NOUN}. Or pair with Trek on your Mac to see its agents’ threads.",

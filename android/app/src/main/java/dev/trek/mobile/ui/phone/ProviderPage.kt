@@ -54,6 +54,7 @@ import dev.trek.mobile.ui.form.webLink
 import dev.trek.mobile.ui.integrations.signInTab
 import dev.trek.mobile.ui.theme.Trek
 import dev.trek.mobile.ui.theme.TrekType
+import dev.trek.mobile.ui.TrekSymbol
 import java.net.URI
 import kotlinx.coroutines.delay
 
@@ -150,15 +151,15 @@ fun ProviderPage(model: AppModel, nav: Nav, id: String) {
                     fix = if (!a.ended && !s.refused(a)) null else if (a.signedIn || !p.takesKey) "Sign in again" else "New ${p.noun}",
                     fixing = signingIn, onFix = { again(a) },
                 ) { close ->
-                    MenuRow("Rename…", R.drawable.ic_pencil) { close(); renaming = a }
-                    if (accounts.size > 1 && i > 0 && !a.ended) MenuRow("Use for New Threads", R.drawable.ic_square_and_pencil) { close(); book.setDefault(a) }
-                    if (!a.ended) MenuRow("Check Its Models", R.drawable.ic_arrow_clockwise) {
+                    MenuRow("Rename…", TrekSymbol.rename) { close(); renaming = a }
+                    if (accounts.size > 1 && i > 0 && !a.ended) MenuRow("Use for New Threads", TrekSymbol.newThread) { close(); book.setDefault(a) }
+                    if (!a.ended) MenuRow("Check Its Models", TrekSymbol.retry) {
                         close()
                         model.later { book.check(a.name); book.readUsage(a.name) }
                     }
                     // OpenRouter's sign-in gives an ordinary key of the user's.
-                    if ((!a.signedIn || id == "openrouter") && !a.ended) MenuRow("Replace ${p.noun.replaceFirstChar { it.uppercase() }}…", R.drawable.ic_key) { close(); replacing = a.name }
-                    if (p.signsIn && !a.ended) MenuRow(if (a.signedIn) "Sign In Again" else "Sign In Instead", R.drawable.ic_person_crop_circle) { close(); signIn(a.name) }
+                    if ((!a.signedIn || id == "openrouter") && !a.ended) MenuRow("Replace ${p.noun.replaceFirstChar { it.uppercase() }}…", TrekSymbol.key) { close(); replacing = a.name }
+                    if (p.signsIn && !a.ended) MenuRow(if (a.signedIn) "Sign In Again" else "Sign In Instead", TrekSymbol.agents) { close(); signIn(a.name) }
                     MenuDivider()
                     LeaveRow(a.signedIn) { close(); removing = a }
                 }
@@ -254,10 +255,10 @@ private fun note(s: AccountsState, id: String): Pair<String, Boolean>? = s.notes
 
 @Composable
 private fun Note(note: Pair<String, Boolean>) = Said(
-    note.first, if (note.second) R.drawable.ic_info_circle else R.drawable.ic_exclamationmark_triangle_fill, 13f, TrekType.footnote,
+    note.first, if (note.second) TrekSymbol.about else TrekSymbol.warning, 13f, TrekType.footnote,
     if (note.second) Trek.colors.text else Trek.colors.failed, Modifier.fillMaxWidth().testTag("account-note"), 0.dp, 6.dp,
 )
 
 /** What went wrong, small and in red. */
 internal fun RowsScope.trouble(words: String, tag: String) =
-    said(words, R.drawable.ic_exclamationmark_triangle_fill, 13f, TrekType.footnote, tag) { Trek.colors.failed }
+    said(words, TrekSymbol.warning, 13f, TrekType.footnote, tag) { Trek.colors.failed }

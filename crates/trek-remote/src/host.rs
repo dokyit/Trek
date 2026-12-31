@@ -9,7 +9,8 @@ use tokio::sync::oneshot;
 
 use crate::protocol::Power;
 use crate::protocol::{
-    AddNoteImageRequest, NoteAsset, NoteAssetRequest, NoteFileChunk, NoteFileRequest, NoteImage,
+    AddNoteImageRequest, DesignBoard, DesignBoards, DesignPicture, DesignPictureRequest,
+    DesignRequest, NoteAsset, NoteAssetRequest, NoteFileChunk, NoteFileRequest, NoteImage,
 };
 use crate::protocol::{AgentSendRequest, AgentSent, AgentThreadRequest};
 use crate::protocol::{
@@ -26,8 +27,8 @@ use crate::protocol::{
 };
 use crate::protocol::{
     BotActionRequest, BotAddRequest, BotChat, BotChatRequest, BotCheck, BotCheckRequest,
-    BotHireRequest, BotPage, BotSeenRequest, BotSendRequest, BotsList, ConnectionActionRequest,
-    ConnectionCatalog, ConnectionsList, PhoneSignIn, PhoneSignInRequest,
+    BotEditRequest, BotHireRequest, BotKinds, BotPage, BotSeenRequest, BotSendRequest, BotsList,
+    ConnectionActionRequest, ConnectionCatalog, ConnectionsList, PhoneSignIn, PhoneSignInRequest,
 };
 use crate::protocol::{
     CardActionRequest, CloneProjectRequest, FileUpload, MachineInfo, PhoneUpdate, ServerMessage,
@@ -569,6 +570,17 @@ pub trait RemoteHost: Send + Sync + 'static {
         unsupported("make a bot")
     }
 
+    /// Every kind New bot offers (feature `bot_setup`).
+    fn bot_kinds(&self) -> impl Future<Output = HostResult<BotKinds>> + Send {
+        unsupported("list the kinds of bot")
+    }
+
+    /// Change one of Trek's own bots (feature `bot_setup`).
+    fn bot_edit(&self, req: BotEditRequest) -> impl Future<Output = HostResult<BotPage>> + Send {
+        let _ = req;
+        unsupported("change a bot")
+    }
+
     /// A page of a conversation with another platform's bot (feature `bot_chats`).
     fn bot_chat(&self, req: BotChatRequest) -> impl Future<Output = HostResult<BotChat>> + Send {
         let _ = req;
@@ -672,6 +684,26 @@ pub trait RemoteHost: Send + Sync + 'static {
     fn wake(&self, req: WakeRequest) -> impl Future<Output = HostResult<()>> + Send {
         let _ = req;
         unsupported("wake other computers")
+    }
+
+    /// The boards of designs (feature `designs`).
+    fn designs(&self) -> impl Future<Output = HostResult<DesignBoards>> + Send {
+        unsupported("show your designs")
+    }
+
+    /// One board (feature `designs`).
+    fn design(&self, req: DesignRequest) -> impl Future<Output = HostResult<DesignBoard>> + Send {
+        let _ = req;
+        unsupported("show a board of designs")
+    }
+
+    /// A picture on a board (feature `designs`).
+    fn design_picture(
+        &self,
+        req: DesignPictureRequest,
+    ) -> impl Future<Output = HostResult<DesignPicture>> + Send {
+        let _ = req;
+        unsupported("show a design")
     }
 
     // A thread carried here from another of the user's computers, and back (feature `carry`).
@@ -1056,6 +1088,13 @@ pub enum HostRequest {
         req: BotHireRequest,
         reply: Reply<BotsList>,
     },
+    BotKinds {
+        reply: Reply<BotKinds>,
+    },
+    BotEdit {
+        req: BotEditRequest,
+        reply: Reply<BotPage>,
+    },
     BotChat {
         req: BotChatRequest,
         reply: Reply<BotChat>,
@@ -1113,6 +1152,17 @@ pub enum HostRequest {
     Wake {
         req: WakeRequest,
         reply: Reply<()>,
+    },
+    Designs {
+        reply: Reply<DesignBoards>,
+    },
+    Design {
+        req: DesignRequest,
+        reply: Reply<DesignBoard>,
+    },
+    DesignPicture {
+        req: DesignPictureRequest,
+        reply: Reply<DesignPicture>,
     },
     /// See [`RemoteHost::carry_ask`].
     CarryAsk {
@@ -1577,6 +1627,14 @@ impl RemoteHost for ChannelHost {
         self.call(|reply| HostRequest::BotHire { req, reply }).await
     }
 
+    async fn bot_kinds(&self) -> HostResult<BotKinds> {
+        self.call(|reply| HostRequest::BotKinds { reply }).await
+    }
+
+    async fn bot_edit(&self, req: BotEditRequest) -> HostResult<BotPage> {
+        self.call(|reply| HostRequest::BotEdit { req, reply }).await
+    }
+
     async fn bot_chat(&self, req: BotChatRequest) -> HostResult<BotChat> {
         self.call(|reply| HostRequest::BotChat { req, reply }).await
     }
@@ -1683,6 +1741,19 @@ impl RemoteHost for ChannelHost {
 
     async fn agent_sign_in(&self, agent: String) -> HostResult<()> {
         self.call(|reply| HostRequest::AgentSignIn { agent, reply })
+            .await
+    }
+
+    async fn designs(&self) -> HostResult<DesignBoards> {
+        self.call(|reply| HostRequest::Designs { reply }).await
+    }
+
+    async fn design(&self, req: DesignRequest) -> HostResult<DesignBoard> {
+        self.call(|reply| HostRequest::Design { req, reply }).await
+    }
+
+    async fn design_picture(&self, req: DesignPictureRequest) -> HostResult<DesignPicture> {
+        self.call(|reply| HostRequest::DesignPicture { req, reply })
             .await
     }
 }

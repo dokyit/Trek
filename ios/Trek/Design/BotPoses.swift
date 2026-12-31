@@ -43,6 +43,23 @@ nonisolated enum BotCast {
         return (all[(pal - 1) % all.count], pal <= all.count)
     }
 
+    /// The number `of(pal:)` reads as this character.
+    static func pal(_ character: String, dressed: Bool) -> Int? {
+        all.firstIndex(of: character).map { $0 + 1 + (dressed ? 0 : all.count) }
+    }
+
+    /// What it wears when dressed, as the computer says it.
+    static func wears(_ character: String) -> String {
+        switch character {
+        case "bunny": "Bow"
+        case "axolotl": "Headphones"
+        case "frog", "bear": "Glasses"
+        case "dragon": "Bow tie"
+        case "fox": "Beanie"
+        default: "Scarf"
+        }
+    }
+
     /// How much larger than its picture a character is drawn, so the eight look one size side by
     /// side: the pictures are all on one canvas, and the fox is small on it.
     static func fit(_ character: String) -> CGFloat {

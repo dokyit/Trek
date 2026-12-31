@@ -807,9 +807,20 @@ impl SettingsView {
                 },
             ));
         }
+        // A password manager's login ended in the terminal: its sheet comes back.
+        subs.push(cx.subscribe_in(
+            &workspace,
+            window,
+            |this: &mut Self, _, event: &WorkspaceEvent, window, cx| {
+                if let WorkspaceEvent::SetupFinished { command } = event {
+                    this.manager_login_ended(command, window, cx);
+                }
+            },
+        ));
         // Each page reads the Mac again whenever it's opened.
         subs.push(cx.observe(&workspace, |this: &mut Self, ws, cx| {
             let route = ws.read(cx).route.clone();
+            this.managers.went_to(&route);
             // A tool Trek finished downloading (ffmpeg, yt-dlp) shows as installed at once.
             let downloaded = ws.read(cx).media_revision;
             if downloaded != this.media_revision {
@@ -850,7 +861,15 @@ impl SettingsView {
             if passwords && !this.on_passwords {
                 ws.update(cx, |ws, _| ws.logs_doubtful());
             }
+            if !passwords && this.on_passwords {
+                this.managers.leave();
+            }
             this.on_passwords = passwords;
+            // Any page may be the way to Passwords & Keys: its rows' order is ready by then.
+            match route {
+                Route::Settings(_) => this.look_for_managers(cx),
+                _ => this.managers.look_again(),
+            }
             // Registry agents' rows offer the registry's newer versions: its index is read once.
             if route == Route::Settings(SettingsPage::Agents) {
                 ws.update(cx, |ws, cx| {
@@ -876,6 +895,7 @@ impl SettingsView {
                     this.figma_desktop.invalidate();
                     this.paper.invalidate();
                     this.snapshots.invalidate();
+                    this.managers.look_again();
                     cx.notify();
                 }
             }),
@@ -1420,6 +1440,7 @@ impl SettingsView {
                 Button::new("adblock-remove")
                     .small()
                     .outline()
+                    .destructive()
                     .label(t!("settings-remove"))
                     .disabled(busy.is_some())
                     .on_click(|_, _, cx| {
@@ -1527,6 +1548,7 @@ impl SettingsView {
                 let delete = Button::new(("passkey-delete", ix))
                     .small()
                     .outline()
+                    .destructive()
                     .label(t!("connections-delete"))
                     .on_click(move |_, window, cx| {
                         confirm_delete_passkey(view.clone(), &passkey, window, cx)
@@ -1811,7 +1833,8 @@ impl SettingsView {
                     )
                 }
                 (_, _, Some(Err(e))) => (
-                    e.lines()
+                    e.shown()
+                        .lines()
                         .next()
                         .map_or_else(|| t!("settings-agents-start-failed"), str::to_string),
                     true,
@@ -1858,6 +1881,8 @@ impl SettingsView {
                 Some(true) => t!("settings-agents-just-signed-in", account = account),
                 None => account,
             };
+            #[cfg(any(test, feature = "test-support"))]
+            shown::text(&account);
             let account_line = div()
                 .id(SharedString::from(format!("account-{key}")))
                 .test_support()
@@ -1962,6 +1987,7 @@ impl SettingsView {
                         let remove = shadowed.clone().map(|r| {
                             let ws = ws.clone();
                             PopupMenuItem::new(t!("settings-agents-remove-named", name = &r.name))
+                                .danger()
                                 .on_click(move |_, window, cx| {
                                     confirm_remove(ws.clone(), &r, window, cx)
                                 })
@@ -2004,10 +2030,7 @@ impl SettingsView {
                 .on_click(cx.listener(move |this, v: &bool, _, cx| {
                     let (k, v) = (k2.clone(), *v);
                     this.workspace.update(cx, |ws, cx| {
-                        ws.settings.disabled_agents.retain(|d| *d != k);
-                        if !v {
-                            ws.settings.disabled_agents.push(k.clone());
-                        }
+                        ws.turn_agent(&k, v);
                         ws.save_settings(cx);
                         // Disabled agents aren't probed; find out what one offers once it's back on.
                         if v {
@@ -2239,9 +2262,11 @@ impl SettingsView {
                 }
                 let (ws, added) = (ws.clone(), added.clone());
                 menu.item(
-                    PopupMenuItem::new(t!("plugins-remove-more")).on_click(move |_, window, cx| {
-                        confirm_remove(ws.clone(), &added, window, cx)
-                    }),
+                    PopupMenuItem::new(t!("plugins-remove-more"))
+                        .danger()
+                        .on_click(move |_, window, cx| {
+                            confirm_remove(ws.clone(), &added, window, cx)
+                        }),
                 )
             });
         Some(menu.into_any_element())
@@ -2328,7 +2353,9 @@ impl SettingsView {
         };
         let mut servers = match trek_core::mcp::read_servers(&name, &text) {
             Ok(servers) => servers,
-            Err(e) => return crate::toast::push(window, SharedString::from(e), cx),
+            Err(e) => {
+                return crate::toast::push(window, SharedString::from(e.shown().into_owned()), cx);
+            }
         };
         let header = self
             .mcp_header_name
@@ -3491,10 +3518,13 @@ impl Render for SettingsView {
             self.scroll.set_offset(point(px(0.), px(0.)));
             self.landing.set(None);
         }
-        // Only a look at what's asked for: nothing else on the workspace changes.
-        if let Some(asked) = self
-            .workspace
-            .update(cx, |ws, _| ws.settings_section.take())
+        // Only a look at what's asked for: nothing else on the workspace changes. A part of
+        // Passwords & Keys waits for the managers above it to have their rows.
+        let ready = page != SettingsPage::Passwords || self.managers.settled();
+        if ready
+            && let Some(asked) = self
+                .workspace
+                .update(cx, |ws, _| ws.settings_section.take())
         {
             self.landing.set(Some(asked));
         }

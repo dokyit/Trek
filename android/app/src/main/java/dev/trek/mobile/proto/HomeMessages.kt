@@ -31,6 +31,16 @@ object Feature {
     const val SIDE_CHAT = "side_chat"
     /** It can wake another of the user's computers on its network. */
     const val WAKE = "wake"
+    const val APPROVAL_ABOUT = "approval_about"
+    const val USAGE_ACCOUNTS = "usage_accounts"
+    const val STAY_REACHABLE = "stay_reachable"
+    const val TURN_SIGN_IN = "turn_sign_in"
+    const val FAST = "fast"
+    const val BASECAMP_WAITS = "basecamp_waits"
+    const val LAST_SELECTED = "last_selected"
+    const val FAILED_CHECKS = "failed_checks"
+    const val CONTEXT_CARD = "context_card"
+    const val BOT_SETUP = "bot_setup"
 }
 
 /** The computer's snooze menu. */
@@ -88,6 +98,9 @@ sealed interface ThreadAction {
         val TryAgain: ThreadAction = Plain("try_again")
         val SnoozeUntilReset: ThreadAction = Plain("snooze_until_reset")
         val Compact: ThreadAction = Plain("compact")
+        val SendFailedChecks: ThreadAction = Plain("send_failed_checks")
+        val DismissFailedChecks: ThreadAction = Plain("dismiss_failed_checks")
+        val EndMuseHour: ThreadAction = Plain("end_muse_hour")
     }
 }
 
@@ -102,6 +115,15 @@ sealed interface HomeMessage : ClientMessage {
 
     data object MachineInfo : HomeMessage {
         override fun encode(id: String?) = obj("machine_info", id) {}
+    }
+
+    /** Clone a repository into a folder there and add it as a project (`machines`): `clone_progress` as it goes, then the project's id. */
+    data class CloneProject(val url: String, val folder: String, val name: String) : HomeMessage {
+        override fun encode(id: String?) = obj("clone_project", id) {
+            put("url", url)
+            put("folder", folder)
+            put("name", name)
+        }
     }
 
     data class AgentSignIn(val agent: String) : HomeMessage {

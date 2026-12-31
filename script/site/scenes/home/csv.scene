@@ -1,0 +1,11 @@
+# Claude Code adds a CSV export to the reports page, and works until the cue `csv`.
+say I'll follow how the invoice export works, so both files come out the same way.
+read src/invoices/export.ts
+edit src/reports/export.ts +46 -0
+edit src/reports/ReportsPage.tsx +12 -3
+run pnpm test reports => 24 passed
+say The reports page has an **Export CSV** button now. It keeps your filters and the order of the columns.
+run node scripts/export.js --rows 50000 => 50,000 rows · 1.8 s
+say A report with 50,000 rows takes 1.8 seconds. Next I'll open the file in a spreadsheet to check the dates.
+hold @CUE@/csv
+say The dates and amounts open correctly. The export is ready for review.

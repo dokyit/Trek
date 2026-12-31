@@ -1130,7 +1130,7 @@ mod tests {
         )
         .with_names([
             "Alex\u{2019}s iPhone".to_string(),
-            "T-Book".to_string(),
+            "W-Desk".to_string(),
             "iPhone".to_string(),
             "MacBook Air".to_string(),
             "Al".to_string(),
@@ -1138,7 +1138,7 @@ mod tests {
         ]);
         assert_eq!(
             s.scrub(
-                "paired Alex\u{2019}s iPhone; Alex's MacBook Air is T-book, jordan and Jordansen"
+                "paired Alex\u{2019}s iPhone; Alex's MacBook Air is W-desk, jordan and Jordansen"
             ),
             "paired [name]; [name]'s MacBook Air is [name], [user] and Jordansen"
         );

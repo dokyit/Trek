@@ -108,6 +108,7 @@ import dev.trek.mobile.ui.form.Chevron
 import dev.trek.mobile.ui.form.formGround
 import dev.trek.mobile.ui.form.label
 import dev.trek.mobile.ui.form.placeholder
+import dev.trek.mobile.ui.form.rowGround
 import dev.trek.mobile.ui.form.sectionName
 import dev.trek.mobile.ui.theme.Trek
 import dev.trek.mobile.ui.theme.TrekType
@@ -149,7 +150,7 @@ fun DiffSheet(model: AppModel, key: String, files: List<ChangedFile>, opening: S
                     )
                 }
             }
-            ShownToasts(model, remember(key) { model.git.shown(key) })
+            ShownToasts(remember(key) { model.git.shown(key) })
         }
     }
 }
@@ -220,7 +221,7 @@ private fun LeadingSwipe(action: ViewedSwipe?, content: @Composable () -> Unit) 
             contentAlignment = Alignment.CenterStart,
         ) { Text(action.title, style = TrekType.inter(15f, FontWeight.Medium), color = Color.White, maxLines = 1, softWrap = false) }
         Box(
-            Modifier.fillMaxWidth().offset { IntOffset(x.value.roundToInt(), 0) }.background(Trek.colors.sheetRow)
+            Modifier.fillMaxWidth().offset { IntOffset(x.value.roundToInt(), 0) }.background(Trek.colors.rowGround)
                 .draggable(
                     rememberDraggableState { d -> scope.launch { x.snapTo((x.value + d).coerceIn(0f, width.toFloat())) } },
                     Orientation.Horizontal,
@@ -317,11 +318,11 @@ fun DiffScreen(
                         Box(Modifier.padding(top = 14.dp)) { Note("The diff is cut short here: it's longer than the computer sends.", R.drawable.ic_scissors, 1.3f) }
                     }
                 }
-                why != null -> item("note") { Note(why, R.drawable.ic_exclamationmark_triangle) }
+                why != null -> item("note") { Note(why, TrekSymbol.warning) }
                 status != null && !inStatus -> item("note") {
-                    Note("Git has no change to this file now: it was committed or changed back since.", R.drawable.ic_checkmark_circle)
+                    Note("Git has no change to this file now: it was committed or changed back since.", TrekSymbol.done)
                 }
-                gaveUp -> item("note") { Note("Couldn't load the diff.", R.drawable.ic_exclamationmark_triangle) }
+                gaveUp -> item("note") { Note("Couldn't load the diff.", TrekSymbol.warning) }
                 else -> item("loading") {
                     Box(Modifier.fillMaxWidth().padding(top = 40.dp), contentAlignment = Alignment.Center) { dev.trek.mobile.ui.form.Spinner() }
                 }
@@ -462,7 +463,7 @@ private fun DiffRow(line: DiffLine, gutter: Dp, path: String) {
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Icon(painterResource(R.drawable.ic_text_bubble), null, tint = c.text, modifier = Modifier.padding(top = 1.dp).requiredSize(sym(13f)))
+                            Icon(painterResource(TrekSymbol.threads), null, tint = c.text, modifier = Modifier.padding(top = 1.dp).requiredSize(sym(13f)))
                             Text(comment.text, style = TrekType.footnote, color = c.text)
                         }
                     }

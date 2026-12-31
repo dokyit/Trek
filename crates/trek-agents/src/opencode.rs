@@ -467,19 +467,29 @@ fn model_of_file(path: &Path) -> Option<String> {
 
 /// Environment for `opencode acp` in `cwd`: Trek's ask rules as inline config. Inline config the
 /// user set themselves is kept, with Trek's rules added to it.
-pub(crate) fn launch_env(cwd: &Path) -> Vec<(String, String)> {
-    let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+/// `no_project`: it reads no config, rules or plugins in `cwd`, nor in the folders around it.
+pub(crate) fn launch_env(cwd: &Path, no_project: bool) -> Vec<(String, String)> {
+    const NO_PROJECT: &str = "OPENCODE_DISABLE_PROJECT_CONFIG";
+    let mut out = vec![];
+    if no_project {
+        out.push((NO_PROJECT.to_string(), "1".to_string()));
+    }
+    let env = |k: &str| match k {
+        NO_PROJECT if no_project => Some("1".to_string()),
+        _ => std::env::var(k).ok().filter(|v| !v.is_empty()),
+    };
     let Some(mut rules) = ask_rules(&user_rules(cwd, &env)) else {
-        return vec![];
+        return out;
     };
     if let Some(theirs) = env("OPENCODE_CONFIG_CONTENT") {
         match parse_jsonc(&theirs).map(|t| merge_rules(t, &rules)) {
             Some(Some(merged)) => rules = merged,
             // Not something Trek can add to: leave it as the user wrote it.
-            _ => return vec![],
+            _ => return out,
         }
     }
-    vec![("OPENCODE_CONFIG_CONTENT".to_string(), rules.to_string())]
+    out.push(("OPENCODE_CONFIG_CONTENT".to_string(), rules.to_string()));
+    out
 }
 
 /// `theirs` with Trek's agent rules added (they only name permissions `theirs` leaves unset).

@@ -58,15 +58,15 @@ struct NotesView: View {
                             .environment(\.leaveDetail) { if path.first == id { path = [] } }
                     } else {
                         ContentUnavailableView {
-                            Label("Pick a note", systemImage: "note.text")
+                            Label("Pick a note", symbol: TrekSymbol.notes)
                         } description: {
                             Text("It opens here, to read or write.")
                         } actions: {
-                            Button("New note", systemImage: "square.and.pencil", action: newNote)
+                            Button("New note", systemImage: "plus", action: newNote)
                                 .buttonStyle(.content)
                                 .disabled(link?.connection != .connected)
                         }
-                        .background(Trek.background)
+                        .background(PageGround())
                     }
                 }
             }
@@ -126,11 +126,11 @@ struct NotesView: View {
                         }
                     } else if query.isEmpty {
                         ContentUnavailableView {
-                            Label("No notes yet", systemImage: "note.text")
+                            Label("No notes yet", symbol: TrekSymbol.notes)
                         } description: {
                             Text("Jot something down here or in Notes on your Mac.")
                         } actions: {
-                            Button("New note", systemImage: "square.and.pencil", action: newNote)
+                            Button("New note", systemImage: "plus", action: newNote)
                                 .buttonStyle(.content)
                         }
                     } else {
@@ -139,14 +139,16 @@ struct NotesView: View {
                 }
             }
             .navigationTitle("Notes")
+            .bringsSidebarBack()
             .searchable(text: $query, placement: .navigationBarDrawer, prompt: "Search notes")
             .refreshable { model.loadNotes(on: link) }
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { MachinePicker() }
+                ToolbarItem(placement: .topBarTrailing) { MachinePicker() }.plainInBar()
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("New note", systemImage: "square.and.pencil", action: newNote)
+                    Button("New note", systemImage: "plus", action: newNote)
                         .disabled(link?.connection != .connected)
                 }
+                .plainInBar()
             }
             .task(id: link?.id) { model.loadNotes(on: link) }
             // Back in reach: ask again for what an unanswered ask left out.
@@ -275,12 +277,13 @@ struct NoteEditor: View {
             }
         }
         .animation(.snappy, value: writing)
-        .background(Trek.background)
+        .background(PageGround())
         .navigationTitle(NoteEditing.title(of: text))
         .navigationSubtitle(status)
         .navigationBarTitleDisplayMode(.inline)
         // On an iPhone the thread has the screen; beside a sidebar (an iPad) the tabs stay in reach.
         .toolbarVisibility(sizeClass == .regular ? .automatic : .hidden, for: .tabBar)
+        .bringsSidebarBack()
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 if writing {
@@ -288,10 +291,11 @@ struct NoteEditor: View {
                         .buttonStyle(.glassProminent)
                         .tint(Trek.foreground)
                 } else {
-                    Button("Edit", systemImage: "pencil") { startWriting() }
+                    Button("Edit", symbol: TrekSymbol.rename) { startWriting() }
                         .disabled(!loaded)
                 }
             }
+            .plainInBar()
             ToolbarItem(placement: .topBarTrailing) {
                 Menu("More", systemImage: "ellipsis") {
                     Button("Copy text", systemImage: "doc.on.doc") {
@@ -301,6 +305,7 @@ struct NoteEditor: View {
                     Button("Delete note", systemImage: "trash", role: .destructive) { confirmDelete = true }
                 }
             }
+            .plainInBar()
         }
         .confirmationDialog("Delete this note?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
@@ -634,7 +639,7 @@ private struct ConflictSheet: View {
                     .padding(14)
             }
             .frame(maxHeight: .infinity)
-            .background(Trek.foreground.opacity(0.04), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(Trek.foreground.opacity(0.04), in: RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous))
             VStack(spacing: 10) {
                 Button(action: keepMine) {
                     Text("Keep mine").fontWeight(.semibold).foregroundStyle(Trek.background).frame(maxWidth: .infinity)

@@ -94,7 +94,9 @@ struct StudySessionTests {
     /// app as a symbol, so it sizes and weighs with the text beside it.
     @Test func studyAndBotsDrawTheMacsIcons() {
         #expect(StudySessions.symbol == TrekSymbol.study && IntegrationKind.bots.symbol == TrekSymbol.bots)
-        #expect(StudyKind.allCases.allSatisfy { $0.symbol == TrekSymbol.study })
+        #expect(StudyKind.allCases.map(\.symbol) == [TrekSymbol.study, TrekSymbol.practice, TrekSymbol.quiz, TrekSymbol.solve])
+        #expect(StudySessions.kinds.map(StudySessions.symbol(of:)) == ["lucide-graduation-cap", "lucide-repeat", "lucide-list-checks",
+            "lucide-square-function", "lucide-search", "lucide-file-text", "lucide-book-open", "lucide-video"])
         #expect(Access.allCases.map(\.icon) == ["lucide-lock", "lucide-file-pen", "lucide-route", "lucide-lock-open"])
         #expect(TrekSymbol.consult == "lucide-messages-square" && TrekSymbol.sideChat == "lucide-message-square")
         #expect(Set(TrekSymbol.all).count == TrekSymbol.all.count)
@@ -122,11 +124,35 @@ struct StudySessionTests {
         #expect(read > 100 && found.isEmpty, "draw these with a TrekSymbol: \(found)")
     }
 
+    /// What the Mac draws with a symbol of Trek's isn't drawn with Apple's lookalike. Siri's list and
+    /// the Live Activity may only show Apple's, and the demo draws no more than it's told.
+    /// (`xmark.circle` isn't here: filled, it's the button that clears a field, as on every iPhone.)
+    @Test func noLookalikeStandsForATrekSymbol() throws {
+        let retired = ["mountain.2", "note.text", "point.3.connected.trianglepath.dotted", "gearshape", "bubble.left",
+                       "bubble.left.and.text.bubble.right", "hand.raised", "questionmark.bubble", "list.bullet.clipboard", "pin.slash",
+                       "archivebox", "moon.zzz", "tray", "tray.and.arrow.down", "arrow.triangle.branch", "arrow.triangle.merge",
+                       "arrow.uturn.backward", "apple.terminal", "doc.text", "person.2", "wrench.adjustable", "server.rack", "laptopcomputer",
+                       "checkmark.shield", "exclamationmark.triangle", "slider.horizontal.3", "paperplane", "square.and.pencil", "desktopcomputer", "square.3.layers.3d", "chart.pie",
+                       "globe", "pencil", "arrow.clockwise", "info.circle", "person.crop.circle"]
+        let trek = RepoFiles.ios.appendingPathComponent("Trek")
+        let files = FileManager.default.enumerator(at: trek, includingPropertiesForKeys: nil)
+        var read = 0, found: [String] = []
+        while let f = files?.nextObject() as? URL {
+            guard f.pathExtension == "swift", !["Demo", "Intents"].contains(f.deletingLastPathComponent().lastPathComponent) else { continue }
+            let text = try String(contentsOf: f, encoding: .utf8)
+            read += 1
+            for name in retired where ["", ".fill"].contains(where: { text.contains("\"\(name)\($0)\"") }) {
+                found.append("\(f.lastPathComponent): \(name)")
+            }
+        }
+        #expect(read > 100 && found.isEmpty, "draw these with a TrekSymbol: \(found)")
+    }
+
     @Test func aSessionIsKnownByItsTitleInNoProject() {
         #expect(StudySessions.session(thread("a", "Learn · Ratios and rates")) == .init(kind: "Learn", topic: "Ratios and rates"))
         // "No project" as the Mac sends it: empty, qualified with the machine's prefix on the phone.
         #expect(StudySessions.session(thread("b", "Quiz · Verbs", project: "mac-1:"))?.kind == "Quiz")
-        #expect(StudySessions.session(thread("c", "Research · Tides", project: ""))?.symbol == TrekSymbol.study,
+        #expect(StudySessions.session(thread("c", "Research · Tides", project: ""))?.symbol == TrekSymbol.research,
                 "a kind the phone can't start is still listed")
         #expect(StudySessions.session(thread("d", "Solve · x² = 4"))?.symbol == StudyKind.solve.symbol)
     }

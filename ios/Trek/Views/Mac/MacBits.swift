@@ -22,12 +22,12 @@ struct MachinePicker: View {
                     get: { current?.id },
                     set: { model.selectedHostId = $0 })) {
                     ForEach(choices) { link in
-                        Label(link.name, systemImage: link.connection == .connected ? "laptopcomputer" : "laptopcomputer.slash")
+                        Label(link.name, symbol: link.connection == .connected ? TrekSymbol.computer : "wifi.exclamationmark")
                             .tag(Optional(link.id))
                     }
                 }
             } label: {
-                Label(current?.name ?? "Machine", systemImage: "laptopcomputer")
+                Label(current?.name ?? "Machine", symbol: TrekSymbol.computer)
                     .font(.ui(.subheadline).weight(.medium))
                     .foregroundStyle(Trek.muted)
             }
@@ -38,12 +38,12 @@ struct MachinePicker: View {
 
 extension View {
     /// The dashboard's surface, as the Mac draws its panels: the muted fill, a hairline edge.
-    func card(radius: CGFloat = 16, padding: CGFloat = 16) -> some View {
+    func card(radius: Trek.Corner = .card, padding: CGFloat = 16) -> some View {
         self
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Trek.surface, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Trek.border, lineWidth: 0.75))
+            .background(Trek.surface, in: RoundedRectangle(cornerRadius: Trek.corner(radius), style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Trek.corner(radius), style: .continuous).strokeBorder(Trek.border, lineWidth: 0.75))
     }
 }
 
@@ -54,6 +54,8 @@ struct UsageBar: View {
     /// The colour by what's left (the "Left on" tiles) rather than what's used.
     var left = false
     var height: CGFloat = 5
+    /// Where an even pace would have it by now, 0 to 1: a mark over the bar.
+    var pace: Double? = nil
 
     var body: some View {
         GeometryReader { g in
@@ -62,7 +64,16 @@ struct UsageBar: View {
                 Capsule().fill(color)
                     .frame(width: max(height, g.size.width * min(max(percent, 0), 100) / 100))
                     .opacity(percent > 0 ? 1 : 0)
+                if let pace {
+                    // A line in the text's colour inside a halo of the page's, so it shows over
+                    // the track and over a fill of any colour.
+                    Rectangle().fill(Trek.foreground).frame(width: 1.5, height: height + 6)
+                        .padding(.horizontal, 1)
+                        .background(Trek.background.opacity(0.9))
+                        .offset(x: g.size.width * min(max(pace, 0), 1) - 1.75)
+                }
             }
+            .frame(height: g.size.height)
         }
         .frame(height: height)
         .accessibilityHidden(true)

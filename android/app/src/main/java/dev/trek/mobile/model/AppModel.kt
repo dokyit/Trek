@@ -426,9 +426,15 @@ class AppModel(
     /** Of those, ones emptied by a send that hasn't settled: words that come back stay off the phone too. */
     private val offDiskSending = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
 
+    /** The threads with a message typed here and not sent, for the list. */
+    val unsent = Unsent(draftStore.kept)
+
     /** What a thread's composer holds besides its words: one per thread while the app runs, as its draft. */
     private val attached = java.util.concurrent.ConcurrentHashMap<String, ComposerAttachments>()
     fun attachments(key: String): ComposerAttachments = attached.getOrPut(key) { ComposerAttachments() }
+
+    /** Questions that came back to a thread with something in its composer, as `/side` typed there: see [ComposerDraft.aside]. */
+    val asides = java.util.concurrent.ConcurrentHashMap<String, ComposerDraft>()
 
     private val _draftResets = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 16)
     /** A thread's draft changed behind its screen (by its key): a composer showing it reads it again. */
@@ -436,6 +442,8 @@ class AppModel(
     fun draft(key: String): String = drafts[key].orEmpty()
     /** `secret`: typed while a secret's card is up over the thread. */
     fun keepDraft(key: String, text: String, secret: Boolean = false) {
+        // The question that came back was deleted, or went: typed again, it's a new one.
+        if (asides[key] != null && SideCommand.question(ComposerDraft.of(text).words) == null) asides.remove(key)
         if (text.isEmpty()) drafts.remove(key) else drafts[key] = text
         if (text.isEmpty()) {
             if (offDisk.remove(key)) offDiskSending.add(key)
@@ -445,6 +453,7 @@ class AppModel(
     }
 
     private fun forgetDraft(key: String) {
+        asides.remove(key)
         drafts.remove(key)
         offDisk.remove(key)
         offDiskSending.remove(key)
@@ -491,6 +500,7 @@ class AppModel(
     ) {
         val composer = attachments(key)
         composer.uploading = true
+        unsent.began(key)
         scope.launch {
             var failed: Pair<String, Boolean>? = "The message didn't go." to false
             try {
@@ -512,17 +522,18 @@ class AppModel(
                     composer.uploading = false
                     val result = failed
                     if (result == null) {
-                        if (draft(key).trim() == typed) {
-                            keepDraft(key, "")
-                            _draftResets.tryEmit(key)
-                        }
-                        composer.clear()
+                        asides.remove(key)
+                        keepDraft(key, ComposerDraft.of(draft(key)).without(typed).unsent)
+                        _draftResets.tryEmit(key)
+                        // Photos that came back meanwhile stay.
+                        composer.sent(photos, files)
                     } else {
                         // The computer didn't take the message: a file it names may be gone from it, so
                         // they go again next time.
                         if (result.second) files.forEach { f -> composer.change(f.id) { it.copy(sent = null) } }
                         notice(result.first)
                     }
+                    unsent.ended(key)
                     done(result?.first)
                 }
             }
@@ -599,26 +610,46 @@ class AppModel(
         override fun sizeOf(key: String, value: android.graphics.Bitmap) = value.byteCount
     }
 
+    /** [text], which didn't go, waits in the thread's composer again, ahead of anything typed since. */
+    fun putBack(key: String, text: String) {
+        asides.remove(key)
+        keepDraft(key, ComposerDraft.of(draft(key)).restoring(text).unsent)
+        _draftResets.tryEmit(key)
+    }
+
+    /** [question] was for the thread's side chat and went nowhere: it waits in the thread, as it was typed there. */
+    fun putBackAside(key: String, question: String) {
+        val here = ComposerDraft.of(draft(key))
+        val back = ComposerDraft.of(SideCommand.typed(question))
+        val alone = here.words.isBlank() && here.quotes.isEmpty() && attachments(key).run { photos.isEmpty() && files.isEmpty() }
+        if (alone) asides.remove(key) else asides[key] = back
+        keepDraft(key, here.restoring(back.unsent, between = "\n\n").unsent)
+        _draftResets.tryEmit(key)
+    }
+
     /**
      * Sends in the app's own scope, so a message that doesn't go is never lost with its screen: its
-     * words go back in the draft, ahead of anything typed since (as on the iPhone), and the notice
-     * says why. `done` gets the refusal, or null.
+     * words and quotes go back in the draft, ahead of anything typed since (as on the iPhone), and
+     * the notice says why. `done` gets the refusal, or null.
      */
     fun sendLater(key: String, text: String, mode: String?, consult: Consult? = null, photos: List<PickedPhoto> = emptyList(), done: (String?) -> Unit) {
+        unsent.began(key)
         scope.launch {
-            // Photos as they go: smaller JPEGs, made off the main thread.
-            val images = withContext(Dispatchers.Default) { photos.mapNotNull { it.upload() } }
-            val failed = send(key, text, mode, consult, images)
+            val failed = try {
+                // Photos as they go: smaller JPEGs, made off the main thread.
+                val images = withContext(Dispatchers.Default) { photos.mapNotNull { it.upload() } }
+                send(key, text, mode, consult, images)
+            } finally {
+                unsent.ended(key)
+            }
             // On the main thread, in step with the typing it merges with.
             withContext(Dispatchers.Main) {
                 val wasOffDisk = offDiskSending.remove(key)
                 if (failed != null) {
-                    val typed = draft(key)
                     if (wasOffDisk) offDisk.add(key)
-                    keepDraft(key, if (typed.isBlank()) text else text + "\n" + typed)
                     // Its photos too, ahead of any picked since.
                     attachments(key).photos.addAll(0, photos)
-                    _draftResets.tryEmit(key)
+                    putBack(key, text)
                     notice(failed)
                 }
                 done(failed)
@@ -627,7 +658,7 @@ class AppModel(
     }
 
     /**
-     * Changes a thread's agent, model, effort, access or plan mode. The row shows it at once; if
+     * Changes a thread's agent, model, effort, access, plan or fast mode. The row shows it at once; if
      * the computer refuses, it goes back as it was and the notice says why.
      */
     fun setPrefs(key: String, prefs: ClientMessage.SetPrefs) {
@@ -645,6 +676,8 @@ class AppModel(
             effort_label = prefs.effort?.let(::effortLabel) ?: before.effort_label,
             access = prefs.access ?: before.access,
             plan = prefs.plan ?: before.plan,
+            // A model without it leaves nothing on.
+            fast = (prefs.fast ?: before.fast) && (prefs.agent == null && prefs.model == null || hasFast(hostId, agent, prefs.model ?: before.model)),
         )
         patchRow(key) { after }
         scope.launch {
@@ -657,6 +690,9 @@ class AppModel(
             }
         }
     }
+
+    private fun hasFast(hostId: String, agent: AgentOption?, model: String?): Boolean =
+        FastMode.has(_ui.value.hosts.firstOrNull { it.hostId == hostId }?.features.orEmpty(), agent, model)
 
     internal fun patchRow(key: String, change: (ThreadSummary) -> ThreadSummary) = _ui.update { s ->
         s.copy(
@@ -842,14 +878,18 @@ class AppModel(
         return row.key
     }
 
-    /** "Stay on …": the move waiting for the next message goes, at once here and then on the computer. */
+    /** "Stay on …": the move waiting for the next message goes, at once here and then on the computer; refused, it waits as before. */
     fun stayOnAgent(key: String) {
         val (hostId, threadId) = split(key) ?: return
-        patchRow(key) { it.copy(pending_switch = null) }
+        val before = row(key)?.thread ?: return
+        val after = before.copy(pending_switch = null)
+        patchRow(key) { after }
         scope.launch {
             try {
                 tell(hostId, dev.trek.mobile.proto.StayOnAgent(threadId))
             } catch (e: RequestFailed) {
+                // Unless the computer has sent a newer row since.
+                patchRow(key) { if (it == after) before else it }
                 notice(e.message ?: "The computer didn't take that.")
             }
         }
@@ -860,6 +900,10 @@ class AppModel(
         val (hostId, threadId) = split(key) ?: throw RequestFailed("That thread isn't here any more.")
         return ask(hostId, dev.trek.mobile.proto.AskSwitchPreview(threadId)).read()
     }
+
+    /** What fills the thread's context window, as its computer estimates it now. */
+    suspend fun contextCard(row: HostThread): dev.trek.mobile.proto.ContextCard =
+        ask(row.hostId, dev.trek.mobile.proto.AskContextCard(row.thread.id)).read()
 
     /** Stops the thread's running turn. Null when the computer took it, else its words. */
     suspend fun interrupt(key: String): String? {
@@ -882,7 +926,10 @@ class AppModel(
     fun startThread(
         hostId: String, projectId: String, agent: String, model: String?, typed: String, worktree: Boolean, study: StudyKind? = null,
         effort: String? = null, access: Access? = null, plan: Boolean = false,
+        /** Sent only where the model has it. */
+        fast: Boolean = false,
     ): Long {
+        val quick = fast && hasFast(hostId, _ui.value.agents[hostId]?.firstOrNull { it.key == agent }, model)
         val id = java.util.UUID.randomUUID().mostSignificantBits
         val held = attachments(NEW_THREAD_DRAFT)
         val photos = held.photos.toList()
@@ -896,7 +943,7 @@ class AppModel(
                 result = try {
                     val images = withContext(Dispatchers.Default) { photos.mapNotNull { it.upload() } }
                     val ids = uploadTo(hostId, files) { file, f -> withContext(Dispatchers.Main) { held.change(file, f) } }
-                    newThread(hostId, ClientMessage.NewThread(projectId, agent, model, words, worktree, study?.key, effort, access?.wire, plan, images, ids))
+                    newThread(hostId, ClientMessage.NewThread(projectId, agent, model, words, worktree, study?.key, effort, access?.wire, plan, images, ids, quick))
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Throwable) {
@@ -1051,6 +1098,12 @@ class AppModel(
         isConnected = { id -> _ui.value.hosts.any { it.hostId == id && it.connected } },
         lost = { id -> _ui.first { s -> s.hosts.none { it.hostId == id && it.connected } } },
         later = ::inBackground, notice = ::notice,
+    )
+
+    /** The clones asked for here, one a computer. */
+    val clones = Clones(
+        { id, m -> (connections[id] ?: throw RequestFailed("That computer isn't paired any more.")).request(m, timeoutMs = CloneRun.WAIT_MS) },
+        { id -> hostNow(id)?.name ?: "Your computer" }, ::inBackground, ::show,
     )
 
     /** What the thread list's rows can do. */
@@ -1345,6 +1398,8 @@ class AppModel(
 
     private fun connect(p: Pairing) {
         connections.remove(p.hostId)?.stop()
+        // The one that asked is gone: a clone's answer has nobody to come to.
+        clones.forget(p.hostId)
         val hostId = p.hostId
         lateinit var conn: TrekConnection
         // A connection that was replaced or unpaired may still deliver what it had queued: drop that.
@@ -1419,7 +1474,7 @@ class AppModel(
     suspend fun askSettings(hostId: String) = settings(hostId, ClientMessage.Settings)
 
     /** Changes a computer's settings: shown at once, then as it answers, or put back, saying why, when it refuses. */
-    fun changeSettings(hostId: String, change: SettingsChange, done: () -> Unit = {}) = later {
+    fun changeSettings(hostId: String, change: SettingsChange, done: () -> Unit = {}, refused: () -> Unit = {}) = later {
         val before = _ui.value.hosts.firstOrNull { it.hostId == hostId }?.settings
         setHost(hostId) { h -> h.copy(settings = h.settings?.let(change::appliedTo)) }
         try {
@@ -1428,7 +1483,11 @@ class AppModel(
         } catch (e: RequestFailed) {
             show(e.message.orEmpty(), error = true)
             // It may have gone through: ask, rather than show the old one as if it hadn't.
-            if (e.code == RequestFailed.UNSURE) loadSettings(hostId) else setHost(hostId) { it.copy(settings = before) }
+            if (e.code == RequestFailed.UNSURE) loadSettings(hostId)
+            else {
+                setHost(hostId) { it.copy(settings = before) }
+                refused()
+            }
         }
     }
 
@@ -1523,6 +1582,7 @@ class AppModel(
             }
             // Rewound, or this phone fell behind: subscribe afresh, whole.
             is ServerMessage.TranscriptReset -> open["$hostId:${m.threadId}"]?.let { subscribe("$hostId:${m.threadId}", it, afterSeq = null) }
+            is ServerMessage.CloneProgress -> clones.progress(hostId, m.folder, m.line)
             // Only from one that can install this app: another may be updating someone's iPhone.
             is ServerMessage.PhoneUpdated -> if (m.update.state != PhoneUpdate.State.UNKNOWN && _ui.value.hosts.any { it.hostId == hostId && AppUpdate.offers(it) }) {
                 _ui.update { it.copy(phoneUpdate = m.update) }
@@ -1689,6 +1749,7 @@ class AppModel(
         if (runCatching { store.remove(hostId) }.isFailure) return show("This ${ThisDevice.NOUN} couldn't save that. Try again.", error = true)
         integrations.remove(hostId)
         git.forget(hostId)
+        clones.forget(hostId)
         if (looks.appearance.value.lookHost == hostId) looks.set(AppearanceKey.LOOK_HOST, null)
         connections.remove(hostId)?.stop()
         // What was typed for its threads and never sent goes with the pairing.

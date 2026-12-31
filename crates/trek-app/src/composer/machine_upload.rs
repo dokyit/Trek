@@ -60,7 +60,7 @@ impl MachineUpload {
             .collect()
     }
 
-    /// "Sending 2 files to T-Book · 1.2 MB of 2.6 MB".
+    /// "Sending 2 files to W-Desk · 1.2 MB of 2.6 MB".
     pub(super) fn words(&self) -> String {
         let total: u64 = self
             .meters

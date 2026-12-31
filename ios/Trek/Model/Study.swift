@@ -16,10 +16,7 @@ nonisolated enum StudyKind: String, CaseIterable, Identifiable, Hashable {
         }
     }
 
-    var symbol: String {
-        // The Mac draws Study's cap for every kind.
-        TrekSymbol.study
-    }
+    var symbol: String { StudySessions.symbol(of: label) }
 
     /// What it does, in a line (the Mac's `Kind::blurb`).
     var blurb: String {
@@ -57,8 +54,21 @@ nonisolated enum StudySessions {
     struct Session: Equatable {
         var kind: String
         var topic: String
-        /// The kind's symbol where the phone has it, else Study's own.
-        var symbol: String { StudyKind(rawValue: kind.lowercased())?.symbol ?? StudySessions.symbol }
+        var symbol: String { StudySessions.symbol(of: kind) }
+    }
+
+    /// What the Mac draws for a kind of session, by its label (its `kind_icon`).
+    static func symbol(of kind: String) -> String {
+        switch kind {
+        case "Practice": TrekSymbol.practice
+        case "Quiz": TrekSymbol.quiz
+        case "Solve": TrekSymbol.solve
+        case "Research": TrekSymbol.research
+        case "Read": TrekSymbol.studyRead
+        case "Book": TrekSymbol.book
+        case "Lesson": TrekSymbol.lesson
+        default: TrekSymbol.study
+        }
     }
 
     /// The session `t` is, or nil for any other thread (one in a project, a sub-agent's).

@@ -1,4 +1,4 @@
-"""The Mac's background art at phone sizes, for ios/Trek/Backgrounds.xcassets.
+"""The Mac's background art at phone and iPad sizes, for ios/Trek/Backgrounds.xcassets.
 
 Each piece of the Mac's collections (crates/trek-app/src/backgrounds.rs; the files in
 crates/trek-assets/assets/backgrounds, made by assets/backgrounds/make_collections.py) is cut to
@@ -6,6 +6,12 @@ a phone's tall shape around the part worth seeing, at the pixels it already has:
 scaled, so the dithered pieces keep their own colours and stay small as palette PNGs. Light's
 glows stay JPEG. Every piece but Classic's gets a Night and a Paper version (the image set's dark
 and light appearances), and a small portrait thumbnail of each for Settings › Appearance.
+
+An iPad's window is wide, and the phone's cut stretched across it showed a tenth of a painting. So
+each image set also holds the whole piece for the iPad alone: the Mac's own file, byte for byte
+(coding Light's glows again at this size rang past the collection's extreme). ASCII's pieces have
+none: they are tall strips no wider than the phone's cut, so the iPad would draw the same pixels
+from either file.
 
 The scrim the phone lays over the art (Design/Backgrounds.swift) is worked out from each
 collection's extreme pixel, as on the Mac; this checks that every colour of every file it writes,
@@ -118,12 +124,12 @@ def check(path, collection, dark):
 
 
 def image_set(name, files):
-    """`files`: [(filename, dark)]."""
+    """`files`: [(filename, dark, idiom)]; "universal" is every device without a file of its own."""
     d = os.path.join(OUT, f"{name}.imageset")
     os.makedirs(d, exist_ok=True)
     images = []
-    for filename, dark in files:
-        entry = {"idiom": "universal", "filename": filename}
+    for filename, dark, idiom in files:
+        entry = {"idiom": idiom, "filename": filename}
         if dark:
             entry["appearances"] = [{"appearance": "luminosity", "value": "dark"}]
         images.append(entry)
@@ -132,8 +138,8 @@ def image_set(name, files):
     return d
 
 
-def size_of(d):
-    return sum(os.path.getsize(os.path.join(d, f)) for f in os.listdir(d))
+def size_of(d, ending=""):
+    return sum(os.path.getsize(os.path.join(d, f)) for f in os.listdir(d) if f.endswith(ending))
 
 
 def main():
@@ -142,7 +148,7 @@ def main():
     os.makedirs(OUT)
     with open(os.path.join(OUT, "Contents.json"), "w") as f:
         json.dump({"info": {"author": "xcode", "version": 1}}, f, indent=2)
-    total = 0
+    total = ipad = 0
     for collection, pid, fx in PIECES:
         name = f"bg-{collection}-{pid}"
         ext = "jpg" if collection == "light" else "png"
@@ -158,8 +164,12 @@ def main():
                 source = source.convert("RGB")
             x, y, w, h = box(source.size, fx)
             im = source.crop((x, y, x + w, y + h))
-            full.append((f"{stem}.{ext}", dark))
-            thumbs.append((f"{stem}-thumb.jpg", dark))
+            full.append((f"{stem}.{ext}", dark, "universal"))
+            # The iPad's file is the whole piece, when the phone's cut left any of its width out.
+            whole = w < source.size[0]
+            if whole:
+                full.append((f"{stem}-ipad.{ext}", dark, "ipad"))
+            thumbs.append((f"{stem}-thumb.jpg", dark, "universal"))
             d = image_set(name, full)
             path = os.path.join(d, f"{stem}.{ext}")
             if ext == "png":
@@ -169,12 +179,16 @@ def main():
                 Image.blend(im, ground, LIFT).save(path, quality=78, optimize=True, progressive=True,
                                                    subsampling=0)
             check(path, collection, dark)
+            if whole:
+                shutil.copyfile(src, os.path.join(d, f"{stem}-ipad.{ext}"))
+                check(os.path.join(d, f"{stem}-ipad.{ext}"), collection, dark)
             td = image_set(f"{name}-thumb", thumbs)
             im.convert("RGB").resize(THUMB, Image.BOX).save(os.path.join(td, f"{stem}-thumb.jpg"),
                                                             quality=72, optimize=True)
         total += size_of(os.path.join(OUT, f"{name}.imageset"))
         total += size_of(os.path.join(OUT, f"{name}-thumb.imageset"))
-    print(f"{len(PIECES)} pieces, {total / 1024:.0f} KB")
+        ipad += sum(size_of(os.path.join(OUT, f"{name}.imageset"), f"-ipad.{e}") for e in ("png", "jpg"))
+    print(f"{len(PIECES)} pieces, {total / 1024:.0f} KB, of which the iPad's own files {ipad / 1024:.0f} KB")
 
 
 main()

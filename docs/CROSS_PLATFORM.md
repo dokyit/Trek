@@ -1,6 +1,6 @@
 # Cross-platform Trek: keeping macOS and Windows the same app
 
-Trek is one tree that builds for macOS and Windows. This document is about why features and fixes
+Trek is one tree that builds for macOS, Windows and Linux (a preview). This document is about why features and fixes
 keep landing on one of them only, and about the system that stops that: what's in place, and
 what comes next.
 
@@ -26,7 +26,7 @@ A feature is built in four layers, and only the lowest knows which OS it's on:
                            that drives the layers above in tests anywhere.
 ```
 
-Four things keep it that way, the first three run on both platforms' CI for every change:
+Four things keep it that way, the first three run on every platform's CI for every change:
 
 1. **The parity ledger and the gate census** (`docs/parity`, `crates/trek-parity`). Every
    user-facing feature has a status per platform; every `#[cfg]` that names a platform is
@@ -42,8 +42,8 @@ Four things keep it that way, the first three run on both platforms' CI for ever
    each runner; a program a test needs is the fixture binary, never a shell script; the other
    platform's keys and words can be switched on (`keys::with_mac`, `trek_words::pretend`). A test
    gated to one platform says why the other can't run it.
-3. **The build is one pipeline on both**: one workspace, the same test targets sharded on a Mac
-   and a Windows runner, Clippy and the capture build on both, native code built with the runtime
+3. **The build is one pipeline on all three**: one workspace, the same test targets sharded on Mac,
+   Windows and Linux runners, Clippy and the capture build on each, native code built with the runtime
    Trek ships (`/MT`), and a hardening test that refuses a `trek.exe` naming a redistributable.
 4. **Every feature is shown working on each platform, by the same steps.** A feature in the ledger
    says how to see it in the capture build (`live`: an isolated Trek driven by commands, ending
@@ -164,7 +164,7 @@ had 1,308 platform gates in 187 files, 595 of them in trek-app.
   `cfg(windows)`, `cfg!(target_os = "macos")` and `cfg_attr(windows, …)`, and each use of Trek's
   styling switch (`fluent::WINDOWS`, `fluent::pick`), which compiles one platform's way just the
   same.
-- `cargo test -p trek-parity` checks three things, on both platforms' CI, as part of
+- `cargo test -p trek-parity` checks these, on every platform's CI, as part of
   `cargo test --workspace`:
   - The ledger is well formed: unique ids, a note for every gap, and paths that exist.
   - Its table is current.
@@ -219,22 +219,10 @@ on every push:
   proves nothing, and one other file in the change means Live.
 - **Pull requests from forks** get no **Live** status: their token can't write one. Their Live run
   still starts on the label (a maintainer adds it), and `agent-cli merge` reads the run's jobs, not
-  the status, so it holds them to the same rule. A required **Live** status (below) would block a
-  fork's pull request until a maintainer merges it past the rule.
-- **What enforces it.** Nothing on GitHub, today: `main` has no branch protection, so the rule is
-  `agent-cli merge`. Making GitHub enforce it is the owner's choice:
-  - *Require the `Live` status (and `CI result`) on `main`* (a ruleset, or classic branch
-    protection). That also applies to pushes: the release workflow pushes its `Release v<version>`
-    commit straight to `main` as `github-actions[bot]` with `GITHUB_TOKEN`
-    (`script/lib/release-finish.sh push`, `git push --atomic`), a commit no check has run on, and
-    the push would be refused. A ruleset can let it through only with a bypass actor the push comes
-    from: a deploy key (the release pushes over SSH with it) or a GitHub App's token (the release
-    pushes with it), listed as bypass. `GITHUB_TOKEN` can't be one.
-  - *Or require them for pull requests only*: a ruleset with "Require a pull request before merging"
-    and the status checks, and the release workflow given bypass the same way, or the bump made
-    through a pull request of its own.
-  - *Or leave GitHub as it is* and keep `agent-cli merge` as the rule, which binds agents and
-    anyone who uses it, not a person pressing the merge button.
+  the status, so it holds them to the same rule.
+- **How merges are checked.** `agent-cli merge` reads the pull request head's CI run, and its
+  Live run where the change needs one, each time, and refuses when one is missing, failed or for an
+  older commit. `--dry-run` only says what it would do.
 - **Without the label**, a push runs only the first job ("Live plan", seconds), which sets the
   pull request head's **Live** status: *success* when the change touches no app code (the docs but
   `docs/parity/`, the site, the iPhone app, media, the brand files, the other workflows, a crate's
@@ -271,7 +259,7 @@ same code, done there too, or recorded in the ledger.
 ### The patterns this branch uses, to copy
 
 - **Runtime values instead of `cfg` in the UI.** "The app ends with its main window" is a global
-  set at launch on Windows (`root::quit_with_main_window`). Its tests (`tests/titlebar.rs`, module
+  set at launch on Windows and Linux (`root::quit_with_main_window`). Its tests (`tests/titlebar.rs`, module
   `ends_with_its_main_window`) set it themselves, so the Windows close-with-agents-at-work flow is
   tested on the Mac's CI too. The same goes for `photos::menu` (the + menu's items) and the
   attach dialog asking GPUI whether mixed picking works (`can_select_mixed_files_and_dirs`).
@@ -368,7 +356,7 @@ In order of how much each removes the problem, smallest first where that's close
    without Windows downloads. Create it as a draft, and let `complete` publish it once every
    platform is attached. `complete` today only says what's missing.
 5. **The capture build in CI** (done). The `shots` feature (the verify driver and the
-   screenshots) is checked in both platforms' lint jobs (`cargo check -p trek-app --features
+   screenshots) is checked in every platform's lint job (`cargo check -p trek-app --features
    shots`), so a change can't break it unnoticed.
 6. **Screens checked on both platforms** (medium to large). A handful of key screens rendered by
    the capture build on each runner, compared with checked-in references and with each other where

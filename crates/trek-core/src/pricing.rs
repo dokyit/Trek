@@ -606,7 +606,8 @@ pub static PRICES: &[Price] = &[
     .long(XAI_LONG, Rates::simple(2.50, 0.40, 5.0)),
     Price::new(
         "grok-build-0.1",
-        "Grok Build",
+        // The model, not the agent of that name (`grok_build`).
+        "Grok Build 0.1",
         Xai,
         Rates::simple(1.0, 0.20, 2.0),
     )

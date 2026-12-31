@@ -70,6 +70,7 @@ import dev.trek.mobile.ui.integrations.signInTab
 import dev.trek.mobile.ui.pressable
 import dev.trek.mobile.ui.theme.Trek
 import dev.trek.mobile.ui.theme.TrekType
+import dev.trek.mobile.ui.TrekSymbol
 import kotlinx.coroutines.launch
 
 /**
@@ -103,15 +104,15 @@ fun ChatGPTPage(model: AppModel, nav: Nav) {
                     fix = if (!a.signedIn) "Sign in again" else if (!a.usesPlan) "Turn on plan use" else null, fixing = s.signingIn,
                     onFix = { signIn(a, consent = a.signedIn) },
                 ) { close ->
-                    MenuRow("Rename…", R.drawable.ic_pencil) { close(); renaming = a }
-                    if (a.ready && !active) MenuRow("Use for New Threads", R.drawable.ic_square_and_pencil) { close(); model.later { accounts.use(a) } }
+                    MenuRow("Rename…", TrekSymbol.rename) { close(); renaming = a }
+                    if (a.ready && !active) MenuRow("Use for New Threads", TrekSymbol.newThread) { close(); model.later { accounts.use(a) } }
                     if (a.ready) {
-                        MenuRow("Check Its Models", R.drawable.ic_arrow_clockwise) {
+                        MenuRow("Check Its Models", TrekSymbol.retry) {
                             close()
                             accounts.clearNote()
                             model.later { accounts.readModels(a) }
                         }
-                        MenuRow("Sign In Again", R.drawable.ic_person_crop_circle) { close(); signIn(a) }
+                        MenuRow("Sign In Again", TrekSymbol.agents) { close(); signIn(a) }
                     }
                     MenuDivider()
                     LeaveRow(a.signedIn) { close(); removing = a }
@@ -174,7 +175,7 @@ internal fun FormScope.chatGPTSection(model: AppModel, s: ChatGPTState) = sectio
                 ServiceSignInButton(R.drawable.glyph_openai, "Continue with ChatGPT", s.signingIn, "continue-with-chatgpt") { model.later { model.phone?.accounts?.signIn(s.last, browser) } }
                 s.last?.let { Text("Signs in to ${s.label(it)} again.", style = TrekType.footnote, color = c.muted) }
             }
-            s.note?.let { Said(it, R.drawable.ic_exclamationmark_triangle_fill, 13f, TrekType.footnote, c.failed, Modifier.testTag("chatgpt-note"), 0.dp, 6.dp) }
+            s.note?.let { Said(it, TrekSymbol.warning, 13f, TrekType.footnote, c.failed, Modifier.testTag("chatgpt-note"), 0.dp, 6.dp) }
         }
     }
 }

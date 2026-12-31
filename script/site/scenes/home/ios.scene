@@ -1,0 +1,14 @@
+# Codex in a second project. The cue `ios` lets it ask, so two threads wait in the Inbox. It works on
+# with that answer until the cue `ios-again`, and its question then waits through the last two windows.
+read Atlas/Settings/SettingsViewController.swift
+edit Atlas/Settings/SettingsView.swift +142 -0
+edit Atlas/Settings/AccountView.swift +88 -0
+run swiftlint Atlas/Settings => 0 violations in 6 files
+hold @CUE@/ios
+say Two screens are ported. The third should open at the section you left, and that takes an iOS 17 call:\n\n```diff\n@@ SettingsList.swift\n List(sections) { SectionRow($0) }\n-.onAppear { scroll(to: openSection) }\n+.scrollPosition(id: $openSection)\n```
+ask iOS 16 | Keep iOS 16? | Keep it :: I build that screen twice, once for each. | Drop it :: One screen. The app then needs iOS 17.
+say Going with “{answer}”. I'll build that screen now.
+hold @CUE@/ios-again
+say The last screen needs it too.
+ask iOS 16 | Keep iOS 16? | Keep it :: I build that screen twice, once for each. | Drop it :: One screen. The app then needs iOS 17.
+say Going with “{answer}”.

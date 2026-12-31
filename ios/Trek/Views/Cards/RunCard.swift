@@ -35,7 +35,7 @@ struct RunCard: View {
     }
 }
 
-/// A run's or release's jobs: "JOBS (3) · 2 of 3 passed", then each with its mark and time.
+/// A run's or release's jobs: "Jobs (3) · 2 of 3 passed", then each with its mark and time.
 struct JobsSection: View {
     var card: RemoteCard
     var now: Int64
@@ -44,7 +44,7 @@ struct JobsSection: View {
         if !card.stages.isEmpty {
             CardDivider()
             VStack(spacing: 0) {
-                CardSectionLabel(head: "JOBS (\(card.stages.count))", state: card.phase.terminal ? nil : card.pipelineState)
+                CardSectionLabel(head: "Jobs (\(card.stages.count))", state: card.phase.terminal ? nil : card.pipelineState)
                 ForEach(Array(card.stages.enumerated()), id: \.offset) { _, s in
                     CardJobRow(state: s.state, label: s.label, time: s.timeLabel(now: now))
                 }
@@ -55,7 +55,7 @@ struct JobsSection: View {
             HStack(spacing: 10) {
                 RingSpinner(size: 14)
                 Text(card.step.isEmpty ? "Waiting for the run to start" : card.step)
-                    .font(.ui(size: 14, relativeTo: .subheadline))
+                    .font(.ui(size: 15, relativeTo: .subheadline))
                     .foregroundStyle(Trek.muted)
             }
             .padding(.horizontal, 14)

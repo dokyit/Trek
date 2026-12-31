@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 /// What was typed and not sent, by thread: kept so that leaving a thread, or iOS ending the app
 /// in the background, doesn't lose it. Keys are qualified thread ids (`"host:thread"`), so two
@@ -71,12 +72,16 @@ nonisolated struct DraftBook: Codable, Equatable {
 /// The drafts and the file that keeps them (Application Support, not Caches: iOS empties Caches
 /// when the disk runs short, and a draft is the user's own words). Changes are written a moment
 /// later, off the main thread; `flush` writes at once, for when the app leaves the front.
+@Observable
 final class DraftStore {
-    private(set) var book = DraftBook()
-    private let url: URL?
-    private let now: () -> Date
-    private var dirty = false
-    private var saveScheduled = false
+    @ObservationIgnored private(set) var book = DraftBook()
+    /// Whose drafts there are, for the list's pencil: it changes as one starts and ends, not with
+    /// every letter, so typing never redraws the list.
+    private(set) var kept: Set<String> = []
+    @ObservationIgnored private let url: URL?
+    @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored private var dirty = false
+    @ObservationIgnored private var saveScheduled = false
 
     nonisolated static var defaultURL: URL? {
         guard let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
@@ -90,6 +95,7 @@ final class DraftStore {
         if let url, let read = DraftFile.read(url) {
             book = read
             if book.prune(now: now()) { changed() }
+            kept = Set(book.entries.keys)
         }
     }
 
@@ -113,6 +119,8 @@ final class DraftStore {
 
     private func changed() {
         dirty = true
+        let keys = Set(book.entries.keys)
+        if keys != kept { kept = keys }
         guard !saveScheduled else { return }
         saveScheduled = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in

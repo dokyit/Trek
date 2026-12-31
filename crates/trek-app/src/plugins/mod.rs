@@ -248,18 +248,6 @@ pub fn look_changed(from: &str, to: &str, ws: &Entity<Workspace>, cx: &mut App) 
     }
 }
 
-/// The running plugins' manifests.
-pub fn running_manifests(cx: &App) -> Vec<Manifest> {
-    let Some(p) = cx.try_global::<Plugins>() else {
-        return Vec::new();
-    };
-    p.plugins
-        .iter()
-        .filter(|pl| p.state.running(&pl.manifest))
-        .map(|pl| pl.manifest.clone())
-        .collect()
-}
-
 /// This install's key for sealing grants (`trek_core::plugins::grant`), read from the system's
 /// secret store the first time a plugin that asks for permissions is there, and kept. `None`
 /// while the store can't be read. Off the window's thread, like everything that asks the store.
@@ -1108,7 +1096,7 @@ pub fn permission_line(p: &core::Permission, cx: &App) -> AnyElement {
             .xsmall()
             .text_color(theme.muted_foreground.opacity(0.8)),
         )
-        .child(p.words())
+        .child(p.words().shown().into_owned())
         .into_any_element()
 }
 

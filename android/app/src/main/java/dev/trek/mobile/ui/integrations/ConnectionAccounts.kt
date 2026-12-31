@@ -72,6 +72,7 @@ import dev.trek.mobile.ui.form.words
 import dev.trek.mobile.ui.place
 import dev.trek.mobile.ui.theme.Trek
 import dev.trek.mobile.ui.theme.TrekType
+import dev.trek.mobile.ui.TrekSymbol
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 // The accounts of Connections: Google's apps by whose they are, and any app signed in to twice.
@@ -254,7 +255,7 @@ internal fun FormScope.signInStep(name: String, step: SignInStep?, cancel: () ->
                 }
             }
         } else if (step != null) row("where") {
-            Icon(painterResource(R.drawable.ic_macbook), null, tint = Trek.colors.text, modifier = Modifier.size(24.6.dp))
+            Icon(painterResource(TrekSymbol.computer), null, tint = Trek.colors.text, modifier = Modifier.size(20.4.dp))
             Text("Finish signing in on $name: its browser has the page open.", style = TrekType.body, color = Trek.colors.text, modifier = Modifier.padding(start = 10.dp))
         }
         row("waiting", if (code != null) 46.dp else 16.dp) {

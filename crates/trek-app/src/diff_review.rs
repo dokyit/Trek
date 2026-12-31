@@ -1113,6 +1113,11 @@ pub fn keys<T: ReviewHost>(el: Stateful<Div>, focused: bool, cx: &mut Context<T>
 
 /// A small control on a card or a row, as on a diff's file and hunk rows.
 fn small(id: impl Into<ElementId>, label: String, cx: &App) -> Stateful<Div> {
+    small_in(id, label, None, cx)
+}
+
+/// `small`, its words in `ink` under the pointer too where one is given.
+fn small_in(id: impl Into<ElementId>, label: String, ink: Option<Hsla>, cx: &App) -> Stateful<Div> {
     let theme = cx.theme();
     h_flex()
         .id(id)
@@ -1123,12 +1128,20 @@ fn small(id: impl Into<ElementId>, label: String, cx: &App) -> Stateful<Div> {
         .rounded(px(radius::TAG))
         .cursor_pointer()
         .text_size(px(text::META))
-        .text_color(theme.muted_foreground)
+        .text_color(ink.unwrap_or(theme.muted_foreground))
         .hover({
-            let (bg, fg) = (theme.foreground.opacity(0.08), theme.foreground);
+            let (bg, fg) = (
+                theme.foreground.opacity(0.08),
+                ink.unwrap_or(theme.foreground),
+            );
             move |s| s.bg(bg).text_color(fg)
         })
         .child(label)
+}
+
+/// `small` for what removes a comment: its words are gone for good, so in red.
+fn small_red(id: impl Into<ElementId>, label: String, cx: &App) -> Stateful<Div> {
+    small_in(id, label, Some(cx.theme().button_danger_foreground), cx)
 }
 
 /// A control of the strip under a diff, as on its toolbar.
@@ -1196,7 +1209,7 @@ fn saved_card<T: ReviewHost>(d: &Draft, cx: &mut Context<T>) -> Stateful<Div> {
                         .test_support(),
                 )
                 .child(
-                    small(("diff-comment-remove", n), t!("settings-remove"), cx)
+                    small_red(("diff-comment-remove", n), t!("settings-remove"), cx)
                         .on_click(cx.listener(move |this: &mut T, _, window, cx| {
                             cx.stop_propagation();
                             remove_comment(this, id, window, cx)
@@ -1578,7 +1591,7 @@ pub fn tray<T: ReviewHost>(this: &T, cx: &mut Context<T>) -> Option<AnyElement> 
                                     .test_support(),
                             )
                             .child(
-                                small(("diff-comments-remove", i), t!("settings-remove"), cx)
+                                small_red(("diff-comments-remove", i), t!("settings-remove"), cx)
                                     .on_click(cx.listener(move |this: &mut T, _, window, cx| {
                                         cx.stop_propagation();
                                         remove_comment(this, id, window, cx)

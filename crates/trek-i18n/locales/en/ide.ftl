@@ -13,6 +13,8 @@ tool-explorer-note = Browse the project's files
 tool-side-chat-note = Ask on the side, off the thread
 tool-git-note = Changes, commits and branches
 tool-plugin-note = A plugin's panel
+tool-design = Design thread
+tool-design-note = What was asked on this board, and what came of it
 tools-open = Open a tool
 tools-all-tabs = All tabs
 tools-to-side = Back to the side
@@ -415,3 +417,73 @@ format-nothing = { $program } printed nothing, so the file was left as it is
 
 ide-files-unchecked = { $languages } files aren't checked: install { $programs } to see their problems.
 ide-preview-not-a-file = not a file
+## A chat in the editor: its cards
+
+ide-question-hint = Or type an answer below.
+ide-undo-file-tip = Put this file back as it was
+## A chat in the editor: its changes over the input
+
+ide-undo-all-tip = Undo all (⌘⇧⌫, twice)
+ide-undo-all-confirm = Undo all? Again to confirm
+## A chat in the editor: its input
+
+ide-chat-placeholder = Ask, plan or build… @ for context, / for commands
+ide-chat-placeholder-narrow = Ask, plan or build…
+ide-chat-file-in-front =
+    { $path }
+    The file in front goes with your message
+ide-chat-restate-tip = The agent says back what you asked before it starts (/restate)
+ide-chat-consult = Consult { $models }
+ide-chat-consult-tip = These models are consulted with the next message (/consult)
+ide-chat-mode-tip = Mode (⇧Tab)
+ide-chat-stop-tip = Stop (⌘.)
+## A chat in the editor: its tabs and menus
+
+ide-chat-name = Chat name
+ide-chat-open-in-agents = Open in Agents
+ide-chat-new-tip = New chat (⌘N)
+ide-chats-all = All chats
+ide-chats-open = Open chats
+ide-side-chats-project = Side chats in this project
+ide-chats-folder = Chats in this folder
+ide-side-chats-none = No side chats here yet
+ide-chats-none = No chats in this folder yet
+ide-chats-older = Older
+ide-chat-rename = Rename Chat…
+ide-chat-fork = Fork Chat
+ide-chat-copy-transcript = Copy Transcript
+ide-chat-agent-settings = Agent Settings…
+ide-side-chat-in = Side chat in { $folder }
+ide-chat-new-in = New chat in { $folder }
+ide-side-chat-note = A question on the side, in a session of its own: the main thread carries on undisturbed.
+ide-chat-note = Ask about this code, or have the agent change it.
+## A chat in the editor: its transcript
+
+ide-chat-handed-off = Handed off to { $name }
+ide-confirm-rewind-title = Restore to before this message?
+ide-confirm-rewind-note = This message and everything after it leave the chat, and { $agent } forgets them. Your message comes back to the input.
+ide-confirm-undo-note = This turn and everything after it leave the chat, and { $agent } forgets them. Your message comes back to the input.
+ide-confirm-retry-note = This turn and everything after it leave the chat, and { $agent } gets your message again.
+ide-confirm-files-same = The files are as they were then.
+ide-chat-earlier = Show { $earlier } earlier
+ide-chat-you-aside = You (aside)
+ide-chat-edited = Edited
+ide-chat-ran = Ran
+ide-chat-open-terminal = Open in Terminal
+ide-chat-sub-agent-open = Open its thread in a window
+ide-chat-undo-running = Stop the running turn to undo this turn
+ide-chat-thought-for = Thought for { $seconds }s
+ide-chat-references = { $count ->
+    [one] Used 1 reference
+   *[other] Used { $count } references
+}
+# What looking around did, on one line: the names of the files read follow this one.
+ide-explore-read = read
+ide-explore-files = read { $count } files
+ide-explore-searched = searched “{ $query }”
+ide-explore-web = { $count ->
+    [one] searched the web
+   *[other] searched the web { $count } times
+}
+ide-explore-fetched = fetched { $page }
+ide-chat-add-context = Add context (@)

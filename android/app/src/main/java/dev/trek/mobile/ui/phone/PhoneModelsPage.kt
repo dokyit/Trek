@@ -23,6 +23,7 @@ import dev.trek.mobile.ui.form.FormPage
 import dev.trek.mobile.ui.BarWords
 import dev.trek.mobile.ui.form.RowsScope
 import dev.trek.mobile.ui.place
+import dev.trek.mobile.ui.TrekSymbol
 
 /**
  * Settings › This phone: the models threads on this phone can use, simplest first. The user's
@@ -50,7 +51,7 @@ fun PhoneModelsPage(model: AppModel, nav: Nav, onDone: (() -> Unit)? = null) {
         section(if (chatGPT.all.isEmpty()) "Other subscriptions" else "Your subscriptions", key = "subscriptions") {
             if (chatGPT.all.isNotEmpty()) source(PhoneAgents.CHATGPT, "ChatGPT", chatGPTWords(chatGPT, s.out), chatGPTReady(chatGPT, s.out), "chatgpt") { nav.push(place(Places.CHATGPT)) }
             for (p in PhoneCatalog.subscriptions) if (s.of(p.id).isNotEmpty()) service(p)
-            addRow(R.drawable.ic_plus_circle, 21.6.dp, "Add a subscription", "Claude, Gemini, Grok, Copilot, Kimi, Mistral and more", "add-subscription") { nav.push(place(Places.SUBSCRIPTIONS)) }
+            addRow(R.drawable.ic_plus_circle, 21.6.dp, "Add a subscription", "Claude, Gemini, Grok Build, Copilot, Kimi, Mistral and more", "add-subscription") { nav.push(place(Places.SUBSCRIPTIONS)) }
         }
         section(
             "API keys and servers",
@@ -64,8 +65,8 @@ fun PhoneModelsPage(model: AppModel, nav: Nav, onDone: (() -> Unit)? = null) {
                     nav.push(place(Places.SERVER, server.id))
                 }
             }
-            if (unset.isNotEmpty()) addRow(R.drawable.ic_key, 22.dp, "Add an API key", "Anthropic, OpenAI, Google and more", "add-provider") { nav.push(place(Places.PROVIDERS)) }
-            addRow(R.drawable.ic_server_rack, 21.6.dp, "Add your own server", "Ollama, LM Studio, llama.cpp or a company address", "add-server") {
+            if (unset.isNotEmpty()) addRow(TrekSymbol.key, 21.6.dp, "Add an API key", "Anthropic, OpenAI, Google and more", "add-provider") { nav.push(place(Places.PROVIDERS)) }
+            addRow(TrekSymbol.server, 21.6.dp, "Add your own server", "Ollama, LM Studio, llama.cpp or a company address", "add-server") {
                 nav.push(place(Places.SERVER))
             }
         }

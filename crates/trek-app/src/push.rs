@@ -23,6 +23,7 @@ use gpui_kit::Context;
 use std::sync::OnceLock;
 use std::time::Duration;
 use trek_core::settings::PushWhen;
+use trek_i18n::{Said, said, t};
 use trek_remote::webpush;
 
 /// No keyboard or mouse for this long counts as away from the computer.
@@ -483,8 +484,8 @@ impl Workspace {
     /// first failure after `failed`.
     fn toast_when_sent(
         jobs: Vec<tokio::task::JoinHandle<Result<(), String>>>,
-        sent: &'static str,
-        failed: &'static str,
+        sent: Said,
+        failed: Said,
         cx: &mut Context<Self>,
     ) {
         cx.spawn(async move |this, cx| {
@@ -499,9 +500,9 @@ impl Workspace {
                 }
             }
             let message = match (any, error) {
-                (true, _) => sent.to_string(),
-                (false, Some(e)) => format!("{failed}: {e}"),
-                (false, None) => format!("{failed}: no phone takes notifications yet"),
+                (true, _) => sent.shown().into_owned(),
+                (false, Some(e)) => t!("push-failed-why", failed = failed.shown(), error = e),
+                (false, None) => t!("push-failed-no-phone", failed = failed.shown()),
             };
             let _ = this.update(cx, |_, cx| {
                 cx.emit(WorkspaceEvent::Toast {
@@ -594,7 +595,7 @@ impl Workspace {
     pub fn send_thread_to_phone(&mut self, id: &str, cx: &mut Context<Self>) {
         if !self.can_send_to_phone() {
             cx.emit(WorkspaceEvent::Toast {
-                message: "Turn on phone notifications first: the thread goes to your phone as one, which opens it when tapped.".into(),
+                message: t!("push-turn-on-first"),
                 undo: None,
             });
             self.open_settings(crate::workspace::SettingsSection::PhoneAlerts, cx);
@@ -612,8 +613,8 @@ impl Workspace {
         let jobs = self.note_jobs(note, Some(id), m.push_names, 1);
         Self::toast_when_sent(
             jobs,
-            "Sent to your phone. Tap the notification to open the thread there.",
-            "Couldn't send it to your phone",
+            said!("push-thread-sent"),
+            said!("push-thread-not-sent"),
             cx,
         );
     }
@@ -663,8 +664,8 @@ impl Workspace {
                 let jobs = ws.note_jobs(note, None, true, 1);
                 Self::toast_when_sent(
                     jobs,
-                    "Sent. It should be on your phone in a moment.",
-                    "Couldn't send it",
+                    said!("push-test-sent"),
+                    said!("push-test-not-sent"),
                     cx,
                 );
                 cx.notify();

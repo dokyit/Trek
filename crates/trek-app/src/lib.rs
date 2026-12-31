@@ -23,6 +23,7 @@ pub mod composer;
 pub mod context_popover;
 pub mod cost;
 pub mod deep_link;
+pub mod designs;
 pub mod diff_review;
 pub mod fluent;
 mod quotes;
@@ -70,10 +71,12 @@ pub mod paper_card;
 pub mod permissions;
 pub mod photos;
 pub mod picture_size;
+pub mod picture_zoom;
 pub mod pictures;
 pub mod plugins;
 pub use trek_perf as perf;
 pub mod icloud;
+pub mod project_setup;
 pub mod push;
 pub mod remote;
 pub mod root;
@@ -186,7 +189,8 @@ actions!(
         TerminalBigger,
         TerminalSmaller,
         TerminalActualSize,
-        PreviewActualPixels,
+        PreviewZoomIn,
+        PreviewZoomOut,
         PreviewFit,
         AllowRequest,
         AllowRequestForSession,
@@ -337,6 +341,7 @@ pub fn key_bindings() -> Vec<KeyBinding> {
     bindings.extend(
         artifact::key_bindings()
             .into_iter()
+            .chain(designs::key_bindings())
             .map(|b| b.with_meta(keys::TREK)),
     );
     bindings
@@ -536,7 +541,9 @@ pub fn run() {
         // another app.
         let background = std::env::var("TREK_BACKGROUND").is_ok_and(|v| v == "1");
         root::init(ws.clone(), cx);
-        root::open_main(ws.clone(), !background, cx).expect("open window");
+        if let Err(why) = root::open_main(ws.clone(), !background, cx) {
+            single_instance::no_window(&why);
+        }
         perf::phase("window");
         // After the main window: the card asking about usage data goes up in it.
         privacy::start(&ws, cx);

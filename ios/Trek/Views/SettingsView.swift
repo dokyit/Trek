@@ -64,7 +64,7 @@ struct SettingsView: View {
         @Bindable var model = model
         let update = model.appUpdate
         NavigationStack(path: $path) {
-            Form {
+            CardForm {
                 Section {
                     SettingsHeader(icon: icon)
                 }
@@ -91,11 +91,11 @@ struct SettingsView: View {
             .scrollContentBackground(.hidden)
             .fadesUnderBottomBars(Trek.grouped)
             .readableMargins()
-            .background(Trek.grouped)
+            .background(PageGround(color: Trek.grouped))
             .navigationTitle("Settings")
             .toolbar {
                 if let done {
-                    ToolbarItem(placement: .confirmationAction) { Button("Done", action: done) }
+                    ToolbarItem(placement: .confirmationAction) { Button("Done", action: done) }.plainInBar()
                 }
             }
             .navigationDestination(for: SettingsRoute.self) { route in
@@ -149,10 +149,10 @@ struct SettingsView: View {
             ForEach(model.pausedComputers, id: \.hostId) { paused in
                 Menu {
                     Button("Get Trek Plus", systemImage: "plus.circle") { model.askForPlus(.moreComputers) }
-                    Button("Connect This One Instead", systemImage: "arrow.left.arrow.right") { model.preferComputer(paused.hostId) }
+                    Button("Connect This One Instead", symbol: TrekSymbol.handoff) { model.preferComputer(paused.hostId) }
                     Button("Forget \(paused.hostName)", systemImage: "trash", role: .destructive) { model.forgetPaused(paused.hostId) }
                 } label: {
-                    SettingsLabel(title: paused.hostName, subtitle: "Paused: free Trek connects one computer", symbol: "pause.circle")
+                    SettingsLabel(title: paused.hostName, subtitle: "Paused: free Trek connects one computer", symbol: TrekSymbol.pause)
                 }
                 .accessibilityIdentifier("paused-\(paused.hostId)")
             }
@@ -244,7 +244,7 @@ struct SettingsView: View {
             Picker(selection: $model.followUpMode) {
                 ForEach(SendMode.allCases) { Text($0.label).tag($0) }
             } label: {
-                SettingsLabel(title: "While an agent works", symbol: "paperplane")
+                SettingsLabel(title: "While an agent works", symbol: TrekSymbol.send)
             }
             if let link = model.selected, !link.isPhone {
                 NavigationLink {
@@ -253,7 +253,7 @@ struct SettingsView: View {
                     SettingsValueRow {
                         Text(defaultModel(on: link) ?? "")
                     } label: {
-                        SettingsLabel(title: "New threads", subtitle: newThreadsLine(on: link), symbol: "square.and.pencil")
+                        SettingsLabel(title: "New threads", subtitle: newThreadsLine(on: link), symbol: TrekSymbol.newThread)
                     }
                 }
             }
@@ -295,7 +295,7 @@ struct SettingsView: View {
                     } label: {
                         SettingsLabel(title: computers.count > 1 ? "From \(MachineTag.short(link.name))" : "Push notifications",
                                       subtitle: link.macSettings?.push.summary ?? link.waitingWords,
-                                      symbol: "bell.badge")
+                                      symbol: TrekSymbol.notifications)
                     }
                 }
             }
@@ -318,7 +318,7 @@ struct SettingsView: View {
                 .accessibilityIdentifier("cloud-push")
                 // Held down: what this phone knows of iCloud, to compare with the Mac's.
                 .contextMenu {
-                    Button("iCloud Details", systemImage: "info.circle") { cloudDetails = true }
+                    Button("iCloud Details", symbol: TrekSymbol.about) { cloudDetails = true }
                 }
                 .sheet(isPresented: $cloudDetails) { CloudPushDetails() }
             }
@@ -353,7 +353,7 @@ struct SettingsView: View {
             SettingsValueRow {
                 connectionValue
             } label: {
-                SettingsLabel(title: "Connection", symbol: "lock")
+                SettingsLabel(title: "Connection", symbol: TrekSymbol.supervised)
             }
         } header: {
             Text("Approvals and security")
@@ -378,11 +378,11 @@ struct SettingsView: View {
         if model.mode == .demo {
             Text("Demo, on this \(ThisDevice.noun)")
         } else if plain == 0 {
-            Label("Encrypted · pinned", systemImage: "lock.fill")
+            Label("Encrypted · pinned", symbol: TrekSymbol.supervised)
                 .labelStyle(SettingsLineLabelStyle())
                 .foregroundStyle(Trek.done)
         } else {
-            Label(computers.count == 1 ? "Unencrypted" : "\(plain) unencrypted", systemImage: "lock.open.fill")
+            Label(computers.count == 1 ? "Unencrypted" : "\(plain) unencrypted", symbol: TrekSymbol.fullAccess)
                 .labelStyle(SettingsLineLabelStyle())
                 .foregroundStyle(Trek.caution)
         }
@@ -396,7 +396,7 @@ struct SettingsView: View {
                 SettingsValueRow {
                     Text(LookStore.shared.look.name)
                 } label: {
-                    SettingsLabel(title: "Appearance", subtitle: appearanceLine, symbol: "circle.lefthalf.filled")
+                    SettingsLabel(title: "Appearance", subtitle: appearanceLine, symbol: TrekSymbol.appearance)
                 }
             }
             NavigationLink(value: SettingsRoute.storage) {
@@ -435,11 +435,11 @@ struct SettingsView: View {
     private var privacy: some View {
         Section {
             NavigationLink(value: SettingsRoute.feedback) {
-                SettingsLabel(title: "Send feedback…", subtitle: "A bug, an idea or anything else, to Trek's developer", symbol: "bubble.left")
+                SettingsLabel(title: "Send feedback…", subtitle: "A bug, an idea or anything else, to Trek's developer", symbol: TrekSymbol.feedback)
             }
             Link(destination: SharingConsent.policy) {
                 HStack {
-                    SettingsLabel(title: "Privacy policy", subtitle: "What Trek sends, and what it never does", symbol: "hand.raised")
+                    SettingsLabel(title: "Privacy policy", subtitle: "What Trek sends, and what it never does", symbol: TrekSymbol.privacy)
                     Spacer()
                     Image(systemName: "arrow.up.right").font(.ui(.footnote).weight(.semibold)).foregroundStyle(Trek.muted)
                 }
@@ -448,13 +448,13 @@ struct SettingsView: View {
                 SettingsLabel(title: "Interactive pages", subtitle: PageSitesView.summary(LivePageSites.shared.always), symbol: TrekSymbol.artifact)
             }
             // The yes asked for before the first message (SharingSheet), and taking it back.
-            SettingsLabel(title: "Messages to AI agents", subtitle: model.sharingLine, symbol: "paperplane")
+            SettingsLabel(title: "Messages to AI agents", subtitle: model.sharingLine, symbol: TrekSymbol.send)
             if model.sharingConsent?.stands == true {
                 Button {
                     model.withdrawSharing()
                     model.show("Trek will ask before your next message")
                 } label: {
-                    SettingsLabel(title: "Withdraw permission", subtitle: "Nothing more is sent until you allow it again", symbol: "arrow.uturn.backward", tint: Trek.failed)
+                    SettingsLabel(title: "Withdraw permission", subtitle: "Nothing more is sent until you allow it again", symbol: TrekSymbol.undo, tint: Trek.failed)
                 }
             }
         } header: {
@@ -516,7 +516,7 @@ private struct MachineLabel: View {
         HStack(spacing: 14) {
             MachineMark(kind: link.kind, size: 20)
                 .frame(width: 42, height: 42)
-                .background(link.kind.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .background(link.kind.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous))
             VStack(alignment: .leading, spacing: 3) {
                 Text(link.name).font(.ui(.headline))
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -563,7 +563,7 @@ struct MachineView: View {
     private var word: String { link.kind == .mac || link.kind == .unknown ? "Mac" : "PC" }
 
     var body: some View {
-        Form {
+        CardForm {
             Section {
                 MachineSummary(link: link)
                     .listRowBackground(Color.clear)
@@ -589,7 +589,7 @@ struct MachineView: View {
                             HStack(spacing: 6) {
                                 Text(route).font(.code(.subheadline))
                                 if route == paired.address, link.connection == .connected {
-                                    Image(systemName: "checkmark").font(.ui(.caption).weight(.semibold)).foregroundStyle(Trek.done)
+                                    Image(systemName: "checkmark").font(.ui(.footnote).weight(.semibold)).foregroundStyle(Trek.done)
                                 }
                             }
                         }
@@ -610,7 +610,7 @@ struct MachineView: View {
                 NavigationLink {
                     MacSettingsView(machine: link)
                 } label: {
-                    SettingsLabel(title: "Trek settings", subtitle: settingsLine, symbol: "slider.horizontal.3")
+                    SettingsLabel(title: "Trek settings", subtitle: settingsLine, symbol: TrekSymbol.general)
                 }
             } footer: {
                 Text("New threads, the composer, the inbox, hand-holding, and the \(word)'s own alerts and theme. Each change goes to the \(word) at once.")
@@ -636,7 +636,7 @@ struct MachineView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle(link.name)
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -664,7 +664,7 @@ struct MachineView: View {
                 NavigationLink {
                     UsageView(host: link)
                 } label: {
-                    SettingsLabel(title: "Plan usage", subtitle: "Each plan's limits, and when they reset", symbol: "gauge.with.dots.needle.33percent")
+                    SettingsLabel(title: "Plan usage", subtitle: "Each plan's limits, and when they reset", symbol: TrekSymbol.usage)
                 }
             } header: {
                 Text("Agents")
@@ -707,10 +707,10 @@ private struct MachineSummary: View {
             VStack(spacing: 6) {
                 MachineMark(kind: link.kind, size: 32)
                     .frame(width: 72, height: 72)
-                    .background(Trek.elevatedGrouped, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .background(Trek.row, in: SoftCorners(.panel))
                     .padding(.bottom, 4)
                 Text(link.name)
-                    .font(.ui(.title2).weight(.semibold))
+                    .font(.ui(.title3).weight(.semibold))
                     .multilineTextAlignment(.center)
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Circle().fill(MachineStatus.color(link, demo: model.mode == .demo)).frame(width: 7, height: 7)
@@ -732,7 +732,7 @@ private struct MachineSummary: View {
                 figure(link.projects.count, link.projects.count == 1 ? "project" : "projects")
             }
             .padding(.vertical, 12)
-            .background(Trek.elevatedGrouped, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .background(Trek.row, in: RoundedRectangle(cornerRadius: Trek.corner(.panel), style: .continuous))
         }
     }
 
@@ -745,7 +745,7 @@ private struct MachineSummary: View {
     private func figure(_ n: Int, _ label: String) -> some View {
         VStack(spacing: 2) {
             Text("\(n)").font(.ui(.title3).weight(.semibold).monospacedDigit()).foregroundStyle(Trek.foreground)
-            Text(label).font(.ui(.caption).weight(.medium)).foregroundStyle(Trek.muted).lineLimit(1).minimumScaleFactor(0.8)
+            Text(label).font(.ui(.footnote).weight(.medium)).foregroundStyle(Trek.muted).lineLimit(1).minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
@@ -774,7 +774,7 @@ private struct AgentRow: View {
                         Text(agent.name).foregroundStyle(Trek.foreground)
                         if isDefault {
                             Text("Default")
-                                .font(.ui(.caption2).weight(.semibold))
+                                .font(.ui(.footnote).weight(.semibold))
                                 .foregroundStyle(Trek.muted)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
@@ -809,11 +809,6 @@ private struct AgentRow: View {
         let used = plan?.tightest?.percent ?? 0
         return used >= 95 ? Trek.failed : used >= 80 ? Trek.caution : Trek.muted
     }
-}
-
-extension Trek {
-    /// A row's own fill in a grouped list (the system's, so it matches the rows around it).
-    static let elevatedGrouped = Color(uiColor: .secondarySystemGroupedBackground)
 }
 
 extension HostLink {
@@ -860,10 +855,10 @@ struct SecurityRow: View {
     var body: some View {
         LabeledContent("Connection") {
             if transport.isEncrypted {
-                Label("Encrypted · pinned", systemImage: "lock.fill")
+                Label("Encrypted · pinned", symbol: TrekSymbol.supervised)
                     .foregroundStyle(Trek.done)
             } else {
-                Label("Unencrypted", systemImage: "lock.open.fill")
+                Label("Unencrypted", symbol: TrekSymbol.fullAccess)
                     .foregroundStyle(Trek.caution)
             }
         }
@@ -891,7 +886,7 @@ struct CloudPushDetails: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            CardList {
                 if let rows {
                     ForEach(rows.indices, id: \.self) { i in
                         VStack(alignment: .leading, spacing: 2) {
@@ -904,16 +899,19 @@ struct CloudPushDetails: View {
                     ProgressView("Asking iCloud…")
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(PageGround(color: Trek.grouped))
             .navigationTitle("iCloud Details")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }.plainInBar()
                 if let rows {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Copy", systemImage: "doc.on.doc") {
                             UIPasteboard.general.string = rows.map { "\($0.0): \($0.1)" }.joined(separator: "\n")
                         }
                     }
+                    .plainInBar()
                 }
             }
             .task { rows = await model.cloudPush.details() }
@@ -936,7 +934,7 @@ struct PageSitesView: View {
     }
 
     var body: some View {
-        Form {
+        CardForm {
             Section {
                 if sites.always.isEmpty {
                     Text("No sites yet").foregroundStyle(Trek.muted)
@@ -959,7 +957,7 @@ struct PageSitesView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle("Interactive pages")
         .navigationBarTitleDisplayMode(.inline)
     }

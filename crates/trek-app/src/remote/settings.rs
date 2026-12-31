@@ -1,7 +1,8 @@
 //! The Mac's settings a phone may see and change: what new threads start with, follow-ups,
-//! notifications (the Mac's and the phone's through ntfy), auto-settle and the theme. Nothing
-//! else: Full access's unlock, API keys and the phone server itself stay the Mac's to change, and
-//! Full access as new threads' default needs the unlock like everywhere else.
+//! notifications (the Mac's and the phone's through ntfy), auto-settle, the theme and staying
+//! reachable while plugged in. Nothing else: Full access's unlock, API keys, and who may connect
+//! and how stay the Mac's to change, and Full access as new threads' default needs the unlock
+//! like everywhere else.
 
 use super::hand_holding;
 use crate::workspace::Workspace;
@@ -64,6 +65,9 @@ impl Workspace {
                     .map(|p| p.id.clone())
                     .collect(),
             ),
+            stay_reachable: Some(m.stay_reachable),
+            stay_refused: self.stay_refused.is_some(),
+            last_selected: Some(s.general.last_selected),
         }
     }
 
@@ -104,11 +108,19 @@ impl Workspace {
             s.general.default_effort = trek_core::Effort::parse(effort)
                 .ok_or_else(|| tr::HostError::bad_request(format!("No effort called {effort}")))?;
         }
-        if change.default_agent.is_some()
+        let fixes = change.default_agent.is_some()
             || change.default_model.is_some()
-            || change.default_effort.is_some()
-        {
+            || change.default_effort.is_some();
+        if fixes && change.last_selected == Some(true) {
+            return Err(tr::HostError::bad_request(
+                "New threads start with what was last selected, or with what's picked here: not both",
+            ));
+        }
+        if fixes || change.last_selected == Some(false) {
             s.general.fix_default();
+        }
+        if change.last_selected == Some(true) {
+            s.general.last_selected = true;
         }
         if let Some(access) = change.default_access {
             s.general.hand_holding = hand_holding(access, &self.settings)?;
@@ -126,6 +138,9 @@ impl Workspace {
                 tr::NotifyMode::Sound => NotifyMode::Sound,
                 tr::NotifyMode::BannerAndSound => NotifyMode::BannerAndSound,
             };
+        }
+        if let Some(on) = change.stay_reachable {
+            s.mobile.stay_reachable = on;
         }
         if let Some(on) = change.push {
             s.mobile.push = on;
@@ -200,6 +215,7 @@ impl Workspace {
         // Only these sections can have changed; the rest stays as the Mac has it.
         self.settings.general = s.general;
         self.settings.notifications = s.notifications;
+        self.settings.mobile.stay_reachable = s.mobile.stay_reachable;
         self.settings.mobile.push = s.mobile.push;
         self.settings.mobile.push_when = s.mobile.push_when;
         self.settings.mobile.push_server = s.mobile.push_server;

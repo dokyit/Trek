@@ -52,7 +52,7 @@ pub fn refused(e: &ClientError, name: &str, what: &Said, since: Option<&str>) ->
     }
 }
 
-/// "T-Book needs Trek 0.4.68 or later to rewind from here."
+/// "W-Desk needs Trek 0.4.68 or later to rewind from here."
 pub fn needs_newer(name: &str, what: &Said, since: Option<&str>) -> Said {
     match since {
         Some(since) => said!(
@@ -456,7 +456,9 @@ impl Workspace {
                     _ => Scope::Main,
                 };
                 match &scope {
-                    Scope::Main | Scope::Beside => ws.navigate(Route::Thread(local.clone()), cx),
+                    Scope::Main | Scope::Beside | Scope::Design => {
+                        ws.navigate(Route::Thread(local.clone()), cx)
+                    }
                     Scope::Thread(_) => ws.show_in_main(Route::Thread(local.clone()), cx),
                     Scope::Ide | Scope::Side => ws.open_chat_in(&scope, &local, cx),
                 }
@@ -587,19 +589,19 @@ mod tests {
         };
         let rewind = said!("machine-do-rewind");
         assert_eq!(
-            refused(&unknown, "T-Book", &rewind, Some("0.4.68")),
-            "T-Book needs Trek 0.4.68 or later to rewind from here."
+            refused(&unknown, "W-Desk", &rewind, Some("0.4.68")),
+            "W-Desk needs Trek 0.4.68 or later to rewind from here."
         );
         assert_eq!(
-            refused(&unknown, "T-Book", &rewind, None),
-            "T-Book needs a newer Trek to rewind from here."
+            refused(&unknown, "W-Desk", &rewind, None),
+            "W-Desk needs a newer Trek to rewind from here."
         );
         let default = ClientError::Server {
             code: tr::ErrorCode::BadRequest,
             message: "This Mac can't do that to a thread".into(),
         };
         assert!(
-            refused(&default, "T-Book", &said!("machine-do-fork"), None).contains("newer Trek")
+            refused(&default, "W-Desk", &said!("machine-do-fork"), None).contains("newer Trek")
         );
         // What the machine did say is passed on in its own words, without the code.
         let busy = ClientError::Server {
@@ -607,12 +609,12 @@ mod tests {
             message: "Stop the running turn to rewind".into(),
         };
         assert_eq!(
-            refused(&busy, "T-Book", &rewind, None),
-            "Couldn't rewind on T-Book: Stop the running turn to rewind"
+            refused(&busy, "W-Desk", &rewind, None),
+            "Couldn't rewind on W-Desk: Stop the running turn to rewind"
         );
         assert!(
-            refused(&ClientError::Disconnected, "T-Book", &rewind, None)
-                .starts_with("Couldn't rewind on T-Book: the connection dropped")
+            refused(&ClientError::Disconnected, "W-Desk", &rewind, None)
+                .starts_with("Couldn't rewind on W-Desk: the connection dropped")
         );
     }
 

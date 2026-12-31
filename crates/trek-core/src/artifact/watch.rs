@@ -8,6 +8,8 @@
 //! something. The phone has the same script and the same words
 //! (`ios/Trek/Views/LivePageHealth.swift`, held to these by `the_phone_says_the_same`).
 
+use trek_i18n::{Said, said};
+
 /// The longest piece of the page's own words kept, in characters.
 pub const MAX_TEXT_CHARS: usize = 300;
 /// The most things that went wrong a card lists.
@@ -19,27 +21,36 @@ pub const SILENT_AFTER: std::time::Duration = std::time::Duration::from_secs(10)
 /// that crashes as it starts mustn't go round for ever. Then the card says it stopped.
 pub const RUNS_AGAIN: u8 = 3;
 
-pub const STILL_LOADING: &str = "Still loading…";
-pub const NOTHING_YET: &str = "Nothing has shown on this page yet.";
-pub const NOT_ANSWERING: &str = "This page isn’t answering yet.";
-pub const STOPPED: &str = "This page stopped.";
-/// `STOPPED`, for a video's card.
-pub const VIDEO_STOPPED: &str = "This video stopped.";
-pub const PART_NOT_LOADED: &str = "Part of this page couldn’t load.";
-pub const NOT_LOADED: &str = "This page couldn’t load what it needs.";
-pub const PART_NOT_RUN: &str = "Part of this page didn’t run.";
-pub const NOT_RUN: &str = "This page ran into a problem before it could show anything.";
-/// Every line a card may say.
-pub const LINES: [&str; 8] = [
-    STILL_LOADING,
-    NOTHING_YET,
-    NOT_ANSWERING,
-    STOPPED,
-    PART_NOT_LOADED,
-    NOT_LOADED,
-    PART_NOT_RUN,
-    NOT_RUN,
-];
+/// What a card says under its page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Line {
+    StillLoading,
+    NothingYet,
+    NotAnswering,
+    Stopped,
+    /// `Stopped`, for a video's card.
+    VideoStopped,
+    PartNotLoaded,
+    NotLoaded,
+    PartNotRun,
+    NotRun,
+}
+
+impl Line {
+    pub fn said(self) -> Said {
+        match self {
+            Line::StillLoading => said!("artifact-still-loading"),
+            Line::NothingYet => said!("artifact-nothing-yet"),
+            Line::NotAnswering => said!("artifact-not-answering"),
+            Line::Stopped => said!("artifact-stopped"),
+            Line::VideoStopped => said!("artifact-video-stopped"),
+            Line::PartNotLoaded => said!("artifact-part-not-loaded"),
+            Line::NotLoaded => said!("artifact-not-loaded"),
+            Line::PartNotRun => said!("artifact-part-not-run"),
+            Line::NotRun => said!("artifact-not-run"),
+        }
+    }
+}
 
 /// Watches a page for its card, as a function of `post` (how a message reaches Trek). Both
 /// platforms run this same text before the page's own scripts: the Mac inside its bootstrap, the
@@ -287,36 +298,44 @@ impl Health {
     }
 
     /// What the card says under the page: nothing for a page that's fine.
-    pub fn line(&self) -> Option<&'static str> {
+    pub fn line(&self) -> Option<Line> {
         let shown = self.state == Some(Report::Shown);
         if self.stopped {
-            return Some(STOPPED);
+            return Some(Line::Stopped);
         }
         // What didn't load explains the script that then failed for want of it.
         if self.troubles.iter().any(|t| matches!(t, Report::Load(_))) {
-            return Some(if shown { PART_NOT_LOADED } else { NOT_LOADED });
+            return Some(if shown {
+                Line::PartNotLoaded
+            } else {
+                Line::NotLoaded
+            });
         }
         if !self.troubles.is_empty() {
-            return Some(if shown { PART_NOT_RUN } else { NOT_RUN });
+            return Some(if shown {
+                Line::PartNotRun
+            } else {
+                Line::NotRun
+            });
         }
         match self.state {
-            Some(Report::Slow) => Some(STILL_LOADING),
-            Some(Report::Blank) => Some(NOTHING_YET),
-            _ if self.silent => Some(NOT_ANSWERING),
+            Some(Report::Slow) => Some(Line::StillLoading),
+            Some(Report::Blank) => Some(Line::NothingYet),
+            _ if self.silent => Some(Line::NotAnswering),
             _ => None,
         }
     }
 
     /// What's behind "Details", a line each: the page's own words, as plain text.
-    pub fn details(&self) -> Vec<String> {
+    pub fn details(&self) -> Vec<Said> {
         self.troubles
             .iter()
             .filter_map(|t| match t {
                 Report::Load(url) if url.is_empty() => None,
-                Report::Load(url) => Some(format!("Didn’t load: {url}")),
+                Report::Load(url) => Some(said!("artifact-load-failed", url = url)),
                 // All the engine says of a script from elsewhere: no more than the line does.
                 Report::Script(m) if m.is_empty() || m.starts_with("Script error.") => None,
-                Report::Script(m) => Some(m.clone()),
+                Report::Script(m) => Some(m.into()),
                 _ => None,
             })
             .collect()
@@ -361,14 +380,14 @@ mod tests {
         let mut h = Health::default();
         assert_eq!(h.line(), None);
         assert!(h.heard(Report::Slow));
-        assert_eq!(h.line(), Some(STILL_LOADING));
+        assert_eq!(h.line(), Some(Line::StillLoading));
         assert!(h.heard(Report::Shown));
         assert_eq!(h.line(), None);
         assert!(!h.heard(Report::Shown), "nothing new");
 
         // Slow to start: a word after a while, gone with the page's first.
         assert!(h.unanswered() && !h.unanswered());
-        assert_eq!(h.line(), Some(NOT_ANSWERING));
+        assert_eq!(h.line(), Some(Line::NotAnswering));
         assert!(h.answered());
         assert_eq!(h.line(), None);
     }
@@ -377,11 +396,15 @@ mod tests {
     fn what_went_wrong_is_one_line_with_the_page_s_words_behind_it() {
         let mut h = Health::default();
         h.heard(Report::Script("ReferenceError: THREE".into()));
-        assert_eq!(h.line(), Some(NOT_RUN));
+        assert_eq!(h.line(), Some(Line::NotRun));
         h.heard(Report::Shown);
-        assert_eq!(h.line(), Some(PART_NOT_RUN));
+        assert_eq!(h.line(), Some(Line::PartNotRun));
         h.heard(Report::Load("https://cdnjs.cloudflare.com/x.js".into()));
-        assert_eq!(h.line(), Some(PART_NOT_LOADED), "the cause, not its effect");
+        assert_eq!(
+            h.line(),
+            Some(Line::PartNotLoaded),
+            "the cause, not its effect"
+        );
         assert!(!h.heard(Report::Load("https://cdnjs.cloudflare.com/x.js".into())));
         assert_eq!(
             h.details(),
@@ -394,8 +417,6 @@ mod tests {
             h.heard(Report::Script(format!("{i}")));
         }
         assert_eq!(h.details().len(), MAX_TROUBLES);
-        // The line itself never holds a word of the page's.
-        assert!(LINES.contains(&h.line().unwrap()));
     }
 
     /// A page is run again by itself a few times and no more, until the user runs it again.
@@ -410,7 +431,7 @@ mod tests {
         }
         h.heard(Report::Shown);
         assert!(!h.ended());
-        assert_eq!(h.line(), Some(STOPPED));
+        assert_eq!(h.line(), Some(Line::Stopped));
         assert!(!h.ended(), "and it stays so");
         // Run again by the user, or its view made anew: it may crash as often again.
         let mut again = h.clone();
@@ -432,12 +453,12 @@ mod tests {
         let mut h = Health::default();
         h.heard(Report::Load(String::new()));
         h.restarted();
-        assert_eq!(h.line(), Some(NOT_LOADED));
+        assert_eq!(h.line(), Some(Line::NotLoaded));
         assert!(h.details().is_empty(), "nothing more to say of it");
         assert!(h.heard(Report::Shown));
         assert_eq!(h.line(), None, "it worked this time");
         h.heard(Report::Script("Script error.".into()));
-        assert_eq!(h.line(), Some(PART_NOT_RUN));
+        assert_eq!(h.line(), Some(Line::PartNotRun));
         assert!(h.details().is_empty(), "all the engine would say");
     }
 
@@ -618,7 +639,17 @@ process.stdout.write(JSON.stringify(sent));
             "LivePageHealth.swift's `watch` should hold `WATCH_JS` line for line"
         );
         assert!(swift.contains(&format!("static let runsAgain = {RUNS_AGAIN}\n")));
-        for line in LINES {
+        for line in [
+            Line::StillLoading,
+            Line::NothingYet,
+            Line::NotAnswering,
+            Line::Stopped,
+            Line::PartNotLoaded,
+            Line::NotLoaded,
+            Line::PartNotRun,
+            Line::NotRun,
+        ] {
+            let line = line.said();
             assert!(swift.contains(&format!("\"{line}\"")), "{line}");
         }
     }

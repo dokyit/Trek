@@ -26,6 +26,7 @@ Windows keeps its own: 4 for controls, 8 for cards (`crates/trek-app/src/fluent.
 | Plain | An ordinary action in a page or card. A thin line, no fill | `.outline()` |
 | Quiet | In a toolbar or the composer, and Cancel beside a main button. No shape at rest | `.ghost()` |
 | Danger | Deletes or stops something for good | `.danger()` |
+| Red words | Starts what deletes something for good (data, a saved key, a pairing), over a Plain or Quiet button's own shape. Plain when it can be had back: from the Trash, from Trek's archive, or added again in seconds. Not an × or a trash can alone | `.destructive()` |
 | Link | Goes somewhere, inside a sentence | `.link()` |
 
 Two heights: 24 beside other things (a settings row, a card's or a dialog's foot, the title bar),
@@ -50,6 +51,7 @@ over the page casts a shadow: a menu, a dialog, the composer.
 - **Check box and radio button** (`ui::check_mark`, `ui::pick_mark`): an empty outline when off,
   filled when on.
 - **Menu** (the kit's `PopupMenu`, `ui::menu_row`): corner 10, 28 from one row to the next, their corners 6.
+  An item that deletes something for good has its icon and words in red (`PopupMenuItem::danger`).
 - **Keyboard:** a ring on whatever has it.
 - An empty check box, radio button or switch and the keyboard's ring are 3:1 or more against the
   page: off has to be seen too. The line round a button or a field is softer, as its words say
@@ -111,4 +113,4 @@ editor's is that box a step smaller, its controls 24.
 - `vendor/gpui-component/src/face.rs`: every control takes its look from one `Face`, a fill, an
   edge and an ink. There is nowhere to put a gradient or a shadow.
 - `crates/trek-app/src/themes.rs`: a switch's knob and track show, on and off, and a Danger
-  button's words are 4.5:1, in every built-in look.
+  button's words and the red words of what deletes for good are 4.5:1, in every built-in look.

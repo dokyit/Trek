@@ -65,13 +65,13 @@ struct CommandPicker: View {
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(c.trek == true ? Trek.accent : Trek.muted)
                 .frame(width: 26, height: 26)
-                .background(Trek.foreground.opacity(0.06), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .background(Trek.foreground.opacity(0.06), in: RoundedRectangle(cornerRadius: Trek.corner(.small), style: .continuous))
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
                     Text("/\(c.name)").font(.code(.subheadline).weight(.medium)).lineLimit(1)
                     if c.kind != .command {
                         Text(c.kind == .skill ? "skill" : "agent")
-                            .font(.ui(.caption2).weight(.semibold))
+                            .font(.ui(.footnote).weight(.semibold))
                             .foregroundStyle(Trek.muted)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
@@ -79,7 +79,7 @@ struct CommandPicker: View {
                     }
                 }
                 if !c.description.isEmpty {
-                    Text(c.description).font(.ui(.caption)).foregroundStyle(Trek.muted).lineLimit(1)
+                    Text(c.description).font(.ui(.footnote)).foregroundStyle(Trek.muted).lineLimit(1)
                 }
             }
             Spacer(minLength: 0)

@@ -19,6 +19,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
+use crate::protocol::is_phone_platform;
+
 /// Crockford base32 (no I, L, O, U).
 pub const CODE_ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 /// Characters in a pairing code (without the dash).
@@ -358,6 +360,10 @@ pub struct DeviceRecord {
     /// What its app can do that an older one couldn't (`protocol::can`), as it last said.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub can: Vec<String>,
+    /// It says it's a computer, and it paired before devices said what they are: it's taken for a
+    /// phone until it pairs again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pair_again: bool,
     /// Connected now. The iPhone app holds its connection only while it's open, so the phone
     /// updater (`ios/scripts/phone-update.sh`) waits for this to clear before it reinstalls.
     /// Cleared when the registry loads: a server starting has no connections.
@@ -385,6 +391,10 @@ pub struct DeviceInfo {
     /// What its app can do that an older one couldn't (`protocol::can`), as it last said.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub can: Vec<String>,
+    /// It says it's a computer, but paired before devices said what they are: a phone until it
+    /// pairs again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pair_again: bool,
 }
 
 impl DeviceInfo {
@@ -397,9 +407,7 @@ impl DeviceInfo {
     /// Android (`android`) or the web remote (`web`). A machine that paired with this one to start
     /// threads here isn't one.
     pub fn is_phone(&self) -> bool {
-        self.platform
-            .as_deref()
-            .is_none_or(|p| p == "ios" || p == "android" || p == "web")
+        is_phone_platform(self.platform.as_deref())
     }
 
     /// The web remote, in a phone's browser.
@@ -418,8 +426,14 @@ impl From<&DeviceRecord> for DeviceInfo {
             app_version: r.app_version.clone(),
             platform: r.platform.clone(),
             can: r.can.clone(),
+            pair_again: r.pair_again,
         }
     }
+}
+
+/// A `platform` worth keeping.
+fn said_platform(platform: Option<&str>) -> Option<&str> {
+    platform.filter(|p| !p.is_empty() && p.len() <= 32)
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -587,9 +601,21 @@ impl DeviceRegistry {
         self.path.as_deref()
     }
 
-    /// Pair a device: store a fresh token's hash (replacing any earlier token of the same device)
-    /// and return the token.
+    /// [`Self::register_as`], for a device that didn't say what it runs on: a phone.
     pub fn register(&mut self, device_id: &str, name: &str, now: i64) -> io::Result<String> {
+        self.register_as(device_id, name, None, now)
+    }
+
+    /// Pair a device that runs on `platform`: store a fresh token's hash (replacing any earlier
+    /// token of the same device) and return the token. Whether it's a phone or a computer is
+    /// settled here: what it says when it connects later doesn't change that ([`Self::connected`]).
+    pub fn register_as(
+        &mut self,
+        device_id: &str,
+        name: &str,
+        platform: Option<&str>,
+        now: i64,
+    ) -> io::Result<String> {
         let token = generate_token();
         let record = DeviceRecord {
             device_id: device_id.to_string(),
@@ -598,8 +624,9 @@ impl DeviceRegistry {
             paired_at: now,
             last_seen_at: Some(now),
             app_version: None,
-            platform: None,
+            platform: said_platform(platform).map(str::to_string),
             can: vec![],
+            pair_again: false,
             connected: false,
             push: None,
         };
@@ -642,7 +669,8 @@ impl DeviceRegistry {
     }
 
     /// The device connected at `now`, saying it runs `app_version` on `platform` and what that
-    /// `can` do.
+    /// `can` do. A phone that now says it's a computer (or the other way round) stays what it
+    /// paired as.
     pub fn connected(
         &mut self,
         device_id: &str,
@@ -657,8 +685,17 @@ impl DeviceRegistry {
             if let Some(v) = app_version.filter(|v| !v.is_empty() && v.len() <= 64) {
                 d.app_version = Some(v.to_string());
             }
-            if let Some(p) = platform.filter(|p| !p.is_empty() && p.len() <= 32) {
-                d.platform = Some(p.to_string());
+            if let Some(p) = said_platform(platform) {
+                if is_phone_platform(Some(p)) == is_phone_platform(d.platform.as_deref()) {
+                    d.platform = Some(p.to_string());
+                    d.pair_again = false;
+                } else {
+                    d.pair_again = d.platform.is_none();
+                    tracing::warn!(
+                        device_id,
+                        "it says it's another kind of device than it paired as"
+                    );
+                }
             }
             // As this app says, whatever the one before it did.
             d.can = (can.iter().filter(|c| c.len() <= 32).take(16).cloned()).collect();
@@ -991,8 +1028,7 @@ mod tests {
             ("mac", Some("macos")),
             ("pc", Some("windows")),
         ] {
-            r.register(id, id, 1).unwrap();
-            r.connected(id, 2, None, platform, &[]);
+            r.register_as(id, id, platform, 1).unwrap();
         }
         let phone = |id: &str| {
             r.list()
@@ -1007,6 +1043,52 @@ mod tests {
         assert!(phone("browser"));
         assert!(!phone("mac"));
         assert!(!phone("pc"));
+    }
+
+    #[test]
+    fn a_device_stays_the_kind_it_paired_as() {
+        let mut r = DeviceRegistry::in_memory();
+        let says = |r: &mut DeviceRegistry, id: &str, platform: &str| {
+            r.connected(id, 2, None, Some(platform), &[]);
+            let d = r.get(id).unwrap();
+            (d.is_phone(), d.platform.unwrap_or_default())
+        };
+        r.register_as("phone", "iPhone", Some("ios"), 1).unwrap();
+        assert_eq!(says(&mut r, "phone", "macos"), (true, "ios".into()));
+        assert_eq!(says(&mut r, "phone", "ios"), (true, "ios".into()));
+        // From before devices said what they are: a phone, and it says which when it's updated.
+        r.register("old", "iPhone", 1).unwrap();
+        assert_eq!(says(&mut r, "old", "windows"), (true, String::new()));
+        assert!(r.get("old").unwrap().pair_again);
+        assert_eq!(says(&mut r, "old", "ios"), (true, "ios".into()));
+        assert!(!r.get("old").unwrap().pair_again);
+        r.register_as("mac", "Studio", Some("macos"), 1).unwrap();
+        assert_eq!(says(&mut r, "mac", "ios"), (false, "macos".into()));
+        // A name no computer goes by is a phone's.
+        r.register_as("pad", "iPad", Some("ipados"), 1).unwrap();
+        assert_eq!(says(&mut r, "pad", "macos"), (true, "ipados".into()));
+        // Paired again, it's what it says then.
+        r.register_as("phone", "Mac", Some("macos"), 3).unwrap();
+        assert!(!r.get("phone").unwrap().is_phone());
+    }
+
+    /// A computer that paired before devices said what they are can pair again, and is one then.
+    /// A phone that said it was one isn't asked to.
+    #[test]
+    fn a_computer_from_before_devices_said_what_they_are_pairs_again() {
+        let mut r = DeviceRegistry::in_memory();
+        r.register("studio", "Studio", 1).unwrap();
+        r.connected("studio", 2, None, Some("macos"), &[]);
+        let studio = r.get("studio").unwrap();
+        assert!(studio.pair_again && studio.is_phone());
+        r.register_as("studio", "Studio", Some("macos"), 3).unwrap();
+        r.connected("studio", 3, None, Some("macos"), &[]);
+        let studio = r.get("studio").unwrap();
+        assert!(!studio.pair_again && !studio.is_phone());
+        assert_eq!(r.list().len(), 1, "in place of the old pairing");
+        r.register_as("phone", "iPhone", Some("ios"), 1).unwrap();
+        r.connected("phone", 2, None, Some("macos"), &[]);
+        assert!(!r.get("phone").unwrap().pair_again);
     }
 
     #[test]

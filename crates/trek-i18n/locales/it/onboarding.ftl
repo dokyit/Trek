@@ -44,10 +44,10 @@ onboarding-node-failed = Trek non è riuscito a installare Node.js
 
 ## Appearance
 
-onboarding-text-sample = Le conversazioni si leggono così. Gli agenti rispondono con la stessa dimensione.
+onboarding-text-sample = Questa è la dimensione del testo dei messaggi e delle risposte degli agenti.
 onboarding-motion-note = Dissolvenze al posto degli scorrimenti. Le animazioni di attività restano ferme. Trek segue anche l’impostazione del sistema.
 onboarding-appearance-title = L’aspetto di Trek
-onboarding-appearance-note = Scegli un tema e l’aspetto della finestra. Cambiano mentre scegli e li ritrovi in Impostazioni › { settings-page-appearance }.
+onboarding-appearance-note = Scegli un tema e personalizza la finestra. Vedrai subito le modifiche. Puoi cambiarle in Impostazioni › { settings-page-appearance }.
 
 ## Permissions, on a Mac
 
@@ -57,7 +57,7 @@ onboarding-permission-open = Apri Impostazioni…
 onboarding-permission-denied = { $why } Disattivato: attiva Trek in Impostazioni di Sistema.
 onboarding-permission-drop = Non è nell’elenco? Trascinaci Trek, poi attivalo.
 onboarding-permissions-title = Consenti ciò che serve a Trek
-onboarding-permissions-note = macOS chiede ogni autorizzazione una volta. Puoi rimandarle tutte: senza, Trek funziona, tranne le funzioni che le richiedono. { $granted } di { $count } consentite.
+onboarding-permissions-note = macOS chiede ogni autorizzazione una sola volta. Puoi decidere più tardi e continuare a usare Trek senza le funzioni che richiedono quei permessi. Autorizzazioni concesse: { $granted } su { $count }.
 onboarding-permissions-how = «{ onboarding-permission-allow }» mostra la richiesta di macOS. «{ onboarding-permission-open }» apre l’elenco giusto in Impostazioni di Sistema, con accanto l’icona di Trek da trascinarci. Questa pagina si aggiorna appena cambia un’autorizzazione. Dopo aver attivato Registrazione schermo, macOS può chiederti di riaprire Trek.
 
 ## Agents
@@ -106,7 +106,7 @@ onboarding-local-none = Gratuiti, privati e offline. Trek trova { -local-servers
 ## Approvals
 
 onboarding-approvals-locked = Senza richieste e senza sandbox. Puoi sbloccarlo in seguito in Impostazioni › { settings-page-permissions }.
-onboarding-approvals-title = Quanto devono chiederti gli agenti?
+onboarding-approvals-title = Quanta autonomia vuoi dare agli agenti?
 onboarding-approvals-note = È il livello predefinito dei nuovi thread. Puoi cambiarlo per ogni thread dal composer.
 
 ## Phone and other machines
@@ -125,7 +125,7 @@ onboarding-machines-paired = Altri computer · { $count ->
    *[other] { $count } abbinati
 }
 onboarding-machine-another = Un altro computer
-onboarding-machine-note = Da { -this-computer } puoi avviare thread su un altro computer con Trek: girano lì e compaiono qui.
+onboarding-machine-note = Da { -this-computer } puoi avviare thread su un altro computer con Trek e seguirli qui.
 onboarding-phone-title = Il tuo telefono e altri computer
 onboarding-phone-note = Facoltativo. Gli agenti continuano a lavorare su { -this-computer }: questi dispositivi li raggiungono da altrove. Le connessioni sono crittografate e ogni dispositivo verifica di comunicare con { -this-computer }.
 onboarding-phone-where = Su iPhone e iPad usi Trek dall’App Store. Su un telefono Android lo usi nel browser. Trovi tutto in Impostazioni › { settings-page-mobile }.
@@ -177,7 +177,7 @@ onboarding-picture-fix = Correggi il timeout del checkout
 onboarding-picture-notes = Scrivi le note di rilascio
 onboarding-picture-docs = Aggiorna la documentazione
 onboarding-picture-asked = Il checkout va in timeout quando il carrello è molto pieno. Puoi correggerlo?
-onboarding-picture-answered = Trovato. I prezzi di spedizione si caricano un articolo alla volta, quindi un carrello grande supera il limite di 30 secondi.
+onboarding-picture-answered = Ho trovato la causa. Il checkout carica le spese di spedizione un articolo alla volta. Se il carrello contiene molti articoli, supera il limite di 30 secondi.
 onboarding-picture-which = Quale correzione preferisci?
 onboarding-picture-at-once = Carica tutti i prezzi insieme
 onboarding-picture-at-once-note = Più veloce per ogni carrello. Modifica 2 file.

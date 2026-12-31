@@ -1,6 +1,69 @@
 import SwiftUI
 
-/// Over the composer, as the Mac's: this thread's turn was cut off when Trek closed, how its agent
+/// What sending would do to the card that waits, said in the box as the Mac's composer says it
+/// (`reply_placeholder`). The Mac treats words typed on the phone as its own: they decline an
+/// approval and go as the reason, answer the first question, and don't go at all while a secret's
+/// card is up.
+nonisolated enum ReplyNote: Equatable {
+    /// It declines the card, and the words go as the reason: an approval.
+    case declines
+    /// A connection's ask: the words go to the agent in place of an answer. They decline it while
+    /// the agent waits on it; one the agent no longer waits on stays up (the phone isn't told
+    /// which), so the box says only what holds for both.
+    case inPlaceOfAnAnswer
+    /// It answers the first open question (of `count`) in the user's own words.
+    case answers(count: Int)
+    /// It keeps a plan from going ahead, or replaces one offered after its turn: either way the
+    /// words say what to change.
+    case changesPlan
+    /// It won't go: a secret belongs in its card.
+    case secretInCard
+    /// It won't go, and the card has no field either: a computer too old to take the secret here.
+    case held
+
+    /// What a message would do to the cards that wait in a thread, as the Mac decides it
+    /// (`note_for`): a secret's first (`AppModel.secretNote`), since nothing is sent then; then the
+    /// agent's own cards in their order; then a connection's ask. The Mac goes by which came
+    /// first, which the phone isn't told for a connection's ask beside another card.
+    static func of(pending: [TItem], secret: ReplyNote?, server: Bool) -> ReplyNote? {
+        if let secret { return secret }
+        for item in pending {
+            switch item.body {
+            case .approval: return .declines
+            case .question(let q): return .answers(count: q.questions.count)
+            case .plan: return .changesPlan
+            default: continue
+            }
+        }
+        return server ? .inPlaceOfAnAnswer : nil
+    }
+
+    /// In the empty box. The Mac's sentences, shorter: a phone's box is one line there.
+    var words: String {
+        switch self {
+        case .declines: "Reply to decline and say why"
+        case .inPlaceOfAnAnswer: "Reply instead of answering"
+        case .answers(let count): count > 1 ? "Type your answer to the first" : "Type your own answer"
+        case .changesPlan: "Reply to say what to change"
+        case .secretInCard: "The secret goes in the card above"
+        case .held: "Nothing goes while a secret waits"
+        }
+    }
+
+    /// At the accessibility sizes, where a sentence would be cut.
+    var brief: String {
+        switch self {
+        case .declines: "Reply to decline"
+        case .inPlaceOfAnAnswer: "Reply instead"
+        case .answers: "Your own answer"
+        case .changesPlan: "What to change"
+        case .secretInCard: "Use the card above"
+        case .held: "A secret waits"
+        }
+    }
+}
+
+/// A row at the message box's top, as the Mac's bar: this thread's turn was cut off when Trek closed, how its agent
 /// comes back, and Resume. Words and buttons as the Mac's own bar has them (`interrupted_bar`).
 struct CutShortBar: View {
     var thread: ThreadSummary
@@ -37,7 +100,7 @@ struct CutShortBar: View {
                 if cut.state == .resuming {
                     RingSpinner(size: 13)
                 } else {
-                    Image(systemName: cut.state == .failed ? "exclamationmark.triangle.fill" : "bolt.horizontal.circle")
+                    Image(symbol: TrekSymbol.interrupted)
                         .foregroundStyle(tint)
                 }
                 VStack(alignment: .leading, spacing: 2) {
@@ -58,7 +121,7 @@ struct CutShortBar: View {
             }
         }
         .padding(12)
-        .glassPanel(rim: cut.state == .resuming ? nil : tint.opacity(0.4))
+        .notice(tint: cut.state == .resuming ? nil : tint)
     }
 
     private func action(_ title: String, strong: Bool, action: @escaping () -> Void) -> some View {
@@ -66,16 +129,14 @@ struct CutShortBar: View {
             Text(title)
                 .font(.ui(.footnote).weight(strong ? .semibold : .medium))
                 .foregroundStyle(strong ? CardInk.onButton : Trek.foreground)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 32)
-                .background(strong ? CardInk.button : Trek.foreground.opacity(0.06), in: Capsule())
+                .barButton(strong: strong)
                 .fixedSize()
         }
         .buttonStyle(CardPress())
     }
 }
 
-/// Over the composer while the thread is paused at its agent's usage limit, as the Mac's limit
+/// A row at the message box's top while the thread is paused at its agent's usage limit, as the Mac's limit
 /// bar (`composer.rs`): what happened, when the limit resets, and what to do about it — resume
 /// by itself at the reset (or not), try again now, snooze the thread until then, or switch to
 /// another agent or model.
@@ -89,7 +150,7 @@ struct LimitBar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: pause.wrapped ? "pause.circle.fill" : "clock.badge.exclamationmark.fill")
+                Image(symbol: TrekSymbol.usage)
                     .foregroundStyle(Trek.caution)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(Self.title(pause))
@@ -112,7 +173,7 @@ struct LimitBar: View {
                     actions(compact: true)
                     // With another account offered too: that on a row of its own.
                     if let other {
-                        VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 12) {
                             action("Continue on \(other.label)", strong: true) { model.continueOnAccount(thread.id, other) }
                             actions(compact: true, offering: false)
                         }
@@ -121,7 +182,7 @@ struct LimitBar: View {
             }
         }
         .padding(12)
-        .glassPanel()
+        .notice()
         .accessibilityElement(children: .contain)
     }
 
@@ -134,7 +195,8 @@ struct LimitBar: View {
     private var phoneActions: some View {
         let chatGPT = PhoneAgents.isChatGPT(thread.agent.key)
         let page = chatGPT ? ChatGPTEndpoints.usage : PhoneCatalog.provider(agent: thread.agent.key).flatMap { PhoneUsage.page($0.id) }
-        return WordFlow(spacing: 8, lineSpacing: 8) {
+        // 12 between lines: each is 32 to the eye and 44 to a finger.
+        return WordFlow(spacing: 8, lineSpacing: 12) {
             // What OpenAI asks to be first at its plan's limit.
             if chatGPT, let page {
                 Link(destination: page) { label("Manage usage", strong: true) }.buttonStyle(CardPress())
@@ -193,9 +255,7 @@ struct LimitBar: View {
             Text(title)
                 .font(.ui(.footnote).weight(strong ? .semibold : .medium))
                 .foregroundStyle(strong ? CardInk.onButton : Trek.foreground)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 32)
-                .background(strong ? CardInk.button : Trek.foreground.opacity(0.06), in: Capsule())
+                .barButton(strong: strong)
                 .fixedSize()
         }
         .buttonStyle(CardPress())
@@ -210,9 +270,7 @@ struct LimitBar: View {
         Text(title)
             .font(.ui(.footnote).weight(strong ? .semibold : .medium))
             .foregroundStyle(strong ? CardInk.onButton : Trek.foreground)
-            .padding(.horizontal, 12)
-            .frame(minHeight: 32)
-            .background(strong ? CardInk.button : Trek.foreground.opacity(0.06), in: Capsule())
+            .barButton(strong: strong)
     }
 
     /// "Resumes at 4:30 PM (in 2h 14m)", "Resets 4:30 PM (in 2h 14m)", "Reset time unknown".
@@ -225,7 +283,7 @@ struct LimitBar: View {
     }
 }
 
-/// Over the composer while the network has the thread waiting, as the Mac's offline bar: when it
+/// A row at the message box's top while the network has the thread waiting, as the Mac's offline bar: when it
 /// tries again, try now, or stop.
 struct OfflineBar: View {
     var thread: ThreadSummary
@@ -259,7 +317,7 @@ struct OfflineBar: View {
             }
         }
         .padding(12)
-        .glassPanel()
+        .notice()
         .accessibilityElement(children: .contain)
     }
 
@@ -268,9 +326,7 @@ struct OfflineBar: View {
             Text(title)
                 .font(.ui(.footnote).weight(strong ? .semibold : .medium))
                 .foregroundStyle(strong ? CardInk.onButton : Trek.foreground)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 32)
-                .background(strong ? CardInk.button : Trek.foreground.opacity(0.06), in: Capsule())
+                .barButton(strong: strong)
                 .fixedSize()
         }
         .buttonStyle(CardPress())
@@ -285,23 +341,23 @@ struct OfflineBar: View {
     }
 }
 
-/// Under the chips, as the Mac's composer status strip says it: another thread edits this folder.
+/// A row of the message box, as the Mac's composer status strip says it: another thread edits
+/// this folder.
 struct FolderSharedLine: View {
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "exclamationmark.triangle.fill")
+            Image(symbol: TrekSymbol.warning)
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(Trek.caution)
             Text("Another thread is also editing this folder")
                 .lineLimit(1)
                 .truncationMode(.tail)
         }
-        .font(.ui(.caption))
+        .font(.ui(.footnote))
         .foregroundStyle(Trek.muted)
         .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .glassPill(pressed: false)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 9)
+        .notice()
         .accessibilityElement(children: .combine)
     }
 }

@@ -1214,6 +1214,7 @@ fn a_phone_starts_a_study_session_without_taking_over_the_screen() {
                 effort: None,
                 access: None,
                 plan: true,
+                fast: false,
                 images: vec![],
                 files: vec![],
                 study: Some(kind.into()),

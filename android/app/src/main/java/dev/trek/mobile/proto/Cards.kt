@@ -75,7 +75,11 @@ enum class CardAction(val wire: String) {
     }
 }
 
-data class CardCheck(val name: String, val state: CheckState)
+/** [cancelled]: it was cancelled; its [state] is then skipped. */
+data class CardCheck(val name: String, val state: CheckState, val cancelled: Boolean = false) {
+    /** It counts in "26 of 36 passed": all but the skipped, which were never going to run here. */
+    val counts: Boolean get() = state != CheckState.SKIPPED || cancelled
+}
 
 /** A run's or release's job. */
 data class CardStage(val label: String, val state: CheckState, val startedMs: Long? = null, val endedMs: Long? = null)
@@ -143,7 +147,7 @@ data class RemoteCard(
         added?.let { put("added", it) }
         removed?.let { put("removed", it) }
         if (checks.isNotEmpty()) put("checks", buildJsonArray {
-            checks.forEach { c -> add(buildJsonObject { put("name", c.name); put("state", c.state.wire) }) }
+            checks.forEach { c -> add(buildJsonObject { put("name", c.name); put("state", c.state.wire); if (c.cancelled) put("cancelled", true) }) }
         })
         if (conflicts.isNotEmpty()) put("conflicts", buildJsonArray { conflicts.forEach { add(JsonPrimitive(it)) } })
         if (resolved.isNotEmpty()) put("resolved", buildJsonArray { resolved.forEach { add(JsonPrimitive(it)) } })
@@ -194,7 +198,7 @@ data class RemoteCard(
             added = o.whole("added")?.toInt(),
             removed = o.whole("removed")?.toInt(),
             checks = o.each("checks") { c ->
-                CardCheck(c.text("name") ?: return@each null, CheckState.of(c.text("state") ?: return@each null))
+                CardCheck(c.text("name") ?: return@each null, CheckState.of(c.text("state") ?: return@each null), c.flag("cancelled"))
             },
             conflicts = o.texts("conflicts"),
             resolved = o.texts("resolved"),

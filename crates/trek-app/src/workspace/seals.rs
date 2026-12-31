@@ -20,6 +20,7 @@ use trek_core::seal::facts::{self, Chat, Permissions, Phone, Record};
 use trek_core::seal::{Doubt, Seals, Standing};
 use trek_core::settings::Settings;
 use trek_core::staff::bus::{self, Staff};
+use trek_i18n::{Said, said};
 use trek_remote as tr;
 
 /// How long after finding the credential store locked Trek looks again, at first and at most.
@@ -71,7 +72,7 @@ pub enum Waits {
     Changed(Box<Bot>),
     Group(Group),
     /// What the settings say beside what's in force.
-    Permissions(Vec<String>),
+    Permissions(Vec<Said>),
     /// How many threads, and the names of some.
     Threads(usize, Vec<String>),
     /// Bots that were gone from Trek's files, and are back.
@@ -587,7 +588,7 @@ impl Workspace {
                 }
                 if had.is_some_and(|h| facts::deciding(&h) != facts::deciding(b)) {
                     self.bot_access_moved(&b.id, cx);
-                    self.bot_note(&b.id, "Changes made outside Trek are in use now", false);
+                    self.bot_note(&b.id, said!("bot-log-changed-outside"), false);
                 }
                 self.bots_save();
             }

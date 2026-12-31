@@ -1,0 +1,13 @@
+# Two versions that work, and a choice only a person can make. The cue `ship` lets it ask.
+say I'll try two ways, each in its own worktree, and time both.
+run pnpm bench dashboard => first paint 3.1 s
+run git worktree add ../charts-last => branch 'charts-last'
+run pnpm --dir ../charts-last bench dashboard => first paint 0.8 s
+run git worktree add ../last-numbers => branch 'last-numbers'
+run pnpm --dir ../last-numbers bench dashboard => first paint 0.6 s
+hold @CUE@/ship
+say Both open in under a second and pass the tests. They feel different to use, so this one is yours.
+ask Ship | Which one ships? | Charts last :: 0.8 s. The page opens, then the charts fill in. | Last numbers first :: 0.6 s. Yesterday's numbers show until today's arrive.
+run pnpm test dashboard => 41 passed
+run git push -u origin dashboard-load => branch 'dashboard-load' pushed
+say Shipping “{answer}”. The pull request is open:\n\n- The dashboard opens in 0.6 s, down from 3.1 s.\n- On a slow phone it takes 1.3 s, down from 7.4 s.\n- All 41 dashboard tests pass.\n\nThe other version is still in its worktree.

@@ -321,6 +321,27 @@ nonisolated struct ThreadSummary: Codable, Identifiable, Hashable {
     var secret: SecretAsk? = nil
     /// A server its agent called asks the person something first (`server_answer`).
     var server: ServerAsk? = nil
+    /// Fast mode is on for it, on a model that has it (`fast`).
+    var fast: Bool? = nil
+    /// Its last word is an error its agent's sign-in would put right (`turn_sign_in`).
+    var signIn: TurnSignIn? = nil
+}
+
+/// The button under an error that a sign-in would put right.
+nonisolated struct TurnSignIn: Codable, Hashable {
+    /// What `agent_sign_in` takes.
+    var agent: String
+    /// "Sign in to Claude Code".
+    var label: String
+    /// The line the error ends with, saying where to sign in: the button stands in for it.
+    var hint: String
+
+    /// `error` without that line.
+    func without(_ error: String) -> String {
+        guard !hint.isEmpty, error.hasSuffix(hint) else { return error }
+        let rest = error.dropLast(hint.count).trimmingCharacters(in: .whitespacesAndNewlines)
+        return rest.isEmpty ? error : rest
+    }
 }
 
 /// The approval behind a row's `needs`.
@@ -451,6 +472,8 @@ nonisolated struct ModelOption: Codable, Identifiable, Hashable {
     var label: String
     /// The efforts it takes, lowest first.
     var efforts: [String]? = nil
+    /// It has a fast mode (`fast`).
+    var fast: Bool? = nil
 }
 
 nonisolated struct AgentOption: Codable, Identifiable, Hashable {
@@ -545,6 +568,8 @@ nonisolated struct ApprovalRequest: Hashable {
     var sessionLabel: String? = nil
     /// The rule its "Always allow…" would add (a Mac that serves `rules`).
     var alwaysAllow: RuleDraft? = nil
+    /// What its agent says the command is for, in the computer's words ("Claude Code says: …").
+    var about: String? = nil
 
     /// What it's called once that was the answer: "Allowed messages to this thread for an hour".
     var allowedFor: String {
@@ -681,6 +706,7 @@ nonisolated struct TItem: Identifiable, Hashable, Codable {
         var sessionLabel: String? = nil
         var subAgent: SubAgentLink? = nil
         var alwaysAllow: RuleDraft? = nil
+        var about: String? = nil
     }
 
     init(from decoder: Decoder) throws {
@@ -703,7 +729,7 @@ nonisolated struct TItem: Identifiable, Hashable, Codable {
             body = .approval(ApprovalRequest(requestId: r.requestId ?? "", title: r.title ?? "", detail: r.detail ?? "",
                                              state: ApprovalState(rawValue: r.state ?? "") ?? .resolved,
                                              askedBy: r.askedBy, askedByTrek: r.askedByTrek, sessionLabel: r.sessionLabel,
-                                             alwaysAllow: r.alwaysAllow))
+                                             alwaysAllow: r.alwaysAllow, about: r.about))
         case "question":
             body = .question(QuestionRequest(requestId: r.requestId ?? "", questions: r.questions ?? [],
                                              state: QuestionState(rawValue: r.state ?? "") ?? .resolved,
@@ -755,6 +781,7 @@ nonisolated struct TItem: Identifiable, Hashable, Codable {
             r.askedByTrek = a.askedByTrek
             r.sessionLabel = a.sessionLabel
             r.alwaysAllow = a.alwaysAllow
+            r.about = a.about
         case .question(let q): r.kind = "question"; r.requestId = q.requestId; r.questions = q.questions; r.state = q.state.rawValue; r.answers = q.answers
         case .plan(let p): r.kind = "plan"; r.requestId = p.requestId; r.markdown = p.markdown; r.state = p.state.rawValue
         case .turnEnd(let secs): r.kind = "turn_end"; r.tookSecs = secs
@@ -817,6 +844,8 @@ nonisolated struct Snapshot: Decodable {
 nonisolated enum ErrorCode: String, LenientEnum {
     case badRequest = "bad_request", unauthorized, pairingFailed = "pairing_failed", rateLimited = "rate_limited"
     case unsupportedProtocol = "unsupported_protocol", notFound = "not_found", conflict, hostError = "host_error"
+    /// Git couldn't clone; the message is what it said (`clone_project`).
+    case cloneFailed = "clone_failed"
     case unknown
     // The phone's own, never on the wire: what became of a request the Mac didn't answer.
     /// Nothing went: no connection, or the user said no to sharing.
@@ -847,6 +876,8 @@ nonisolated enum ReplyTimeout {
     /// Bytes moving (a file going up, a picture or a video coming down) and work that can take the
     /// Mac minutes (a push, a merge, a worktree made or removed, files put back).
     static let slow: TimeInterval = 180
+    /// A repository coming down, however large.
+    static let clone: TimeInterval = 1_800
 
     /// The wait for `message`'s answer; nil for one that has none.
     static func seconds(for message: ClientMessage) -> TimeInterval? {
@@ -856,7 +887,7 @@ nonisolated enum ReplyTimeout {
         case .subscribe, .transcriptBefore, .ping, .machineInfo, .usage, .basecamp, .notes, .note, .gitStatus, .gitDiff,
              .gitBranches, .commands, .settings, .backgroundOutput, .icon, .contextCard, .turnPreview, .subAgent,
              .switchPreview, .rules, .ruleTest, .bots, .connections, .connectionCatalog, .integrationIcon,
-             .botChat, .botPage, .toolOutput, .turnDiff, .wake:
+             .botChat, .botPage, .botKinds, .toolOutput, .turnDiff, .wake:
             return read
         case .botCheck(let platform, _, _, _):
             // Asking how a check stands only reads; checking a credential asks its platform.
@@ -864,6 +895,8 @@ nonisolated enum ReplyTimeout {
         case .uploadPart, .media, .attachment, .noteAsset, .noteFile, .addNoteImage,
              .gitCommit, .gitPush, .gitSwitch, .worktreeMerge, .worktreeRemove, .turnAction, .newThread, .updatePhone:
             return slow
+        case .cloneProject:
+            return clone
         case .send(_, _, _, let images, let files):
             return images.isEmpty && files.isEmpty ? action : slow
         case .sendConsult(_, _, _, let images, _, let files):
@@ -900,6 +933,10 @@ nonisolated enum ServerMessage {
     /// `open`: the phone carries on by itself (`/new` sent to a thread opens the new-thread sheet).
     /// `text`: a rewound message, for the composer.
     case ack(re: String?, threadId: String?, open: OpenScreen? = nil, text: String? = nil)
+    /// The project a clone became (`clone_project`'s ack, with its `project_id`).
+    case cloned(re: String?, projectId: String)
+    /// A line git said while a clone runs, to the phone that asked for it.
+    case cloneProgress(folder: String, line: String)
     case pong(re: String?)
     /// What the machine is (`machine_info`): its platform marks its threads here.
     case machineInfo(re: String?, MachineInfo)
@@ -953,6 +990,7 @@ nonisolated enum ServerMessage {
     case botChat(re: String?, BotChat)
     /// A bot's page, to read (`bot_page`).
     case botPage(re: String?, BotPage)
+    case botKinds(re: String?, BotKinds)
     /// The Mac's MCP servers (`connections`, `connection_action`).
     case connections(re: String?, ConnectionsList)
     /// Every listed server (`connection_catalog`).
@@ -1027,7 +1065,12 @@ nonisolated enum ServerMessage {
             guard let item = r.item, let tid = r.threadId else { throw ProtocolError.missing("item") }
             return .item(threadId: tid, item: item)
         case "transcript_reset": return .transcriptReset(r.threadId ?? "")
-        case "ack": return .ack(re: r.re, threadId: r.threadId, open: r.open, text: r.text)
+        case "ack":
+            if let id = (try? decoder.decode(CloneWire.self, from: data))?.projectId { return .cloned(re: r.re, projectId: id) }
+            return .ack(re: r.re, threadId: r.threadId, open: r.open, text: r.text)
+        case "clone_progress":
+            let c = try decoder.decode(CloneWire.self, from: data)
+            return .cloneProgress(folder: c.folder ?? "", line: c.line ?? "")
         case "pong": return .pong(re: r.re)
         case "machine_info": return .machineInfo(re: r.re, try decoder.decode(MachineInfo.self, from: data))
         case "error": return .error(re: r.re, code: r.code ?? .unknown, message: r.message ?? "")
@@ -1068,6 +1111,7 @@ nonisolated enum ServerMessage {
         case "bots": return .bots(re: r.re, try decoder.decode(BotsList.self, from: data))
         case "bot_check": return .botCheck(re: r.re, try decoder.decode(BotCheckReply.self, from: data))
         case "bot_chat": return .botChat(re: r.re, try decoder.decode(BotChat.self, from: data))
+        case "bot_kinds": return .botKinds(re: r.re, try decoder.decode(BotKinds.self, from: data))
         case "bot_page": return .botPage(re: r.re, try decoder.decode(BotPage.self, from: data))
         case "connections": return .connections(re: r.re, try decoder.decode(ConnectionsList.self, from: data))
         case "phone_sign_in": return .phoneSignIn(re: r.re, try decoder.decode(PhoneSignInReply.self, from: data))
@@ -1149,8 +1193,8 @@ nonisolated enum ClientMessage {
     /// `files`: upload ids of what went up first (`uploadPart`, feature `uploads`).
     case send(threadId: String, text: String, mode: SendMode?, images: [ImageUpload], files: [String] = [])
     case newThread(projectId: String, agent: String, model: String?, text: String, worktree: Bool,
-                   effort: String?, access: Access?, plan: Bool, images: [ImageUpload], files: [String] = [], study: String? = nil)
-    case setPrefs(threadId: String, agent: String?, model: String?, effort: String?, access: Access?, plan: Bool?)
+                   effort: String?, access: Access?, plan: Bool, images: [ImageUpload], files: [String] = [], study: String? = nil, fast: Bool = false)
+    case setPrefs(threadId: String, agent: String?, model: String?, effort: String?, access: Access?, plan: Bool?, fast: Bool? = nil)
     case threadAction(threadId: String, action: ThreadAction)
     case answer(threadId: String, requestId: String, response: AnswerResponse)
     case interrupt(threadId: String)
@@ -1178,6 +1222,8 @@ nonisolated enum ClientMessage {
     case ping
     /// What the machine is: its name and platform (a Mac that lists `machines` answers).
     case machineInfo
+    /// `git clone url folder` there, then the folder a project named `name`.
+    case cloneProject(url: String, folder: String, name: String)
     /// Threads whose title or messages match, as the Mac's own search finds them.
     case search(query: String, limit: Int?)
     // Parity with the Mac (Parity.swift); a Mac lists the ones it answers in `features`.
@@ -1259,6 +1305,8 @@ nonisolated enum ClientMessage {
     /// Its chat is open and in front. `taken`: the unsent entries this phone has dealt with.
     case botSeen(botId: String, conversation: String?, taken: [String] = [])
     case botPage(botId: String)
+    case botKinds
+    case botEdit(BotEdit)
     /// The Mac's MCP servers.
     case connections
     /// Every listed server to add.
@@ -1308,7 +1356,7 @@ nonisolated enum ClientMessage {
             if !images.isEmpty { o["images"] = images.map(\.json) }
             if !files.isEmpty { o["files"] = files }
         case .newThread(let projectId, let agent, let model, let text, let worktree, let effort, let access, let plan, let images,
-                        let files, let study):
+                        let files, let study, let fast):
             o = ["type": "new_thread", "project_id": projectId, "agent": agent, "model": model ?? NSNull(),
                  "text": text, "worktree": worktree]
             if let effort { o["effort"] = effort }
@@ -1317,6 +1365,7 @@ nonisolated enum ClientMessage {
             if !images.isEmpty { o["images"] = images.map(\.json) }
             if !files.isEmpty { o["files"] = files }
             if let study { o["study"] = study }
+            if fast { o["fast"] = true }
         case .uploadPart(let uploadId, let name, let total, let offset, let data):
             o = ["type": "upload_part", "upload_id": uploadId, "name": name, "total": total, "offset": offset, "data": data]
         case .sideChat(let threadId, let text, let images):
@@ -1328,13 +1377,14 @@ nonisolated enum ClientMessage {
         case .subAgentAction(let threadId, let callId, let action, let text):
             o = ["type": "sub_agent_action", "thread_id": threadId, "call_id": callId, "action": action.rawValue]
             if let text { o["text"] = text }
-        case .setPrefs(let threadId, let agent, let model, let effort, let access, let plan):
+        case .setPrefs(let threadId, let agent, let model, let effort, let access, let plan, let fast):
             o = ["type": "set_prefs", "thread_id": threadId]
             if let agent { o["agent"] = agent }
             if let model { o["model"] = model }
             if let effort { o["effort"] = effort }
             if let access { o["access"] = access.rawValue }
             if let plan { o["plan"] = plan }
+            if let fast { o["fast"] = fast }
         case .threadAction(let threadId, let action):
             o = ["type": "thread_action", "thread_id": threadId, "action": action.json]
         case .answer(let threadId, let requestId, let response):
@@ -1390,6 +1440,8 @@ nonisolated enum ClientMessage {
             o = ["type": "ping"]
         case .machineInfo:
             o = ["type": "machine_info"]
+        case .cloneProject(let url, let folder, let name):
+            o = ["type": "clone_project", "url": url, "folder": folder, "name": name]
         case .search(let query, let limit):
             o = ["type": "search", "query": query]
             if let limit { o["limit"] = limit }
@@ -1408,7 +1460,7 @@ nonisolated enum ClientMessage {
         case .bots, .botAction, .botCheck, .botAdd, .botHire, .connections, .connectionCatalog, .connectionAction,
              .phoneSignIn, .integrationIcon:
             o = integrationsJSON
-        case .botChat, .botSend, .botSeen, .botPage:
+        case .botChat, .botSend, .botSeen, .botPage, .botKinds, .botEdit:
             o = botChatsJSON
         case .wakePeers(let peers):
             o = ["type": "wake_peers", "peers": peers.map(\.json)]

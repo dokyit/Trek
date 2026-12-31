@@ -52,6 +52,7 @@ pub struct TrekWindow {
     settings_nav: Entity<SettingsNav>,
     pub basecamp: Entity<Basecamp>,
     pub notes: Entity<crate::notes::NotesView>,
+    pub designs: Entity<crate::designs::DesignsView>,
     pub bots: Entity<crate::bots::BotsView>,
     pub study: Entity<crate::study::StudyView>,
     /// The plugin page the main pane shows: its web view exists only while one is open.
@@ -252,6 +253,7 @@ impl TrekWindow {
         let settings_nav = cx.new(|cx| SettingsNav::new(workspace.clone(), cx));
         let basecamp = cx.new(|cx| Basecamp::new(workspace.clone(), cx));
         let notes = cx.new(|cx| crate::notes::NotesView::new(workspace.clone(), window, cx));
+        let designs = cx.new(|cx| crate::designs::DesignsView::new(workspace.clone(), window, cx));
         let bots = cx.new(|cx| crate::bots::BotsView::new(workspace.clone(), window, cx));
         // Bots are read from the start: their messages, schedules and the sidebar's count don't
         // wait for the page to be opened.
@@ -266,6 +268,7 @@ impl TrekWindow {
         let right_panel = cx.new(|_| {
             let mut p = RightPanel::new(workspace.clone());
             p.width = saved_width.max(crate::panels::MIN_PANEL);
+            p.designs = Some(designs.clone());
             p
         });
         // The Browser was the tool on show when Trek last ran, with its tabs kept: it opens again,
@@ -324,6 +327,7 @@ impl TrekWindow {
             WindowTitle::new(
                 workspace.clone(),
                 right_panel.clone(),
+                designs.clone(),
                 sidebar_motion.clone(),
                 cx,
             )
@@ -333,8 +337,12 @@ impl TrekWindow {
             // The dock's showing and hiding changes the chat column's layout.
             cx.observe(&terminal_dock, |_, _, cx| cx.notify()),
             // Open files follow checkouts and rewinds in the workbench, which keeps them.
-            cx.observe(&workspace, |this, _, cx| {
-                this.right_panel.update(cx, |p, cx| p.sync_native(cx));
+            cx.observe_in(&workspace, window, |this, _, window, cx| {
+                let board = this.workspace.read(cx).route == Route::Designs;
+                this.right_panel.update(cx, |p, cx| {
+                    p.beside_board(board, window, cx);
+                    p.sync_native(cx)
+                });
                 cx.notify();
             }),
             // Toasts, alerts, the palette from elsewhere and bringing this window forward are
@@ -348,10 +356,14 @@ impl TrekWindow {
                     | WorkspaceEvent::Attention { .. }
                     | WorkspaceEvent::ActivateMain
                     | WorkspaceEvent::OpenPalette => {}
+                    // Settings' to hear (`manager_login_ended`).
+                    WorkspaceEvent::SetupFinished { .. } => {}
                     // The editor's AI side bar takes these (`ide::ai::AiPane`).
                     WorkspaceEvent::FocusAiInput
                     | WorkspaceEvent::ReviewChanged { .. }
                     | WorkspaceEvent::AddToChat(_) => {}
+                    // The board of designs takes it (`designs::DesignsView`).
+                    WorkspaceEvent::DesignAsked { .. } => {}
                     WorkspaceEvent::OpenReview { thread }
                         if this.workspace.read(cx).main_window == Some(window.window_handle()) =>
                     {
@@ -360,6 +372,16 @@ impl TrekWindow {
                             .update(cx, |ide, cx| ide.open_review(thread, window, cx));
                     }
                     WorkspaceEvent::OpenReview { .. } => {}
+                    WorkspaceEvent::BringPage(None) => {
+                        if let Some(browser) = this.right_panel.read(cx).browser() {
+                            browser.update(cx, |b, cx| b.leave_part(cx));
+                        }
+                    }
+                    WorkspaceEvent::BringPage(Some(take)) => {
+                        let browser = this.right_panel.read(cx).browser();
+                        let page = browser.map(|b| b.update(cx, |b, cx| b.bring(*take, cx)));
+                        this.designs.update(cx, |d, cx| d.page_coming(page, cx));
+                    }
                     WorkspaceEvent::FocusComposer
                     | WorkspaceEvent::InsertIntoComposer(_)
                     | WorkspaceEvent::AttachImage(_)
@@ -375,6 +397,11 @@ impl TrekWindow {
                         if this.workspace.read(cx).route == Route::Notes =>
                     {
                         this.notes.read(cx).focus_handle(cx).focus(window, cx)
+                    }
+                    WorkspaceEvent::FocusComposer
+                        if this.workspace.read(cx).route == Route::Designs =>
+                    {
+                        this.designs.update(cx, |d, cx| d.take_keys(window, cx))
                     }
                     // Bots has a composer of its own.
                     WorkspaceEvent::FocusComposer
@@ -490,6 +517,9 @@ impl TrekWindow {
                         };
                         let cwd = cwd.clone();
                         if matches!(this.workspace.read(cx).route, Route::Settings(_)) {
+                            // A sheet of Settings' would stay over the terminal. Closed first: it
+                            // gives the keys back to what had them, and the terminal takes them.
+                            gpui_kit::component::WindowExt::close_all_dialogs(window, cx);
                             this.workspace.update(cx, |ws, cx| ws.leave_settings(cx));
                         }
                         if this.workspace.read(cx).ide() {
@@ -745,6 +775,7 @@ impl TrekWindow {
             settings_nav,
             basecamp,
             notes,
+            designs,
             bots,
             study,
             page_host,
@@ -796,6 +827,7 @@ impl TrekWindow {
                 .update(cx, |c, cx| c.focus(window, cx)),
             Route::Basecamp => self.basecamp.read(cx).focus_handle().focus(window, cx),
             Route::Notes => self.notes.read(cx).focus_handle(cx).focus(window, cx),
+            Route::Designs => self.designs.update(cx, |d, cx| d.take_keys(window, cx)),
             Route::Bots => self.bots.update(cx, |b, cx| b.take_keys(window, cx)),
             Route::StudyPage(_) => self.study.read(cx).page_focus(cx).focus(window, cx),
             Route::Page { .. } => self.page_host.read(cx).focus_handle(cx).focus(window, cx),
@@ -868,8 +900,11 @@ impl TrekWindow {
 pub struct WindowTitle {
     workspace: Entity<Workspace>,
     right_panel: Entity<RightPanel>,
+    designs: Entity<crate::designs::DesignsView>,
     /// The window's sidebar spring: the title's left part widens and narrows with the sidebar.
     sidebar_motion: SharedSpring,
+    /// What the title bar last said of the board on screen.
+    designs_words: (SharedString, SharedString, bool, bool, Vec<SharedString>),
     _subscription: Vec<Subscription>,
 }
 
@@ -877,6 +912,7 @@ impl WindowTitle {
     fn new(
         workspace: Entity<Workspace>,
         right_panel: Entity<RightPanel>,
+        designs: Entity<crate::designs::DesignsView>,
         sidebar_motion: SharedSpring,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -884,10 +920,20 @@ impl WindowTitle {
         let _subscription = vec![
             cx.observe(&workspace, |_, _, cx| cx.notify()),
             cx.observe(&right_panel, |_, _, cx| cx.notify()),
+            // The board draws every frame of a pan; its words up here seldom change.
+            cx.observe(&designs, |this, designs, cx| {
+                let words = designs.read(cx).title_words();
+                if this.designs_words != words {
+                    this.designs_words = words;
+                    cx.notify();
+                }
+            }),
         ];
         Self {
             workspace,
             right_panel,
+            designs,
+            designs_words: Default::default(),
             sidebar_motion,
             _subscription,
         }
@@ -1181,7 +1227,7 @@ impl Render for WindowTitle {
         let study = trek_core::study::root();
         let project_name = |p: &std::path::Path| {
             if p.starts_with(&study) {
-                return "Study".to_string();
+                return t!("palette-study");
             }
             p.file_name()
                 .map(|n| n.to_string_lossy().to_string())
@@ -1205,15 +1251,16 @@ impl Render for WindowTitle {
                 },
                 Route::Draft { project } => (
                     project.as_deref().map(project_name),
-                    "New thread".into(),
+                    t!("palette-new-thread"),
                     project.clone(),
                 ),
-                Route::Settings(_) => (None, trek_i18n::t!("settings-title").into(), None),
-                Route::Basecamp => (None, "Basecamp".into(), None),
-                Route::Notes => (None, trek_i18n::t!("palette-notes").into(), None),
-                Route::Study => (None, trek_i18n::t!("palette-study").into(), None),
+                Route::Settings(_) => (None, t!("settings-title"), None),
+                Route::Basecamp => (None, t!("sidebar-basecamp"), None),
+                Route::Notes => (None, t!("palette-notes"), None),
+                Route::Designs => (None, self.designs.read(cx).board_name().to_string(), None),
+                Route::Study => (None, t!("palette-study"), None),
                 Route::StudyPage(page) => (None, crate::study::page_title(page).into(), None),
-                Route::Bots => (None, "Bots".into(), None),
+                Route::Bots => (None, t!("palette-bots"), None),
                 Route::Page { plugin, page } => (
                     None,
                     crate::plugins::page::page_of(plugin, page, cx)
@@ -1223,7 +1270,7 @@ impl Render for WindowTitle {
                                 .find(|p| &p.id == page)
                                 .map(|p| p.title.clone())
                         })
-                        .unwrap_or_else(|| "Page".into())
+                        .unwrap_or_else(|| t!("window-plugin-page"))
                         .into(),
                     None,
                 ),
@@ -1250,8 +1297,8 @@ impl Render for WindowTitle {
                     .ghost()
                     .small()
                     .icon(IconName::Check)
-                    .label("Settle")
-                    .tooltip(crate::keys::shared("Settle (⌘E)"))
+                    .label(t!("menu-settle"))
+                    .tooltip(crate::keys::shared(&t!("window-settle-tip")))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let id = id.clone();
                         this.workspace.update(cx, |ws, cx| ws.settle(&id, cx))
@@ -1295,6 +1342,10 @@ impl Render for WindowTitle {
         let hub_scope = ws.harness_scope();
         let hub_room = ws.hub_room.get();
         let transparent = self.workspace.read(cx).see_through();
+        let board = self.workspace.read(cx).route == Route::Designs;
+        let board_part = (board)
+            .then(|| self.designs.read(cx).title_part())
+            .unwrap_or_default();
         // A narrow window keeps what the bar does and drops what repeats: the wordmark and the
         // project's name beside its badge.
         let narrow = window.viewport_size().width < px(TITLE_NARROW);
@@ -1324,7 +1375,7 @@ impl Render for WindowTitle {
                         let toggle = crate::ui::icon_button(
                             "toggle-sidebar",
                             IconName::PanelLeft,
-                            "Toggle sidebar (⌘B)", // icon_button( localizes
+                            t!("window-sidebar-tip"), // icon_button( localizes
                         )
                         .on_click(cx.listener(|this, _, window, cx| {
                             let (ws, panel) = (this.workspace.clone(), this.right_panel.clone());
@@ -1388,20 +1439,69 @@ impl Render for WindowTitle {
                                     )
                                 })
                             })
+                            .when(board, |el| {
+                                el.child(
+                                    div()
+                                        .flex_none()
+                                        .text_color(theme.muted_foreground)
+                                        .child(t!("palette-designs")),
+                                )
+                                .child(
+                                    div()
+                                        .flex_none()
+                                        .text_color(theme.muted_foreground.opacity(0.6))
+                                        .child("/"),
+                                )
+                            })
                             .child(
                                 div()
                                     .id("title-text")
                                     .test_support()
                                     .min_w_0()
-                                    .font_medium()
+                                    .when(board_part.is_empty(), |el| el.font_medium())
                                     .child(crate::ui::title_text(
                                         "window-title",
                                         &title,
                                         reveal.as_ref().map(|(p, old)| (*p, old.as_str())),
-                                        theme.foreground,
+                                        match board_part.is_empty() {
+                                            false => theme.muted_foreground,
+                                            true => theme.foreground,
+                                        },
                                         cx,
                                     )),
                             )
+                            .children(board_part.iter().enumerate().flat_map(|(n, part)| {
+                                let last = n + 1 == board_part.len();
+                                let slash = div()
+                                    .flex_none()
+                                    .text_color(theme.muted_foreground.opacity(0.6))
+                                    .child("/");
+                                let part = div()
+                                    .flex_none()
+                                    .max_w(px(240.))
+                                    .truncate()
+                                    .when(last, |el| el.font_medium())
+                                    .when(!last, |el| el.text_color(theme.muted_foreground))
+                                    .child(part.clone());
+                                [slash, part]
+                            }))
+                            .when(board && board_part.is_empty(), |el| {
+                                el.child(crate::chrome::no_drag(
+                                    "designs-boards",
+                                    crate::ui::icon_button(
+                                        "designs-boards",
+                                        Icon::new(IconName::ChevronDown)
+                                            .text_color(theme.muted_foreground),
+                                        t!("designs-boards-tip"),
+                                    )
+                                    .on_click(cx.listener(
+                                        |this, _, window, cx| {
+                                            this.designs
+                                                .update(cx, |d, cx| d.boards_menu(window, cx))
+                                        },
+                                    )),
+                                ))
+                            })
                             .when_some(worktree, |el, wt| {
                                 el.child(crate::worktree_ui::branch_chip("title-branch", &wt, cx))
                             })
@@ -1417,6 +1517,10 @@ impl Render for WindowTitle {
                             "plugin-status",
                             h_flex().gap_2().children(plugin_status),
                         ))
+                    })
+                    .when(board, |el| {
+                        let controls = self.designs.update(cx, |d, cx| d.title_controls(cx));
+                        el.child(crate::chrome::no_drag("designs-controls", controls))
                     })
                     .children(settle_first)
                     .when_some(thread.as_ref().map(|t| t.id.clone()), |el, id| {
@@ -1455,8 +1559,9 @@ impl Render for WindowTitle {
                         crate::ui::icon_button(
                             "toggle-tools",
                             IconName::PanelRight,
-                            "Tools panel (⌘J)", // icon_button( localizes
+                            t!("window-tools-tip"), // icon_button( localizes
                         )
+                        .selected(board && self.right_panel.read(cx).open)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.right_panel.update(cx, |p, cx| {
                                 p.glide = true;
@@ -1506,7 +1611,7 @@ pub fn open_main(workspace: Entity<Workspace>, focus: bool, cx: &mut App) -> any
         None if same_every_time => crate::test_display::centered(size(px(1280.), px(820.)), cx),
         None => crate::window_place::initial(size(px(1280.), px(820.)), min, focus, cx),
     };
-    let options = WindowOptions {
+    let mut options = WindowOptions {
         window_bounds: Some(window_bounds),
         display_id,
         window_min_size: Some(min),
@@ -1515,6 +1620,10 @@ pub fn open_main(workspace: Entity<Workspace>, focus: bool, cx: &mut App) -> any
         show: focus || crate::system::SHOW_BEHIND,
         ..TitleBar::window_options()
     };
+    if crate::mascot::force_active() {
+        // Measured as it is in front: at the display's rate.
+        options.inactive_frame_interval = None;
+    }
     gpui_kit::open_window(options, cx, |window, cx| {
         if !focus {
             crate::system::order_back(window);
@@ -1539,9 +1648,10 @@ pub fn open_main(workspace: Entity<Workspace>, focus: bool, cx: &mut App) -> any
 /// saved now, and what to do, for a damaged file too (it used to speak only of another Trek).
 pub fn database_error_detail(error: &str, file: &std::path::Path) -> String {
     let first = error.lines().next().unwrap_or(error).trim();
-    format!(
-        "{first}\n\nAnything you do now won't be saved. Quit, close any other copy of Trek, and open it again. If it still can't open it, the file may be damaged: it's {}. Moving it somewhere else lets Trek start with a new, empty one, and keeps the old one for help getting your threads back.",
-        trek_core::paths::tildify(file)
+    t!(
+        "window-database-detail",
+        error = first,
+        file = trek_core::paths::tildify(file)
     )
 }
 
@@ -1551,9 +1661,12 @@ fn database_error(error: &str, window: &mut Window, cx: &mut App) {
     let detail = database_error_detail(error, &trek_core::paths::database_file());
     let answer = window.prompt(
         gpui_kit::PromptLevel::Critical,
-        "Trek couldn't open its database",
+        &t!("window-database-title"),
         Some(&detail),
-        &["Quit", "Continue Without Saving"],
+        &[
+            PromptButton::new(t!("window-quit")),
+            PromptButton::new(t!("window-continue-unsaved")),
+        ],
         cx,
     );
     cx.spawn(async move |cx| {
@@ -1647,7 +1760,13 @@ pub fn init(workspace: Entity<Workspace>, cx: &mut App) {
             button,
         } => {
             ws.update(cx, |ws, _| ws.push_alert(message, thread));
-            attention(&ws, message.clone(), thread, *button, cx)
+            attention(
+                &ws,
+                message.shown().into_owned(),
+                thread,
+                button.clone(),
+                cx,
+            )
         }
         WorkspaceEvent::ActivateMain => show_main(ws, cx),
         WorkspaceEvent::OpenPalette => show_palette(ws, cx),
@@ -1748,7 +1867,11 @@ pub fn close_main(window: &mut Window, cx: &mut App) {
         PromptLevel::Info,
         &title,
         Some(&detail),
-        &["Keep Working", "Quit", "Cancel"],
+        &[
+            PromptButton::new(t!("window-keep-working")),
+            PromptButton::new(t!("window-quit")),
+            PromptButton::cancel(t!("connections-cancel")),
+        ],
         cx,
     );
     let main = window.window_handle();
@@ -1873,46 +1996,31 @@ pub fn settle_unsaved(window: &mut Window, cx: &mut App, then: impl FnOnce(&mut 
 /// What closing the main window would stop, as the question `close_main` asks it (title, detail):
 /// the threads at work (`titles`), and an agent's update `updating`. `None` when nothing would.
 pub fn still_working(titles: &[String], updating: bool) -> Option<(String, String)> {
-    let quoted = |t: &String| format!("“{t}”");
-    // What's at work, and the words that stand for it after.
-    let (title, work, it, done) = match titles {
-        [] if updating => (
-            "An agent is being updated",
-            "Trek is updating an agent.".to_string(),
-            "it",
-            "it's",
-        ),
+    let (title, work) = match titles {
+        [] if updating => (t!("window-updating-title"), t!("window-updating")),
         [] => return None,
         [one] => (
-            "An agent is still working",
-            format!("An agent is working on {}.", quoted(one)),
-            "it",
-            "it's",
+            t!("window-working-title", count = 1),
+            t!("window-working-one", thread = one),
         ),
         [a, b] => (
-            "Agents are still working",
-            format!("Agents are working on {} and {}.", quoted(a), quoted(b)),
-            "them",
-            "they're",
+            t!("window-working-title", count = 2),
+            t!("window-working-two", first = a, second = b),
         ),
         [a, b, rest @ ..] => (
-            "Agents are still working",
-            format!(
-                "Agents are working on {}, {} and {} more.",
-                quoted(a),
-                quoted(b),
-                rest.len()
+            t!("window-working-title", count = titles.len()),
+            t!(
+                "window-working-more",
+                first = a,
+                second = b,
+                count = rest.len()
             ),
-            "them",
-            "they're",
         ),
     };
-    Some((
-        title.to_string(),
-        format!(
-            "{work} Trek can keep {it} going with its windows closed, and quit once {done} done; opening Trek meanwhile brings the window back. Quitting now stops {it}."
-        ),
-    ))
+    // The one agent, updated or at work, or all of them.
+    let count = titles.len().max(1);
+    let detail = t!("window-working-detail", work = work, count = count);
+    Some((title, detail))
 }
 
 /// Set while Trek works on with its windows closed (`keep_working`), until a window of its is
@@ -2162,7 +2270,7 @@ fn attention(
     workspace: &Entity<Workspace>,
     message: String,
     thread: &str,
-    button: Option<&'static str>,
+    button: Option<String>,
     cx: &mut App,
 ) {
     let front = key_window(cx);
@@ -2230,7 +2338,7 @@ fn attention(
                         )
                         .child(
                             Button::new("toast-open-thread")
-                                .label(label)
+                                .label(label.clone())
                                 .small()
                                 .flex_none()
                                 .on_click(move |_, _, cx| reveal_thread(&ws, &thread, cx)),
@@ -2295,8 +2403,8 @@ fn tray_notice(cx: &mut App) {
     register_toast_identity();
     cx.show_system_notification(SystemNotification {
         tag: TRAY_TAG.into(),
-        title: "Trek is still running".into(),
-        body: "It's in the tray, behind the ^ arrow if Windows tucked its icon away. Click the icon to bring Trek back, or right-click it to quit. Settings › General changes this.".into(),
+        title: t!("window-tray-title").into(),
+        body: t!("window-tray-note").into(),
         actions: Vec::new(),
     });
 }
@@ -2392,12 +2500,12 @@ fn thread_in_front(workspace: &Entity<Workspace>, cx: &mut App) -> Option<String
         .or_else(|| ws.focused_thread().map(str::to_string))
 }
 
-fn go_or_say(workspace: &Entity<Workspace>, target: Result<String, &'static str>, cx: &mut App) {
+fn go_or_say(workspace: &Entity<Workspace>, target: Result<String, String>, cx: &mut App) {
     match target {
         Ok(id) => reveal_thread(workspace, &id, cx),
         Err(message) => workspace.update(cx, |_, cx| {
             cx.emit(WorkspaceEvent::Toast {
-                message: message.into(),
+                message,
                 undo: None,
             })
         }),
@@ -2428,8 +2536,8 @@ fn plugin_background(
 
 /// Sit `window`'s toasts `bottom` above its bottom edge, clear of the composer: they rise from
 /// the bottom of the window, away from the title bar, the tabs and the start of the transcript.
-pub fn place_toasts(bottom: Pixels, window: &Window, cx: &mut App) {
-    crate::toast::place(window, bottom, cx);
+pub fn place_toasts(bottom: Pixels, middle: Option<Pixels>, window: &Window, cx: &mut App) {
+    crate::toast::place(window, bottom, middle, cx);
 }
 
 /// How long a toast stays up: long enough to read it, and at least ten seconds when it offers
@@ -2478,7 +2586,8 @@ fn toast(
     };
     let action = undo.map(|action| {
         let label = toast_button_label(&action);
-        (action, label)
+        let for_good = toast_button_deletes(&action);
+        (action, label, for_good)
     });
     // Spent once used: on its way out the toast takes no clicks, and this keeps a second press
     // before then from undoing twice.
@@ -2499,10 +2608,11 @@ fn toast(
                     .text_color(cx.theme().foreground)
                     .child(message.clone()),
             )
-            .when_some(action.clone(), |el, (action, label)| {
+            .when_some(action.clone(), |el, (action, label, for_good)| {
                 let (ws, gone, own) = (ws.clone(), gone.clone(), own.clone());
                 el.child(
                     Button::new("undo")
+                        .when(for_good, |b| b.destructive())
                         .label(label)
                         .small()
                         .flex_none()
@@ -2539,6 +2649,11 @@ pub fn toast_button_label(action: &UndoAction) -> String {
         UndoAction::InstallWhenFree => t!("toast-when-they-finish"),
         _ => t!("toast-undo"),
     }
+}
+
+/// Whether the button on a toast deletes something for good, so its words are red.
+pub fn toast_button_deletes(action: &UndoAction) -> bool {
+    matches!(action, UndoAction::RemoveOldCopy(_))
 }
 
 /// The least a failure toast stays up.
@@ -2691,6 +2806,8 @@ impl Render for TrekWindow {
         crate::zoom::drawing(window);
         crate::perf::frame_begins();
         crate::chrome::let_go_of_hover(window, cx);
+        self.workspace
+            .update(cx, |ws, cx| ws.look_at_setup_on_screen(false, cx));
         let route = self.workspace.read(cx).route.clone();
         // A window too narrow for the sidebar, the chat and the tools panel: the sidebar steps aside.
         let in_settings = matches!(route, Route::Settings(_));
@@ -2744,6 +2861,7 @@ impl Render for TrekWindow {
                 .into_any_element();
         }
         // Toasts clear the composer on a thread, and the status bar in the editor.
+        let mut toasts_middle = None;
         let toast_bottom = match &route {
             _ if self.workspace.read(cx).ide() => px(40.),
             Route::Thread(_) => {
@@ -2758,9 +2876,15 @@ impl Render for TrekWindow {
                 Some(top) => (window.viewport_size().height - top + px(6.)).max(px(24.)),
                 None => px(24.),
             },
+            // Over the board's strip, or the box in its place.
+            Route::Designs => {
+                let (over, middle) = self.designs.read(cx).toasts_over(window, cx);
+                toasts_middle = Some(middle);
+                over
+            }
             _ => px(24.),
         };
-        place_toasts(toast_bottom, window, cx);
+        place_toasts(toast_bottom, toasts_middle, window, cx);
         let backdrop = self.workspace.read(cx).backdrop();
         let glass = self.workspace.read(cx).glass();
         crate::ui::apply_glass(
@@ -3437,17 +3561,26 @@ impl TrekWindow {
                 (
                     panel
                         .map(shrinks)
-                        .or_else(|| crate::setup::ask_card(&self.workspace, cx)),
+                        .or_else(|| crate::setup::ask_card(&self.workspace, cx))
+                        .or_else(|| {
+                            crate::project_setup::card(&self.workspace, &Scope::Main, window, cx)
+                        }),
                     crate::setup::setup_card(&self.workspace, cx).map(|el| band(el, true)),
                 )
             }
-            _ => (crate::setup::ask_card(&self.workspace, cx), None),
+            _ => (
+                crate::setup::ask_card(&self.workspace, cx).or_else(|| {
+                    crate::project_setup::card(&self.workspace, &Scope::Main, window, cx)
+                }),
+                None,
+            ),
         };
         let content = {
             match route {
                 Route::Settings(_) => self.settings.clone().into_any_element(),
                 Route::Basecamp => self.basecamp.clone().cached(fill()).into_any_element(),
                 Route::Notes => self.notes.clone().into_any_element(),
+                Route::Designs => self.designs.clone().into_any_element(),
                 Route::Study | Route::StudyPage(_) => self.study.clone().into_any_element(),
                 Route::Bots => self.bots.clone().into_any_element(),
                 Route::Page { .. } => self.page_host.clone().into_any_element(),
@@ -3586,7 +3719,7 @@ impl TrekWindow {
                     .children(dock)
                     .into_any_element(),
                 _ if split_live => {
-                    let panes = self.split_view(main_room - hub_width, window, cx);
+                    let panes = self.split_view(main_room - hub_width, setup_above, window, cx);
                     v_flex()
                         .size_full()
                         .min_w_0()
@@ -3636,8 +3769,9 @@ impl TrekWindow {
                                     // The composer: Trek's own, or a plugin's around it.
                                     .child(crate::plugins::render::surface(
                                         trek_core::plugins::Surface::Composer,
-                                        Composer::element(
+                                        Composer::element_under(
                                             &self.composer,
+                                            &self.background_strip,
                                             &mut self.composer_changed,
                                             cx,
                                         ),

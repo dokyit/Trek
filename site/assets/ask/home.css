@@ -1,0 +1,269 @@
+/* The home page, "Valley": the page opens inside a painting and the real app stands in it. site.css has
+   what it shares with the other pages. */
+/* Paintings */
+.opening { position: relative; overflow-x: clip; }
+/* The first screen: the cliff at the left, the far peak at the right, the words in the sky between them.
+   The painting is a panel that ends behind the window, so the window stands across its lower edge. */
+.art-hero { left: 12px; right: 12px; top: -72px; bottom: 374px; border-radius: 20px; }
+.art-hero img { object-position: 12% 100%; }
+
+/* First screen */
+.hero { position: relative; z-index: 1; }
+.group { position: relative; z-index: 2; width: var(--page); margin-inline: auto; padding-top: 40px; display: flex; flex-direction: column; align-items: center; text-align: center; }
+h1 { font-size: clamp(36px, 5.4vw, 78px); }
+h2 { font-size: clamp(30px, 3.1vw, 44px); line-height: 1.08; letter-spacing: -0.026em; }
+
+.switch { display: flex; gap: 32px; margin-top: 20px; }
+.os { position: relative; display: inline-flex; align-items: baseline; gap: 5px; padding: 8px 0; font-size: 16px; cursor: pointer; }
+.os input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.os small { font-size: 12px; }
+.os::after { content: ""; position: absolute; left: 0; right: 0; bottom: 4px; height: 2px; background: currentColor; transform: scaleX(0); }
+.os:has(:checked)::after { transform: none; }
+.os:hover:not(:has(:checked))::after { transform: none; height: 1px; bottom: 5px; opacity: .5; }
+.os:has(:focus-visible) { outline: 2px solid var(--work); outline-offset: 4px; border-radius: 4px; }
+
+.pane { display: none; margin-top: 16px; }
+.group:has([value="mac"]:checked) .pane-mac, .group:has([value="win"]:checked) .pane-win,
+.group:has([value="linux"]:checked) .pane-linux, .group:has([value="cli"]:checked) .pane-cli { display: block; }
+/* On a phone, until a system is picked, the step is the one a phone can take: send the page to a computer. */
+.group.is-phone:not(:has(.switch input:checked)) .pane-phone { display: block; }
+
+/* The commands take the height of the button and its small print, so the window stays where it is. */
+.pane-cli { height: 88px; }
+.cmds { display: grid; grid-auto-flow: column; grid-template: repeat(2, 44px) / 1fr auto; column-gap: 40px; width: min(896px, 100vw - 48px); padding-inline: 20px; border-radius: 12px; background: var(--win); box-shadow: 0 0 0 1px var(--bd-2); text-align: left; }
+.cmds li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: center; column-gap: 12px; }
+.cmds li:nth-child(even) { border-top: 1px solid var(--bd); }
+.cmd-k { color: var(--ink-2); font-size: 12px; line-height: 16px; }
+.cmd-k input { display: none; }
+.cmds code { grid-row: 2; font: 400 13px/18px var(--mono); overflow-wrap: anywhere; }
+.copy { grid-area: 1 / 2 / 3; min-width: 60px; padding: 8px 0; border: 0; background: none; color: var(--ink); font: 500 14px/1 var(--text); text-align: right; cursor: pointer; }
+.copy:hover { text-decoration: underline; text-underline-offset: 3px; }
+html:not(.js) .copy { display: none; }
+
+/* The windows: real captures at their own size, one soft shadow, crossfaded. */
+
+/* The numbers: the claim, then one drawing. Each app is a square as large as its memory at rest, ruled in
+   cells the size of Trek's own square, so the difference is the picture and can be counted. Trek's is the one
+   dark cell. Each square has its name and figure over it. Trek's two figures stand in the room the small
+   squares leave. Every section starts 96px under the one before. */
+.numbers, .give, .wait, .far { margin-top: 96px; }
+.numbers, .give, .wait, .far { width: var(--page); margin-inline: auto; }
+.numbers h2 { max-width: 11em; }
+.draw { position: relative; margin-top: 40px; --gap: 16px; --u: calc((var(--page) - var(--gaps) * var(--gap)) / var(--sum)); --cell: calc(var(--u) * var(--trek)); --rule: color-mix(in srgb, var(--ink-2) 26%, var(--bg)); }
+.figs { position: absolute; left: 0; top: 0; display: flex; gap: 40px; }
+.num { width: 208px; }
+.fig { margin-left: -.03em; font-size: 72px; line-height: 1; font-weight: 600; letter-spacing: -0.035em; white-space: nowrap; }
+.fig small { font-size: .4em; letter-spacing: -0.02em; }
+.unit { margin-top: 8px; font-size: 15px; line-height: 22px; color: var(--ink-2); text-wrap: balance; }
+.apps { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--gap); }
+.app { flex: none; width: calc(var(--u) * var(--side)); font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums; }
+.app p { margin-bottom: 8px; white-space: nowrap; color: var(--ink-2); }
+.app b { display: block; font-weight: 600; color: var(--ink); }
+/* The rules start at the lower left corner, where Trek's square would lie in each. */
+.sq { display: block; aspect-ratio: 1; background-color: color-mix(in srgb, var(--ink-2) 7%, var(--bg)); background-image: linear-gradient(to top, var(--rule) 1px, transparent 1px), linear-gradient(to right, var(--rule) 1px, transparent 1px); background-size: var(--cell) var(--cell); background-position: left bottom; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink-2) 44%, var(--bg)); }
+/* The side of each square is the root of its megabytes: figures.css has them, written from performance.json. */
+.a-trek .sq { background: var(--ink); box-shadow: none; }
+.how { max-width: 880px; margin-top: 20px; font-size: 14px; line-height: 20px; color: var(--ink-2); }
+.how a { color: var(--ink); }
+.more { margin-top: 16px; font-size: 16px; }
+
+/* A look: pieces of the window at their own size, on a detail of the valley. Its corners are round, as every
+   painting's are that doesn't run to the edges of the screen. */
+.look { position: relative; overflow: hidden; border-radius: 14px; background: var(--surface); }
+.art-look { inset: 0; }
+.piece img { position: absolute; z-index: 1; border-radius: 10px; box-shadow: 0 0 0 1px var(--edge), 0 20px 40px -16px rgb(var(--shade) / .42); }
+/* The words start where the second computer's right-hand thread starts, 617 of the 1120. */
+.say-2 { display: grid; grid-template-columns: calc(var(--page) * 617 / 1120) 1fr; align-items: start; }
+.say-2 p, .wait-say p { font-size: 18px; line-height: 28px; color: var(--ink-2); text-wrap: pretty; }
+.say-2 h2 { max-width: 480px; }
+.say-2 p { max-width: 503px; padding-top: 4px; }
+
+/* Handing off and checking: one thread and the Browser beside it, across the whole column. The page's main picture. */
+.look-give { display: grid; justify-items: center; gap: 12px; margin-top: 40px; padding: 48px 0; }
+.look-give .piece { max-width: calc(100% - 24px); }
+.look-give .piece img { position: relative; max-width: 100%; height: auto; }
+.look-give .p-b { display: none; }
+
+/* The Inbox: one whole small window, at its own size. The list at its left and the question at its right are
+   the point, so nothing is cut out of it. */
+.wait h2 { font-size: clamp(26px, 2.5vw, 36px); line-height: 1.1; }   /* beside the window, in a narrow column */
+.wait { display: grid; grid-template-columns: 760px 1fr; align-items: center; }
+.ask { grid-area: 1 / 1; }
+.wait-say { grid-area: 1 / 2; padding-left: 64px; }
+.wait-say p { margin-top: 16px; }
+.ask .part { display: none; }
+.ask .whole { position: relative; display: block; overflow: hidden; border-radius: 14px; background: var(--win); box-shadow: 0 24px 48px -24px rgb(var(--shade) / .4); }
+.ask .whole::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--bd-2); border-radius: inherit; pointer-events: none; }
+.ask .whole img { width: 100%; height: auto; }
+
+/* The second computer: the two threads as they are on each computer, named on the page, standing on one line.
+   Between them the way there and the way back. */
+.far { display: grid; grid-template: 1fr auto / 503px 1fr 503px; }
+.tell { grid-area: 1 / 1; padding-bottom: 48px; }
+.tell .lead { margin-top: 16px; font-size: 18px; line-height: 28px; text-wrap: pretty; color: var(--ink-2); }
+.mac { margin: 0; }
+.m-a { grid-area: 2 / 1; }
+.m-b { grid-area: 1 / 3 / 3 / 4; align-self: end; }
+.mac figcaption { display: flex; gap: 8px; height: 40px; font-size: 15px; line-height: 24px; }
+.mac figcaption span { color: var(--ink-2); }
+.side { display: block; }
+.side img { width: 100%; height: auto; border-radius: 12px; background: var(--win); box-shadow: 0 0 0 1px var(--bd-2), 0 20px 40px -24px rgb(var(--shade) / .35); }
+.trip { grid-area: 1 / 2 / 3 / 3; align-self: end; justify-self: center; fill: none; stroke: var(--ink-2); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.down { display: none; }
+
+@media (prefers-color-scheme: dark) {
+  /* At night a thin veil in the page's colour dims the clouds behind the words. */
+  .art-hero::before { content: ""; position: absolute; inset: 0; z-index: 1; background: linear-gradient(to bottom, rgb(var(--mist) / .34) 0, rgb(var(--mist) / .3) 460px, rgb(var(--mist) / 0) 640px); }
+  /* A dark painting on a dark page keeps its corners with a hairline. */
+  .look::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgb(227 232 242 / .1); pointer-events: none; }
+}
+
+/* Under 1168px the column is narrower than 1120: the figures stand over the drawing, the Inbox's words over its
+   window, and the two computers' threads share the width without the drawn way between them. */
+@media (max-width: 1167px) {
+  .figs { position: static; margin-bottom: 32px; }
+  .wait { grid-template-columns: 1fr; row-gap: 32px; }
+  .wait-say { grid-area: auto; order: -1; padding-left: 0; }
+  .ask { grid-area: auto; width: min(760px, 100%); margin-inline: auto; }
+  .far { grid-template: auto auto / 1fr 1fr; column-gap: 32px; }
+  .tell { grid-area: 1 / 1 / 2 / 3; padding-bottom: 32px; }
+  .m-a { grid-area: 2 / 1; }
+  .m-b { grid-area: 2 / 2; align-self: start; }
+  .trip { display: none; }
+}
+
+@media (max-width: 860px) {
+  .art-hero { left: 8px; right: 8px; top: -60px; bottom: 270px; border-radius: 16px; }
+  .art-hero img { object-position: 50% 100%; }
+  .group { padding-top: 28px; }
+  h1 br { display: none; }
+  .switch { flex-wrap: wrap; justify-content: center; gap: 0 22px; margin-top: 16px; }
+  /* One command at a time: its name is the switch. */
+  .pane-cli { height: 108px; }
+  .cmds { grid-auto-flow: row; grid-template: 40px 67px / repeat(4, auto); justify-content: space-between; column-gap: 0; width: var(--page); padding-inline: 16px; }
+  .cmds li { display: contents; }
+  .cmd-k { position: relative; grid-row: 1; align-self: center; padding-block: 8px; font-size: 14px; line-height: 20px; cursor: pointer; }
+  .cmd-on { display: none; }
+  .cmd-k input { display: block; position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+  .cmd-k:has(:checked) { color: var(--ink); box-shadow: inset 0 -2px var(--ink); }
+  .cmd-k:has(:focus-visible) { outline: 2px solid var(--work); outline-offset: 2px; border-radius: 4px; }
+  .cmds li:not(:has(:checked)) :is(code, .copy) { display: none; }
+  .cmds code { grid-area: 2 / 1 / 3 / 5; align-self: center; width: 0; min-width: calc(100% - 64px); font-size: 13px; }
+  .copy { grid-area: 2 / 4 / 3 / 5; justify-self: end; min-width: 56px; padding-block: 14px; }
+  .numbers, .give, .wait, .far { margin-top: 64px; }
+  /* Two rows of squares: the four small ones, then the two large. */
+  .draw { margin-top: 28px; --gap: 10px; --u: calc((var(--page) - var(--gap)) / var(--sum-phone)); }
+  .figs { gap: 20px; margin-bottom: 28px; }
+  .num { flex: 1; width: auto; }
+  .fig { font-size: 56px; }
+  .unit { font-size: 14px; line-height: 20px; }
+  .app { font-size: 13px; line-height: 17px; }
+  .app p { margin-bottom: 6px; white-space: normal; }
+  .a-trek { margin-right: auto; }   /* the first row is a little shorter than the second: Trek's name takes the room */
+  .a-trek p { white-space: nowrap; }
+  .how { margin-top: 16px; }
+  .say-2 { grid-template-columns: 1fr; row-gap: 16px; }
+  .say-2 p, .wait-say p { padding: 0; font-size: 17px; line-height: 26px; }
+  .piece img { max-width: calc(100% - 24px); height: auto; }
+  /* A phone's looks stack their pieces. */
+  .look-give { margin-top: 28px; padding: 16px 0; }
+  .look-give .p-b { display: block; }
+  /* The Inbox on a phone: its list, then the thread with the question, each at its own size. */
+  .wait { row-gap: 28px; }
+  .ask { display: grid; gap: 12px; width: 100%; }
+  .ask .part { display: block; }
+  .ask .whole { overflow: visible; border-radius: 0; background: none; box-shadow: none; justify-self: center; }
+  .ask .whole::after { content: none; }
+  .ask img, .ask .whole img { width: auto; max-width: 100%; border-radius: 12px; background: var(--win); box-shadow: 0 0 0 1px var(--bd-2), 0 14px 32px -10px rgb(var(--shade) / .42); }
+  /* The two computers, one under the other, with the way down between them. */
+  .far { display: block; }
+  .tell { padding-bottom: 28px; }
+  .tell .lead { font-size: 17px; line-height: 26px; }
+  .mac figcaption { height: 32px; }
+  .side img { width: auto; max-width: 100%; box-shadow: 0 0 0 1px var(--bd-2), 0 14px 32px -10px rgb(var(--shade) / .42); }
+  .down { display: block; margin: 14px 0 14px 20px; fill: none; stroke: var(--ink-2); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+}
+
+/* ---- three smaller parts before the closing section: the agents by name, the phone app, the questions.
+   The devices take the full row between the two lists. ---- */
+.also { width: var(--page); margin: 96px auto 0; }
+.row { display: grid; grid-template-columns: 503fr 617fr; align-items: start; padding-block: 56px; border-top: 1px solid var(--bd); }
+.row:last-child { padding-bottom: 0; }
+.also h2 { font-size: clamp(24px, 2.1vw, 30px); line-height: 1.15; letter-spacing: -0.022em; }
+.row-say { max-width: 420px; padding-right: 32px; }
+.row-say p { margin-top: 12px; font-size: 17px; line-height: 26px; color: var(--ink-2); text-wrap: pretty; }
+.row-say a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--bd-2); }
+.row-say a:hover { text-decoration-color: currentColor; }
+.names { display: grid; grid-template-columns: repeat(4, auto); justify-content: start; gap: 16px 40px; padding-top: 2px; list-style: none; font-size: 16px; line-height: 26px; }
+.names li { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+/* Each agent's mark on its own coloured tile, small: the colours are the agents' own. */
+.tile {
+  flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; color: white;
+  background: linear-gradient(#ffffff20, transparent 80%), var(--tile, var(--raised));
+  box-shadow: inset 0 1px 1px #ffffff40, inset 0 0 0 1px #171b2414, 0 1px 2px #131b3121;
+}
+.mk { width: 64%; height: 64%; }
+.mk-png { width: 100%; height: 100%; border-radius: inherit; mix-blend-mode: screen; }
+.t-claude-code { --tile: #ce6041; }
+.t-codex { --tile: #f9fafc; color: #171b24; }
+.t-grok-build { --tile: #252938; }
+.t-opencode, .t-droid { --tile: #181921; }
+.t-github-copilot, .t-qwen-code { --tile: #6654ce; }
+.t-kimi, .t-devin { --tile: #2563c9; }
+.t-goose, .t-pi { --tile: #b9eadb; color: #113d39; }
+.t-amp { --tile: #ffcf72; color: #362616; }
+.names-also { margin-top: 24px; font-size: 15px; line-height: 22px; color: var(--ink-2); }
+.mobile { grid-template-columns: 1fr; gap: 40px; }
+.mobile .row-say { max-width: 600px; padding: 0; margin-inline: auto; text-align: center; }
+.mobile .row-say p { text-wrap: balance; }
+.mobile .store { display: block; width: fit-content; margin: 20px auto 0; border-radius: 7px; }
+.store img { display: block; }
+.mobile .other { margin-top: 14px; font-size: 15px; line-height: 22px; }
+/* The phone screen is about 32% of the landscape iPad screen's width.
+   Overlap only the right bezel and let the phone stand a little lower. */
+.handsets { container-type: inline-size; display: flex; align-items: flex-start; --hw: 24.5cqw; }
+.handsets .tablet { width: 78%; padding: 2.5%; border-radius: 4cqw; }
+.tablet img { border-radius: 1.6cqw; }
+.tablet::after { content: none; }
+.handsets .tablet + .handset { margin: 10% 0 0 -2.5%; }
+.asked details { border-bottom: 1px solid var(--bd); }
+.asked summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 17px 0; cursor: pointer; list-style: none; }
+.asked summary::-webkit-details-marker { display: none; }
+.asked details:first-child summary { padding-top: 4px; }
+.asked h3 { margin: 0; font-size: 18px; line-height: 26px; font-weight: 600; letter-spacing: -0.012em; }
+.asked p { max-width: 34em; padding-bottom: 20px; font-size: 17px; line-height: 26px; color: var(--ink-2); }
+.asked p a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--bd-2); }
+.asked-more { display: flex; gap: 28px; margin-top: 20px; font-size: 16px; }
+.asked-more a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--bd-2); }
+.asked-more a:hover { text-decoration-color: currentColor; }
+.asked summary:focus-visible { outline: 2px solid var(--work); outline-offset: 4px; border-radius: 4px; }
+/* The plus that opens an answer: its upright bar lies down when the answer shows. */
+.pm { position: relative; flex: none; width: 14px; height: 14px; margin-right: 2px; color: var(--ink-2); }
+.pm::before, .pm::after { content: ""; position: absolute; left: 0; top: 6px; width: 14px; height: 2px; border-radius: 1px; background: currentColor; }
+.pm::after { transform: rotate(90deg); }
+details[open] > summary .pm::after { transform: none; }
+@media (prefers-reduced-motion: no-preference) { .pm::after { transition: transform 200ms ease-out; } }
+@media (prefers-color-scheme: dark) {
+  .tile { box-shadow: inset 0 1px 1px #ffffff40, inset 0 0 0 1px #ffffff1f; }
+  .handset { background: #05080F; }
+}
+@media (max-width: 1167px) {
+  .names { grid-template-columns: repeat(3, auto); column-gap: 36px; }
+}
+@media (max-width: 860px) {
+  .also { margin-top: 64px; }
+  .row { grid-template-columns: 1fr; row-gap: 24px; padding-block: 40px; }
+  .row-say { max-width: none; padding-right: 0; }
+  .row-say p { font-size: 16px; line-height: 25px; }
+  .names { grid-template-columns: 1fr 1fr; justify-content: stretch; gap: 14px 16px; padding-top: 0; font-size: 15px; }
+  .names-also { margin-top: 18px; }
+  .asked h3 { font-size: 17px; line-height: 24px; }
+  .asked p { font-size: 16px; line-height: 25px; }
+  .asked details:first-child summary { padding-top: 0; }
+}
+@media (max-width: 760px) {
+  /* At this scale the pair would make the approval unreadable. */
+  .handsets { --hw: min(288px, 74vw); justify-content: center; }
+  .handsets .tablet { display: none; }
+  .handsets .tablet + .handset { margin: 0; }
+}

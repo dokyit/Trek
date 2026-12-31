@@ -37,7 +37,7 @@ use trek_core::AgentId;
 use trek_core::catalog::DIRECT_PROVIDERS;
 use trek_core::detect::{Availability, DetectedAgent};
 use trek_core::settings::Settings;
-use trek_i18n::t;
+use trek_i18n::{Said, t};
 
 /// The column steps are laid out in.
 const COLUMN: f32 = 600.;
@@ -213,7 +213,10 @@ fn known_agents(detected: &[DetectedAgent]) -> Vec<(AgentId, String, Option<Dete
             ids.push(a.agent.clone());
         }
     }
+    // Grok Build is one row, whichever of its two ids is here.
+    let hidden = trek_core::grok_build::hidden(detected);
     ids.into_iter()
+        .filter(|id| Some(id) != hidden.as_ref())
         .map(|id| {
             let found = detected.iter().find(|a| a.agent == id).cloned();
             let name = found
@@ -237,7 +240,7 @@ fn clean_version(v: &str) -> Option<String> {
 pub fn scan_agents(
     detected: &[DetectedAgent],
     status: &HashMap<String, AgentStatus>,
-    acp: &HashMap<String, Result<AcpInfo, String>>,
+    acp: &HashMap<String, Result<AcpInfo, Said>>,
     detecting: bool,
 ) -> Vec<ScannedAgent> {
     let mut found = vec![];
@@ -287,7 +290,7 @@ pub fn scan_agents(
             .flatten()
             .collect::<Vec<_>>()
             .join(" · "),
-            (_, Some(Err(e))) => e.lines().next().unwrap_or_default().to_string(),
+            (_, Some(Err(e))) => e.shown().lines().next().unwrap_or_default().to_string(),
             _ => version.unwrap_or_default(),
         };
         found.push(ScannedAgent {

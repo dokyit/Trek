@@ -13,7 +13,7 @@ struct MacSettingsView: View {
     private var link: HostLink? { machine ?? model.selected }
 
     var body: some View {
-        Form {
+        CardForm {
             if let s = link?.macSettings {
                 MacSettingsForm(s: s, link: link)
             } else {
@@ -21,7 +21,7 @@ struct MacSettingsView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         // Named as the machine's row names it: a PC has these too.
         .navigationTitle("Trek settings")
         .navigationSubtitle(link?.name ?? "")
@@ -43,16 +43,20 @@ private struct MacSettingsForm: View {
 
     var body: some View {
         Section {
-            Picker("Agent", selection: Binding(get: { s.defaultAgent }, set: { set(SettingsChange(defaultAgent: $0)) })) {
+            Picker("Agent", selection: Binding(get: { lastSelected ? Self.lastSelectedTag : s.defaultAgent },
+                                               set: { set($0 == Self.lastSelectedTag ? SettingsChange(lastSelected: true) : SettingsChange(defaultAgent: $0)) })) {
+                if s.lastSelected != nil, link?.serves(.lastSelected) == true { Text("Last selected").tag(Self.lastSelectedTag) }
                 ForEach(link?.agents ?? []) { a in Text(a.name).tag(a.key) }
                 if link?.agents.contains(where: { $0.key == s.defaultAgent }) != true { Text(agentName).tag(s.defaultAgent) }
             }
-            Picker("Model", selection: Binding(get: { s.defaultModel ?? "" }, set: { set(SettingsChange(defaultModel: $0)) })) {
-                Text("Agent's default").tag("")
-                ForEach(models) { m in Text(m.label).tag(m.id) }
-                if let id = s.defaultModel, !models.contains(where: { $0.id == id }) { Text(ModelNaming.display(id)).tag(id) }
+            if !lastSelected {
+                Picker("Model", selection: Binding(get: { s.defaultModel ?? "" }, set: { set(SettingsChange(defaultModel: $0)) })) {
+                    Text("Agent's default").tag("")
+                    ForEach(models) { m in Text(m.label).tag(m.id) }
+                    if let id = s.defaultModel, !models.contains(where: { $0.id == id }) { Text(ModelNaming.display(id)).tag(id) }
+                }
             }
-            if !efforts.isEmpty {
+            if !lastSelected, !efforts.isEmpty {
                 Picker("Reasoning effort", selection: Binding(get: { s.defaultEffort }, set: { set(SettingsChange(defaultEffort: $0)) })) {
                     ForEach(efforts, id: \.self) { e in Text(Effort.label(e)).tag(e) }
                     if !efforts.contains(s.defaultEffort) { Text(Effort.label(s.defaultEffort)).tag(s.defaultEffort) }
@@ -61,7 +65,9 @@ private struct MacSettingsForm: View {
         } header: {
             Text("New threads")
         } footer: {
-            Text("New threads on the Mac and here start with this agent and model. Leave the model on the agent's default to follow whatever it recommends.")
+            Text(lastSelected
+                 ? "New threads start with the agent, account, model and effort last selected in the composer."
+                 : "New threads on the Mac and here start with this agent and model. Leave the model on the agent's default to follow whatever it recommends.")
                 .font(.ui(.footnote))
         }
 
@@ -120,6 +126,21 @@ private struct MacSettingsForm: View {
                 Text("Interruptions")
             } footer: {
                 Text("Off, the Mac offers these and waits for you.")
+                    .font(.ui(.footnote))
+            }
+            .tint(Trek.done)
+        }
+
+        if let on = s.stayReachable, link?.serves(.stayReachable) == true {
+            Section {
+                Toggle("Stay reachable while plugged in",
+                       isOn: Binding(get: { on }, set: { set(SettingsChange(stayReachable: $0)) }))
+            } header: {
+                Text("Staying reachable")
+            } footer: {
+                Text(on && s.stayRefused == true
+                     ? "It doesn't let Trek keep it awake. Trek asks again every few minutes."
+                     : "It doesn't go to sleep by itself while it's plugged in. The screen still turns off, and choosing Sleep or closing the lid still works.")
                     .font(.ui(.footnote))
             }
             .tint(Trek.done)
@@ -188,6 +209,10 @@ private struct MacSettingsForm: View {
         }
     }
 
+    /// The Agent picker's own choice, which no agent's key is.
+    private static let lastSelectedTag = "last selected"
+    private var lastSelected: Bool { s.lastSelected == true && link?.serves(.lastSelected) == true }
+
     private static let settleChoices: [(days: Int, label: String)] = [(0, "Never"), (1, "1 day"), (3, "3 days"), (7, "1 week")]
 }
 
@@ -200,7 +225,7 @@ private struct AccessPicker: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        Form {
+        CardForm {
             Section {
                 ForEach(Access.allCases.filter { $0 != .fullAccess || unlocked || current == .fullAccess }) { a in
                     Button {
@@ -228,7 +253,7 @@ private struct AccessPicker: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle("Hand-holding")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -297,14 +322,14 @@ struct PhoneNotificationsSection: View {
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Trek.foreground.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .background(Trek.foreground.opacity(0.06), in: RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous))
                 }
                 .padding(.vertical, 2)
                 Button("Copy topic", systemImage: "doc.on.doc") {
                     UIPasteboard.general.string = push.topic
                     model.show("Topic copied")
                 }
-                Button("Send a test", systemImage: "bell.badge") {
+                Button("Send a test", symbol: TrekSymbol.notifications) {
                     model.changeSettings(SettingsChange(pushTest: true), on: link) {
                         model.show("Sent. It should arrive through ntfy in a moment.")
                     }
@@ -335,7 +360,7 @@ struct PhoneNotificationsSection: View {
                         let value = server.trimmingCharacters(in: .whitespaces)
                         if !value.isEmpty, value != push.server { model.changeSettings(SettingsChange(pushServer: value), on: link) } else { server = push.server }
                     }
-                Button("New topic", systemImage: "arrow.triangle.2.circlepath", role: .destructive) { confirmNewTopic = true }
+                Button("New topic", symbol: TrekSymbol.retry, role: .destructive) { confirmNewTopic = true }
             } header: {
                 Text("ntfy server")
             } footer: {

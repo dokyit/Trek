@@ -1,5 +1,7 @@
 package dev.trek.mobile.viz
 
+import dev.trek.mobile.ui.MenuRow
+import dev.trek.mobile.ui.TrekMenu
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import androidx.compose.runtime.produceState
@@ -35,8 +37,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -186,13 +186,9 @@ fun VizCard(drawn: VizDrawn, drawing: Boolean, showData: Boolean = false, picked
                                         .semantics { contentDescription = "Copy" },
                                     contentAlignment = Alignment.Center,
                                 ) { VizIcon(VizIcons.MORE, look.muted, 14f) }
-                                DropdownMenu(menu, onDismissRequest = { menu = false }, containerColor = Trek.colors.raised) {
+                                TrekMenu(menu, { menu = false }) {
                                     @Composable
-                                    fun item(label: String, icon: VizSymbol, act: () -> Unit) = DropdownMenuItem(
-                                        text = { Text(label, style = TrekType.inter(15f), color = look.fg) },
-                                        trailingIcon = { VizIcon(icon, look.fg, 17f) },
-                                        onClick = { menu = false; act() },
-                                    )
+                                    fun item(label: String, icon: VizSymbol, act: () -> Unit) = MenuRow(label, icon.drawable) { menu = false; act() }
                                     if (data != null && !isTable) {
                                         item(if (dataShown) "Show chart" else "Show data", if (dataShown) VizIcons.BAR else VizIcons.TABLE) {
                                             dataShown = !dataShown

@@ -48,6 +48,7 @@ import dev.trek.mobile.ui.form.openUrl
 import dev.trek.mobile.ui.form.toggle
 import dev.trek.mobile.ui.theme.Trek
 import dev.trek.mobile.ui.theme.TrekType
+import dev.trek.mobile.ui.TrekSymbol
 import kotlinx.coroutines.launch
 
 /**
@@ -107,7 +108,7 @@ fun FeedbackPage(model: AppModel, nav: Nav, sender: FeedbackSender = HttpFeedbac
             key = "sent",
         ) {
             row("sent", tag = "feedback-sent") {
-                Icon(painterResource(R.drawable.ic_checkmark_circle_fill), null, tint = Trek.colors.done, modifier = Modifier.padding(horizontal = 5.dp).size(20.4.dp))
+                Icon(painterResource(TrekSymbol.done), null, tint = Trek.colors.done, modifier = Modifier.padding(horizontal = 5.dp).size(20.4.dp))
                 Text("Thanks, it's sent", style = TrekType.body, color = Trek.colors.done, modifier = Modifier.padding(start = 12.dp).semantics { liveRegion = LiveRegionMode.Polite })
             }
         }

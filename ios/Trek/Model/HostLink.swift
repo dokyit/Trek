@@ -76,6 +76,10 @@ final class HostLink: Identifiable, Equatable {
     /// Notes deleted here: nothing saves them again, and an editor open on one closes.
     var notesDeleted: Set<String> = []
     var macSettings: MacSettings?
+    /// The clone running there, or how the last one asked for here ended (`CloneProject.swift`).
+    var cloning: CloneRun?
+    /// Its sheet is up, and says how it goes.
+    @ObservationIgnored var cloneShown = false
 
     // MARK: Waking (Wake.swift)
 
@@ -121,6 +125,11 @@ final class HostLink: Identifiable, Equatable {
 
     /// Whether it serves `feature` (`AppModel.serves(_:on:)` is the same by qualified id).
     func serves(_ feature: MacFeature) -> Bool { features.contains(feature.rawValue) }
+
+    /// The rows its Basecamp lists as waiting, with `range` picked (`Basecamp.waiting`).
+    func waiting(_ range: BasecampRange) -> [ReviewRow] {
+        Basecamp.waiting(in: basecamp, range: range, together: serves(.basecampV2))
+    }
 
     /// Its bots are shown as chats. Otherwise the Bots page as it was, and no `bot_chat`,
     /// `bot_send`, `bot_seen` or `bot_page` is ever asked of it.
@@ -238,7 +247,7 @@ final class HostLink: Identifiable, Equatable {
     static func waits(_ message: ClientMessage) -> Bool {
         switch message {
         case .subscribe, .unsubscribe, .pair, .hello: false
-        case .send, .sendConsult, .newThread, .sideChat, .botSend: false
+        case .send, .sendConsult, .newThread, .sideChat, .botSend, .cloneProject: false
         // What the user typed for a key isn't kept waiting: it goes now or not at all.
         case let m where m.carriesSecret: false
         // Nor is saying no to one: by then the request may be another.

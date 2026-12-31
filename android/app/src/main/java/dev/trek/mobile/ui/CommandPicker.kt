@@ -30,7 +30,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.trek.mobile.R
 import dev.trek.mobile.proto.CommandInfo
 import dev.trek.mobile.ui.theme.Trek
 import dev.trek.mobile.ui.theme.TrekType
@@ -60,14 +59,13 @@ private fun CommandRow(c: CommandInfo, onClick: () -> Unit) {
             .padding(horizontal = 8.dp).testTag("command-${c.name}"),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        val (icon, factor) = commandIcon(c)
         Box(
             Modifier.size(26.dp).clip(RoundedCornerShape(7.dp)).background(t.text.copy(alpha = 0.06f)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                painterResource(icon), null, tint = if (c.trek) t.accent else t.muted,
-                modifier = Modifier.requiredSize(sym(13f, factor)),
+                painterResource(commandIcon(c)), null, tint = if (c.trek) t.accent else t.muted,
+                modifier = Modifier.requiredSize(sym(13f)),
             )
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
@@ -89,8 +87,8 @@ private fun CommandRow(c: CommandInfo, onClick: () -> Unit) {
 }
 
 /** A command's mark, as the iPhone's `TrekSymbol`: the skills and agents marks, a terminal for the rest. */
-private fun commandIcon(c: CommandInfo): Pair<Int, Float> = when (c.kind) {
-    "skill" -> R.drawable.lucide_scroll_text to 1.2f
-    "agent" -> R.drawable.lucide_circle_user_round to 1.2f
-    else -> R.drawable.lucide_square_terminal to 1.2f
+private fun commandIcon(c: CommandInfo): Int = when (c.kind) {
+    "skill" -> TrekSymbol.skills
+    "agent" -> TrekSymbol.agents
+    else -> TrekSymbol.command
 }

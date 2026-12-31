@@ -9,9 +9,13 @@ use trek_i18n::Said;
 
 mod agent_threads;
 mod bot_chats;
+mod bot_setup;
 mod cards;
 mod carry;
+mod catch_up;
 mod composer_bars;
+mod designs;
+mod device_kind;
 mod from_here;
 mod integrations;
 mod look;
@@ -31,9 +35,13 @@ mod viewed;
 mod wake;
 pub use agent_threads::*;
 pub use bot_chats::*;
+pub use bot_setup::*;
 pub use cards::*;
 pub use carry::*;
+pub use catch_up::*;
 pub use composer_bars::*;
+pub use designs::*;
+pub use device_kind::*;
 pub use from_here::*;
 pub use integrations::*;
 pub use look::*;
@@ -333,6 +341,10 @@ pub enum ClientMessage {
     BotAdd(BotAddRequest),
     /// Make one of Trek's own bots (answered with `bots`).
     BotHire(BotHireRequest),
+    /// Every kind New bot offers, with what each needs (answered with `bot_kinds`).
+    BotKinds,
+    /// Change one of Trek's own bots (answered with `bot_page`).
+    BotEdit(BotEditRequest),
     // Bots as chats (`bot_chats.rs`; feature `bot_chats`).
     /// A page of a conversation with another platform's bot (answered with `bot_chat`).
     BotChat(BotChatRequest),
@@ -395,6 +407,13 @@ pub enum ClientMessage {
         /// The agent's key (`claude-code`, `acp:cursor`…).
         agent: String,
     },
+    // Designs, to look at (`designs.rs`; feature `designs`).
+    /// Every board (answered with `designs`).
+    Designs,
+    /// One board (answered with `design`).
+    Design(DesignRequest),
+    /// A picture on a board (answered with `design_picture`).
+    DesignPicture(DesignPictureRequest),
 }
 
 /// `web_push`. Neither field: only what's set now.
@@ -492,6 +511,8 @@ impl ClientMessage {
             Self::BotCheck(_) => "bot_check",
             Self::BotAdd(_) => "bot_add",
             Self::BotHire(_) => "bot_hire",
+            Self::BotKinds => "bot_kinds",
+            Self::BotEdit(_) => "bot_edit",
             Self::BotChat(_) => "bot_chat",
             Self::BotSend(_) => "bot_send",
             Self::BotSeen(_) => "bot_seen",
@@ -516,6 +537,9 @@ impl ClientMessage {
             Self::CarryApart(_) => "carry_apart",
             Self::Schedule(_) => "schedule",
             Self::AgentSignIn { .. } => "agent_sign_in",
+            Self::Designs => "designs",
+            Self::Design(_) => "design",
+            Self::DesignPicture(_) => "design_picture",
         }
     }
 }
@@ -553,6 +577,7 @@ impl ClientMessage {
                 | Self::Bots
                 | Self::BotChat(_)
                 | Self::BotPage { .. }
+                | Self::BotKinds
                 | Self::Connections
                 | Self::ConnectionCatalog
                 | Self::WakeInfo
@@ -560,6 +585,9 @@ impl ClientMessage {
                 | Self::WakePeers(_)
                 | Self::CarryAsk(_)
                 | Self::CarryPiece(_)
+                | Self::Designs
+                | Self::Design(_)
+                | Self::DesignPicture(_)
         )
     }
 }
@@ -689,6 +717,10 @@ pub struct PrefsRequest {
     pub access: Option<Access>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<bool>,
+    /// Fast mode, for a model that has it ([`ModelOption::fast`]; `bad_request` for one that
+    /// doesn't). Feature `fast`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fast: Option<bool>,
     /// Another `agent` (or account) waits for the thread's next message, as the Mac's composer
     /// holds its pick, instead of moving now: the row's `pending_switch` says so, and the next
     /// `send` makes the move (feature `switch_preview`). A thread nothing was said in yet moves now.
@@ -902,6 +934,10 @@ pub mod feature {
     /// `web_push`: notifications to the web remote through its browser's push service
     /// (`crate::webpush`). Served over WebTransport alone.
     pub const WEB_PUSH: &str = "web_push";
+    /// Nothing it serves: this device says it's a computer, and it paired before devices said
+    /// what they are, so it's served as a phone until it pairs again. Told to that device alone,
+    /// for it to say so and how (`docs/MULTI-MACHINE.md`).
+    pub const PAIR_AGAIN: &str = "pair_again";
     /// Another Trek's composer attachments (Trek 0.4.61): `upload_part.from` and `.image`,
     /// `upload_progress.path`, an `image` upload named in `send.files` / `new_thread.files` going
     /// as an image, and user items' `image_paths` (`uploads.rs`). A machine without it can't be
@@ -945,6 +981,9 @@ pub mod feature {
     /// `bot_chat`, `bot_send`, `bot_seen` and `bot_page`, and what a row of `bots` says beside its
     /// state: Bots as chats (`bot_chats.rs`).
     pub const BOT_CHATS: &str = "bot_chats";
+    /// `bot_kinds`, `bot_edit`, what a bot's page says for a form to change it, and `bot_hire`'s
+    /// `project_id`, `gives`, `people` and `about` (`bot_setup.rs`).
+    pub const BOT_SETUP: &str = "bot_setup";
     /// `turn_diff`: what a turn did to one of its changed files (`thread_truth.rs`).
     pub const TURN_DIFF: &str = "turn_diff";
     /// `tool_output`, and a tool item's `output_len`: a call's output beyond the end its item
@@ -959,6 +998,25 @@ pub mod feature {
     pub const CARRY: &str = "carry";
     /// `schedule`: another Trek's bot runs on its schedule here (`schedules.rs`).
     pub const SCHEDULES: &str = "schedules";
+    /// An approval's `about`: what its agent says the command is for (`catch_up.rs`, as the rest
+    /// down to `last_selected`).
+    pub const APPROVAL_ABOUT: &str = "approval_about";
+    /// [`super::ProviderUsage::accounts`]: the plan and limits of each account of an agent.
+    pub const USAGE_ACCOUNTS: &str = "usage_accounts";
+    /// `settings.stay_reachable`, and changing it: the computer's own sleep held off for its
+    /// paired devices while it's plugged in.
+    pub const STAY_REACHABLE: &str = "stay_reachable";
+    /// [`super::ThreadSummary::sign_in`]: a turn failed because its agent's login is gone.
+    pub const TURN_SIGN_IN: &str = "turn_sign_in";
+    /// Fast mode: [`super::ModelOption::fast`], a row's `fast`, and `fast` in `set_prefs` and
+    /// `new_thread`.
+    pub const FAST: &str = "fast";
+    /// [`super::Basecamp::waits`]: how long agents waited on the user, and which threads did.
+    pub const BASECAMP_WAITS: &str = "basecamp_waits";
+    /// `settings.last_selected`, and changing it: new threads start with what was last selected.
+    pub const LAST_SELECTED: &str = "last_selected";
+    /// `designs`, `design` and `design_picture`: the boards of designs, to look at (`designs.rs`).
+    pub const DESIGNS: &str = "designs";
 
     /// Every feature above, for a Mac that serves them all.
     pub const ALL: &[&str] = &[
@@ -1006,11 +1064,20 @@ pub mod feature {
         AGENT_THREADS,
         AGENT_SIGN_IN,
         BOT_CHATS,
+        BOT_SETUP,
         TURN_DIFF,
         TOOL_OUTPUT,
         WAKE,
         CARRY,
         SCHEDULES,
+        APPROVAL_ABOUT,
+        USAGE_ACCOUNTS,
+        STAY_REACHABLE,
+        TURN_SIGN_IN,
+        FAST,
+        BASECAMP_WAITS,
+        LAST_SELECTED,
+        DESIGNS,
     ];
 }
 
@@ -1130,7 +1197,7 @@ pub struct WorktreeRemoveRequest {
 }
 
 /// `set_settings`: what to change; `None` leaves it as it is. Only these can be changed from a
-/// phone: never Full access's unlock, API keys or the phone server itself.
+/// phone: never Full access's unlock, API keys, or who may connect and how.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct SettingsChange {
     /// New threads' agent (its key), model, effort and access.
@@ -1174,6 +1241,15 @@ pub struct SettingsChange {
     /// asking, up to two tries a pull request (feature `failed_checks`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub send_failed_checks: Option<ProjectSwitch>,
+    /// Hold the computer's own sleep off for its paired devices, while it's plugged in and no
+    /// longer (feature `stay_reachable`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stay_reachable: Option<bool>,
+    /// New threads start with the agent, model and effort last selected; `false` keeps to what
+    /// they are now. Not together with a `default_agent`, `default_model` or `default_effort`,
+    /// which fix them (feature `last_selected`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_selected: Option<bool>,
 }
 
 /// How a follow-up reaches a working thread. On an idle thread both just start a turn.
@@ -1205,6 +1281,9 @@ pub struct NewThreadRequest {
     pub access: Option<Access>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub plan: bool,
+    /// Fast mode, as in `set_prefs`. Not said: off, whatever the computer's own composer is on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fast: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<ImageUpload>,
     /// As in `send` (feature `uploads`).
@@ -1442,8 +1521,10 @@ pub enum ServerMessage {
     BotCheck(BotCheck),
     /// The reply to `bot_chat`.
     BotChat(BotChat),
-    /// The reply to `bot_page`.
+    /// The reply to `bot_page` and `bot_edit`.
     BotPage(BotPage),
+    /// The reply to `bot_kinds`.
+    BotKinds(BotKinds),
     /// The reply to `connections` and `connection_action`.
     Connections(ConnectionsList),
     /// The reply to `connection_catalog`.
@@ -1469,6 +1550,12 @@ pub enum ServerMessage {
     CarryBytes(CarryBytes),
     /// The reply to `schedule`.
     Schedule(ScheduleReply),
+    /// The reply to `designs`.
+    Designs(DesignBoards),
+    /// The reply to `design`.
+    Design(DesignBoard),
+    /// The reply to `design_picture`.
+    DesignPicture(DesignPicture),
 }
 
 /// The reply to `search`: title matches first (best first), then message matches.
@@ -1748,6 +1835,13 @@ pub struct ThreadSummary {
     /// a `server` answer is for. `needs` says so in words too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server: Option<ServerAsk>,
+    /// Fast mode is on, for a model that has it (feature `fast`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fast: bool,
+    /// Its last turn failed because its agent's login is gone: the sign-in to offer under the
+    /// error, until the agent is signed in or the thread goes on (feature `turn_sign_in`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sign_in: Option<TurnSignIn>,
 }
 
 /// Steps of a plan done, of all of them.
@@ -1945,6 +2039,9 @@ pub struct ModelOption {
     /// The efforts it takes (`low`, `medium`, `high`…), lowest first; empty when it has none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub efforts: Vec<String>,
+    /// It has a fast mode (feature `fast`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fast: bool,
 }
 
 /// Why a thread waits on the user.
@@ -2165,6 +2262,11 @@ pub enum ItemBody {
         /// could cover it). Feature `rules`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         always_allow: Option<RuleDraft>,
+        /// What its agent says the command is for, as the computer's card says it under the
+        /// command: "Claude Code says: Run the auth tests". The agent's words, so never drawn as
+        /// the command or as Trek's. Feature `approval_about`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        about: Option<String>,
     },
     Question {
         request_id: String,
@@ -2436,6 +2538,13 @@ pub struct ProviderUsage {
     /// Granted resets not spent yet (`use_reset`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub resets: Vec<ResetCredit>,
+    /// What this row's own login is called once the agent has other accounts ("Default").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    /// The agent's other accounts, each with a plan and limits of its own, in the computer's
+    /// order (feature `usage_accounts`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub accounts: Vec<AccountUsage>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2466,7 +2575,7 @@ pub enum BasecampRange {
 }
 
 /// The Basecamp recap, worded as the Mac words it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Basecamp {
     pub range: BasecampRange,
     /// "Good evening, Monday 5 October", or "Good evening — on the trail since 3 June".
@@ -2505,6 +2614,9 @@ pub struct Basecamp {
     /// The range by model, most tokens first (`basecamp_v2`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub models: Vec<BasecampRow>,
+    /// "Waited on you" (`basecamp_waits`): missing when no agent asked anything in the range.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waits: Option<BasecampWaits>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2941,6 +3053,18 @@ pub struct MacSettings {
     /// from a Mac before `failed_checks`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub send_failed_checks: Option<Vec<String>>,
+    /// The computer holds its own sleep off for its paired devices while it's plugged in. Missing
+    /// from one before `stay_reachable`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stay_reachable: Option<bool>,
+    /// Its system wouldn't hold the sleep off when last asked.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stay_refused: bool,
+    /// New threads start with what was last selected, on the computer or a phone:
+    /// `default_agent`, `default_model` and `default_effort` say what that is now. Missing from a
+    /// computer before `last_selected`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_selected: Option<bool>,
 }
 
 /// Notifications on the phone through ntfy.

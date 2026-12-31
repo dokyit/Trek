@@ -26,7 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import dev.trek.mobile.R
 import dev.trek.mobile.model.AppModel
 import dev.trek.mobile.model.AppUpdate
 import dev.trek.mobile.model.PhoneUpdate
@@ -51,9 +50,9 @@ internal fun UpdateCard(model: AppModel, update: AppUpdate.Available, progress: 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(Modifier.width(20.dp), contentAlignment = Alignment.Center) {
                 when (state) {
-                    null -> Symbol(R.drawable.ic_arrow_down_circle_fill, 17f, c.link)
-                    PhoneUpdate.State.INSTALLED -> Symbol(R.drawable.ic_checkmark_circle_fill, 17f, c.done)
-                    PhoneUpdate.State.FAILED -> Symbol(R.drawable.ic_exclamationmark_circle_fill, 17f, c.failed)
+                    null -> Symbol(TrekSymbol.update, 17f, c.link)
+                    PhoneUpdate.State.INSTALLED -> Symbol(TrekSymbol.done, 17f, c.done)
+                    PhoneUpdate.State.FAILED -> Symbol(TrekSymbol.alert, 17f, c.failed)
                     else -> Spinner(SmallSpinner)
                 }
             }

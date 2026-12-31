@@ -1,0 +1,121 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Style</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 760px; padding: 52px 44px 48px; -webkit-font-smoothing: antialiased; overflow-x: hidden; }
+  .say { overflow-wrap: anywhere; }
+  .one { white-space: nowrap; width: max-content; }
+  #colours { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 14px; margin: 38px 0 42px; }
+  #colours i { display: block; height: 94px; margin-bottom: 12px; }
+  #colours b, #colours span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #colours b { font-size: 15.5px; line-height: 20px; font-weight: 600; }
+  #colours span { font-size: 14.5px; line-height: 20px; letter-spacing: 0; }
+  #use { display: flex; flex-wrap: wrap; gap: 30px 44px; align-items: start; }
+  #use > div { max-width: 100%; }
+  #use.beside { flex-wrap: nowrap; }
+  #use.beside > div { flex: 1; min-width: 0; }
+  #use > div > :first-child { margin-top: 0 !important; }
+  #use img { display: block; flex: none; object-fit: cover; }
+  #use > div > * + * { margin-top: 28px; }
+  .parts { display: flex; flex-wrap: wrap; gap: 28px 40px; align-items: start; }
+  .buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 13px; }
+  .buttons span { display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; }
+</style>
+<body><script>
+// Everything shown is from a page someone else made: it's set as text and as single style
+// properties, never as markup.
+const { swatches, style } = /*SHOWS*/null;
+const el = (tag, to, css = {}, words) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(css)) e.style.setProperty(k, v);
+  if (words !== undefined) e.textContent = words;
+  to.append(e); return e;
+};
+const paint = (c) => { const m = /^(#[0-9A-F]{6})(?: at (\d+) %)?$/i.exec(c || ''); return m ? m[1] + (m[2] ? Math.round(m[2] * 2.55).toString(16).padStart(2, '0') : '') : 'transparent'; };
+const named = (n) => swatches.find((s) => s.name === n)?.hex;
+const page = named('Page') || '#FFFFFF', text = named('Text') || '#111111', quiet = named('Quiet text') || text;
+const lum = (h) => { const [r, g, b] = [1, 3, 5].map((i) => { const v = parseInt(h.slice(i, i + 2), 16) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const reads = (a, b) => { const [x, y] = [lum(a), lum(b)]; return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+
+for (const f of style.faces) {
+  if (!f.file) continue;
+  try {
+    const own = {}; for (const [k, v] of [['weight', f.weight], ['style', f.style], ['stretch', f.stretch], ['unicodeRange', f.range]]) if (v) own[k] = v;
+    const face = new FontFace(f.family, `url("/${f.file.split('/').map(encodeURIComponent).join('/')}")`, own);
+    document.fonts.add(face); face.load().catch(() => 0);
+  } catch { }
+}
+
+// How words of a kind look here: in their own size, on a ground they can be read on.
+const look = (t, on = page) => {
+  const solid = (t.ink || text).slice(0, 7);
+  return { 'font-family': t.family, 'font-size': t.size + 'px', 'font-weight': t.weight, 'font-style': t.italic ? 'italic' : 'normal',
+    'line-height': t.line || 1.3, 'letter-spacing': t.track + 'em', 'text-transform': t.caps ? 'uppercase' : 'none', color: reads(solid, on) > 2.4 ? paint(t.ink) : text };
+};
+const cut = (s, n) => { if (s.length <= n) return s; const at = s.lastIndexOf(' ', n); return s.slice(0, at > n / 2 ? at : n).replace(/[ ,;:–-]+$/, '') + '…'; };
+
+document.body.style.background = paint(page);
+document.body.style.color = text;
+const small = style.type.filter((t) => !t.upright).find((t) => t.size >= 12 && t.size <= 16) || style.type.at(-1);
+if (small) document.body.style.fontFamily = small.family;
+
+// The page's title, with what stands right under it.
+for (const [n, t] of style.title.entries()) {
+  const e = el('div', document.body, { ...look(t), 'line-height': Math.max(t.line || 1.15, 0.9), 'margin-top': n ? Math.max(4, Math.min(24, style.title[0].size * 0.09)) + 'px' : 0 }, cut(t.words, 80));
+  e.className = 'say'; e.dataset.fit = t.size;
+}
+
+const colours = el('div', document.body); colours.id = 'colours';
+for (const s of swatches) {
+  const c = el('div', colours);
+  el('i', c, { background: s.hex, 'border-radius': Math.min(8, corner()) + 'px', 'box-shadow': reads(s.hex, page) < 1.25 ? `inset 0 0 0 1px ${text}2B` : 'none' });
+  el('b', c, {}, s.name); el('span', c, { color: quiet }, s.hex);
+}
+function corner() { const r = style.round.find((r) => r.is !== 'round' && +r.is > 0); return r ? +r.is : 0; }
+
+// Parts of the page, each as it stands there. What the page doesn't have isn't shown.
+const use = el('div', document.body); use.id = 'use';
+let left = el('div', use); const image = style.image && style.image.file ? style.image : null, room = 672 - (image ? 254 : 0);
+const parts = style.groups.filter((g) => g.w + 2 * g.pad <= room);
+if (parts.length) {
+  const row = el('div', left); row.className = 'parts';
+  for (const g of parts) {
+    const on = g.ground ? g.ground.slice(0, 7) : page;
+    const box = el('div', row, { position: 'relative', width: g.w + 2 * g.pad + 'px', height: g.h + 2 * g.pad + 'px', background: paint(g.ground), 'border-radius': g.ground ? Math.min(16, g.corner) + 'px' : 0, 'box-shadow': g.shadow || 'none' });
+    if (g.line) box.style.outline = `${g.line}px solid ${paint(g.line_ink)}`;
+    for (const t of g.said) el('div', box, { ...look(t, on), ...(t.line ? {} : { 'line-height': 'normal' }), position: 'absolute', left: g.pad + t.x + 'px', top: g.pad + t.y + 'px', width: t.w + 4 + 'px', 'white-space': t.rows > 1 ? 'normal' : 'nowrap' }, t.words);
+  }
+}
+// Beside a picture they stand in one column; without one what's pressed stands next to the parts.
+if (image) use.className = 'beside'; else if (parts.length) left = el('div', use);
+const press = (c, to) => el('span', to, { height: c.tall + 'px', padding: `0 ${Math.max(8, c.side)}px`, background: paint(c.ground), color: paint(c.ink), 'font-family': c.family, 'font-size': c.size + 'px', 'font-weight': c.weight,
+  'letter-spacing': c.track + 'em', 'border-radius': c.corner + 'px', 'box-shadow': c.line ? `inset 0 0 0 ${c.line}px ${paint(c.line_ink)}` : 'none' }, cut(c.eg[0], 34));
+if (style.field) {
+  const f = style.field, of = el('div', left); of.className = 'field';
+  if (f.label) el('div', of, { ...look(f.label), 'margin-bottom': '6px' }, f.label.words);
+  Object.assign(press(f, of).style, { display: 'flex', alignItems: 'center', width: Math.min(room, Math.max(120, f.w)) + 'px' });
+}
+// The main button, and those that stand beside it.
+const main = style.controls.find((c) => c.tag === 'button'), same = (a, b) => ['tall', 'ground', 'ink', 'size', 'corner', 'line'].every((k) => a[k] === b[k]);
+const row = main && style.rows.filter((r) => r.some((c) => same(c, main))).sort((a, b) => b.length - a.length)[0];
+if (row) { const to = el('div', left); to.className = 'buttons'; for (const c of row.slice(0, 4)) press(c, to); }
+
+if (image) {
+  const k = Math.min(1, 210 / image.w, 306 / image.h), img = el('img', use, { width: Math.round(image.w * k) + 'px', height: Math.round(image.h * k) + 'px', 'border-radius': image.corner * k + 'px', 'box-shadow': image.shadow || 'none' });
+  img.alt = ''; img.onerror = () => img.remove(); img.src = '/' + image.file.split('/').map(encodeURIComponent).join('/');
+}
+for (const e of [...use.children]) if (e.tagName === 'DIV' && !e.childElementCount) e.remove();
+if (!use.childElementCount) { use.remove(); colours.style.marginBottom = 0; }
+
+// Words too long for the sheet are set smaller, not broken.
+const fit = () => { for (const e of document.querySelectorAll('[data-fit]')) {
+  let size = +e.dataset.fit; e.style.fontSize = size + 'px';
+  const longest = () => { const r = document.createRange(); r.selectNodeContents(e); return r; };
+  e.style.whiteSpace = 'nowrap'; e.style.width = 'max-content';
+  const wide = e.offsetWidth, room = 672;
+  if (wide > room) { const k = room / wide; if (k > 0.5) size *= k * 0.995; else { size = Math.min(size, 40); } }
+  e.style.fontSize = size + 'px'; if (e.offsetWidth > room + 1) { e.style.whiteSpace = 'normal'; e.style.width = 'auto'; }
+} };
+fit(); document.fonts.ready.then(fit);
+</script>

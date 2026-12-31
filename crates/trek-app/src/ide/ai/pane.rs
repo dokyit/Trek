@@ -21,6 +21,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use trek_core::RunState;
 use trek_core::store::Thread;
+use trek_i18n::t;
 
 const HEADER_HEIGHT: f32 = 34.;
 /// Chat tabs are cut to this width; the title shows in full on hover.
@@ -166,7 +167,7 @@ impl AiPane {
             return;
         };
         let title = ws.thread(&id).map(|t| t.title.clone()).unwrap_or_default();
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Chat name"));
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(t!("ide-chat-name")));
         input.update(cx, |s, cx| {
             s.set_value(title.clone(), window, cx);
             s.select_all(window, cx);
@@ -216,10 +217,10 @@ impl AiPane {
             .iter()
             .enumerate()
             .map(|(ix, tab)| match tab {
-                IdeTab::Draft => (ix, tab.clone(), "New chat".to_string(), None),
+                IdeTab::Draft => (ix, tab.clone(), t!("palette-new-chat"), None),
                 IdeTab::Thread(id) => match ws.thread(id) {
                     Some(t) => (ix, tab.clone(), t.title.clone(), Some(state_mark(t, cx))),
-                    None => (ix, tab.clone(), "Thread".to_string(), None),
+                    None => (ix, tab.clone(), t!("menu-thread"), None),
                 },
             })
             .collect();
@@ -355,7 +356,7 @@ impl AiPane {
                                 let side = menu_scope == Scope::Side;
                                 menu.min_w(px(200.))
                                     .item(
-                                        PopupMenuItem::new("Rename…")
+                                        PopupMenuItem::new(t!("explorer-rename"))
                                             .disabled(id.is_none())
                                             .on_click(move |_, window, cx| {
                                                 let _ = me1.update(cx, |this, cx| {
@@ -365,7 +366,7 @@ impl AiPane {
                                     )
                                     .when(side, |menu| {
                                         menu.item(
-                                            PopupMenuItem::new("Open in Agents")
+                                            PopupMenuItem::new(t!("ide-chat-open-in-agents"))
                                                 .disabled(id.is_none())
                                                 .on_click(move |_, _, cx| {
                                                     if let Some(id) = id.clone() {
@@ -378,17 +379,19 @@ impl AiPane {
                                         )
                                     })
                                     .separator()
-                                    .item(PopupMenuItem::new("Close").on_click(move |_, _, cx| {
-                                        ws2.update(cx, |ws, cx| ws.close_chat_in(&sc1, ix, cx))
-                                    }))
-                                    .item(PopupMenuItem::new("Close Others").on_click(
+                                    .item(PopupMenuItem::new(t!("palette-close")).on_click(
+                                        move |_, _, cx| {
+                                            ws2.update(cx, |ws, cx| ws.close_chat_in(&sc1, ix, cx))
+                                        },
+                                    ))
+                                    .item(PopupMenuItem::new(t!("ide-tab-close-others")).on_click(
                                         move |_, _, cx| {
                                             ws3.update(cx, |ws, cx| {
                                                 ws.close_other_chats_in(&sc2, ix, cx)
                                             })
                                         },
                                     ))
-                                    .item(PopupMenuItem::new("New Chat").on_click(
+                                    .item(PopupMenuItem::new(t!("ide-new-chat")).on_click(
                                         move |_, _, cx| {
                                             let _ = me2.update(cx, |this, cx| {
                                                 this.workspace
@@ -409,7 +412,7 @@ impl AiPane {
                         crate::ui::icon_button(
                             "ai-new-chat",
                             crate::icons::Mark::NewThread,
-                            crate::keys::shared("New chat (⌘N)"),
+                            crate::keys::shared(&t!("ide-chat-new-tip")),
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
                             let scope = this.scope.clone();
@@ -435,13 +438,13 @@ impl AiPane {
             .ghost()
             .small()
             .icon(IconName::ChevronDown)
-            .tooltip("All chats")
+            .tooltip(t!("ide-chats-all"))
             .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
                 menu = menu
                     .min_w(px(240.))
                     .max_h(px(420.))
                     .scrollable(true)
-                    .label("Open chats");
+                    .label(t!("ide-chats-open"));
                 for (ix, title) in &listed {
                     let (ws, ix, scope) = (ws.clone(), *ix, scope.clone());
                     let title = if title.chars().count() > 48 {
@@ -475,9 +478,9 @@ impl AiPane {
             .small()
             .icon(crate::assets::Lucide::RotateCcwClock)
             .tooltip(if side {
-                "Side chats in this project"
+                t!("ide-side-chats-project")
             } else {
-                "Chats in this folder"
+                t!("ide-chats-folder")
             })
             .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, cx| {
                 // Read as it opens, not on every frame of the side bar.
@@ -493,25 +496,25 @@ impl AiPane {
                 menu = menu.min_w(px(280.)).max_h(px(420.)).scrollable(true);
                 if threads.is_empty() {
                     return menu.label(if side {
-                        "No side chats here yet"
+                        t!("ide-side-chats-none")
                     } else {
-                        "No chats in this folder yet"
+                        t!("ide-chats-none")
                     });
                 }
-                let mut last: Option<&'static str> = None;
+                let mut last: Option<String> = None;
                 for (id, title, at) in threads.iter().take(60) {
                     let group = if *at >= today {
-                        "Today"
+                        t!("palette-today")
                     } else if *at >= week {
-                        "This week"
+                        t!("palette-week")
                     } else {
-                        "Older"
+                        t!("ide-chats-older")
                     };
-                    if last != Some(group) {
+                    if last.as_ref() != Some(&group) {
                         if last.is_some() {
                             menu = menu.separator();
                         }
-                        menu = menu.label(group);
+                        menu = menu.label(group.clone());
                         last = Some(group);
                     }
                     let (ws, id, scope) = (entity.clone(), id.clone(), scope.clone());
@@ -539,11 +542,11 @@ impl AiPane {
             .ghost()
             .small()
             .icon(IconName::Ellipsis)
-            .tooltip("More")
+            .tooltip(t!("browser-more"))
             .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
                 menu = menu.min_w(px(220.));
                 let on_thread =
-                    |label: &'static str, f: fn(&mut Workspace, &str, &mut Context<Workspace>)| {
+                    |label: String, f: fn(&mut Workspace, &str, &mut Context<Workspace>)| {
                         let (ws, id) = (ws.clone(), thread.clone());
                         PopupMenuItem::new(label).disabled(id.is_none()).on_click(
                             move |_, _, cx| {
@@ -557,7 +560,7 @@ impl AiPane {
                 let active = active_ix;
                 menu = menu
                     .item(
-                        PopupMenuItem::new("Rename Chat…")
+                        PopupMenuItem::new(t!("ide-chat-rename"))
                             .disabled(thread.is_none())
                             .on_click(move |_, window, cx| {
                                 let _ =
@@ -566,14 +569,14 @@ impl AiPane {
                     )
                     // An editor chat is the editor's: it doesn't open in Agents.
                     .when(side, |menu| {
-                        menu.item(on_thread("Open in Agents", |ws, id, cx| {
+                        menu.item(on_thread(t!("ide-chat-open-in-agents"), |ws, id, cx| {
                             ws.set_mode(Mode::Agents, cx);
                             ws.navigate(Route::Thread(id.to_string()), cx);
                         }))
                     })
                     .item({
                         let (ws, id) = (ws.clone(), thread.clone());
-                        PopupMenuItem::new("Open in New Window")
+                        PopupMenuItem::new(t!("menu-open-in-new-window"))
                             .disabled(id.is_none())
                             .on_click(move |_, _, cx| {
                                 if let Some(id) = &id {
@@ -583,7 +586,7 @@ impl AiPane {
                     })
                     .item({
                         let (ws, id, scope) = (ws.clone(), thread.clone(), scope.clone());
-                        PopupMenuItem::new("Fork Chat")
+                        PopupMenuItem::new(t!("ide-chat-fork"))
                             .disabled(id.is_none())
                             .on_click(move |_, _, cx| {
                                 if let Some(id) = &id {
@@ -600,7 +603,7 @@ impl AiPane {
                     })
                     .item({
                         let (ws, id) = (ws.clone(), thread.clone());
-                        PopupMenuItem::new("Copy Transcript")
+                        PopupMenuItem::new(t!("ide-chat-copy-transcript"))
                             .disabled(id.is_none())
                             .on_click(move |_, _, cx| {
                                 if let Some(id) = &id {
@@ -610,16 +613,18 @@ impl AiPane {
                             })
                     })
                     .separator()
-                    .item(on_thread("Archive", |ws, id, cx| ws.archive(id, cx)))
+                    .item(on_thread(t!("thread-archive-confirm"), |ws, id, cx| {
+                        ws.archive(id, cx)
+                    }))
                     .separator();
                 let ws = ws.clone();
-                menu.item(
-                    PopupMenuItem::new("Agent Settings…").on_click(move |_, _, cx| {
+                menu.item(PopupMenuItem::new(t!("ide-chat-agent-settings")).on_click(
+                    move |_, _, cx| {
                         ws.update(cx, |ws, cx| {
                             ws.navigate(Route::Settings(SettingsPage::Agents), cx)
                         })
-                    }),
-                )
+                    },
+                ))
             })
     }
 
@@ -653,24 +658,38 @@ impl AiPane {
             .gap(px(8.))
             .text_center()
             .child(mark.size(px(22.)).text_color(theme.muted_foreground))
-            .child(div().text_size(px(text::TITLE)).font_weight(FontWeight::MEDIUM).child(match (&folder, side) {
-                (Some(f), true) => format!("Side chat in {f}"),
-                (None, true) => "Side chat".into(),
-                (Some(f), false) => format!("New chat in {f}"),
-                (None, false) => "New chat".into(),
-            }))
-            .child(div().text_size(px(text::BODY)).text_color(theme.muted_foreground).child(if side {
-                "A question on the side, in a session of its own: the main thread carries on undisturbed."
-            } else {
-                "Ask about this code, or have the agent change it."
-            }))
+            .child(
+                div()
+                    .text_size(px(text::TITLE))
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(match (&folder, side) {
+                        (Some(f), true) => t!("ide-side-chat-in", folder = f),
+                        (None, true) => t!("palette-side-chat"),
+                        (Some(f), false) => t!("ide-chat-new-in", folder = f),
+                        (None, false) => t!("palette-new-chat"),
+                    }),
+            )
+            .child(
+                div()
+                    .text_size(px(text::BODY))
+                    .text_color(theme.muted_foreground)
+                    .child(if side {
+                        t!("ide-side-chat-note")
+                    } else {
+                        t!("ide-chat-note")
+                    }),
+            )
     }
 }
 
 impl Render for AiPane {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(any(test, feature = "test-support", feature = "shots"))]
         crate::test_support::rendered("AiPane");
+        // (Beside the harness, the question is the harness's to ask.)
+        let setup = (self.scope == Scope::Ide)
+            .then(|| crate::project_setup::card(&self.workspace, &self.scope, window, cx))
+            .flatten();
         let ws = self.workspace.read(cx);
         let draft = ws.chats(&self.scope).is_draft();
         let thread = ws.chats(&self.scope).active_thread().map(str::to_string);
@@ -699,6 +718,7 @@ impl Render for AiPane {
                 )
             })
             .children(pending)
+            .children(setup)
             .child(self.input.clone())
     }
 }

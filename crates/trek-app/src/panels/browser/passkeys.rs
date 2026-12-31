@@ -530,7 +530,7 @@ impl BrowserPanel {
     ) -> Option<String> {
         let workspace = self.workspace.clone();
         let (request, rx) = workspace.update(cx, |ws, cx| {
-            ws.browser_ask_each_time(thread, card.title.into(), card.detail.into(), cx)
+            ws.browser_ask_each_time(thread, card.title, card.detail, cx)
         });
         if !workspace.read(cx).browser_ask_pending(thread, &request) {
             return None;

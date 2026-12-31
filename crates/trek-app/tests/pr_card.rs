@@ -179,10 +179,39 @@ fn finds_the_calls_in_powershell() {
         "$id = 9; $id = 128; gh pr view $id",
         "if ($?) { $pr = gh pr view 128 }",
         "try { gh pr view 128 } catch { 'offline' }",
+        "$id = 9; try { $id = 128 } catch { }; gh pr view $id",
+        "$id = 128; '$id=9'; gh pr view $id",
+        "$id = 128 # the open one\ngh pr view $id",
+        "<# first\ngh pr merge 9\n#>\ngh pr view 128",
+        "gh pr view <# not 9; gh pr merge 9 #> 128",
+        "<#> gh pr merge 9 #>; gh pr view 128",
+        "gh pr view `\n 128; Write-Output foo`\n bar",
     ] {
         assert_eq!(calls(d), view("128"), "{d}");
     }
-    assert_eq!(calls("$id = 9; $id = gh pr list; gh pr view $id"), vec![]);
+    for d in [
+        "$id = 9; $id = gh pr list; gh pr view $id",
+        "$id = 9; try { $id = gh pr list } catch { }; gh pr view $id",
+        "$id = 128 + 1; gh pr view $id",
+        "$id = 128; $id += 1; gh pr view $id",
+        "$id = 128; $id++; gh pr view $id",
+        // An escaped quote doesn't end the text it's in.
+        "Write-Output \"`\"; gh pr merge 9\"",
+        "Write-Output \"Done.`nSay `\"hi`\"; gh pr merge 9\"",
+        "Write-Output \"say `\"a`nb`\"; gh pr merge 9\"",
+        // Nor is a number set in a body that may not run known after it.
+        "$id = 128; if ($false) { $id = 9 }; gh pr view $id",
+    ] {
+        assert_eq!(calls(d), vec![], "{d}");
+    }
+    assert_eq!(
+        calls("gh pr create --title \"Say `\"hi`\" twice\" --base main"),
+        [Call::PrCreate {
+            title: Some("Say \"hi\" twice".into()),
+            base: Some("main".into()),
+            head: None,
+        }]
+    );
     assert_eq!(calls("$pr = 'gh pr view 128'"), vec![]);
     // A backtick joins the lines.
     for end in ["\n", "\r\n"] {
@@ -221,6 +250,77 @@ fn finds_the_calls_in_powershell() {
         );
         assert_eq!(calls(&format!("@'{end}gh pr merge 9")), vec![]);
     }
+}
+
+/// What PowerShell writes the same is still read as a POSIX shell means it.
+#[test]
+fn powershells_marks_keep_their_posix_meaning() {
+    let calls = |d: &str| pr_card::calls("Run command", d);
+    for d in [
+        "echo `\ngh pr view 128\n`",
+        "echo `\ngh pr view 128`; ls",
+        "echo \"`gh pr view 128`\"",
+        "echo \"it's `gh pr view 128`\"; ls",
+        "echo \"`printf x `\"; gh pr view 128",
+        "id=128; echo $(if true; then id=9; fi); gh pr view $id",
+        "printf '\\n' @'\ntext\n'\ngh pr view 128",
+    ] {
+        assert_eq!(calls(d), [Call::PrView("128".into())], "{d}");
+    }
+    assert_eq!(
+        calls("echo \"`git log -1`\"; gh pr view 128"),
+        [Call::PrView("128".into())]
+    );
+    assert_eq!(
+        calls("id=128; if false; then id=9; fi; gh pr view $id"),
+        vec![]
+    );
+    assert_eq!(
+        calls("gh pr create --title \"say \\\"a b\\\" now\" --base main"),
+        [Call::PrCreate {
+            title: Some("say \"a b\" now".into()),
+            base: Some("main".into()),
+            head: None,
+        }]
+    );
+}
+
+/// A merge or a watch of a pull request the line doesn't spell out isn't the branch's own.
+#[test]
+fn a_pull_request_the_line_leaves_open_makes_no_call() {
+    let calls = |d: &str| pr_card::calls("Run command", d);
+    for sub in ["merge", "checks"] {
+        for d in [
+            "if x; then id=9; gh pr SUB $id; fi",
+            "if ($x) { $id = 9; gh pr SUB $id }",
+            "gh pr SUB \"$id\" --repo acme/web",
+            "gh pr SUB ${id}",
+            "gh pr SUB https://github.com/acme/web/pull/$id",
+            "gh pr SUB $(cat number)",
+            "gh pr SUB `cat number`",
+            "gh pr SUB (Get-Content number)",
+        ] {
+            let d = d.replace("SUB", sub);
+            assert_eq!(calls(&d), vec![], "{d}");
+        }
+    }
+    // None named is the branch's own, whatever else the line fills in.
+    for d in [
+        "gh pr merge",
+        "gh pr merge --squash --subject \"$title\"",
+        "gh pr merge --squash --match-head-commit $sha",
+        "gh pr merge --squash --body-file $notes",
+        "gh pr merge --squash 2>$null",
+        "gh pr merge --squash > $log",
+        "(gh pr merge --squash)",
+    ] {
+        assert_eq!(calls(d), [Call::PrMerge(None)], "{d}");
+    }
+    assert_eq!(calls("gh pr checks 2>$null"), [Call::PrChecks(None)]);
+    assert_eq!(
+        calls("id=9; gh pr merge $id"),
+        [Call::PrMerge(Some("9".into()))]
+    );
 }
 
 #[test]

@@ -98,6 +98,9 @@ struct ModelPickerSheet: View {
     var efforts: (_ agent: String, _ model: String?) -> [String]
     var pickModel: (_ agent: String, _ model: String) -> Void
     var pickEffort: (String) -> Void
+    /// Fast mode, where the computer serves it: on or off, and what switches it.
+    var fast = false
+    var pickFast: ((Bool) -> Void)? = nil
     /// What an agent's models need Plus for here, or nil when they can be picked.
     var plusFor: (_ agent: String) -> PlusFeature? = { _ in nil }
     /// Without Plus, what it would add to this list: under the models that can be picked.
@@ -119,6 +122,7 @@ struct ModelPickerSheet: View {
     /// The other accounts of what's shown, itself among them.
     private var accounts: [AgentOption] { shown.map { s in groups.first { $0.agents.contains(s) }?.agents ?? [] } ?? [] }
     private var currentEfforts: [String] { efforts(agentKey, current?.id) }
+    private var offersFast: Bool { pickFast != nil && current?.fast == true }
 
     /// Tall enough for every provider on the rail and the longest model list, up to most of the
     /// screen (it scrolls, or drags up to full height, past that).
@@ -129,7 +133,8 @@ struct ModelPickerSheet: View {
         let plan: CGFloat = agents.contains { PhoneAgents.isChatGPT($0.key) } ? 44 : 0
         let several: CGFloat = groups.contains { $0.agents.count > 1 } ? 56 : 0
         let more: CGFloat = offers.isEmpty ? 0 : CGFloat(offers.count) * 62 + 40
-        return min(96 + max(rail, list + plan + several + more) + effort, 640)
+        let quick: CGFloat = offersFast ? 56 : 0
+        return min(96 + max(rail, list + plan + several + more) + effort + quick, 640)
     }
 
     var body: some View {
@@ -141,6 +146,7 @@ struct ModelPickerSheet: View {
                 modelList
             }
             .frame(maxHeight: .infinity)
+            if offersFast { fastRow }
             if !currentEfforts.isEmpty {
                 effortSection
             }
@@ -196,12 +202,12 @@ struct ModelPickerSheet: View {
                         AgentGlyph(a.ref, size: 26)
                             .frame(width: 50, height: 50)
                             .background {
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                SoftCorners(.card)
                                     .fill(browsing ? Trek.foreground.opacity(0.09) : .clear)
                             }
                             .overlay {
                                 if browsing {
-                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    SoftCorners(.card)
                                         .strokeBorder(Trek.foreground.opacity(0.12), lineWidth: 0.75)
                                 }
                             }
@@ -267,7 +273,7 @@ struct ModelPickerSheet: View {
                         .font(.ui(.subheadline))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 8)
-                        .background(Trek.foreground.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .background(Trek.foreground.opacity(0.06), in: RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous))
                         .padding(.horizontal, 2)
                         .padding(.bottom, 4)
                     }
@@ -298,10 +304,10 @@ struct ModelPickerSheet: View {
             }
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: "person.crop.circle").foregroundStyle(Trek.muted)
+                Image(symbol: TrekSymbol.agents).foregroundStyle(Trek.muted)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(shown.account ?? shown.name).lineLimit(1).truncationMode(.middle)
-                    if out.contains(shown.key) { Text("Limit reached").font(.ui(.caption)).foregroundStyle(Trek.caution) }
+                    if out.contains(shown.key) { Text("Limit reached").font(.ui(.footnote)).foregroundStyle(Trek.caution) }
                 }
                 Spacer(minLength: 4)
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(Trek.muted)
@@ -310,7 +316,7 @@ struct ModelPickerSheet: View {
             .foregroundStyle(Trek.foreground)
             .padding(.horizontal, 10)
             .padding(.vertical, 9)
-            .background(Trek.foreground.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(Trek.foreground.opacity(0.06), in: RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous))
             .contentShape(Rectangle())
         }
         .accessibilityLabel("Account: \(shown.account ?? shown.name)\(out.contains(shown.key) ? ", limit reached" : "")")
@@ -344,14 +350,14 @@ struct ModelPickerSheet: View {
                             if let machine = o.machine {
                                 MachineMark(kind: machine, size: 15)
                             } else {
-                                Image(systemName: o.symbol).font(.system(size: 15, weight: .medium)).foregroundStyle(Trek.muted)
+                                Image(symbol: o.symbol).font(.system(size: 15, weight: .medium)).foregroundStyle(Trek.muted)
                             }
                         }
                         .frame(width: 22)
                         .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(o.name).font(.ui(.subheadline).weight(.medium)).foregroundStyle(Trek.foreground)
-                            Text(o.words).font(.ui(.caption)).foregroundStyle(Trek.muted)
+                            Text(o.words).font(.ui(.footnote)).foregroundStyle(Trek.muted)
                         }
                         .multilineTextAlignment(.leading)
                         Spacer(minLength: 0)
@@ -389,7 +395,7 @@ struct ModelPickerSheet: View {
                     Text(m.label).font(.ui(.body).weight(selected ? .semibold : .regular)).foregroundStyle(Trek.foreground)
                     if isDefault {
                         Text("Default")
-                            .font(.ui(.caption2).weight(.semibold))
+                            .font(.ui(.footnote).weight(.semibold))
                             .foregroundStyle(Trek.muted)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
@@ -405,13 +411,30 @@ struct ModelPickerSheet: View {
             .padding(.vertical, 14)
             .background {
                 if selected {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Trek.foreground.opacity(0.06))
+                    SoftCorners(.card).fill(Trek.foreground.opacity(0.06))
                 }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    /// Only for a model that has it, as the Mac's model menu has it over Effort.
+    private var fastRow: some View {
+        Toggle(isOn: Binding(get: { fast }, set: { pickFast?($0) })) {
+            HStack(spacing: 8) {
+                Image(symbol: TrekSymbol.fast).font(.system(size: 14, weight: .medium)).foregroundStyle(Trek.muted)
+                    .accessibilityHidden(true)
+                Text("Fast").font(.ui(.subheadline).weight(.semibold))
+            }
+        }
+        .tint(Trek.done)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
+        .frame(minHeight: 48)
+        .overlay(alignment: .top) { Rectangle().fill(Trek.border).frame(height: 0.5) }
+        .sensoryFeedback(.selection, trigger: fast)
     }
 
     private var effortSection: some View {
@@ -425,7 +448,7 @@ struct ModelPickerSheet: View {
                     Text("Smarter").fixedSize()
                 }
                 .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                .font(.ui(.caption))
+                .font(.ui(.footnote))
                 .foregroundStyle(Trek.muted)
             }
             EffortPicker(efforts: currentEfforts, selection: effort, pick: pickEffort)
@@ -472,7 +495,7 @@ extension AppModel {
         var offers: [PlusOffer] = []
         if !allows(.deviceModels) {
             offers.append(PlusOffer(id: "providers", name: "Claude, GPT, Gemini and more", words: "With your own plan or API key",
-                                    symbol: "key", feature: .deviceModels))
+                                    symbol: TrekSymbol.key, feature: .deviceModels))
             offers.append(PlusOffer(id: "local", name: "Models from Hugging Face", words: "They run on this \(ThisDevice.noun), offline",
                                     symbol: "arrow.down.circle", feature: .deviceModels))
         }
@@ -514,10 +537,10 @@ struct EffortPicker: View {
                     .padding(.vertical, 9)
                     .background {
                         if on {
-                            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                            RoundedRectangle(cornerRadius: max(Trek.corner(.card) - 3, 0), style: .continuous)
                                 .fill(Trek.elevated)
                                 .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
-                                .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Trek.foreground.opacity(0.1), lineWidth: 0.75))
+                                .overlay(RoundedRectangle(cornerRadius: max(Trek.corner(.card) - 3, 0), style: .continuous).strokeBorder(Trek.foreground.opacity(0.1), lineWidth: 0.75))
                                 .matchedGeometryEffect(id: "plate", in: plate)
                         }
                     }
@@ -529,7 +552,7 @@ struct EffortPicker: View {
             }
         }
         .padding(3)
-        .background(Trek.foreground.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Trek.foreground.opacity(0.06), in: RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous))
         // Five across the sheet: bigger than this, each is a letter or two. VoiceOver says them whole.
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }

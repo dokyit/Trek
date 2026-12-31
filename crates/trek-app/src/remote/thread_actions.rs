@@ -110,7 +110,7 @@ impl Workspace {
             if !confirmed {
                 let mut words = vec!["The thread and its transcript are deleted from Trek, and its worktree with them. This can't be undone.".to_string()];
                 words.extend(sub_agents);
-                words.extend(crate::worktree_ui::losses(&wt, &r, None).into_iter().map(|(line, _)| line));
+                words.extend(crate::worktree_ui::losses(&wt, &r, None).into_iter().map(|(line, _)| String::from(line)));
                 return drop(reply.send(Err(tr::HostError::conflict(words.join(" ")))));
             }
             // No more uncommitted changes go than were counted just now.

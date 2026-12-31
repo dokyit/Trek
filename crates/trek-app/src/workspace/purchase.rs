@@ -29,7 +29,7 @@ use trek_agents::{Decision, McpServer};
 use trek_core::payments::link::{self, Ask, Credential, SpendRequest, Stage};
 use trek_core::payments::{self, AuditPurchase, limits};
 use trek_core::secrets::audit;
-use trek_i18n::{Said, said};
+use trek_i18n::{Said, said, t};
 use zeroize::Zeroizing;
 
 /// A purchase's card: asked every time, never for the session (the each-time, no-session prefix
@@ -331,50 +331,43 @@ pub fn card_text(
     spent: (i64, i64),
     account: Option<&link::Account>,
     method: Option<&link::Method>,
-) -> (String, String) {
+) -> (Said, Said) {
     let cur = request.currency.to_ascii_uppercase();
     let m = |n: i64| payments::money(n, &cur);
     let merchant = if request.merchant_name.is_empty() {
-        "a Stripe checkout".to_string()
+        said!("purchase-stripe-checkout")
     } else {
-        request.merchant_name.clone()
+        Said::from(&request.merchant_name)
     };
-    let title = format!(
-        "Pay {} to {merchant}",
-        m(request.ceiling.max(request.amount))
+    let title = said!(
+        "purchase-title",
+        amount = m(request.ceiling.max(request.amount)),
+        merchant = &merchant
     );
-    let mut lines = vec![];
-    lines.push(format!("Merchant: {merchant}"));
+    let mut lines = vec![said!("purchase-merchant", merchant = merchant)];
     if let Some(d) = payments::domain(&request.merchant_url) {
-        lines.push(format!("Site: {d}"));
+        lines.push(said!("purchase-site", site = d));
     }
     if request.ceiling > request.amount {
-        lines.push(format!(
-            "Amount: {} (Link may charge up to {})",
-            m(request.amount),
-            m(request.ceiling)
+        lines.push(said!(
+            "purchase-amount-up-to",
+            amount = m(request.amount),
+            most = m(request.ceiling)
         ));
     } else {
-        lines.push(format!("Amount: {}", m(request.amount)));
+        lines.push(said!("purchase-amount", amount = m(request.amount)));
     }
     if !request.items.is_empty() {
-        lines.push("Items:".into());
+        lines.push(said!("purchase-items"));
         for i in &request.items {
-            lines.push(format!(
-                "  {} × {} · {}",
-                i.quantity,
-                i.name,
-                m(i.unit_amount * i.quantity)
-            ));
+            let price = m(i.unit_amount * i.quantity);
+            lines.push(format!("  {} × {} · {price}", i.quantity, i.name).into());
         }
     }
     for (kind, shown, amount) in &request.totals {
         if kind != "total" || request.items.is_empty() {
-            lines.push(format!(
-                "{}: {}",
-                if shown.is_empty() { kind } else { shown },
-                m(*amount)
-            ));
+            let name = if shown.is_empty() { kind } else { shown };
+            lines.push(format!("{name}: {}", m(*amount)).into());
         }
     }
     let pay_with = match (
@@ -387,39 +380,33 @@ pub fn card_text(
         _ => None,
     };
     if let Some(p) = pay_with {
-        lines.push(format!(
-            "Pays with: {} (a one-time card from Link)",
-            p.trim()
-        ));
+        lines.push(said!("purchase-pays-with", card = p.trim()));
     } else if request.credential_type == "link_pay_token" {
-        lines.push("Pays with: a Link Pay Token".into());
+        lines.push(said!("purchase-pays-token"));
     }
-    lines.push(format!("The agent says: {why}"));
+    lines.push(said!("purchase-agent-says", why = why));
     if let Some(l) = limits {
         let lm = |n| payments::money(n, &l.currency);
-        lines.push(format!(
-            "Trek's limits: {} of {} today · {} of {} in 30 days · {} a purchase",
-            lm(spent.0),
-            lm(l.per_day),
-            lm(spent.1),
-            lm(l.per_30_days),
-            lm(l.per_purchase)
+        lines.push(said!(
+            "purchase-trek-limits",
+            today = lm(spent.0),
+            daily = lm(l.per_day),
+            month = lm(spent.1),
+            monthly = lm(l.per_30_days),
+            each = lm(l.per_purchase)
         ));
     }
     if let Some(a) = account
         && let Some(limit) = a.daily.limit
     {
-        lines.push(format!(
-            "Link's limit: {} of {} today",
-            m(a.daily.used.unwrap_or(0)),
-            m(limit)
+        lines.push(said!(
+            "purchase-link-limit",
+            used = m(a.daily.used.unwrap_or(0)),
+            limit = m(limit)
         ));
     }
-    lines.push(format!(
-        "After you approve with {}, Link asks you in its app too.",
-        crate::presence::method()
-    ));
-    (title, lines.join("\n"))
+    lines.push(said!("purchase-then-link"));
+    (title, trek_core::approval_text::lines(lines))
 }
 
 impl Workspace {
@@ -682,7 +669,11 @@ impl Workspace {
                 }
             }
             // The user's presence, every time, on the computer that pays.
-            let reason = format!("approve paying {} to {}", payments::money(request.ceiling.max(request.amount), &request.currency), request.merchant_name);
+            let reason = t!(
+                "purchase-confirm",
+                amount = payments::money(request.ceiling.max(request.amount), &request.currency),
+                merchant = &request.merchant_name
+            );
             let present = off_main(move || crate::presence::confirm(&reason))
                 .recv()
                 .await
@@ -770,8 +761,8 @@ impl Workspace {
             let _ = reply.try_send(Reply::Done(Err("No such purchase in this thread.".into())));
             return;
         };
-        let title = format!("Cancel the purchase from {}", p.request_or_ask_merchant());
-        let (request, rx) = self.browser_ask_every_call(&call.thread, title, String::new(), cx);
+        let title = said!("purchase-cancel", merchant = p.request_or_ask_merchant());
+        let (request, rx) = self.browser_ask_every_call(&call.thread, title, Said::default(), cx);
         let thread = call.thread.clone();
         cx.spawn(async move |this, cx| {
             let started = Instant::now();

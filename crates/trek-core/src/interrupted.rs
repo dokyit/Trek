@@ -4,6 +4,7 @@
 //! running may or may not have finished, and decides from what it finds.
 
 use crate::store::{Section, Thread};
+use trek_i18n::{Said, said};
 
 /// What a resumed thread is sent, unless the user edits it.
 pub const RESUME_MESSAGE: &str = "Resume working";
@@ -45,22 +46,19 @@ pub fn listed(t: &Thread, now: i64) -> bool {
 
 /// What the sidebar's notice says, given how many listed threads were cut off working and how
 /// many were waiting on the user. `None` when there are none.
-pub fn headline(working: usize, waiting: usize) -> Option<String> {
+pub fn headline(working: usize, waiting: usize) -> Option<Said> {
     match (working, waiting) {
         (0, 0) => None,
-        (0, 1) => Some("1 thread is waiting for you".into()),
-        (0, n) => Some(format!("{n} threads are waiting for you")),
-        (1, _) => Some("1 thread was interrupted".into()),
-        (n, _) => Some(format!("{n} threads were interrupted")),
+        (0, n) => Some(said!("interrupted-waiting", count = n)),
+        (n, _) => Some(said!("interrupted-working", count = n)),
     }
 }
 
 /// The notice's second line, when chats were cut off both ways: Resume all leaves these.
-pub fn waiting_too(working: usize, waiting: usize) -> Option<String> {
+pub fn waiting_too(working: usize, waiting: usize) -> Option<Said> {
     match (working, waiting) {
         (0, _) | (_, 0) => None,
-        (_, 1) => Some("1 is waiting for you".into()),
-        (_, n) => Some(format!("{n} are waiting for you")),
+        (_, n) => Some(said!("interrupted-waiting-too", count = n)),
     }
 }
 

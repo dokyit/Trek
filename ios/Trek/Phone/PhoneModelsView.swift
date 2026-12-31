@@ -17,7 +17,7 @@ struct PhoneModelsView: View {
     private func setUp(_ list: [PhoneProviderInfo]) -> [PhoneProviderInfo] { list.filter { !book.of($0.id).isEmpty } }
 
     var body: some View {
-        List {
+        CardList {
             if chatGPT.all.isEmpty { ChatGPTSection() }
             Section {
                 if !chatGPT.all.isEmpty {
@@ -33,7 +33,7 @@ struct PhoneModelsView: View {
                 NavigationLink {
                     SubscriptionsView()
                 } label: {
-                    AddRow(symbol: "plus.circle", name: "Add a subscription", words: "Claude, Gemini, Grok, Copilot, Kimi, Mistral and more")
+                    AddRow(symbol: "plus.circle", name: "Add a subscription", words: "Claude, Gemini, Grok Build, Copilot, Kimi, Mistral and more")
                 }
                 .accessibilityIdentifier("add-subscription")
             } header: {
@@ -87,7 +87,7 @@ struct PhoneModelsView: View {
                     NavigationLink {
                         ProvidersView()
                     } label: {
-                        AddRow(symbol: "key", name: "Add an API key", words: "Anthropic, OpenAI, Google and more")
+                        AddRow(symbol: TrekSymbol.key, name: "Add an API key", words: "Anthropic, OpenAI, Google and more")
                             .marksPlus(locked)
                     }
                     .accessibilityIdentifier("add-provider")
@@ -95,7 +95,7 @@ struct PhoneModelsView: View {
                 NavigationLink {
                     CustomServerView(server: nil)
                 } label: {
-                    AddRow(symbol: "server.rack", name: "Add your own server", words: "Ollama, LM Studio, llama.cpp or a company address")
+                    AddRow(symbol: TrekSymbol.server, name: "Add your own server", words: "Ollama, LM Studio, llama.cpp or a company address")
                         .marksPlus(locked)
                 }
                 .accessibilityIdentifier("add-server")
@@ -108,7 +108,7 @@ struct PhoneModelsView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle(ThisDevice.name)
         .onReceive(NotificationCenter.default.publisher(for: PhoneKeys.changed)) { _ in read() }
         .onAppear {
@@ -204,7 +204,7 @@ private struct AddRow: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            Image(systemName: symbol).font(.system(size: 18, weight: .regular)).foregroundStyle(Trek.muted)
+            Image(symbol: symbol).font(.system(size: 18, weight: .regular)).foregroundStyle(Trek.muted)
                 .frame(width: 30, height: 30).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(name).font(.ui(.headline))
@@ -221,7 +221,7 @@ struct ProvidersView: View {
     private var book: PhoneAccountBook { .shared }
 
     var body: some View {
-        List {
+        CardList {
             Section {
                 ForEach(PhoneCatalog.keyed) { p in
                     let added = !book.of(p.id).isEmpty
@@ -239,7 +239,7 @@ struct ProvidersView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle("Add an API key")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { book.reload() }

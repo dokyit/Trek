@@ -47,6 +47,9 @@ final class ComposerState {
     var draft = "" {
         didSet {
             guard draft != oldValue else { return }
+            // The question that came back was deleted or changed: typed again, it's a new one,
+            // and all of it goes.
+            if aside != nil, !hasAside { aside = nil }
             // Checked here, on every write, not where a view sees the change: the keyboard's
             // write-back can land in the same update as the clearing, and a view then sees no
             // change at all (2026-11-29: a dictated steer stayed in the composer after it went).
@@ -63,10 +66,22 @@ final class ComposerState {
                 }
                 return
             }
-            onDraft?(draft)
+            onDraft?(unsent)
             heldEdited()
         }
     }
+    /// Words of answers that go ahead of it, in the order they were picked.
+    var quotes: [Quote] = [] {
+        didSet { if quotes != oldValue { onDraft?(unsent); heldEdited() } }
+    }
+    /// What would go, quotes and all: how the draft is kept, and how it comes back (`put`).
+    var unsent: String { Quote.prepend(quotes, draft) }
+    /// The answer words are being picked in, as written: the picker is up.
+    var quoting: String? {
+        didSet { if quoting != oldValue, quoting != nil { picked = NSRange(location: 0, length: 0) } }
+    }
+    /// What's picked in it. Here, not in the picker: an iPad turned upright draws that anew.
+    var picked = NSRange(location: 0, length: 0)
     /// Bumped with the words each time the keyboard's write-back was emptied: the field showing
     /// them is cleared too.
     var echoDropped: (count: Int, text: String) = (0, "")
@@ -80,7 +95,13 @@ final class ComposerState {
     /// Send was tapped and its computer didn't answer: what the notice over the box is about.
     var held: HeldSend?
     /// Its files are going up: the message waits, as it is, until they're in.
-    var uploading = false
+    var uploading = false {
+        didSet { if uploading { found = nil } }
+    }
+    /// What the draft was as something was first put in it on purpose, since its files started going
+    /// up: the message on its way, as the keyboard left it. None: nothing was put there. What the
+    /// draft holds then isn't told by how alike it looks.
+    @ObservationIgnored private var found: String?
     var mode: SendMode = .steer
     /// Bumped to bring the keyboard up (after "Edit" put a message back in the composer).
     var focusRequest = 0
@@ -104,14 +125,42 @@ final class ComposerState {
     /// can land seconds after the message went; a keystroke ends the watch long before this.
     static let echoWindow: TimeInterval = 8
 
-    /// A message went: the composer starts empty.
-    func cleared(after text: String, at time: Date? = nil) {
+    /// A message went: the composer starts empty. `quoted`: what it quoted, where another quote
+    /// could be picked while its files went up; that one stays for the next, and so does what was
+    /// put back ahead of `text` meanwhile (`restore`), with its photos: `carried` are those that went, and `took` the files (one picked before the
+    /// send can finish loading after it).
+    func cleared(after text: String, quoted: [Quote]? = nil, carried: [PickedPhoto]? = nil, took: [PickedFile]? = nil, at time: Date? = nil) {
         KeyboardEcho.after(sending: text)
-        sent = (text, time ?? now())
-        draft = ""
-        photos = []
-        for f in files { f.discard() }
-        files = []
+        // Put beside words the keyboard had corrected: it's those that went. More words than went
+        // may be new ones: they stay.
+        let asSent = found.flatMap { Self.isEcho($0, of: text) && Self.words($0).count <= Self.words(text).count ? $0 : nil } ?? text
+        let left = quoted == nil ? "" : Self.left(of: draft, after: asSent, corrected: found == nil)
+        (found, aside) = (nil, nil)
+        // What stays may be words of what went: it's no write-back.
+        sent = left.isEmpty ? (text, time ?? now()) : nil
+        draft = left
+        quotes = quoted.map { went in quotes.filter { q in !went.contains { $0.id == q.id } } } ?? []
+        photos = carried.map { went in photos.filter { !went.contains($0) } } ?? []
+        let went = took.map { Set($0.map(\.id)) }
+        for f in files where went?.contains(f.id) ?? true { f.discard() }
+        files = went.map { went in files.filter { !went.contains($0.id) } } ?? []
+    }
+
+    /// What's left of `draft` once `text` went: words put back ahead of it (`restore`), a queued
+    /// message taken back after it (`add`), or all of it where another took its place (`put`).
+    /// `corrected`: nothing was put there, so what looks like `text` is `text`, corrected.
+    nonisolated static func left(of draft: String, after text: String, corrected: Bool = true) -> String {
+        // Only files went: whatever is here now came since.
+        guard !text.allSatisfy(\.isWhitespace) else { return draft }
+        if draft == text { return "" }
+        if draft.hasSuffix("\n\n" + text) { return String(draft.dropLast(text.count + 2)) }
+        if draft.hasSuffix("\n" + text) { return String(draft.dropLast(text.count + 1)) }
+        if draft.hasPrefix(text + "\n\n") { return String(draft.dropFirst(text.count + 2)) }
+        if let went = draft.range(of: "\n\n" + text + "\n\n") ?? draft.range(of: "\n" + text + "\n\n") {
+            return draft[..<went.lowerBound] + "\n\n" + draft[went.upperBound...]
+        }
+        // As the keyboard corrected it when its field was locked.
+        return corrected && isEcho(draft, of: text) ? "" : draft
     }
 
     /// `f` done to the file `id`, if it's still with the message.
@@ -121,16 +170,68 @@ final class ComposerState {
 
     /// A message that didn't go comes back, ahead of anything typed since.
     func restore(text: String, photos kept: [PickedPhoto], between: String = "\n") {
-        sent = nil
+        (sent, found, aside) = (nil, found ?? draft, nil)
+        let (quoted, text) = Quote.split(text)
+        quotes = quoted + quotes
         let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         if !text.isEmpty { draft = typed.isEmpty ? text : text + between + draft }
         photos = kept + photos
     }
 
+    /// A `/side` question that came back with something already here: its words, quotes and photos.
+    /// It goes by itself (`takeSide`), and the rest stays.
+    @ObservationIgnored private(set) var aside: (words: String, quotes: [Quote], photos: [PickedPhoto])?
+
+    /// `w` was for the side chat and went nowhere: it waits here, as it was typed.
+    func restore(side w: SideChatAsk) {
+        let alone = draft.allSatisfy(\.isWhitespace) && quotes.isEmpty && photos.isEmpty && files.isEmpty
+        let had = quotes.count
+        let typed = SideCommand.typed(w.question)
+        restore(text: typed, photos: w.photos, between: "\n\n")
+        if !alone { aside = (Quote.split(typed).words, Array(quotes.dropLast(had)), w.photos) }
+    }
+
+    /// The question that came back, still as it was, at the start of what's here.
+    var hasAside: Bool { aside.map { draft == $0.words || draft.hasPrefix($0.words + "\n\n") } ?? false }
+
+    /// What `/side` here asks, which leaves the composer; nil when this isn't the command.
+    func takeSide() -> SideChatAsk? {
+        if hasAside, let aside, let question = SideCommand.question(aside.words) {
+            let mine = quotes.filter { q in aside.quotes.contains { $0.id == q.id } }
+            let ask = SideChatAsk(question: Quote.prepend(mine, question), photos: photos.filter(aside.photos.contains))
+            // (It stands where it was put: nothing here is told by how alike it reads.)
+            found = nil
+            cleared(after: aside.words, quoted: aside.quotes, carried: aside.photos, took: [])
+            return ask
+        }
+        guard let question = SideCommand.question(draft) else { return nil }
+        let ask = SideChatAsk(question: Quote.prepend(quotes, question), photos: photos)
+        cleared(after: draft)
+        return ask
+    }
+
     /// A message put back on purpose (undo, rewind, Edit): not an echo, however soon.
     func put(_ text: String) {
-        sent = nil
-        draft = text
+        // (In the place of what was there: none of that is left to find.)
+        (sent, found, aside) = (nil, "", nil)
+        let (quoted, words) = Quote.split(text)
+        quotes = quoted
+        draft = words
+    }
+
+    /// A message taken back to change (one that was queued), after what's here.
+    func add(_ text: String) {
+        (sent, found) = (nil, found ?? draft)
+        let (quoted, words) = Quote.split(text)
+        quotes += quoted
+        if !words.isEmpty { draft = draft.isEmpty ? words : draft + "\n\n" + words }
+    }
+
+    /// `quote` goes with the next message. False when that would be more than one message quotes.
+    func quote(_ quote: Quote) -> Bool {
+        guard Quote.prepend(quotes + [quote], "").count <= Quote.longest else { return false }
+        quotes.append(quote)
+        return true
     }
 
     /// The draft changed: if that's the keyboard putting back what was just sent, it's emptied
@@ -195,6 +296,8 @@ private struct ThreadScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.leaveDetail) private var leaveDetail
+    /// A bot's chat beside the list of bots: its bar names the bot, and nothing under it does.
+    @Environment(\.botBeside) private var botBeside
     /// The thread's composer, kept by the model: leaving this screen doesn't lose what's in it.
     let composer: ComposerState
     /// This view of it (`AppModel.subscribe`).
@@ -204,16 +307,36 @@ private struct ThreadScreen: View {
     @State private var archiving = false
     @State private var showingGit = false
     @State private var showingUsage = false
+    /// The cost's details, opened from the thread's menu.
+    @State private var showingCost = false
     @State private var newThread: NewThreadRequest?
     @State private var snoozePicking = false
     @State private var deleteAsk: DeleteAsk?
     @State private var room: CGFloat = 0
     @State private var stripHeight: CGFloat = 0
+    /// The thread's, with what stands beside it.
+    @State private var width: CGFloat = 0
     /// The Mac has said its list and this thread isn't in it any more.
     @State private var gone = false
     /// Its row has been in the Mac's list while this screen was up.
     @State private var sawRow = false
     @Environment(\.dismiss) private var dismiss
+
+    @Environment(\.sidebar) private var sidebar
+    private var quotePlace: QuotePlace {
+        // (A side chat is a sheet: hiding what's under it gives it nothing.)
+        .of(regular: sizeClass == .regular, width: width, whole: side == nil ? sidebar?.whole : nil)
+    }
+
+    private func quotePicker(beside: Bool) -> some View {
+        QuotePicker(markdown: composer.quoting ?? "", picked: Bindable(composer).picked, quote: { quote in
+            guard composer.quote(quote) else {
+                return model.show("That's too long to quote. Pick a shorter part.", error: true)
+            }
+            composer.quoting = nil
+            composer.focusRequest += 1
+        }, close: { composer.quoting = nil }, beside: beside)
+    }
 
     private var threadID: String { store.id }
     private var thread: ThreadSummary? { store.summary }
@@ -237,11 +360,13 @@ private struct ThreadScreen: View {
             .clearsColumn()
             .safeAreaBar(edge: .top, spacing: 0) {
                 let link = unreachable
-                if t != nil || link != nil || bot != nil {
+                // A bot's name under the bar: not beside the list of bots, whose bar has it.
+                let named = bot != nil && botBeside == 0
+                if (bot == nil && t != nil) || link != nil || named {
                     VStack(spacing: bot == nil ? 6 : 8) {
                         // A bot's chat has the bot's name where a thread says how it stands, and
                         // first: the bot in the bar stands on it.
-                        if let bot { BotNameplate(seat: bot) }
+                        if let bot, named { BotNameplate(seat: bot) }
                         // The machine's own banner, as the list has it: what's wrong, and Try now. Not
                         // while the composer says it, with what became of the message.
                         if let link, composer.held == nil {
@@ -249,15 +374,17 @@ private struct ThreadScreen: View {
                                              retry: { model.retryNow(link) }, wake: model.wakeAction(link), pairAgain: { model.pairAgain(link) },
                                              opensSettings: link.bannerOpensSettings, notLetIn: link.notLetIn, floats: true)
                         }
-                        if bot == nil, let t { ThreadStatusStrip(thread: t) }
+                        if bot == nil, let t { ThreadStatusStrip(thread: t, hasMenu: side == nil) }
                     }
                     .padding(.horizontal, 14)
-                    .padding(.top, bot == nil ? 6 : -BotChatBar.lift)
+                    .padding(.top, named ? -BotChatBar.lift : 6)
                     .padding(.bottom, 6)
                     .readableWidth(extra: 40)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { stripHeight = $0 }
                 }
             }
+            // The thread's controls are in the message box, on its glass: under the box the page
+            // shows through as it does under any glass.
             .glassFoot(overArt: true) {
                 ComposerArea(store: store, composer: composer, room: room - (t == nil ? 0 : stripHeight),
                              newPromptSent: { composer.newPrompt = $0 },
@@ -269,6 +396,18 @@ private struct ThreadScreen: View {
             // Between the title bar and the keyboard (or the screen's foot): what the requests
             // over the composer may take, the strip under the title kept clear.
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
+            // Words of an answer to ask about: beside the thread where both fit, else a sheet. (An
+            // `inspector` here had the navigation bar lay itself out without end, open or not.)
+            .safeAreaInset(edge: .trailing, spacing: 0) {
+                if quotePlace == .beside, composer.quoting != nil {
+                    quotePicker(beside: true)
+                        .frame(width: 380)
+                        .transition(.move(edge: .trailing))
+                }
+            }
+            .animation(.smooth(duration: 0.25), value: composer.quoting != nil)
+            .modifier(RoomForQuotes(composer: composer, place: quotePlace))
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             // Not in the Mac's list any more (deleted or archived there): nothing here can be sent.
             .overlay {
                 if gone { MissingThread(machine: model.link(for: threadID)?.name) { leave() } }
@@ -295,9 +434,13 @@ private struct ThreadScreen: View {
             .navigationTitle(bot?.bot?.name ?? t?.title ?? "Thread")
             .navigationSubtitle(bot == nil ? subtitle : "")
             .navigationBarTitleDisplayMode(.inline)
+            // Beside the list of bots, the bar's own words say whose chat it is.
+            .toolbar(removing: bot != nil && botBeside > 0 ? .title : nil)
             // On an iPhone the thread has the screen; beside a sidebar (an iPad) the tabs stay in reach.
             .toolbarVisibility(sizeClass == .regular ? .automatic : .hidden, for: .tabBar)
             .toolbar { toolbar }
+            // (A side chat is a sheet over the sidebar and the thread alike.)
+            .bringsSidebarBack(side == nil)
             .alert("Rename thread", isPresented: $renaming) {
                 TextField("Title", text: $newTitle)
                 Button("Rename") {
@@ -310,6 +453,9 @@ private struct ThreadScreen: View {
                 Button("Archive", role: .destructive) { model.threadAction(threadID, .archive, done: "Archived") }
             } message: {
                 Text("It leaves your threads on the Mac too.")
+            }
+            .sheet(isPresented: Binding(get: { composer.quoting != nil && quotePlace == .sheet }, set: { if !$0 { composer.quoting = nil } })) {
+                quotePicker(beside: false)
             }
             .sheet(isPresented: $showingGit) { GitSheet(threadID: threadID).grows(from: .git, in: growing) }
             .sheet(isPresented: $showingUsage) { UsageSheet(host: model.link(for: threadID)) }
@@ -344,6 +490,13 @@ private struct ThreadScreen: View {
                     // A screenshot's, not something typed: not kept for the next launch.
                     model.drafts.clear(threadID)
                 case "snooze": snoozePicking = true
+                case "quote":
+                    // Once the transcript is in: its latest answer.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                        if let end = store.items.last(where: { if case .turnEnd = $0.body { true } else { false } }) {
+                            composer.quoting = store.responseText(endingAt: end.id)
+                        }
+                    }
                 case "delete":
                     // Once the row is in.
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1) { if let t = thread { model.askToDelete(t, into: $deleteAsk) } }
@@ -359,7 +512,11 @@ private struct ThreadScreen: View {
                 default: break
                 }
             }
-            .onDisappear { model.unsubscribe(threadID, view: view) }
+            .onDisappear {
+                model.unsubscribe(threadID, view: view)
+                // The composer outlives the screen: back here, the picker isn't up again.
+                composer.quoting = nil
+            }
     }
 
     /// The models a turn can be retried with: the thread's agent's others.
@@ -392,12 +549,14 @@ private struct ThreadScreen: View {
             ToolbarItem(placement: .cancellationAction) {
                 Button("Done", systemImage: "xmark") { side.close() }
             }
+            .plainInBar()
             ToolbarItem(placement: .topBarTrailing) {
-                Button("New side chat", systemImage: "square.and.pencil") { side.startNew() }
+                Button("New side chat", symbol: TrekSymbol.newThread) { side.startNew() }
                     .accessibilityHint("This one stays on your Mac, in the Side Chat panel's history")
             }
+            .plainInBar()
         } else if let bot {
-            BotChatBar(seat: bot)
+            BotChatBar(seat: bot, beside: botBeside)
         } else {
             threadToolbar
         }
@@ -410,11 +569,13 @@ private struct ThreadScreen: View {
                 Button { showingGit = true } label: { GitButtonLabel(changed: t.git?.changed ?? 0) }
             }
             .matchedTransitionSource(id: GrowingSheet.git, in: growing)
+            .plainInBar()
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
         }
         ToolbarItem(placement: .topBarTrailing) {
             ThreadMenu(shown: thread.map { ThreadMenu.Shown($0, model: model) }, thread: thread,
                        usage: { showingUsage = true },
+                       cost: { showingCost = true },
                        side: { sideChat = SideChatAsk() },
                        pickSnooze: { snoozePicking = true },
                        rename: {
@@ -424,7 +585,12 @@ private struct ThreadScreen: View {
                        archive: { archiving = true },
                        delete: { if let t = thread { model.askToDelete(t, into: $deleteAsk) } })
                 .equatable()
+                // The menu's Cost row: its details come out of the button the menu was under.
+                .popover(isPresented: $showingCost) {
+                    ContextCostDetail(context: thread?.context, cost: thread?.cost, threadID: threadID).asCostPopover()
+                }
         }
+        .plainInBar()
     }
 }
 
@@ -434,6 +600,9 @@ private struct ThreadScreen: View {
 enum RowAction {
     case copy(String)
     case copyResponse(end: String)
+    /// Pick words of an answer, to go with the next message: of this text, or of a turn's.
+    case quote(String)
+    case quoteResponse(end: String)
     case undo(end: String)
     case retry(end: String, model: ModelOption?)
     case fork(item: String)
@@ -589,6 +758,8 @@ private struct TranscriptList: View, nonisolated Equatable {
         let lastUser = blocks.last(where: \.isPrompt)?.id
         // The latest turn restated what it was asked: under it, "Is that what you meant?".
         let goAhead = working ? nil : lastTurn.flatMap { RestateCheck.goAhead(blocks, endingAt: $0) }
+        // A turn that failed for want of a sign-in: its button is in the footer, under the error.
+        let signIn = working ? nil : store.summary.flatMap { model.offeredSignIn($0) }
         // With earlier messages still to come in, its place may be among them.
         let linkTurn = !store.more && model.notesLinks(store.id) ? LinkNote.turn(blocks) : nil
         var rows: [TranscriptRow] = []
@@ -626,6 +797,7 @@ private struct TranscriptList: View, nonisolated Equatable {
                                act: perform)
             if block.id == lastTurn, block.isTurnEnd { row.goAhead = goAhead }
             row.linkNote = block.id == linkTurn
+            if let signIn, block.id == blocks.last?.id { row.signIn = signIn }
             row.botOnline = online
             row.botAnswer = answers[block.id]
             if botChat, case .user(let text, _, let at?, _) = block.kind, !WakeNote.isWake(text) {
@@ -659,6 +831,12 @@ private struct TranscriptList: View, nonisolated Equatable {
             guard !text.isEmpty else { return model.show("Nothing to copy in this turn") }
             UIPasteboard.general.string = text
             model.show("Copied the response")
+        case .quote(let text):
+            composer.quoting = text
+        case .quoteResponse(let end):
+            let text = store.responseText(endingAt: end)
+            guard !text.isEmpty else { return model.show("Nothing to quote in this turn") }
+            composer.quoting = text
         case .undo(let end):
             confirming = Confirmation(action: .undo, item: end)
         case .retry(let end, let m):
@@ -692,14 +870,14 @@ struct MissingThread: View {
 
     var body: some View {
         ContentUnavailableView {
-            Label("This thread is gone", systemImage: "tray")
+            Label("This thread is gone", symbol: TrekSymbol.inbox)
         } description: {
             Text("\(machine ?? "Your Mac") doesn't list it any more. It was deleted or archived there.")
         } actions: {
             Button("Back to threads", action: back).buttonStyle(.content)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Trek.background.ignoresSafeArea())
+        .background(PageGround())
     }
 }
 
@@ -722,7 +900,7 @@ struct TranscriptWaiting: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            Image(systemName: wait.failure == nil && !wait.notLetIn ? "wifi.exclamationmark" : "exclamationmark.bubble")
+            Image(symbol: wait.failure == nil && !wait.notLetIn ? "wifi.exclamationmark" : TrekSymbol.alert)
                 .font(.system(size: 28, weight: .regular))
                 .foregroundStyle(Trek.muted)
                 .accessibilityHidden(true)
@@ -759,7 +937,7 @@ struct TranscriptWaiting: View {
 struct TranscriptEmpty: View {
     var body: some View {
         VStack(spacing: 10) {
-            Image(systemName: "bubble.left.and.text.bubble.right")
+            Image(symbol: TrekSymbol.threads)
                 .font(.system(size: 28, weight: .regular))
                 .foregroundStyle(Trek.muted)
                 .accessibilityHidden(true)
@@ -1010,7 +1188,7 @@ struct EarlierMarker: View {
             if loading {
                 ProgressView().controlSize(.small)
             } else {
-                Text("Earlier messages").font(.ui(.caption)).foregroundStyle(Trek.muted.opacity(0.7))
+                Text("Earlier messages").font(.ui(.footnote)).foregroundStyle(Trek.muted.opacity(0.7))
             }
             Spacer()
         }
@@ -1023,6 +1201,7 @@ struct EarlierMarker: View {
 struct WorkingFooter: View {
     let store: ThreadStore
     @Environment(\.isBotChat) private var botChat
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         if let t = store.summary {
@@ -1044,6 +1223,8 @@ struct WorkingFooter: View {
                                 model: t.modelLabel, subAgents: (t.runningSubAgents.count, agents.count))
                         .padding(.top, 2)
                         .transaction { $0.animation = nil }
+                } else if store.loaded, let offer = model.offeredSignIn(t) {
+                    TurnSignInRow(threadID: t.id, offer: offer)
                 }
             }
             .animation(.snappy(duration: 0.25), value: agents.isEmpty)
@@ -1077,6 +1258,8 @@ struct BlockRow: View, nonisolated Equatable {
     nonisolated(unsafe) var goAhead: String? = nil
     /// Under this turn, once in the thread: opening links comes with Plus.
     nonisolated(unsafe) var linkNote = false
+    /// The sign-in offered under this error, which says so in place of its last line.
+    nonisolated(unsafe) var signIn: TurnSignIn? = nil
     /// In a bot's chat, the day this message starts ("Today"): said on a line over it.
     nonisolated(unsafe) var day: String? = nil
     nonisolated(unsafe) var botOnline = false
@@ -1086,7 +1269,7 @@ struct BlockRow: View, nonisolated Equatable {
     nonisolated static func == (a: BlockRow, b: BlockRow) -> Bool {
         a.block == b.block && a.part == b.part && a.expanded == b.expanded && a.folded == b.folded && a.endsTurn == b.endsTurn
             && a.latest == b.latest && a.day == b.day && a.botOnline == b.botOnline && a.botAnswer == b.botAnswer
-            && a.busy == b.busy && a.projectName == b.projectName && a.retryModels == b.retryModels && a.goAhead == b.goAhead && a.linkNote == b.linkNote
+            && a.busy == b.busy && a.projectName == b.projectName && a.retryModels == b.retryModels && a.goAhead == b.goAhead && a.linkNote == b.linkNote && a.signIn == b.signIn
     }
 
     var body: some View {
@@ -1119,12 +1302,12 @@ struct BlockRow: View, nonisolated Equatable {
                     if botChat, let day { BotDayLine(words: day) }
                     ForEach(parts.quotes.indices, id: \.self) { i in
                         HStack(spacing: 6) {
-                            Image(systemName: "quote.opening").foregroundStyle(Trek.muted)
+                            Image(symbol: TrekSymbol.quote).foregroundStyle(Trek.muted)
                             Text(verbatim: parts.quotes[i]).lineLimit(2)
                         }
                         .font(.ui(.footnote))
                         .padding(.horizontal, 10).padding(.vertical, 6)
-                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Trek.border, lineWidth: 0.5))
+                        .overlay(RoundedRectangle(cornerRadius: Trek.corner(.control)).strokeBorder(Trek.border, lineWidth: 0.5))
                     }
                     if !attached.text.isEmpty || images > 0 || (attached.files.isEmpty && parts.quotes.isEmpty) {
                         UserBubble(text: attached.text, images: images, threadID: threadID, itemID: block.itemID)
@@ -1134,10 +1317,10 @@ struct BlockRow: View, nonisolated Equatable {
                                 }
                                 if botOnline && !aside {
                                     if !busy {
-                                        Button("Edit", systemImage: "pencil") { act(.rewind(user: block.itemID, edit: true)) }
-                                        Button("Rewind to here", systemImage: "arrow.uturn.backward") { act(.rewind(user: block.itemID, edit: false)) }
+                                        Button("Edit", symbol: TrekSymbol.rename) { act(.rewind(user: block.itemID, edit: true)) }
+                                        Button("Rewind to here", symbol: TrekSymbol.rewind) { act(.rewind(user: block.itemID, edit: false)) }
                                     }
-                                    Button("Fork from here", systemImage: "arrow.triangle.branch") { act(.fork(item: block.itemID)) }
+                                    Button("Fork from here", symbol: TrekSymbol.fork) { act(.fork(item: block.itemID)) }
                                 }
                             })
                     }
@@ -1154,12 +1337,13 @@ struct BlockRow: View, nonisolated Equatable {
             if botChat {
                 answerText.modifier(BotMessageMenu(on: true) {
                     Button("Copy", systemImage: "doc.on.doc") { act(.copy(text)) }
+                    Button("Quote", symbol: TrekSymbol.quote) { act(.quote(text)) }
                     if botOnline, let answer = botAnswer {
                         if !busy && answer.hasPrompt {
-                            Button("Try again", systemImage: "arrow.clockwise") { act(.retry(end: answer.end, model: nil)) }
-                            Button("Undo this turn", systemImage: "arrow.uturn.backward") { act(.undo(end: answer.end)) }
+                            Button("Try again", symbol: TrekSymbol.retry) { act(.retry(end: answer.end, model: nil)) }
+                            Button("Undo this turn", symbol: TrekSymbol.undo) { act(.undo(end: answer.end)) }
                         }
-                        Button("Fork from here", systemImage: "arrow.triangle.branch") { act(.fork(item: answer.end)) }
+                        Button("Fork from here", symbol: TrekSymbol.fork) { act(.fork(item: answer.end)) }
                     }
                 })
             } else {
@@ -1180,34 +1364,34 @@ struct BlockRow: View, nonisolated Equatable {
             }
         case .notice(let text):
             // Its marks read as on the Mac: "**Compacted**" came with its asterisks.
-            Label { RichText(markdown: text, size: 15, style: .subheadline) } icon: { Image(systemName: "info.circle") }
+            Label { RichText(markdown: text, size: 15, style: .subheadline) } icon: { Image(symbol: TrekSymbol.about) }
                 .font(.ui(.subheadline)).foregroundStyle(Trek.muted)
         case .unsupported:
             // Something a newer Mac sends that this app can't draw: said, not left out.
-            Label(Block.unsupportedText, systemImage: "arrow.down.circle")
+            Label(Block.unsupportedText, symbol: TrekSymbol.update)
                 .font(.ui(.subheadline))
                 .foregroundStyle(Trek.muted.opacity(0.8))
         case .error(let text):
             Label {
-                Text(text)
+                Text(signIn?.without(text) ?? text)
             } icon: {
-                Image(systemName: "exclamationmark.triangle.fill")
+                Image(symbol: TrekSymbol.warning)
             }
             .font(.ui(.subheadline))
             .foregroundStyle(Trek.failed)
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Trek.failed.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(Trek.failed.opacity(0.08), in: RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous))
         case .limit(let text, let resets):
             Label {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(text)
                     if let resets {
-                        Text("Resets \(Date(timeIntervalSince1970: Double(resets) / 1000), style: .relative)").font(.ui(.caption))
+                        Text("Resets \(Date(timeIntervalSince1970: Double(resets) / 1000), style: .relative)").font(.ui(.footnote))
                     }
                 }
             } icon: {
-                Image(systemName: "clock.fill")
+                Image(symbol: TrekSymbol.usage)
             }
             .font(.ui(.subheadline))
             .foregroundStyle(Trek.caution)
@@ -1228,8 +1412,8 @@ struct BlockRow: View, nonisolated Equatable {
 
 // MARK: Composer and pending requests
 
-/// Above the keyboard: requests waiting on the user, the `/` command picker or the thread's
-/// settings, and the composer. The only view that reads the draft.
+/// Above the keyboard: requests waiting on the user, the `/` command picker, and the message box
+/// with the thread's notices and settings in it. The only view that reads the draft.
 private struct ComposerArea: View {
     let store: ThreadStore
     let composer: ComposerState
@@ -1300,8 +1484,10 @@ private struct ComposerArea: View {
                                  server: needsKid.flatMap { model.thread($0)?.server })
         let secret = secretCard(thread, ask)
         let server = serverCard(thread, ask)
+        // A card waits on the user here, over the box.
+        let cardUp = ask.pins || !pending.isEmpty || secret != nil || server != nil
         VStack(spacing: 10) {
-            if ask.pins || !pending.isEmpty || secret != nil || server != nil {
+            if cardUp {
                 // Requests can be taller than the screen (many questions, each with its options):
                 // they scroll on their own, under the strip and over the composer, and the field
                 // being typed in comes into view over the keyboard.
@@ -1375,117 +1561,46 @@ private struct ComposerArea: View {
             }
             // What stays under the requests, measured for the room it leaves them.
             VStack(spacing: 10) {
-                // What the agent left running in the background, turn or no turn: the Mac's strip
-                // above its composer.
-                if let thread, thread.runsInBackground {
-                    BackgroundStrip(thread: thread)
-                        .transition(.panel(motion))
-                }
                 // The newest card's chip, as the Mac's composer has it; it waits while a request
                 // is pinned here.
                 if needsKid == nil, pending.isEmpty, secret == nil, server == nil {
                     CardChipRow(store: store)
-                }
-                // A large idle thread whose prompt cache has gone: the Mac's Compact chip.
-                if let offer = thread?.compactOffer, model.serves(.compactOffer, on: threadID),
-                   model.serves(.contextCard, on: threadID), pending.isEmpty, secret == nil, server == nil, !working {
-                    TimelineView(.periodic(from: .now, by: 15)) { ctx in
-                        if offer.shows(at: ctx.date, dismissed: compactDismissed[threadID]) {
-                            HStack {
-                                CompactChip(threadID: threadID, offer: offer) { compactDismissed[threadID] = offer.lastActive }
-                                Spacer(minLength: 0)
-                            }
-                            .transition(.panel(motion))
-                        }
-                    }
-                }
-                if let steers = thread?.steers, !steers.isEmpty {
-                    SteersStrip(threadID: threadID, steers: steers)
-                        .transition(.panel(motion))
-                }
-                if let queued = thread?.queued, !queued.isEmpty, model.serves(.queueAction, on: threadID) {
-                    QueuedStrip(threadID: threadID, queued: queued) { text in
-                        composer.put(composer.draft.isEmpty ? text : composer.draft + "\n\n" + text)
-                        composer.focusRequest += 1
-                    }
-                    .transition(.panel(motion))
-                }
-                // Paused at the agent's usage limit: the Mac's limit bar.
-                if let thread, let pause = thread.pause, thread.runState != .working {
-                    LimitBar(thread: thread, pause: pause) { composer.pickModelRequest += 1 }
-                        .transition(.panel(motion))
-                }
-                // The network failed its turn: when the Mac tries again.
-                if let thread, let wait = thread.offlineWait, thread.runState != .working {
-                    OfflineBar(thread: thread, wait: wait)
-                        .transition(.panel(motion))
-                }
-                // Cut off when Trek closed on the Mac: its offer to carry on.
-                if let thread, let cut = thread.cutShort, thread.runState != .working, model.serves(.resumeInterrupted, on: threadID) {
-                    CutShortBar(thread: thread, cut: cut)
-                        .transition(.panel(motion))
-                }
-                // A pull request it opened is failing: the Mac's failing-checks bar.
-                if let thread, let checks = thread.checks, checks.bar, pending.isEmpty, model.serves(.failedChecks, on: threadID) {
-                    ChecksBar(thread: thread, checks: checks)
-                        .transition(.panel(motion))
-                }
-                // Another agent picked: the move waits for the next message, as on the Mac.
-                if let thread, let switching = thread.pendingSwitch, model.serves(.switchPreview, on: threadID) {
-                    SwitchBar(thread: thread, pending: switching)
-                        .transition(.panel(motion))
-                }
-                if let thread, let until = thread.museUntil {
-                    MuseHourBar(thread: thread, until: until)
-                        .transition(.panel(motion))
                 }
                 if !commands.isEmpty {
                     CommandPicker(commands: listed, query: query ?? "") { cmd in
                         composer.draft = "/\(cmd.name) "
                     }
                     .transition(.panel(motion))
-                } else if let thread {
-                    if thread.sharesFolder == true { FolderSharedLine() }
-                    if let consult = composer.consult {
-                        ConsultLine(consult: consult, threadID: threadID, clear: { composer.consult = nil },
-                                    edit: { composer.consultRequest += 1 })
-                            .transition(.opacity)
-                    }
-                    // At its limit the bar above says so, with Manage usage.
-                    if let a = ChatGPTAccounts.shared.account(of: thread.agent.key), a.ready, thread.pause == nil {
-                        ChatGPTPlanRow(compact: true, agent: thread.agent.key, naming: false)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .glassPanel()
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    // Its model needs Plus (it was picked with it): said before anything is typed.
-                    if !model.mayRun(thread: threadID) {
-                        PlusRow(feature: .deviceModels, words: "Threads on \(thread.agent.name) come with Trek Plus")
-                            .padding(.horizontal, 12)
-                            .glassPanel()
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    // A bot's model and what it may do are its own, set where it was made.
-                    if asks == nil {
-                        ThreadSettingsBar(thread: thread, pickRequest: composer.pickModelRequest,
-                                          consult: $c.consult, consultRequest: composer.consultRequest)
-                            .transition(.afterPanel)
-                    }
                 }
-                Composer(text: $c.draft.timed("keystroke"), mode: $c.mode, photos: $c.photos, files: $c.files,
-                         placeholder: asks.map { "Ask \($0)" } ?? "Message \(thread?.agent.name ?? "the agent")",
+                // One box. What the thread has to say stands in it as rows, over the words, and
+                // its controls in its last row. While a card waits on the user, or a command is
+                // being picked, it's one line; a bot's model and what it may do are its own, set
+                // where it was made, so its chat's box is one line too.
+                let lined = asks != nil || cardUp || !commands.isEmpty
+                // What sending does to a card of this thread's own (a sub-agent's approval is
+                // answered in its card: the words here go to this thread). A secret's card holds
+                // them back whichever of the two asks.
+                let note = ReplyNote.of(pending: pending, secret: model.secretNote(over: threadID), server: thread?.server != nil)
+                Composer(text: $c.draft.timed("keystroke"), mode: $c.mode, photos: $c.photos, files: $c.files, quoted: !composer.quotes.isEmpty,
+                         placeholder: note?.words ?? asks.map { "Ask \($0)" } ?? "Message \(thread?.agent.name ?? "the agent")",
+                         brief: note?.brief ?? "Message",
                          working: working, uploads: model.serves(.uploads, on: threadID), uploading: composer.uploading,
-                         focusRequest: composer.focusRequest, echoDropped: composer.echoDropped, notice: notice, send: send, stop: {
+                         focusRequest: composer.focusRequest, echoDropped: composer.echoDropped,
+                         notices: AnyView(notices(thread, working: working, asked: !pending.isEmpty, held: secret != nil || server != nil,
+                                                  picking: !commands.isEmpty)),
+                         waits: notice != nil,
+                         // One bar, there whatever the box shows: the sheets it opens (the model
+                         // picker a notice's "Switch…" asks for, the consult sheet) are its own,
+                         // and a card coming up must not close one.
+                         controls: thread.map {
+                             AnyView(ThreadSettingsBar(thread: $0, pickRequest: composer.pickModelRequest,
+                                                       consult: $c.consult, consultRequest: composer.consultRequest, showsChips: !lined))
+                         },
+                         lined: lined,
+                         send: send, stop: {
                              felt = Felt(feedback: .impact(weight: .medium))
                              model.interrupt(threadID)
                          })
-                    .background {
-                        if asks != nil, let thread {
-                            ThreadSettingsBar(thread: thread, pickRequest: composer.pickModelRequest,
-                                              consult: $c.consult, consultRequest: composer.consultRequest, showsChips: false)
-                        }
-                    }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { restHeight = $0 }
             // Over the requests: one coming up comes from behind the composer, not across it.
@@ -1513,9 +1628,10 @@ private struct ComposerArea: View {
         .animation(.glass(motion), value: thread?.cutShort)
         .animation(.glass(motion), value: commands.isEmpty)
         .animation(.glass(motion), value: composer.held?.stage)
-        // The bars over the composer, each as it comes and goes.
+        // The notices in the message box, each as it comes and goes.
         .animation(.glass(motion), value: [thread?.pause != nil, thread?.offlineWait != nil, thread?.checks?.bar == true,
                                            thread?.pendingSwitch != nil, thread?.museUntil != nil, composer.consult != nil])
+        .animation(.glass(motion), value: composer.quotes)
         .sensoryFeedback(trigger: felt) { _, new in new?.feedback }
         // What the Mac has closed needn't be kept back any more.
         .onChange(of: store.pending.map(\.id) + (kidStore?.pending ?? []).map { SubAgentAsk.key($0.id, in: needsKid) }) { _, ids in
@@ -1542,6 +1658,103 @@ private struct ComposerArea: View {
             let draft = composer.draft
             if draft == "/" || (CommandPicker.query(draft) != nil && model.commands[threadID] == nil) {
                 model.loadCommands(threadID)
+            }
+        }
+    }
+
+    /// What the thread has to say, as rows at the top of the message box, in the Mac's order.
+    /// `asked`: a request of the thread's own waits; `held`: a secret's or a connection's card is
+    /// up; `picking`: a command is being picked.
+    @ViewBuilder
+    private func notices(_ thread: ThreadSummary?, working: Bool, asked: Bool, held: Bool, picking: Bool) -> some View {
+        @Bindable var c = composer
+        VStack(spacing: 0) {
+            // What the agent left running in the background, turn or no turn: the Mac's strip.
+            if let thread, thread.runsInBackground {
+                BackgroundStrip(thread: thread)
+                    .transition(.opacity)
+            }
+            // A large idle thread whose prompt cache has gone: the Mac's Compact chip.
+            if let offer = thread?.compactOffer, model.serves(.compactOffer, on: threadID),
+               model.serves(.contextCard, on: threadID), !asked, !held, !working {
+                TimelineView(.periodic(from: .now, by: 15)) { ctx in
+                    if offer.shows(at: ctx.date, dismissed: compactDismissed[threadID]) {
+                        CompactChip(threadID: threadID, offer: offer) { compactDismissed[threadID] = offer.lastActive }
+                            .transition(.opacity)
+                    }
+                }
+            }
+            if let steers = thread?.steers, !steers.isEmpty {
+                SteersStrip(threadID: threadID, steers: steers)
+                    .transition(.opacity)
+            }
+            if let queued = thread?.queued, !queued.isEmpty, model.serves(.queueAction, on: threadID) {
+                QueuedStrip(threadID: threadID, queued: queued) { text in
+                    composer.add(text)
+                    composer.focusRequest += 1
+                }
+                .transition(.opacity)
+            }
+            // Paused at the agent's usage limit: the Mac's limit bar.
+            if let thread, let pause = thread.pause, thread.runState != .working {
+                LimitBar(thread: thread, pause: pause) { composer.pickModelRequest += 1 }
+                    .transition(.opacity)
+            }
+            // The network failed its turn: when the Mac tries again.
+            if let thread, let wait = thread.offlineWait, thread.runState != .working {
+                OfflineBar(thread: thread, wait: wait)
+                    .transition(.opacity)
+            }
+            // Cut off when Trek closed on the Mac: its offer to carry on.
+            if let thread, let cut = thread.cutShort, thread.runState != .working, model.serves(.resumeInterrupted, on: threadID) {
+                CutShortBar(thread: thread, cut: cut)
+                    .transition(.opacity)
+            }
+            // A pull request it opened is failing: the Mac's failing-checks bar.
+            if let thread, let checks = thread.checks, checks.bar, !asked, model.serves(.failedChecks, on: threadID) {
+                ChecksBar(thread: thread, checks: checks)
+                    .transition(.opacity)
+            }
+            // Another agent picked: the move waits for the next message, as on the Mac.
+            if let thread, let switching = thread.pendingSwitch, model.serves(.switchPreview, on: threadID) {
+                SwitchBar(thread: thread, pending: switching)
+                    .transition(.opacity)
+            }
+            if let thread, let until = thread.museUntil {
+                MuseHourBar(thread: thread, until: until)
+                    .transition(.opacity)
+            }
+            // Sent, and its computer didn't answer: what can be done.
+            if let notice {
+                notice
+                    .notice()
+                    .transition(.opacity)
+            }
+            // Words of an answer that go with the next message: nearest what's typed.
+            if !composer.quotes.isEmpty {
+                QuoteStrip(quotes: $c.quotes)
+                    .transition(.opacity)
+            }
+            if !picking, let thread {
+                if thread.sharesFolder == true { FolderSharedLine() }
+                if let consult = composer.consult {
+                    ConsultLine(consult: consult, threadID: threadID, clear: { composer.consult = nil },
+                                edit: { composer.consultRequest += 1 })
+                        .transition(.opacity)
+                }
+                // At its limit the row above says so, with Manage usage.
+                if let a = ChatGPTAccounts.shared.account(of: thread.agent.key), a.ready, thread.pause == nil {
+                    ChatGPTPlanRow(compact: true, agent: thread.agent.key, naming: false)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .notice()
+                }
+                // Its model needs Plus (it was picked with it): said before anything is typed.
+                if !model.mayRun(thread: threadID) {
+                    PlusRow(feature: .deviceModels, words: "Threads on \(thread.agent.name) come with Trek Plus")
+                        .padding(.horizontal, 12)
+                        .notice()
+                }
             }
         }
     }
@@ -1636,7 +1849,7 @@ private struct ComposerArea: View {
 
     private func send() {
         let text = composer.draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !composer.uploading, !text.isEmpty || !composer.photos.isEmpty || !composer.files.isEmpty else { return }
+        guard !composer.uploading, !text.isEmpty || !composer.photos.isEmpty || !composer.files.isEmpty || !composer.quotes.isEmpty else { return }
         // A secret's card is up: what's typed here may be the secret, in the wrong place. It stays
         // in the composer, as on the Mac, whichever of this thread and its sub-agent asks.
         if let held = model.secretHold(over: threadID) { return model.show(held, error: true) }
@@ -1654,15 +1867,19 @@ private struct ComposerArea: View {
         }
         // `/side`: the side chat's sheet opens over the thread, with what followed the command as
         // the first thing asked there. Nothing goes to this thread's agent.
-        if offersSide, let question = SideCommand.question(text) {
-            guard composer.files.isEmpty else {
+        if offersSide, SideCommand.question(text) != nil {
+            // (One that came back leaves what else is here, files too.)
+            guard composer.files.isEmpty || composer.hasAside else {
                 model.show("A side chat takes photos, not files. Take the files off, then send /side again.", error: true)
                 return
             }
             felt = Felt(feedback: .impact(weight: .light))
-            openSide(SideChatAsk(question: question, photos: composer.photos))
-            composer.cleared(after: composer.draft)
+            if let ask = composer.takeSide() { openSide(ask) }
             return
+        }
+        // With a quote ahead of it a command would go to the agent as words.
+        if !composer.quotes.isEmpty, SlashCommand.starts(text, among: model.commands[threadID] ?? []) {
+            return model.show(SlashCommand.notQuoted, error: true)
         }
         // The first message from this iPhone (or the first to this agent's provider): say where
         // it goes and ask. Until there's a yes nothing is sent and the draft stays as it is.
@@ -1677,9 +1894,10 @@ private struct ComposerArea: View {
             prompt = String(text.dropFirst(command.count)).trimmingCharacters(in: .whitespaces)
         }
         let files = composer.files
-        let words = text.isEmpty
+        let said = text.isEmpty && !(composer.photos.isEmpty && files.isEmpty)
             ? MessageFiles.caption(photos: uploads.count, videos: files.count { $0.kind == .video }, files: files.count { $0.kind == .file })
             : text
+        let words = Quote.prepend(composer.quotes, said)
         let mode = store.summary?.runState == .working ? composer.mode : nil
         let consult = model.serves(.consult, on: threadID) ? composer.consult : nil
         guard !files.isEmpty else {
@@ -1699,6 +1917,7 @@ private struct ComposerArea: View {
         // Videos and files go up first, a piece at a time; the message waits as it is (and stays
         // in the composer if they, or it, don't go).
         let composer = composer, model = model, threadID = threadID, newPromptSent = newPromptSent
+        let (typed, quoted, carried) = (composer.draft, composer.quotes, composer.photos)
         composer.uploading = true
         Task {
             do {
@@ -1711,7 +1930,7 @@ private struct ComposerArea: View {
                 }, sent: {
                     composer.uploading = false
                     composer.consult = nil
-                    composer.cleared(after: composer.draft)
+                    composer.cleared(after: typed, quoted: quoted, carried: carried, took: files)
                 })
             } catch {
                 composer.uploading = false

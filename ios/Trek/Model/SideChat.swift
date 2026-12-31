@@ -30,6 +30,12 @@ nonisolated enum SideCommand {
         return rest.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// The message `question` came from, quotes first: how it goes back in the thread's composer.
+    static func typed(_ question: String) -> String {
+        let (quotes, words) = Quote.split(question)
+        return Quote.prepend(quotes, words.isEmpty ? "/\(name)" : "/\(name) \(words)")
+    }
+
     /// Its row in the `/` picker, one of Trek's own.
     static let info = CommandInfo(name: name, description: "Ask a quick question beside this thread", kind: .command, trek: true)
 
@@ -42,6 +48,23 @@ nonisolated enum SideCommand {
         let at = commands.lastIndex { $0.trek == true }.map { $0 + 1 } ?? 0
         out.insert(info, at: at)
         return out
+    }
+}
+
+/// A message that is a slash command: it's read as one only where it comes first, so words quoted
+/// ahead of it would make it an ordinary message.
+nonisolated enum SlashCommand {
+    /// Trek's own, for a thread whose list isn't in yet.
+    static let trek: Set = ["new", "clear", "compact", "consult", "restate", "permissions", "access", "mode",
+                            "model", "usage", "context", "cost"]
+    static let notQuoted = "A command goes without quotes. Take the quote off, then send it again."
+
+    /// Whether `text` starts with one of `commands` (or Trek's own); a path (`/usr/bin`) doesn't.
+    static func starts(_ text: String, among commands: [CommandInfo]) -> Bool {
+        guard text.hasPrefix("/"), let word = text.dropFirst().split(whereSeparator: \.isWhitespace).first,
+              text.dropFirst().first?.isWhitespace == false else { return false }
+        let name = word.lowercased()
+        return trek.contains(name) || commands.contains { $0.name.split(separator: " ").first?.lowercased() == name }
     }
 }
 

@@ -1,6 +1,7 @@
 //! Codex via `codex app-server` (JSON-RPC over stdio, newline-delimited, no `jsonrpc` field).
 //! Uses the user's own Codex login (ChatGPT plan or API key).
 
+use crate::codex_reads::Reads;
 use crate::rules::Ruling;
 use crate::{
     AgentEvent, BatchHandOff, Billing, Command, Decision, GroupChild, Prompt, Question,
@@ -66,7 +67,7 @@ pub(crate) async fn await_response<R: AsyncBufRead + Unpin>(
         }
         backlog.push(v);
     }
-    bail!("codex app-server exited")
+    bail!(said!("usage-exited", agent = "codex app-server"))
 }
 
 const RESPONSE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
@@ -454,6 +455,17 @@ fn command_text(v: &Value) -> String {
     unwrap_shell(v["command"].as_str().unwrap_or_default())
 }
 
+/// What Codex is told of a command it left running, now over: the output is its to collect, from
+/// the session it knows the command by (unnamed for one Codex asked about before it ran).
+fn command_end(item: &Value) -> String {
+    let session = item["processId"].as_str();
+    let session = session.map_or(String::new(), |s| format!(" in session {s}"));
+    let code = item["exitCode"].as_i64();
+    let code = code.map_or("no exit code".into(), |c| format!("exit code {c}"));
+    let command = clip(&command_text(item), 200);
+    format!("The command left running{session} has ended with {code}: {command}")
+}
+
 fn change_paths(item: &Value) -> Vec<String> {
     item["changes"]
         .as_array()
@@ -681,6 +693,13 @@ fn bot_config(servers: Value, own: &[String]) -> Value {
     json!({ "mcp_servers": map, "features": { "apps": false, "plugins": false } })
 }
 
+/// The person's hooks don't run, nor the program told of each turn's end. Codex 0.180 has the
+/// switch; an earlier one takes no notice of it.
+fn no_hooks(config: &mut Value) {
+    config["features"]["hooks"] = json!(false);
+    config["notify"] = json!([]);
+}
+
 /// `mcp_servers` for Codex's config: the shared shape for stdio servers, `url` and
 /// `http_headers` for remote ones, with a tool timeout where a server needs longer than Codex's
 /// default minute.
@@ -903,6 +922,12 @@ enum Call {
     Account,
     /// `thread/backgroundTerminals/terminate` for the command run by item `0`.
     Terminate(String),
+    /// `thread/backgroundTerminals/list`: which terminals the commands left running are in.
+    Terminals {
+        missing: HashSet<String>,
+        cursors: HashSet<String>,
+        retry: bool,
+    },
     /// `turn/steer` (or with `stop`, `turn/interrupt`) into the turn of a sub-agent's own thread.
     SubAgent {
         stop: bool,
@@ -976,6 +1001,9 @@ struct Session {
     model: Option<String>,
     effort: Effort,
     hand_holding: HandHolding,
+    /// The profile that holds commands to the project's files at Supervised (`codex_reads`), once
+    /// Codex has taken it.
+    reads: Option<String>,
     fast: Option<String>,
     /// Trek's plan mode: turns run in Codex's Plan collaboration mode.
     plan: bool,
@@ -1050,8 +1078,21 @@ struct Session {
     /// Commands that outlived the turn that started them (Codex's background terminals), in the
     /// order they were left running.
     background: Vec<String>,
+    /// One delayed retry if a newly approved terminal wasn't visible yet.
+    retry_terminals: Option<tokio::time::Instant>,
     /// Codex's own ids for the terminals commands run in, by item id: what stopping one takes.
     processes: HashMap<String, String>,
+    /// Commands that ended in the step the turn is on, as `wake` tells of them.
+    ended: Vec<String>,
+    /// Those of a step that's over: Codex tells the model of them as its next step begins. With no
+    /// next step they start a turn (`wake`), as Codex never starts one by itself.
+    untold: Vec<String>,
+    /// A normal turn can request one follow-up. A follow-up never arms another.
+    wake_request: Option<i64>,
+    /// Commands still running when a model step ended. A foreground command that
+    /// finishes in the step that launched it cannot justify another turn.
+    across_steps: HashSet<String>,
+    may_wake: bool,
     /// Windows (a field so both platforms' behaviour is tested on either).
     windows: bool,
     /// The user has been told Codex's Windows sandbox isn't set up.
@@ -1083,6 +1124,7 @@ impl Session {
                 .or(config.model.clone()),
             effort: config.effort,
             hand_holding: config.hand_holding,
+            reads: None,
             watching: watches(config.hand_holding, &config.rules()),
             asked: HashSet::new(),
             read_only: config.read_only,
@@ -1120,7 +1162,13 @@ impl Session {
             turn_tokens: vec![],
             commands: HashMap::new(),
             background: vec![],
+            retry_terminals: None,
             processes: HashMap::new(),
+            ended: vec![],
+            untold: vec![],
+            may_wake: false,
+            wake_request: None,
+            across_steps: HashSet::new(),
             windows: cfg!(windows),
             sandbox_told: false,
         }
@@ -1150,6 +1198,7 @@ impl Session {
 
     /// Command `id` is no longer running: off the list of those in the background.
     fn command_gone(&mut self, id: &str, out: &mut Out) {
+        self.across_steps.remove(id);
         self.commands.remove(id);
         self.processes.remove(id);
         if let Some(ix) = self.background.iter().position(|b| b == id) {
@@ -1171,6 +1220,39 @@ impl Session {
         });
     }
 
+    /// The workspace decides after it has applied pauses, queued messages and shutdowns.
+    /// Completions arriving before the answer share a single request.
+    fn wake(&mut self, out: &mut Out) {
+        if self.untold.is_empty()
+            || !self.may_wake
+            || self.busy()
+            || !self.pending.is_empty()
+            || self.wake_request.is_some()
+        {
+            return;
+        }
+        self.next_id += 1;
+        self.wake_request = Some(self.next_id);
+        out.events.push(AgentEvent::BackgroundWake(self.next_id));
+    }
+
+    fn wake_allowed(&mut self, request: i64, out: &mut Out) {
+        if self.wake_request != Some(request)
+            || !self.may_wake
+            || self.busy()
+            || !self.pending.is_empty()
+            || self.untold.is_empty()
+        {
+            return;
+        }
+        let ended = std::mem::take(&mut self.untold);
+        let mut m = self.turn_start(json!([]));
+        m["params"]["toolOutput"] =
+            json!({ "name": "background_command", "output": ended.join("\n") });
+        out.send.push(m);
+        out.events.push(AgentEvent::TurnBegan);
+    }
+
     fn busy(&self) -> bool {
         self.turn != Turn::Idle
     }
@@ -1179,6 +1261,13 @@ impl Session {
         self.next_id += 1;
         self.calls.insert(self.next_id, call);
         json!({ "id": self.next_id, "method": method, "params": params })
+    }
+
+    /// What the user is told when a Supervised thread's commands can read any file without asking:
+    /// this Codex doesn't take the profile that would hold them to the project's.
+    fn reads_anywhere(&self) -> Option<AgentEvent> {
+        (self.reads.is_none() && !self.windows)
+            .then(|| AgentEvent::Notice(said!("notice-codex-reads-anywhere")))
     }
 
     fn turn_start(&mut self, input: Value) -> Value {
@@ -1190,14 +1279,17 @@ impl Session {
             "input": input,
             "approvalPolicy": approval,
             "approvalsReviewer": reviewer,
-            // Planning only reads, whatever the level.
-            "sandboxPolicy": if self.plan {
-                json!({ "type": "readOnly" })
-            } else {
-                sandbox_policy(self.hand_holding)
-            },
             "serviceTier": self.fast.clone().unwrap_or_else(|| "default".into()),
         });
+        match &self.reads {
+            // Only the project's files are read without asking, planning or not.
+            Some(profile) if self.hand_holding == HandHolding::Supervised => {
+                p["permissions"] = json!(profile)
+            }
+            // Planning only reads, whatever the level.
+            _ if self.plan => p["sandboxPolicy"] = json!({ "type": "readOnly" }),
+            _ => p["sandboxPolicy"] = sandbox_policy(self.hand_holding),
+        }
         if let Some(e) = effort_str(self.effort) {
             p["effort"] = json!(e);
         }
@@ -1218,6 +1310,12 @@ impl Session {
         self.turn_error = None;
         self.proposed = None;
         self.drafting = None;
+        // Only a normal prompt can arm a follow-up. Tool output has no user input.
+        self.may_wake = p["input"].as_array().is_some_and(|items| !items.is_empty());
+        self.wake_request = None;
+        self.across_steps.clear();
+        self.ended.clear();
+        self.untold.clear();
         // A plan offered after the last turn is answered by this message instead.
         self.pending.retain(|_, p| !matches!(p, Pending::Plan));
         self.request("turn/start", p, Call::Start)
@@ -1313,6 +1411,8 @@ impl Session {
             Command::Prompt { text, images }
                 if text.trim() == "/compact" && images.is_empty() && self.turn == Turn::Idle =>
             {
+                self.may_wake = false;
+                self.wake_request = None;
                 self.turn = Turn::Starting;
                 self.turn_error = None;
                 let m = self.request(
@@ -1346,6 +1446,7 @@ impl Session {
                     out.send.push(m);
                 }
             }
+            Command::WakeBackground(request) => self.wake_allowed(request, &mut out),
             Command::Interrupt => match self.turn.clone() {
                 Turn::Running(id) => {
                     self.cut_short = None;
@@ -1358,9 +1459,14 @@ impl Session {
                     out.send.push(m);
                 }
                 Turn::Starting => self.interrupt = true,
-                Turn::Idle => {}
+                Turn::Idle => self.may_wake = false,
             },
-            Command::SetHandHolding(h) => self.hand_holding = h,
+            Command::SetHandHolding(h) => {
+                let was = std::mem::replace(&mut self.hand_holding, h);
+                if h == HandHolding::Supervised && was != h {
+                    out.events.extend(self.reads_anywhere());
+                }
+            }
             Command::SetModel { model, effort } => {
                 self.model = Some(model);
                 self.effort = effort;
@@ -1530,6 +1636,7 @@ impl Session {
             // The turn never started: it ends here, failed (an `Error` alone doesn't end a turn).
             (Call::Start, Some(e)) => {
                 self.turn = Turn::Idle;
+                self.may_wake = false;
                 self.interrupt = false;
                 // Messages sent while the turn was starting were waiting for it: say which didn't go.
                 let unsent: Vec<String> = (self.handed.take().into_iter())
@@ -1562,6 +1669,52 @@ impl Session {
             // Stopped: it's over now, whether or not Codex says the command completed after.
             (Call::Terminate(id), None) if v["result"]["terminated"] == true => {
                 self.command_ended(&id, out)
+            }
+            (
+                Call::Terminals {
+                    mut missing,
+                    mut cursors,
+                    retry,
+                },
+                None,
+            ) => {
+                // Only resolve items this request was for. A newer answer or completion wins.
+                missing
+                    .retain(|id| self.background.contains(id) && !self.processes.contains_key(id));
+                let mut found = false;
+                for t in v["result"]["data"].as_array().into_iter().flatten() {
+                    if let (Some(id), Some(process)) = (
+                        t["itemId"].as_str(),
+                        t["processId"].as_str().filter(|s| !s.is_empty()),
+                    ) && missing.remove(id)
+                    {
+                        self.processes.insert(id.into(), process.into());
+                        found = true;
+                    }
+                }
+                if found {
+                    out.events.push(self.background_event());
+                }
+                if !missing.is_empty() {
+                    if let Some(cursor) = v["result"]["nextCursor"].as_str()
+                        && !cursor.is_empty()
+                        && cursors.insert(cursor.to_owned())
+                    {
+                        out.send.push(self.request(
+                            "thread/backgroundTerminals/list",
+                            json!({"threadId": self.thread_id, "cursor": cursor}),
+                            Call::Terminals {
+                                missing,
+                                cursors,
+                                retry,
+                            },
+                        ));
+                    } else if retry {
+                        self.retry_terminals.get_or_insert_with(|| {
+                            tokio::time::Instant::now() + std::time::Duration::from_millis(500)
+                        });
+                    }
+                }
             }
             (Call::Terminate(_), None) => out.events.push(AgentEvent::Notice(said!(
                 "notice-codex-command-no-terminal"
@@ -1832,6 +1985,11 @@ impl Session {
 
     fn notification(&mut self, method: &str, p: &Value, out: &mut Out) {
         let ev = match method {
+            "thread/closed" | "thread/archived" => {
+                self.may_wake = false;
+                self.wake_request = None;
+                None
+            }
             "turn/started" => {
                 if let Some(id) = p["turn"]["id"].as_str() {
                     self.running(id.to_string(), out);
@@ -1891,6 +2049,9 @@ impl Session {
             "thread/tokenUsage/updated" => {
                 let main = self.thread_id.clone();
                 self.count_tokens(&main, p, out);
+                // Reported as each step ends, its tool calls included.
+                self.across_steps = self.commands.keys().cloned().collect();
+                self.untold.append(&mut self.ended);
                 context_event(p)
             }
             "turn/diff/updated" => {
@@ -1993,6 +2154,26 @@ impl Session {
         }
     }
 
+    fn find_terminals(&mut self, retry: bool, out: &mut Out) {
+        let missing: HashSet<_> = self
+            .background
+            .iter()
+            .filter(|id| !id.is_empty() && !self.processes.contains_key(*id))
+            .cloned()
+            .collect();
+        if !missing.is_empty() {
+            out.send.push(self.request(
+                "thread/backgroundTerminals/list",
+                json!({"threadId": self.thread_id}),
+                Call::Terminals {
+                    missing,
+                    cursors: HashSet::new(),
+                    retry,
+                },
+            ));
+        }
+    }
+
     fn turn_completed(&mut self, turn: &Value, out: &mut Out) {
         self.turn = Turn::Idle;
         self.interrupt = false;
@@ -2040,6 +2221,11 @@ impl Session {
             });
         }
         let failed = error.is_some();
+        self.may_wake &= turn["status"] == "completed"
+            && !limited
+            && !self.stopped.as_ref().is_some_and(|id| turn["id"] == *id);
+        // A completion can follow the last token update, just before turn/completed.
+        self.untold.append(&mut self.ended);
         // Whatever became of it, the turn is in the thread's history: one to cut back to.
         if let Some(id) = turn["id"].as_str().filter(|id| !id.is_empty()) {
             out.events.push(AgentEvent::Mark(id.to_string()));
@@ -2061,6 +2247,8 @@ impl Session {
         if !left.is_empty() {
             self.background.extend(left);
             out.events.push(self.background_event());
+            // One Codex asked about first had no terminal yet when it said that it started.
+            self.find_terminals(true, out);
         }
         if !goes_on {
             out.events.push(AgentEvent::TurnComplete { error });
@@ -2104,10 +2292,20 @@ impl Session {
                 call: None,
             });
         }
+        self.wake(out);
     }
 
     fn item_started(&mut self, item: &Value, out: &mut Out) {
         let id = item["id"].as_str().unwrap_or_default().to_string();
+        // A step has begun, and the model was told of every command over by then. What it's given
+        // comes as it begins; anything else after a while, when others may have ended.
+        self.untold.clear();
+        if matches!(
+            item["type"].as_str(),
+            Some("userMessage" | "functionCallOutput")
+        ) {
+            self.ended.clear();
+        }
         if item["type"] == "userMessage" {
             for read in take_read(&mut self.steers, &message_text(item)) {
                 out.events.push(AgentEvent::Read(whole_text(&read)));
@@ -2212,6 +2410,7 @@ impl Session {
             .take(120)
             .collect();
         let deny = verdict.action == permission_rules::RuleAction::Deny;
+        self.may_wake &= !deny;
         out.events.push(AgentEvent::Notice(if deny {
             said!("notice-codex-ran-stopped", command = shown, rule = rule)
         } else {
@@ -2263,6 +2462,13 @@ impl Session {
                 }
             }
             Some("commandExecution") => {
+                // Not one the user stopped.
+                let stopping = |c: &Call| matches!(c, Call::Terminate(stopped) if *stopped == id);
+                let tell = self.may_wake
+                    && status != "declined"
+                    && (self.background.contains(&id) || self.across_steps.contains(&id))
+                    && self.commands.contains_key(&id)
+                    && !self.calls.values().any(stopping);
                 self.command_gone(&id, out);
                 let output = item["aggregatedOutput"]
                     .as_str()
@@ -2280,6 +2486,12 @@ impl Session {
                 {
                     out.events
                         .push(AgentEvent::Notice(said!("notice-codex-sandbox-setup")));
+                }
+                if tell && self.busy() {
+                    self.ended.push(command_end(item));
+                } else if tell {
+                    self.untold.push(command_end(item));
+                    self.wake(out);
                 }
                 return;
             }
@@ -2625,72 +2837,41 @@ pub async fn run(
     if let Some(mode) = config.bot.as_ref().and_then(search_mode) {
         params["config"]["web_search"] = json!(mode);
     }
-    let mut lost = false;
-    // The thread couldn't be cut back or forked where asked: a new one, with the recap.
-    let mut cut_off = false;
-    let resumed = match opening(&config, &params) {
-        Some((method, p)) => {
-            let id = rpc.request(method, p).await?;
-            match startup_response(&mut lines, id, &mut backlog, method).await {
-                Ok(r) if method == "thread/resume" && config.resume_at.is_some() => {
-                    let (thread, at) = (
-                        r["thread"]["id"].as_str().unwrap_or_default().to_string(),
-                        config.resume_at.clone().unwrap_or_default(),
-                    );
-                    match cut_back(&mut rpc, &mut lines, &mut backlog, &thread, &at).await {
-                        Ok(()) => Some(r),
-                        Err(e) if e.downcast_ref::<ResponseTimeout>().is_some() => {
-                            stop(child, rpc).await;
-                            return Err(e);
-                        }
-                        Err(e) => {
-                            tracing::warn!(
-                                "codex couldn't cut thread {thread} back to turn {at}, starting a new one: {e:#}"
-                            );
-                            cut_off = true;
-                            None
-                        }
-                    }
-                }
-                Ok(r) => Some(r),
-                Err(e) if e.downcast_ref::<ResponseTimeout>().is_some() => {
-                    stop(child, rpc).await;
-                    return Err(e);
-                }
-                // Codex no longer has the thread (its rollout was deleted): carry on in a new one.
-                Err(e) if e.to_string().contains("no rollout found") => {
-                    tracing::warn!("codex resume failed, starting a new thread: {e:#}");
-                    lost = true;
-                    None
-                }
-                Err(e) if method == "thread/fork" || config.resume_at.is_some() => {
-                    tracing::warn!("codex fork failed, starting a new thread: {e:#}");
-                    cut_off = true;
-                    None
-                }
-                Err(e) => return Err(e),
-            }
+    if config.ignore_project_config {
+        no_hooks(&mut params["config"]);
+    }
+    // A Codex that won't start with the profile starts without it, as it's then told and as
+    // `reads_anywhere` tells the user.
+    let mut reads = Reads::new(&config, &crate::claude::message_id());
+    let opened = loop {
+        let mut p = params.clone();
+        if let Some(reads) = &reads {
+            reads.choose(&mut p);
         }
-        None => None,
-    };
-    let opened = match resumed {
-        Some(r) => r,
-        None => {
-            let id = rpc.request("thread/start", params).await?;
-            match startup_response(&mut lines, id, &mut backlog, "thread/start").await {
-                Ok(r) => r,
-                Err(e) => {
-                    stop(child, rpc).await;
-                    return Err(e);
-                }
+        match open(&config, p, &mut rpc, &mut lines, &mut backlog).await {
+            Ok(opened) if reads.as_ref().is_some_and(|r| !r.taken(&opened.0)) => {
+                tracing::warn!("codex: this version doesn't take a permission profile");
+                reads = None;
+                break opened;
+            }
+            Ok(opened) => break opened,
+            Err(e) if reads.is_some() && e.downcast_ref::<ResponseTimeout>().is_none() => {
+                tracing::warn!("codex didn't start with its permission profile: {e:#}");
+                reads = None;
+            }
+            Err(e) => {
+                stop(child, rpc).await;
+                return Err(e);
             }
         }
     };
+    let (opened, lost, cut_off) = opened;
     let thread_id = opened["thread"]["id"]
         .as_str()
         .context("no thread id")?
         .to_string();
     let mut s = Session::new(thread_id.clone(), &config, &opened, rpc.next_id);
+    s.reads = reads.map(|r| r.id);
     s.calls.insert(account_req, Call::Account);
     events
         .send(AgentEvent::Started {
@@ -2698,6 +2879,11 @@ pub async fn run(
             model: s.model.clone(),
         })
         .await?;
+    if s.hand_holding == HandHolding::Supervised
+        && let Some(told) = s.reads_anywhere()
+    {
+        events.send(told).await?;
+    }
     if (lost || cut_off) && config.recap.is_some() {
         s.recap = config.recap.clone();
         events
@@ -2726,7 +2912,12 @@ pub async fn run(
                 return Ok(());
             }
         }
+        let retry = s.retry_terminals;
         tokio::select! {
+            _ = async { if let Some(at) = retry { tokio::time::sleep_until(at).await } }, if retry.is_some() => {
+                s.retry_terminals = None;
+                s.find_terminals(false, &mut out);
+            }
             cmd = commands.recv() => {
                 match cmd {
                     Ok(Command::Shutdown) | Err(_) => break,
@@ -2747,6 +2938,68 @@ pub async fn run(
     }
     stop(child, rpc).await;
     Ok(())
+}
+
+/// Open the session's thread with `params`: the one it goes on from, else a new one. With it,
+/// whether the one it was to go on from is gone, and whether it couldn't be cut back or forked
+/// where asked.
+async fn open(
+    config: &SessionConfig,
+    params: Value,
+    rpc: &mut Rpc,
+    lines: &mut RpcLines,
+    backlog: &mut Vec<Value>,
+) -> Result<(Value, bool, bool)> {
+    let mut lost = false;
+    // The thread couldn't be cut back or forked where asked: a new one, with the recap.
+    let mut cut_off = false;
+    let resumed = match opening(config, &params) {
+        Some((method, p)) => {
+            let id = rpc.request(method, p).await?;
+            match startup_response(lines, id, backlog, method).await {
+                Ok(r) if method == "thread/resume" && config.resume_at.is_some() => {
+                    let (thread, at) = (
+                        r["thread"]["id"].as_str().unwrap_or_default().to_string(),
+                        config.resume_at.clone().unwrap_or_default(),
+                    );
+                    match cut_back(rpc, lines, backlog, &thread, &at).await {
+                        Ok(()) => Some(r),
+                        Err(e) if e.downcast_ref::<ResponseTimeout>().is_some() => return Err(e),
+                        Err(e) => {
+                            tracing::warn!(
+                                "codex couldn't cut thread {thread} back to turn {at}, starting a new one: {e:#}"
+                            );
+                            cut_off = true;
+                            None
+                        }
+                    }
+                }
+                Ok(r) => Some(r),
+                Err(e) if e.downcast_ref::<ResponseTimeout>().is_some() => return Err(e),
+                // Codex no longer has the thread (its rollout was deleted): carry on in a new one.
+                Err(e) if e.to_string().contains("no rollout found") => {
+                    tracing::warn!("codex resume failed, starting a new thread: {e:#}");
+                    lost = true;
+                    None
+                }
+                Err(e) if method == "thread/fork" || config.resume_at.is_some() => {
+                    tracing::warn!("codex fork failed, starting a new thread: {e:#}");
+                    cut_off = true;
+                    None
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        None => None,
+    };
+    let opened = match resumed {
+        Some(r) => r,
+        None => {
+            let id = rpc.request("thread/start", params).await?;
+            startup_response(lines, id, backlog, "thread/start").await?
+        }
+    };
+    Ok((opened, lost, cut_off))
 }
 
 /// The request that opens an existing thread: a fork (through `resume_at` when given), or a
@@ -2953,6 +3206,7 @@ mod tests {
             script: false,
             transcript: None,
             bot: None,
+            ignore_project_config: false,
         };
         Session::new(
             thread.into(),
@@ -3023,6 +3277,21 @@ mod tests {
         assert!(
             out["fs"].get("tool_timeout_sec").is_none(),
             "others keep Codex's default"
+        );
+    }
+
+    #[test]
+    fn a_boards_session_runs_no_hooks_of_the_persons() {
+        // Beside what a thread's config has anyway, or where it has none.
+        let mut config = json!({ "mcp_servers": { "trek": {} }, "features": { "apps": false } });
+        no_hooks(&mut config);
+        assert_eq!(config["features"], json!({ "apps": false, "hooks": false }));
+        assert!(config["mcp_servers"]["trek"].is_object());
+        let mut none = json!({ "cwd": "/p" });
+        no_hooks(&mut none["config"]);
+        assert_eq!(
+            none["config"],
+            json!({ "features": { "hooks": false }, "notify": [] })
         );
     }
 
@@ -3283,6 +3552,7 @@ mod tests {
             script: false,
             transcript: None,
             bot: None,
+            ignore_project_config: false,
         }
     }
 
@@ -3490,6 +3760,30 @@ mod tests {
     }
 
     #[test]
+    fn a_supervised_turn_reads_by_the_projects_profile() {
+        let mut s = session("t", false);
+        s.hand_holding = HandHolding::Supervised;
+        s.reads = Some("trek-1".into());
+        let start = s.turn_start(json!([]));
+        assert_eq!(start["params"]["permissions"], "trek-1");
+        assert!(start["params"].get("sandboxPolicy").is_none(), "never both");
+        // Above it, the level's own sandbox.
+        s.hand_holding = HandHolding::AutoAcceptEdits;
+        let start = s.turn_start(json!([]));
+        assert_eq!(
+            start["params"]["sandboxPolicy"],
+            json!({"type":"workspaceWrite"})
+        );
+        assert!(start["params"].get("permissions").is_none());
+        // Codex didn't take the profile: the level's sandbox at Supervised too.
+        s.hand_holding = HandHolding::Supervised;
+        s.reads = None;
+        let start = s.turn_start(json!([]));
+        assert!(start["params"].get("sandboxPolicy").is_some());
+        assert!(start["params"].get("permissions").is_none());
+    }
+
+    #[test]
     fn plan_turn_asks_a_question_streams_the_plan_and_offers_to_implement_it() {
         let lines = fixture(include_str!("../fixtures/codex-plan-question.jsonl"));
         let mut s = session("01a0fe4b-3a5d-7cd2-bda4-95b0523e3695", true);
@@ -3624,6 +3918,7 @@ mod tests {
             script: false,
             transcript: None,
             bot: None,
+            ignore_project_config: false,
         };
         let opened = json!({"model":"gpt-5.6-luna","collaborationMode":{"mode":"plan","settings":{"model":"gpt-5.6-luna"}}});
         let mut s = Session::new("t".into(), &config, &opened, 2);
@@ -5123,6 +5418,7 @@ mod tests {
             script: false,
             transcript: None,
             bot: None,
+            ignore_project_config: false,
         };
         let opened = json!({"model":"gpt-5.6-luna"});
         let mut s = Session::new("t".into(), &config, &opened, 2);
@@ -5631,6 +5927,332 @@ mod tests {
         assert!(s.commands.is_empty() && s.background.is_empty());
     }
 
+    /// Command `id` as Codex reports it (0.180.0), in session `id`.
+    fn left_running(method: &str, id: &str, exit: Option<i64>) -> Value {
+        let status = match exit {
+            None => "inProgress",
+            Some(0) => "completed",
+            Some(_) => "failed",
+        };
+        json!({"method":method,"params":{"threadId":"t","turnId":"u","item":{"type":"commandExecution","id":id,"command":format!("build {id}"),"cwd":"/tmp","processId":id,"source":"unifiedExecStartup","status":status,"commandActions":[],"aggregatedOutput":null,"exitCode":exit}}})
+    }
+
+    fn turn_event(method: &str, id: &str, status: &str) -> Value {
+        json!({"method":method,"params":{"threadId":"t","turn":{"id":id,"status":status,"items":[]}}})
+    }
+
+    fn begun(kind: &str) -> Value {
+        json!({"method":"item/started","params":{"threadId":"t","turnId":"u","item":{"type":kind,"id":"i","text":"","content":[]}}})
+    }
+
+    fn step_over() -> Value {
+        json!({"method":"thread/tokenUsage/updated","params":{"threadId":"t","tokenUsage":{}}})
+    }
+
+    /// A session whose turn `u` ended as `status` with commands `a` and `b` left running.
+    fn resting(status: &str) -> Session {
+        let mut s = session("t", false);
+        s.command(prompt("start"));
+        let lines = [
+            turn_event("turn/started", "u", "inProgress"),
+            left_running("item/started", "a", None),
+            left_running("item/started", "b", None),
+            step_over(),
+            begun("agentMessage"),
+            step_over(),
+            turn_event("turn/completed", "u", status),
+        ];
+        let out = feed(&mut s, &lines);
+        assert!(out.send.is_empty(), "{:?}", out.send);
+        s
+    }
+
+    /// Play the workspace granting a request after processing the event batch.
+    fn grant(s: &mut Session, out: Out) -> Out {
+        assert!(out.send.is_empty());
+        let Some(AgentEvent::BackgroundWake(request)) = out.events.last() else {
+            panic!("{out:?}")
+        };
+        s.command(Command::WakeBackground(*request))
+    }
+
+    /// What a turn started for commands that ended says of them.
+    fn woken(out: &Out) -> &str {
+        let [m] = &out.send[..] else {
+            panic!("{:?}", out.send)
+        };
+        assert_eq!(m["method"], "turn/start");
+        assert_eq!(m["params"]["input"], json!([]));
+        assert_eq!(out.events.last(), Some(&AgentEvent::TurnBegan));
+        m["params"]["toolOutput"]["output"].as_str().unwrap()
+    }
+
+    #[test]
+    fn a_command_that_ends_between_turns_starts_one() {
+        let mut s = resting("completed");
+        let out = feed(&mut s, &[left_running("item/completed", "a", Some(3))]);
+        assert_eq!(
+            woken(&grant(&mut s, out)),
+            "The command left running in session a has ended with exit code 3: build a"
+        );
+        let mut unnamed = left_running("item/completed", "a", None);
+        unnamed["params"]["item"]["processId"] = Value::Null;
+        assert_eq!(
+            command_end(&unnamed["params"]["item"]),
+            "The command left running has ended with no exit code: build a"
+        );
+        // Another over before that turn's first step, which tells of it, and a message sent
+        // meanwhile start none of their own.
+        let out = feed(&mut s, &[left_running("item/completed", "b", Some(0))]);
+        assert!(out.send.is_empty(), "{:?}", out.send);
+        assert!(s.command(prompt("and?")).send.is_empty());
+        let out = feed(
+            &mut s,
+            &[
+                turn_event("turn/started", "u2", "inProgress"),
+                begun("functionCallOutput"),
+                begun("agentMessage"),
+                step_over(),
+                turn_event("turn/completed", "u2", "completed"),
+            ],
+        );
+        let sent: Vec<&Value> = out.send.iter().map(|m| &m["method"]).collect();
+        assert_eq!(sent, ["turn/steer"]);
+    }
+
+    #[test]
+    fn a_command_that_ends_in_a_turns_last_step_starts_another() {
+        // Recorded: it ends as the model writes its last message, and is never told.
+        let mut s = session("t", false);
+        let turn = |last: &[Value]| {
+            let mut lines = vec![
+                turn_event("turn/started", "u", "inProgress"),
+                left_running("item/started", "a", None),
+            ];
+            lines.extend_from_slice(last);
+            lines.extend([step_over(), turn_event("turn/completed", "u", "completed")]);
+            lines
+        };
+        let ended = || left_running("item/completed", "a", Some(0));
+        let writing = [step_over(), begun("agentMessage"), ended()];
+        s.command(prompt("start"));
+        let out = feed(&mut s, &turn(&writing));
+        assert!(woken(&grant(&mut s, out)).ends_with("exit code 0: build a"));
+        // Over by the time the step begins, though its first item came after.
+        let mut s = session("t", false);
+        let thinking = [
+            step_over(),
+            ended(),
+            begun("reasoning"),
+            begun("agentMessage"),
+        ];
+        s.command(prompt("start"));
+        let out = feed(&mut s, &turn(&thinking));
+        woken(&grant(&mut s, out));
+        // One that was waited for, or whose end a later step told of, is known.
+        let mut s = session("t", false);
+        let waited = [ended(), step_over(), begun("agentMessage")];
+        s.command(prompt("start"));
+        assert!(
+            !feed(&mut s, &turn(&waited))
+                .events
+                .iter()
+                .any(|e| matches!(e, AgentEvent::BackgroundWake(_)))
+        );
+        // A turn that reports no steps leaves it unsaid.
+        let mut s = session("t", false);
+        let mut silent = turn(&[ended(), begun("agentMessage")]);
+        silent.retain(|l| *l != step_over());
+        s.command(prompt("start"));
+        assert!(
+            !feed(&mut s, &silent)
+                .events
+                .iter()
+                .any(|e| matches!(e, AgentEvent::BackgroundWake(_)))
+        );
+    }
+
+    #[test]
+    fn a_commands_end_undoes_no_stop_and_answers_no_plan() {
+        let ended = || left_running("item/completed", "a", Some(0));
+        let quiet = |s: &mut Session| {
+            let out = feed(s, &[ended()]);
+            assert!(out.send.is_empty(), "{:?}", out.send);
+            assert!(!out.events.contains(&AgentEvent::TurnBegan));
+            assert!(
+                !out.events
+                    .iter()
+                    .any(|e| matches!(e, AgentEvent::BackgroundWake(_)))
+            );
+        };
+        quiet(&mut resting("interrupted"));
+        quiet(&mut resting("failed"));
+        let mut s = resting("completed");
+        s.command(Command::Interrupt);
+        quiet(&mut s);
+        let mut s = resting("completed");
+        s.pending.insert("codex-plan-u".into(), Pending::Plan);
+        quiet(&mut s);
+        assert!(s.pending.contains_key("codex-plan-u"));
+        // Stopped by the user, whichever Codex says first.
+        for answer_first in [true, false] {
+            let mut s = resting("completed");
+            let stop = s.command(Command::StopTask { id: "a".into() });
+            let answer = json!({ "id": stop.send[0]["id"], "result": { "terminated": true } });
+            let mut lines = [answer, left_running("item/completed", "a", Some(143))];
+            if !answer_first {
+                lines.reverse();
+            }
+            let out = feed(&mut s, &lines);
+            assert!(out.send.is_empty(), "{:?}", out.send);
+            // The other one still may.
+            let out = feed(&mut s, &[left_running("item/completed", "b", Some(0))]);
+            woken(&grant(&mut s, out));
+        }
+    }
+
+    #[test]
+    fn a_foreground_command_in_the_last_step_does_not_request_a_turn() {
+        let mut s = session("t", false);
+        s.command(prompt("start"));
+        let out = feed(
+            &mut s,
+            &[
+                turn_event("turn/started", "u", "inProgress"),
+                step_over(),
+                left_running("item/started", "a", None),
+                left_running("item/completed", "a", Some(0)),
+                step_over(),
+                turn_event("turn/completed", "u", "completed"),
+            ],
+        );
+        assert!(out.send.is_empty());
+        assert!(
+            !out.events
+                .iter()
+                .any(|e| matches!(e, AgentEvent::BackgroundWake(_)))
+        );
+    }
+
+    #[test]
+    fn a_background_wake_is_one_shot_and_uses_the_current_turn_policy() {
+        for level in HandHolding::ALL {
+            let mut s = resting("completed");
+            s.hand_holding = level;
+            s.reads = Some("project".into());
+            let out = feed(
+                &mut s,
+                &[
+                    left_running("item/completed", "a", Some(0)),
+                    left_running("item/completed", "b", Some(1)),
+                ],
+            );
+            assert!(out.send.is_empty());
+            let requests: Vec<_> = out
+                .events
+                .iter()
+                .filter_map(|e| match e {
+                    AgentEvent::BackgroundWake(n) => Some(*n),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(requests.len(), 1);
+            let started = s.command(Command::WakeBackground(requests[0]));
+            let text = woken(&started);
+            assert!(text.contains("session a") && text.contains("session b"));
+            let mut normal = session("t", false);
+            normal.hand_holding = level;
+            normal.reads = s.reads.clone();
+            let expected = normal.command(prompt("start"));
+            let mut params = started.send[0]["params"].clone();
+            params.as_object_mut().unwrap().remove("toolOutput");
+            params["input"] = expected.send[0]["params"]["input"].clone();
+            assert_eq!(params, expected.send[0]["params"]);
+            let out = feed(
+                &mut s,
+                &[
+                    turn_event("turn/started", "v", "inProgress"),
+                    left_running("item/started", "c", None),
+                    step_over(),
+                    turn_event("turn/completed", "v", "completed"),
+                    left_running("item/completed", "c", Some(0)),
+                ],
+            );
+            assert!(
+                !out.events
+                    .iter()
+                    .any(|e| matches!(e, AgentEvent::BackgroundWake(_)))
+            );
+            assert!(out.send.is_empty());
+            assert!(
+                s.command(Command::WakeBackground(requests[0]))
+                    .send
+                    .is_empty()
+            );
+        }
+    }
+
+    #[test]
+    fn a_late_completion_cannot_undo_stop_limit_or_close() {
+        for reason in ["stop", "limit", "thread/closed", "thread/archived", "ok"] {
+            let mut s = session("t", false);
+            s.command(prompt("start"));
+            feed(
+                &mut s,
+                &[
+                    turn_event("turn/started", "u", "inProgress"),
+                    left_running("item/started", "a", None),
+                    step_over(),
+                    begun("agentMessage"),
+                    step_over(),
+                    left_running("item/completed", "a", Some(0)),
+                ],
+            );
+            match reason {
+                "stop" => {
+                    s.command(Command::Interrupt);
+                }
+                "limit" => s.limited = true,
+                "ok" => {}
+                method => {
+                    s.incoming(&json!({"method":method, "params":{"threadId":"t"}}));
+                }
+            }
+            let out = feed(&mut s, &[turn_event("turn/completed", "u", "completed")]);
+            assert!(out.send.is_empty());
+            assert_eq!(
+                out.events
+                    .iter()
+                    .any(|e| matches!(e, AgentEvent::BackgroundWake(_))),
+                reason == "ok",
+                "{reason}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_pending_wake_lapses_on_stop_close_or_a_new_prompt() {
+        for reason in ["stop", "thread/closed", "prompt"] {
+            let mut s = resting("completed");
+            let out = feed(&mut s, &[left_running("item/completed", "a", Some(0))]);
+            let Some(AgentEvent::BackgroundWake(request)) = out.events.last() else {
+                panic!("{out:?}")
+            };
+            match reason {
+                "stop" => {
+                    s.command(Command::Interrupt);
+                }
+                "prompt" => {
+                    s.command(prompt("new"));
+                }
+                method => {
+                    s.incoming(&json!({"method":method, "params":{"threadId":"t"}}));
+                }
+            }
+            assert!(s.command(Command::WakeBackground(*request)).send.is_empty());
+        }
+    }
+
     #[test]
     fn a_windows_sandbox_without_its_setup_is_explained_once() {
         // Recorded (Codex 0.162.0, Windows, Auto): every command fails before it starts.
@@ -5683,6 +6305,84 @@ mod tests {
         let mut s = session("t", false);
         s.windows = false;
         assert_eq!(notices(&feed(&mut s, &[done("e7", "failed", said)])), 0);
+    }
+
+    #[test]
+    fn a_command_codex_asked_about_can_be_stopped_in_the_background_too() {
+        // Recorded (Codex 0.180.0): it's said to start before it's approved, in no terminal yet.
+        let item = |id: &str, process: Value| json!({"method":"item/started","params":{"threadId":"t","turnId":"u","item":{"type":"commandExecution","id":id,"command":"npm run dev","cwd":"/tmp","processId":process,"source":"agent","status":"inProgress","commandActions":[]}}});
+        let over = json!({"method":"turn/completed","params":{"threadId":"t","turn":{"id":"u","status":"completed","items":[]}}});
+        let stoppable = |out: &Out| match out.events.first() {
+            Some(AgentEvent::Background(b)) => b.iter().map(|b| b.stoppable).collect(),
+            _ => vec![],
+        };
+        let mut s = session("t", false);
+        let out = feed(&mut s, &[item("e1", Value::Null), over.clone()]);
+        let [ask] = &out.send[..] else {
+            panic!("{:?}", out.send)
+        };
+        assert_eq!(ask["method"], "thread/backgroundTerminals/list");
+        // One that isn't in the background is none of the list's business.
+        let list = json!({ "id": ask["id"], "result": { "data": [
+            { "itemId": "e1", "processId": "84360" }, { "itemId": "other", "processId": "1" }
+        ] } });
+        assert_eq!(stoppable(&feed(&mut s, &[list])), [true]);
+        let stop = s.command(Command::StopTask { id: "e1".into() });
+        assert_eq!(stop.send[0]["params"]["processId"], "84360");
+        assert!(!s.processes.contains_key("other"));
+        // Codex isn't asked where it had said.
+        let mut s = session("t", false);
+        let out = feed(&mut s, &[item("e2", json!("7")), over]);
+        assert!(out.send.is_empty(), "{:?}", out.send);
+    }
+
+    #[test]
+    fn terminal_discovery_follows_pages_and_never_replaces_a_known_terminal() {
+        let mut s = session("t", false);
+        s.background = vec!["known".into(), "late".into(), "gone".into()];
+        s.processes.insert("known".into(), "11".into());
+        let mut out = Out::default();
+        s.find_terminals(true, &mut out);
+        let ask = &out.send[0];
+        assert_eq!(ask["params"], json!({"threadId":"t"}));
+        s.command_gone("gone", &mut Out::default());
+        let page = json!({"id":ask["id"],"result":{"data":[
+            {"itemId":"known","processId":"22"},{"itemId":"late","processId":""},
+            {"itemId":"gone","processId":"33"}
+        ],"nextCursor":"more"}});
+        let next = feed(&mut s, &[page]);
+        assert_eq!(
+            next.send[0]["params"],
+            json!({"threadId":"t","cursor":"more"})
+        );
+        assert_eq!(s.processes.len(), 1);
+        assert_eq!(s.processes["known"], "11");
+        let last =
+            json!({"id":next.send[0]["id"],"result":{"data":[{"itemId":"late","processId":"44"}]}});
+        assert!(feed(&mut s, &[last]).send.is_empty());
+        let stop = s.command(Command::StopTask { id: "late".into() });
+        assert_eq!(
+            stop.send[0]["params"],
+            json!({"threadId":"t","processId":"44"})
+        );
+    }
+
+    #[test]
+    fn empty_terminal_lists_get_one_retry_and_no_stop() {
+        let mut s = session("t", false);
+        s.background.push("a".into());
+        for first in [true, false] {
+            let mut out = Out::default();
+            s.find_terminals(first, &mut out);
+            let empty = json!({"id":out.send[0]["id"],"result":{"data":[]}});
+            assert!(feed(&mut s, &[empty]).send.is_empty());
+            assert_eq!(s.retry_terminals.take().is_some(), first);
+            assert!(
+                s.command(Command::StopTask { id: "a".into() })
+                    .send
+                    .is_empty()
+            );
+        }
     }
 
     #[test]
@@ -5879,12 +6579,10 @@ mod live {
     use std::time::Duration;
     use trek_core::{AgentId, Effort, HandHolding};
 
-    #[test]
-    #[ignore = "talks to the real Codex"]
-    fn codex_live_steer_joins_the_running_turn() {
+    fn session() -> crate::SessionHandle {
         let cwd = std::env::temp_dir().join("trek-verify-e2e");
         std::fs::create_dir_all(&cwd).unwrap();
-        let session = start(SessionConfig {
+        start(SessionConfig {
             agent: AgentId::Codex,
             cwd,
             model: Some(
@@ -5913,7 +6611,56 @@ mod live {
             script: false,
             transcript: None,
             bot: None,
+            ignore_project_config: false,
+        })
+    }
+
+    #[test]
+    #[ignore = "talks to the real Codex"]
+    fn codex_live_goes_on_when_a_command_it_left_running_ends() {
+        let session = session();
+        let events = trek_core::runtime().block_on(async {
+            let text = "Run `sleep 14; exit 3` with exec_command (yield_time_ms 1000) so that it \
+                stays running in its session, and end your turn at once, without polling it, with \
+                the word: started. I want to know the exit code once it is over.";
+            let prompt = Command::Prompt {
+                text: text.into(),
+                images: vec![],
+            };
+            session.commands.send(prompt).await.unwrap();
+            let mut seen = vec![];
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(90);
+            while let Ok(ev) = tokio::time::timeout_at(deadline, session.events.recv()).await {
+                println!("{ev:?}");
+                let ev = ev.expect("open");
+                if let AgentEvent::BackgroundWake(request) = &ev {
+                    session
+                        .commands
+                        .send(Command::WakeBackground(*request))
+                        .await
+                        .unwrap();
+                }
+                seen.push(ev);
+                let over = |e: &&AgentEvent| matches!(e, AgentEvent::TurnComplete { .. });
+                if seen.iter().filter(over).count() == 2 {
+                    break;
+                }
+            }
+            let _ = session.commands.send(Command::Shutdown).await;
+            seen
         });
+        let woke = events.iter().position(|e| *e == AgentEvent::TurnBegan);
+        let after = &events[woke.expect("a turn of its own")..];
+        assert!(
+            (after.iter()).any(|e| matches!(e, AgentEvent::TextDone(t) if t.contains('3'))),
+            "it tells of the failure"
+        );
+    }
+
+    #[test]
+    #[ignore = "talks to the real Codex"]
+    fn codex_live_steer_joins_the_running_turn() {
+        let session = session();
         let events = trek_core::runtime().block_on(async {
             let prompt = |text: &str| Command::Prompt {
                 text: text.into(),

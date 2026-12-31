@@ -7,9 +7,11 @@ import dev.trek.mobile.proto.CompactOffer
 import dev.trek.mobile.proto.ChangedFile
 import dev.trek.mobile.proto.ContextUse
 import dev.trek.mobile.proto.Cost
+import dev.trek.mobile.proto.FailingChecks
 import dev.trek.mobile.proto.Item
 import dev.trek.mobile.proto.ModelOption
 import dev.trek.mobile.proto.Needs
+import dev.trek.mobile.proto.OfflineWait
 import dev.trek.mobile.proto.ProjectRef
 import dev.trek.mobile.proto.ProjectSummary
 import dev.trek.mobile.proto.Question
@@ -20,6 +22,7 @@ import dev.trek.mobile.proto.SecretAsk
 import dev.trek.mobile.proto.SubAgent
 import dev.trek.mobile.proto.SubAgentLink
 import dev.trek.mobile.proto.ThreadSummary
+import dev.trek.mobile.proto.TurnSignIn
 import java.time.Instant
 import java.time.ZoneId
 
@@ -28,13 +31,17 @@ import java.time.ZoneId
  * shows (ios/Trek/Demo/MockHost.swift, its seeding), all invented. Times are relative to `now`.
  */
 internal class DemoData(val now: Long) {
-    val projects = listOf(
+    var projects = listOf(
         project("p-trek", "trek", 272, "main"),
         project("p-api", "trek-api", 175, "main"),
         project("p-atlas", "atlas-web", 145, "develop", icon = DemoIcons.COMPASS),
         project("p-field", "fieldnotes-ios", 300, "main", icon = DemoIcons.PHOTO),
         project("p-mobile", "mobile", 335, "main"),
     )
+        private set
+
+    /** A repository cloned there becomes a project. */
+    fun cloned(name: String): ProjectSummary = project("p-clone-${projects.size}", name, 210, "main").also { projects = projects + it }
 
     private val efforts = listOf("low", "medium", "high", "xhigh", "max")
 
@@ -44,7 +51,7 @@ internal class DemoData(val now: Long) {
         agent("codex", "Codex", "gpt-6-astra", "codex",
             "gpt-6-astra" to "GPT-6 Astra", "gpt-5.6-sol" to "GPT-5.6 Sol", "gpt-5.6-luna" to "GPT-5.6 Luna"),
         agent("opencode", "OpenCode", "kimi-k3", "opencode", "kimi-k3" to "Kimi K3", "glm-5" to "GLM 5"),
-        agent("acp:cursor", "Cursor", "composer-2", "cursor", "composer-2" to "Composer 2"),
+        agent("acp:cursor", "Grok Build", "composer-2", "grok", "composer-2" to "Composer 2"),
         // An agent added on the computer, from the registry.
         agent("acp:mistral-vibe", "Mistral Vibe", "devstral-2", null, "devstral-2" to "Devstral 2"),
     )
@@ -68,7 +75,7 @@ internal class DemoData(val now: Long) {
         ProjectSummary(id, name, hue, monogram(name), branch, is_repo = true, icon = icon)
 
     private fun agent(key: String, name: String, default: String, logo: String?, vararg models: Pair<String, String>) =
-        AgentOption(key, name, default, models.map { ModelOption(it.first, it.second, efforts) }, logo)
+        AgentOption(key, name, default, models.map { ModelOption(it.first, it.second, efforts, fast = it.first in FAST) }, logo)
 
     fun ref(pid: String): ProjectRef? = projects.firstOrNull { it.id == pid }?.ref
 
@@ -284,6 +291,7 @@ internal class DemoData(val now: Long) {
                 branch = "remote/tailscale", worktree = true, ago = 22, add = 54, del = 3).copy(
                 context = ContextUse(104_000, 200_000, 52),
                 cost = Cost("≈ $3.10 at API prices", "plan", "Claude Max", "Included in your Claude Max plan"),
+                checks = FailingChecks("https://github.com/acme/trek/pull/212", 212, listOf("test (ios)", "lint"), bar = true),
             ),
             // On an agent added on the computer; its prompt cache has run out.
             t("t-worktree", "Explain the worktree cleanup job", "p-api", "acp:mistral-vibe", "devstral-2", "idle", section = "inbox",
@@ -304,7 +312,7 @@ internal class DemoData(val now: Long) {
             t("t-onboarding", "Onboarding copy pass", "p-field", "acp:cursor", "composer-2", "idle", section = "settled",
                 branch = "main", ago = 60 * 24 * 4, add = 40, del = 37),
             // Failed, then settled: history, not something waiting on you.
-            t("t-crash", "A crash report too long to send", "p-trek", "codex", "gpt-6-astra", "failed",
+            t("t-crash", "A log too long to send", "p-trek", "codex", "gpt-6-astra", "failed",
                 needs = Needs("failed", "Client error: Protocol error (invalid_argument)"), section = "settled",
                 branch = "main", ago = 60 * 20),
             // Native visualizations: one of each, one that won't draw, and one being written.
@@ -340,12 +348,16 @@ internal class DemoData(val now: Long) {
             // What the computer's transcript draws besides plain messages and answers.
             t("t-parity", "Cache the session lookups", "p-trek", "claude-code", "claude-opus-5-5", "idle", section = "inbox",
                 branch = "perf/session-cache", worktree = true, ago = 3, add = 64, del = 12).copy(
-                context = ContextUse(132_000, 200_000, 66), cost = plan,
+                // Another thread works in the same folder: the composer says so.
+                context = ContextUse(132_000, 200_000, 66), cost = plan, shares_folder = true,
             ),
             // An answer written as agents write on the computer.
             t("t-markdown", "Keep the session cache across restarts", "p-trek", "claude-code", "claude-opus-5-5", "idle",
                 section = "inbox", branch = "perf/session-cache", worktree = true, ago = 6, add = 92, del = 14),
-            t("t-wrap", "Merge quick entry", "p-field", "claude-code", "claude-opus-5-5", "idle", section = "inbox", branch = "main", ago = 2),
+            t("t-wrap", "Merge quick entry", "p-field", "claude-code", "claude-opus-5-5", "idle", section = "inbox", branch = "main", ago = 2).copy(
+                offline_wait = OfflineWait(now + 95_000).takeIf { DemoSwitches.bar == "offline" },
+                muse_until = (now + 52 * m).takeIf { DemoSwitches.bar == "muse" },
+            ),
             // Stopped at its agent's usage limit, with a message waiting for the reset.
             t("t-limit", "Port the docs search to Rust", "p-atlas", "claude-code", "claude-opus-5-5", "idle", section = "inbox",
                 branch = "feat/search-rs", ago = 4).copy(
@@ -356,7 +368,7 @@ internal class DemoData(val now: Long) {
         )
 
         var id = "t-crash"
-        add(id, user(crashReport(), now - 21 * 60 * m))
+        add(id, user(longLog(), now - 21 * 60 * m))
         add(id, error("Client error: Protocol error (invalid_argument): the request was too large"))
 
         // Needs approval
@@ -374,7 +386,7 @@ internal class DemoData(val now: Long) {
         add(id, tool("edit", "Edit", "src/models/user.rs", added = 14, removed = 2))
         add(id, assistant("Both edits are in. Migration 0042 is written but not applied, so I'd like to run `./migrate` on the development database. It applies 0042 and nothing else."))
         add(id, Item("rr-flaky", kind = "approval", request_id = "r-flaky", title = "Run command", detail = "./migrate", state = "pending",
-            always_allow = RuleDraft("command", "./migrate")))
+            always_allow = RuleDraft("command", "./migrate"), about = "Claude Code says: Apply migration 0042 to the development database"))
 
         // Question
         id = "t-ratelimit"
@@ -492,6 +504,17 @@ internal class DemoData(val now: Long) {
         add(id, tool("read", "Read", "src/jobs/worktree_gc.rs"))
         add(id, assistant("It removes worktrees whose branch was **merged** into the default branch more than 7 days ago, and never touches one with uncommitted changes."))
         add(id, turnEnd(18))
+        if (DemoSwitches.signedOut) {
+            val hint = "Sign in to Codex again in Settings › Agents & Subscriptions."
+            threads.replaceAll {
+                if (it.id != id) it else it.copy(
+                    agent = agentRef("codex"), model = "gpt-6-astra", model_label = modelLabel("codex", "gpt-6-astra"), run_state = "failed",
+                    needs = Needs("failed", "Its sign-in has ended"), sign_in = TurnSignIn("codex", "Sign in to Codex", hint),
+                )
+            }
+            add(id, user("Which job removes a merged worktree?", now - 3 * 60 * m))
+            add(id, error("Unauthorized (401): the sign-in has ended. $hint"))
+        }
 
         // The files finished turns changed, after their ends.
         add("t-tailscale", changes(file("crates/trek-remote/src/pairing.rs", "modified", 41, 3), file("crates/trek-remote/tests/pairing.rs", "added", 13, 0),
@@ -762,6 +785,9 @@ internal class DemoData(val now: Long) {
 
         /** The thread where a connection asks before it sends a message. */
         const val SERVER_THREAD = DemoServerAsk.THREAD
+
+        /** The models with a fast mode. */
+        private val FAST = setOf("claude-opus-5-5", "gpt-6-astra")
 
         /** Every thread, in the order the iPhone's demo keeps them. */
         private val ORDER = listOf(

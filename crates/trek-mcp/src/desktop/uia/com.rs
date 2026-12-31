@@ -1124,7 +1124,9 @@ pub mod testing {
                         40,
                         40,
                         320,
-                        220,
+                        // Its title and menu bars grow with the display's scale and its controls
+                        // don't: this leaves room for both.
+                        300,
                         std::ptr::null_mut(),
                         std::ptr::null_mut(),
                         instance,

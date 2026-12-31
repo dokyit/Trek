@@ -64,8 +64,6 @@ dependencies = [
 [[package]]
 name = "accesskit_windows"
 version = "0.34.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "106c2b961215864d1c2e703ee63269c25c4e80a577ffb2c1017b9c17dcdf83a1"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
@@ -2089,7 +2087,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users 0.5.3",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -10446,7 +10444,7 @@ dependencies = [
 
 [[package]]
 name = "trek-agents"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -10480,7 +10478,7 @@ dependencies = [
 
 [[package]]
 name = "trek-app"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "accesskit_consumer",
  "adblock",
@@ -10489,9 +10487,11 @@ dependencies = [
  "base64 0.22.1",
  "block2 0.6.2",
  "chrono",
+ "core-foundation 0.10.1",
  "core-graphics 0.24.0",
  "ctor",
  "embed-resource",
+ "foreign-types",
  "futures",
  "gpui-kit",
  "gpui-pre-linux",
@@ -10595,7 +10595,7 @@ dependencies = [
 
 [[package]]
 name = "trek-apple"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "block2 0.6.2",
  "libc",
@@ -10609,7 +10609,7 @@ dependencies = [
 
 [[package]]
 name = "trek-assets"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "gpui-kit",
  "rust-embed",
@@ -10620,7 +10620,7 @@ dependencies = [
 
 [[package]]
 name = "trek-bench"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -10633,18 +10633,18 @@ dependencies = [
 
 [[package]]
 name = "trek-brand"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "gpui-kit",
 ]
 
 [[package]]
 name = "trek-caught"
-version = "0.4.83"
+version = "0.4.84"
 
 [[package]]
 name = "trek-core"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -10692,7 +10692,7 @@ dependencies = [
 
 [[package]]
 name = "trek-dictate"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "async-channel",
  "block2 0.6.2",
@@ -10715,7 +10715,7 @@ dependencies = [
 
 [[package]]
 name = "trek-format"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "tokio",
  "tracing",
@@ -10727,7 +10727,7 @@ dependencies = [
 
 [[package]]
 name = "trek-i18n"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "fluent-bundle",
  "fluent-syntax",
@@ -10742,7 +10742,7 @@ dependencies = [
 
 [[package]]
 name = "trek-integrations"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "serde_json",
  "trek-core",
@@ -10750,7 +10750,7 @@ dependencies = [
 
 [[package]]
 name = "trek-ipc"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "getrandom 0.3.4",
  "libc",
@@ -10763,7 +10763,7 @@ dependencies = [
 
 [[package]]
 name = "trek-ipc-ui"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "async-channel",
  "libc",
@@ -10775,7 +10775,7 @@ dependencies = [
 
 [[package]]
 name = "trek-job"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "tokio",
  "tracing",
@@ -10784,7 +10784,7 @@ dependencies = [
 
 [[package]]
 name = "trek-languages"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "gpui-kit",
  "ropey",
@@ -10798,7 +10798,7 @@ dependencies = [
 
 [[package]]
 name = "trek-line-breakdown"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "gpui-kit",
  "trek-core",
@@ -10807,7 +10807,7 @@ dependencies = [
 
 [[package]]
 name = "trek-logging"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "anyhow",
  "chrono",
@@ -10828,21 +10828,21 @@ dependencies = [
 
 [[package]]
 name = "trek-mascot"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "gpui-kit",
 ]
 
 [[package]]
 name = "trek-math"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "gpui-kit",
 ]
 
 [[package]]
 name = "trek-mcp"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "base64 0.22.1",
  "block2 0.6.2",
@@ -10870,7 +10870,7 @@ dependencies = [
 
 [[package]]
 name = "trek-mentions"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "chrono",
  "trek-core",
@@ -10878,14 +10878,14 @@ dependencies = [
 
 [[package]]
 name = "trek-motion"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "gpui-kit",
 ]
 
 [[package]]
 name = "trek-palette"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "gpui-kit",
  "serde_json",
@@ -10894,7 +10894,7 @@ dependencies = [
 
 [[package]]
 name = "trek-parity"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "serde",
  "toml 0.9.12+spec-1.1.0",
@@ -10903,7 +10903,7 @@ dependencies = [
 
 [[package]]
 name = "trek-passkeys"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "base64 0.22.1",
  "block2 0.6.2",
@@ -10924,7 +10924,7 @@ dependencies = [
 
 [[package]]
 name = "trek-perf"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "async-channel",
  "chrono",
@@ -10934,7 +10934,7 @@ dependencies = [
 
 [[package]]
 name = "trek-phone"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "async-channel",
  "block",
@@ -10957,7 +10957,7 @@ dependencies = [
 
 [[package]]
 name = "trek-predict"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "reqwest",
  "serde_json",
@@ -10968,18 +10968,18 @@ dependencies = [
 
 [[package]]
 name = "trek-private"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "trek-puppet"
-version = "0.4.83"
+version = "0.4.84"
 
 [[package]]
 name = "trek-remote"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "async-channel",
  "base64 0.22.1",
@@ -11007,7 +11007,7 @@ dependencies = [
 
 [[package]]
 name = "trek-screenclip"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "anyhow",
  "ashpd",
@@ -11020,7 +11020,7 @@ dependencies = [
 
 [[package]]
 name = "trek-script"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "async-trait",
  "rquickjs",
@@ -11031,7 +11031,7 @@ dependencies = [
 
 [[package]]
 name = "trek-shortcuts"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "tracing",
  "trek-core",
@@ -11041,7 +11041,7 @@ dependencies = [
 
 [[package]]
 name = "trek-telemetry"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "async-channel",
  "chrono",
@@ -11059,13 +11059,14 @@ dependencies = [
  "tracing",
  "trek-caught",
  "trek-core",
+ "trek-i18n",
  "trek-logging",
  "uuid",
 ]
 
 [[package]]
 name = "trek-test-fixtures"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "base64 0.22.1",
  "minisign-verify",
@@ -11075,7 +11076,7 @@ dependencies = [
 
 [[package]]
 name = "trek-time"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "chrono",
  "trek-core",
@@ -11084,7 +11085,7 @@ dependencies = [
 
 [[package]]
 name = "trek-update"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "trek-test-fixtures",
  "windows-sys 0.61.2",
@@ -11092,7 +11093,7 @@ dependencies = [
 
 [[package]]
 name = "trek-updater"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "semver",
  "tracing",
@@ -11104,7 +11105,7 @@ dependencies = [
 
 [[package]]
 name = "trek-window-place"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "gpui-kit",
  "serde",
@@ -11115,7 +11116,7 @@ dependencies = [
 
 [[package]]
 name = "trek-winlook"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "gpui-kit",
  "raw-window-handle",
@@ -11124,7 +11125,7 @@ dependencies = [
 
 [[package]]
 name = "trek-words"
-version = "0.4.83"
+version = "0.4.84"
 dependencies = [
  "tracing",
 ]
@@ -13104,9 +13105,9 @@ dependencies = [
 
 [[package]]
 name = "zbus"
-version = "6.9.0"
+version = "6.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e4adc72f1c326825fe21d3f56b348c70f0c300910f33154204b9b661f0803142"
+checksum = "7f5d46d7b6e3404f3c333cd18f628991141ba5eb5af92f66fd4f358f2135ffca"
 dependencies = [
  "async-trait",
  "bitflags 2.13.2",
@@ -13133,9 +13134,9 @@ dependencies = [
 
 [[package]]
 name = "zbus_macros"
-version = "6.9.0"
+version = "6.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "20a1d9475002d1c9c4384c132dc115c530a26780472885d271202e1c7366e375"
+checksum = "681247bdd0bae41f81cf1de7e53b4560b9d561fc9e40864ddab890b4f2cf1ba4"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -13145,9 +13146,9 @@ dependencies = [
 
 [[package]]
 name = "zbus_utils"
-version = "6.2.0"
+version = "6.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7b180774785a9d3ae6695dbf0d0baac91eb4facef62f7be0007d3e3965d86fc6"
+checksum = "c5b2310dfa134c532b09cb7449ff9ffa9eae99b4bbfb405dc65d8a9e1dce0e9b"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -13381,19 +13382,19 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
 name = "zocket"
-version = "0.2.1"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5c1011bb7a399425406a26c6f596feccb54832e0aa26faec7281561a5c514cc1"
+checksum = "be8eafa6d56f6eb4297814ce6df32f8a08a4f48a045e6afcc64704ef7c5cb291"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
 name = "zoter"
-version = "0.3.0"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f443372a23cd604c033c0ada0ac496fab76f72d77bc994ab6a25b71a293bb71b"
+checksum = "b726c9307cab4f40398255f35c4fcab7388ab2a842a1833cef0c33d25c7e35b8"
 dependencies = [
  "libc",
  "tracing",
@@ -13402,15 +13403,15 @@ dependencies = [
 
 [[package]]
 name = "zruntime"
-version = "0.2.5"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "48c0667dd8e1db295f4b839a567215743351653ab1668026f47bf8ebc848eb23"
+checksum = "e2cd8a3fd6e3ebdf7f59450972a15f22d86fb97c6e6b07b574f9c7391ec20e4f"
 dependencies = [
  "futures-core",
  "futures-io",
  "libc",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
  "zocket",
 ]
 

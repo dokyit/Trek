@@ -102,7 +102,7 @@ struct NoteMarkdown: View {
                     .font(.code(size: s * 0.8))
                     .padding(12)
             }
-            .background(Trek.foreground.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(Trek.foreground.opacity(0.05), in: RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous))
         case .rule:
             Divider().padding(.vertical, 4)
         case .images, .file:

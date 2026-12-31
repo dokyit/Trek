@@ -54,7 +54,7 @@ simulator-installed = { $name } installata
 simulator-installed-launched = { $name } installata e aperta
 simulator-install-error = Installazione: { $e }
 simulator-pick-app = Installazione: scegli un bundle .app compilato (ad es. DerivedData/…/Debug-iphonesimulator/MyApp.app)
-simulator-app-quit = { $name } si è chiusa subito dopo l’apertura. Trovi il resoconto del crash nell’app Console, tra i resoconti dei crash.
+simulator-app-quit = { $name } si è chiusa subito dopo l’avvio. Trovi il resoconto del crash nell’app Console.
 simulator-appearance-failed = Cambio di aspetto non riuscito: { $e }
 simulator-url-failed = Apertura dell’URL non riuscita: { $e }
 simulator-not-booted = Avvio non riuscito: { $e }
@@ -105,7 +105,7 @@ simulator-catalog-reading = Lettura dei simulatori di Xcode in corso…
 simulator-catalog-failed = Impossibile leggere i simulatori di Xcode: { $e }
 simulator-runtimes-looking = Ricerca di nuovi runtime in corso…
 simulator-runtime-none = Nessun runtime { $platform } installato
-simulator-runtime-note = I simulatori { $family } usano il runtime { $platform } per simulatori, che Xcode scarica e installa: sono diversi gigabyte, quindi può volerci un po’. Segui l’avanzamento nel terminale di Trek. Questo elenco lo rileva appena è installato.
+simulator-runtime-note = Per i simulatori { $family } serve il runtime { $platform }. Xcode deve scaricare e installare diversi gigabyte. Puoi seguire l’avanzamento nel terminale di Trek. L’elenco si aggiorna al termine dell’installazione.
 simulator-runtime-download = Scarica { $platform }
 simulator-runtime-downloading = Download in corso nel terminale. Questo elenco si aggiorna ogni pochi secondi.
 simulator-runtime-started = Download di { $platform } in corso nel terminale: Trek ti avvisa quando è installato
@@ -132,7 +132,7 @@ simulator-erase-failed = Impossibile inizializzarlo: { $e }
 simulator-duplicate-failed = Impossibile duplicarlo: { $e }
 simulator-delete-failed = Impossibile eliminarlo: { $e }
 simulator-unavailable-delete = { $count ->
-    [0] Nessun dispositivo non disponibile
+    [0] Tutti i dispositivi sono disponibili
     [one] Elimina 1 dispositivo non disponibile
    *[other] Elimina { $count } dispositivi non disponibili
 }

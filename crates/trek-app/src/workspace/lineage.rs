@@ -29,6 +29,7 @@ use trek_core::orchestrate::{self as orch, Outcome, Report};
 use trek_core::queue::{Queued, Sender};
 use trek_core::store::{Item, Thread, now_ms};
 use trek_core::{RunState, ThreadSource};
+use trek_i18n::{Said, said, t};
 
 /// Whether an agent started `t` (`start_thread`), or it took over another thread's work (`handoff`).
 pub fn agent_started(t: &Thread) -> bool {
@@ -87,14 +88,14 @@ impl ThreadState {
         }
     }
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> Said {
         match self {
-            ThreadState::Working => "Working",
-            ThreadState::NeedsApproval => "Needs your approval",
-            ThreadState::Paused => "Paused at a usage limit",
-            ThreadState::Interrupted => "Interrupted",
-            ThreadState::Finished => "Finished",
-            ThreadState::Failed => "Failed",
+            ThreadState::Working => said!("mark-working"),
+            ThreadState::NeedsApproval => said!("task-needs-you"),
+            ThreadState::Paused => said!("thread-paused-at-limit"),
+            ThreadState::Interrupted => said!("notice-interrupted"),
+            ThreadState::Finished => said!("thread-finished"),
+            ThreadState::Failed => said!("mark-failed"),
         }
     }
 }
@@ -645,7 +646,7 @@ impl Workspace {
             }
         } else {
             cx.emit(WorkspaceEvent::Toast {
-                message: format!("Handed off to a new thread · {title}"),
+                message: t!("handed-off", title = title),
                 undo: Some(UndoAction::OpenThread(id.clone())),
             });
         }
@@ -1371,7 +1372,7 @@ impl Workspace {
                     .and_then(|l| l.permissions.first())
                     .map(|p| {
                         if p.detail.is_empty() {
-                            p.title.clone()
+                            p.title.to_string()
                         } else {
                             format!("{}: {}", p.title, p.detail)
                         }
@@ -1515,7 +1516,7 @@ pub struct LineageRow {
     /// It's still in Trek (not archived or deleted): the row opens it.
     pub open: bool,
     /// What the row says before `title`.
-    pub label: &'static str,
+    pub label: Said,
     pub title: String,
     pub agent: Option<trek_core::AgentId>,
     /// "Working", "Finished"…; for the thread it came from, nothing.
@@ -1535,7 +1536,7 @@ impl LineageRow {
             thread: thread.to_string(),
             open: t.is_some(),
             label: match computer {
-                Some(_) => "Continued on",
+                Some(_) => said!("lineage-continued-on"),
                 None => link.label(),
             },
             title: match (computer, t) {

@@ -13,7 +13,7 @@ use gpui_kit::TestAppContext;
 use gpui_kit::test::TestWindowExt as _;
 use serde_json::json;
 use trek_agents::{Decision, McpTransport};
-use trek_app::workspace::bot_access::EVERY_CALL_REASON;
+use trek_app::workspace::bot_access::every_call_reason;
 use trek_app::workspace::bots::NewTrekBot;
 use trek_app::workspace::permission_requests::EveryTime;
 use trek_core::bots::access::Access;
@@ -46,7 +46,7 @@ async fn card(trek: &Trek, cx: &mut TestAppContext, id: &str) -> (String, String
     .await;
     trek.read(cx, |ws, _| {
         let p = &ws.live[id].permissions[0];
-        (p.request_id.clone(), p.title.clone())
+        (p.request_id.clone(), p.title.to_string())
     })
 }
 
@@ -128,6 +128,39 @@ fn an_agent_a_bots_thread_refuses_is_no_pick() {
             said.iter().any(|(m, _)| m.contains("Bots can't run on")),
             "{said:?}"
         );
+
+        // Asked for by a phone, the phone hears no, and nothing else it asked for is done.
+        let cursor = trek_core::AgentId::from_key("acp:cursor");
+        trek.update(cx, |ws, _| {
+            ws.agents.push(trek_core::detect::DetectedAgent {
+                agent: cursor.clone(),
+                name: "Grok Build".into(),
+                path: None,
+                version: None,
+                availability: trek_core::detect::Availability::Ready,
+                models: vec![],
+                install_hint: None,
+            });
+            ws.acp_info.insert(cursor.key(), Ok(Default::default()));
+            assert!(ws.ready_agents().contains(&cursor));
+        });
+        for hold in [true, false] {
+            let (reply, mut answer) = tokio::sync::oneshot::channel();
+            let req = trek_remote::PrefsRequest {
+                thread_id: thread.clone(),
+                agent: Some("acp:cursor".into()),
+                plan: Some(true),
+                hold,
+                ..Default::default()
+            };
+            trek.update(cx, |ws, cx| {
+                ws.remote_request(trek_remote::HostRequest::SetPrefs { req, reply }, cx)
+            });
+            cx.run_until_parked();
+            let refused = answer.try_recv().expect("an answer").unwrap_err();
+            assert!(refused.message.contains("Bots can't run on"), "{refused:?}");
+            trek.read(cx, |ws, _| assert!(!ws.chosen_prefs_in(&scope).plan));
+        }
     });
 }
 
@@ -224,7 +257,7 @@ fn a_bots_thread_runs_at_its_own_level_with_only_what_it_was_given() {
         assert!(!trek.read(cx, |ws, _| ws.session_approval_offered(&thread, &request)));
         assert_eq!(
             trek.read(cx, |ws, _| ws.rule_asking(&thread, &request)),
-            Some(EveryTime::Trek(EVERY_CALL_REASON))
+            Some(EveryTime::Trek(every_call_reason()))
         );
         trek.update(cx, |ws, cx| {
             ws.respond(&thread, &request, Decision::Deny, cx)

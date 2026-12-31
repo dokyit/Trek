@@ -338,7 +338,7 @@ mod tests {
     fn a_sender_name_is_made_safe_and_a_phone_is_an_iphone() {
         for (from, kept) in [
             (None, "iPhone"),
-            (Some("T-Book"), "T-Book"),
+            (Some("W-Desk"), "W-Desk"),
             (Some("Jordan's MacBook Pro"), "Jordan's MacBook Pro"),
             (Some("../../evil"), "evil"),
             (Some("C:\\x\\PC"), "PC"),
@@ -379,16 +379,16 @@ mod tests {
         assert_eq!(serde_json::to_string(&part).unwrap(), phone);
 
         let id = new_upload_id();
-        let machine = UploadPart::piece(&id, "shot.png", 4, 0, b"\x89PNG", Some("T-Book"), true);
+        let machine = UploadPart::piece(&id, "shot.png", 4, 0, b"\x89PNG", Some("W-Desk"), true);
         let json = serde_json::to_string(&machine).unwrap();
         assert!(
-            json.contains(r#""from":"T-Book""#) && json.contains(r#""image":true"#),
+            json.contains(r#""from":"W-Desk""#) && json.contains(r#""image":true"#),
             "{json}"
         );
         let back: UploadPart = serde_json::from_str(&json).unwrap();
         assert_eq!(back, machine);
         let piece = back.decode().unwrap();
-        assert_eq!((piece.from.as_str(), piece.image), ("T-Book", true));
+        assert_eq!((piece.from.as_str(), piece.image), ("W-Desk", true));
         assert_eq!(piece.bytes, b"\x89PNG");
 
         // The reply: without `path` as before, and with it once done for a machine.
@@ -401,7 +401,7 @@ mod tests {
             received: 3,
             total: 3,
             done: true,
-            path: Some("C:\\Users\\me\\AppData\\Roaming\\Trek\\uploads\\T-Book clip.mov".into()),
+            path: Some("C:\\Users\\me\\AppData\\Roaming\\Trek\\uploads\\W-Desk clip.mov".into()),
         };
         let json = serde_json::to_string(&new).unwrap();
         assert_eq!(serde_json::from_str::<UploadProgress>(&json).unwrap(), new);

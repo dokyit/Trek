@@ -8,6 +8,8 @@ import dev.trek.mobile.model.PhoneUpdate
 import dev.trek.mobile.model.AppUpdate
 import dev.trek.mobile.model.Look
 import dev.trek.mobile.model.MacLook
+import dev.trek.mobile.model.ModelNaming
+import dev.trek.mobile.model.Quote
 import dev.trek.mobile.net.ConnectionState
 import dev.trek.mobile.net.HostLink
 import dev.trek.mobile.phone.ComputerPlan
@@ -19,6 +21,7 @@ import dev.trek.mobile.proto.AddNoteImage
 import dev.trek.mobile.proto.NoteAssetRequest
 import dev.trek.mobile.proto.NoteFileRequest
 import dev.trek.mobile.proto.AnswerResponse
+import dev.trek.mobile.proto.AskContextCard
 import dev.trek.mobile.proto.BackgroundOutput
 import dev.trek.mobile.proto.PreviewFile
 import dev.trek.mobile.proto.TurnPreview
@@ -27,6 +30,7 @@ import dev.trek.mobile.proto.HomeMessage
 import dev.trek.mobile.proto.HostInfo
 import dev.trek.mobile.proto.AskSwitchPreview
 import dev.trek.mobile.proto.CommandsReply
+import dev.trek.mobile.proto.Feature
 import dev.trek.mobile.proto.Item
 import dev.trek.mobile.proto.ListCommands
 import dev.trek.mobile.proto.OpenSideChat
@@ -34,6 +38,7 @@ import dev.trek.mobile.proto.SideChatReply
 import dev.trek.mobile.proto.StayOnAgent
 import dev.trek.mobile.proto.Queued
 import dev.trek.mobile.proto.ServerMessage
+import dev.trek.mobile.proto.SetSettings
 import dev.trek.mobile.proto.SnoozePreset
 import dev.trek.mobile.proto.ThreadAction
 import dev.trek.mobile.proto.ThreadSummary
@@ -45,6 +50,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /** What the demo's computer has on it: its threads as they are, all of them settled, or none (`-TrekDemoEmpty` on the iPhone). */
 enum class DemoStage {
@@ -105,7 +111,7 @@ class DemoHost(
             listener.onState(ConnectionState.Searching("Connecting…"))
             delay(150)
             listener.onState(ConnectionState.Connected(ADDRESS))
-            listener.onWelcome(HostInfo(id, name, VERSION), ADDRESS, emptyList(), if (DemoSwitches.bots == "old") FEATURES - "bot_chats" else FEATURES)
+            listener.onWelcome(HostInfo(id, name, VERSION), ADDRESS, emptyList(), if (DemoSwitches.bots == "old") FEATURES - setOf("bot_chats", "bot_setup") else FEATURES)
             synchronized(lock) {
                 snapshot()
                 cards.start()
@@ -148,16 +154,46 @@ class DemoHost(
         // A computer takes a moment: so does this one. A piece of a file takes longer, as over Wi-Fi.
         delay((if (message is ClientMessage.UploadPart) 370 else 120) + git.extraDelay(message))
         if (DemoSwitches.asksWait && message is ClientMessage.Basecamp) delay(20_000)
+        if (message is HomeMessage.CloneProject) return clone(message)
+        if (message is OpenSideChat) DemoSwitches.sideChatAfter?.await()
         return synchronized(lock) {
             if (!started) throw RequestFailed("$name isn't connected.")
             if (DemoSwitches.asksFail && (message is GetBots || message is GetRules || message is ClientMessage.Basecamp || message is ClientMessage.Settings)) {
                 throw RequestFailed("$name didn't answer.", "timed_out")
             }
+            if (DemoSwitches.startsNoSideChat && message is OpenSideChat && message.text != null) throw RequestFailed("$name is busy.", "conflict")
+            if (DemoSwitches.refuses && (message is HomeMessage.Act || message is SetSettings || message is StayOnAgent || message is OpenSideChat)) throw RequestFailed("$name is busy.", "conflict")
             if (message is GetBots && integrations.showsBotChats) {
                 data.seedBotChats().forEach { deliver(ServerMessage.Thread(it)) }
                 integrations.followThreads(::thread)
             }
             answer(message)
+        }
+    }
+
+    /**
+     * A clone, as git tells it: some seconds of progress, then a project. One named "private"
+     * fails, as a repository does that the computer isn't signed in to.
+     */
+    private suspend fun clone(m: HomeMessage.CloneProject): ServerMessage {
+        fun <T> there(run: () -> T): T = synchronized(lock) {
+            if (!started) throw RequestFailed("$name isn't connected.")
+            run()
+        }
+        val lines = listOf(
+            "Cloning into '${m.name}'...", "Receiving objects:  18% (412/2290)", "Receiving objects:  56% (1283/2290), 3.10 MiB | 2.06 MiB/s",
+            "Receiving objects: 100% (2290/2290), 5.62 MiB | 2.21 MiB/s, done.", "Resolving deltas:  71% (902/1270)",
+        )
+        delay(200)
+        lines.forEachIndexed { i, line ->
+            if (i == 2 && m.name == "private") throw RequestFailed("Repository not found.", "clone_failed")
+            there { deliver(ServerMessage.CloneProgress(m.folder, line)) }
+            delay(700)
+        }
+        return there {
+            val project = data.cloned(m.name)
+            snapshot()
+            ServerMessage.Ack(null, null, null, JsonObject(mapOf("project_id" to JsonPrimitive(project.id))))
         }
     }
 
@@ -240,6 +276,11 @@ class DemoHost(
             val p = t.pending_switch ?: throw RequestFailed("No switch waits for its next message", "not_found")
             reads.reply("switch_preview", DemoComposer.preview(t, p))
         }
+        is AskContextCard -> {
+            val t = thread(m.threadId) ?: throw RequestFailed("No such thread", "not_found")
+            val c = t.context ?: throw RequestFailed("No context reported yet", "not_found")
+            reads.reply("context_card", demoContextCard(c, busy = t.runState == dev.trek.mobile.proto.RunState.WORKING || t.pause != null))
+        }
         is StayOnAgent -> {
             val t = thread(m.threadId) ?: throw RequestFailed("No such thread", "not_found")
             if (t.pending_switch == null) throw RequestFailed("No switch waits for its next message", "conflict")
@@ -250,7 +291,7 @@ class DemoHost(
             turns.remove(m.threadId)?.forEach { it.cancel() }
             vizRunning = false
             append(m.threadId, data.notice("Interrupted"))
-            update(m.threadId) { it.copy(run_state = "idle", activity = null, working_since = null) }
+            update(m.threadId) { it.copy(run_state = "idle", activity = null, working_since = null, offline_wait = null) }
             ack(m.threadId)
         }
         is ClientMessage.NewThread -> newThread(m)
@@ -291,6 +332,8 @@ class DemoHost(
             if (m.access == "full-access") throw RequestFailed("Full access is locked on $name.", "bad_request")
             val agent = data.agents.firstOrNull { it.key == (m.agent ?: t.agent.key) }
             val model = agent?.models?.firstOrNull { it.id == m.model }
+            val hasFast = ModelNaming.current(m.model ?: t.model, agent)?.fast == true
+            if (m.fast == true && !hasFast) throw RequestFailed("That model has no fast mode.", "bad_request")
             update(t.id) {
                 it.copy(
                     agent = agent?.let { a -> dev.trek.mobile.proto.AgentRef(a.key, a.name, a.logo) } ?: it.agent,
@@ -300,6 +343,7 @@ class DemoHost(
                     effort_label = m.effort?.let { e -> dev.trek.mobile.proto.effortLabel(e) } ?: it.effort_label,
                     access = m.access ?: it.access,
                     plan = m.plan ?: it.plan,
+                    fast = (m.fast ?: it.fast) && hasFast,
                 )
             }
             ack(t.id)
@@ -360,7 +404,7 @@ class DemoHost(
         val text = m.text ?: return reads.reply(
             "side_chat", SideChatReply(parent.id, data.threads.lastOrNull { data.sideOf[it.id] == parent.id }),
         )
-        val words = text.split(' ').take(7).joinToString(" ")
+        val words = Quote.split(text).words.split(' ').take(7).joinToString(" ")
         val now = System.currentTimeMillis()
         val side = parent.copy(
             id = "t-side-${data.sideOf.size + 1}", title = words.ifEmpty { "Side chat" }, run_state = "working", needs = null,
@@ -534,6 +578,18 @@ class DemoHost(
                 update(tid) { it.copy(pause = it.pause?.copy(resume = action == ThreadAction.ResumeAtReset)) }
             ThreadAction.SnoozeUntilReset -> update(tid) { it.copy(snoozed_until = it.pause?.resets_at, section = "snoozed") }
             ThreadAction.TryAgain -> working(tid, "Continuing")
+            // Its log is read, then it goes as a message, after the running turn if there is one.
+            ThreadAction.SendFailedChecks -> {
+                val checks = t.checks ?: throw RequestFailed("Nothing is failing now", "conflict")
+                update(tid) { it.copy(checks = checks.copy(sending = true)) }
+                later(tid, 1_200) {
+                    update(tid) { it.copy(checks = null, needs = null) }
+                    val names = checks.failing.joinToString(", ") { "**$it**" }
+                    answer(ClientMessage.Send(tid, "CI failed on #${checks.number ?: 0}: $names. Fix it, and push again.", "queue"))
+                }
+            }
+            ThreadAction.DismissFailedChecks -> update(tid) { it.copy(checks = null, needs = null) }
+            ThreadAction.EndMuseHour -> update(tid) { it.copy(muse_until = null) }
             is ThreadAction.ContinueOnAccount -> {
                 val other = t.pause?.other_account ?: throw RequestFailed("No other account is available.", "conflict")
                 if (action.account != other.account) throw RequestFailed("That account is unavailable.", "conflict")
@@ -583,6 +639,7 @@ class DemoHost(
         val id = "t-new-${++made}"
         val agent = data.agents.firstOrNull { it.key == m.agent } ?: data.agents[0]
         val model = m.model ?: agent.default_model
+        if (m.fast && ModelNaming.current(model, agent)?.fast != true) throw RequestFailed("That model has no fast mode.", "bad_request")
         val now = System.currentTimeMillis()
         val title = m.text.lineSequence().first().trim().let { if (it.length > 60) it.take(57).trimEnd() + "…" else it }
         val t = ThreadSummary(
@@ -590,7 +647,7 @@ class DemoHost(
             model_label = data.modelLabel(agent.key, model), run_state = "working", section = "working",
             branch = data.projects.firstOrNull { it.id == m.projectId }?.branch, worktree = m.worktree,
             activity = "Thinking", working_since = now, updated_at = now, effort = m.effort ?: "high", effort_label = effortLabel(m.effort ?: "high"),
-            access = m.access ?: "auto-accept-edits", plan = m.plan,
+            access = m.access ?: "auto-accept-edits", plan = m.plan, fast = m.fast,
         )
         data.threads.add(0, t)
         deliver(ServerMessage.Thread(t))
@@ -746,12 +803,13 @@ class DemoHost(
     /** A short turn: a thought, a look around, then an answer. */
     private fun respond(tid: String, text: String, after: String? = null) {
         study.reply(tid)?.let { tutor -> return later(tid, 1_600) { finish(tid, tutor, 3) } }
+        val said = Quote.split(text).words
         later(tid, 1_000) {
-            append(tid, data.reasoning("The user wants: ${text.take(80)}. Let me look at the relevant code first."))
+            append(tid, data.reasoning("The user wants: ${said.take(80)}. Let me look at the relevant code first."))
             update(tid) { it.copy(activity = "Reading files") }
         }
         later(tid, 2_000) {
-            val word = text.split(' ').firstOrNull { it.length > 3 }?.trim('.', ',', '?', '!') ?: "todo"
+            val word = said.split(' ').firstOrNull { it.length > 3 }?.trim('.', ',', '?', '!') ?: "todo"
             append(tid, data.tool("search", "Search", "\"$word\" in src/"))
             append(tid, data.tool("read", "Read", "src/lib.rs"))
         }
@@ -778,7 +836,7 @@ class DemoHost(
     private fun working(tid: String, activity: String) {
         update(tid) {
             it.copy(
-                run_state = "working", needs = null, cut_short = null, cut_left = false, pause = null, activity = activity, working_since = System.currentTimeMillis(),
+                run_state = "working", needs = null, cut_short = null, cut_left = false, pause = null, offline_wait = null, activity = activity, working_since = System.currentTimeMillis(),
                 section = if (it.pinned) "pinned" else "working",
             )
         }
@@ -840,6 +898,8 @@ class DemoHost(
             "card_actions", "uploads", "attachment", "basecamp_v2", "use_reset", "media", "note_images", "note_files",
             "diff_viewed", "secret_answer", "server_answer", "connections", "rules", "side_chat", "switch_preview",
             "queue_send", "turn_preview", "background", "compact_offer", AppUpdate.FEATURE,
+            "approval_about", "usage_accounts", "stay_reachable", "turn_sign_in", "fast", "basecamp_waits", "last_selected",
+            Feature.FAILED_CHECKS, Feature.CONTEXT_CARD, Feature.BOT_SETUP, Feature.MACHINES,
         )
 
         private val BETTER_TITLES = mapOf(

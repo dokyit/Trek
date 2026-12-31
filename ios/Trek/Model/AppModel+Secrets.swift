@@ -15,6 +15,13 @@ extension AppModel {
         return t.secret != nil ? t : t.needsThread.flatMap { thread($0) }.flatMap { $0.secret == nil ? nil : $0 }
     }
 
+    /// What the message box says under that card, the thread's own or its sub-agent's: nothing
+    /// typed there goes (`secretHold`). Nil with none up.
+    func secretNote(over tid: String) -> ReplyNote? {
+        guard let asker = secretAsker(over: tid), let ask = asker.secret else { return nil }
+        return takesSecret(ask, in: asker.id) ? .secretInCard : .held
+    }
+
     /// What's said when words for `tid` are held back under that card; nil with none up.
     func secretHold(over tid: String) -> String? {
         guard let asker = secretAsker(over: tid), let ask = asker.secret else { return nil }
@@ -60,7 +67,9 @@ extension AppModel {
         guard declined || value != nil else { return }
         // Typed into a message box first, as it was: it mustn't go from there later by accident.
         if let typed = value?.reveal() {
-            for c in composers.values where c.draft.trimmingCharacters(in: .whitespacesAndNewlines) == typed { c.put("") }
+            for c in composers.values where c.draft.trimmingCharacters(in: .whitespacesAndNewlines) == typed {
+                c.put(Quote.prepend(c.quotes, ""))
+            }
         }
         let machine = link.name
         request(.answer(threadId: tid, requestId: ask.requestId, response: .secret(value))) { [weak self, weak entry] reply in

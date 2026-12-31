@@ -61,7 +61,7 @@ settings-blurb-privacy = Cosa condivide Trek con il suo sviluppatore se lo conse
 ## General
 
 settings-general-language = Lingua
-settings-general-language-note = Lingua dei menu e delle impostazioni di Trek. Gli agenti rispondono nella lingua in cui scrivi.
+settings-general-language-note = Lingua dei testi di Trek. Gli agenti rispondono nella lingua in cui scrivi.
 settings-general-language-system = Come il sistema
 settings-general-language-system-is = Come il sistema ({ $language })
 
@@ -99,13 +99,13 @@ settings-general-send-command = ⌘↩ Comando-Invio
 settings-general-send-enter = Invio
 settings-general-send-ctrl-enter = Ctrl+Invio
 settings-general-follow-up = Messaggi inviati mentre un agente lavora
-settings-general-follow-up-note = Con «Guida» l’agente riceve il messaggio al prossimo passaggio. Con «Metti in coda» lo riceve a fine turno. Usa ⌥↩ per inviare un messaggio nell’altra modalità.
-settings-general-steer = Guida
+settings-general-follow-up-note = Con «Intervieni» l’agente riceve il messaggio al prossimo passaggio. Con «Metti in coda» lo riceve a fine turno. Premi ⌥↩ per usare l’altra modalità.
+settings-general-steer = Intervieni
 settings-general-queue = Metti in coda
 settings-general-voice-send = Invia a voce
 settings-general-voice-send-note = Se chiudi un messaggio dettato con «send it», Trek lo invia. Se disattivi l’opzione, quelle parole restano nel messaggio e lo invii tu.
 settings-general-predict = Suggerisci mentre scrivo
-settings-general-predict-what = Il testo grigio nel prompt completa la parola che stai scrivendo e compare solo quando è probabile che sia giusto. Tab o { $word } lo accetta, Esc lo scarta.
+settings-general-predict-what = Il testo grigio suggerisce come completare la parola che stai scrivendo. Compare solo se il suggerimento è abbastanza affidabile. Premi Tab o { $word } per accettarlo, Esc per scartarlo.
 settings-general-predict-on-device = Il modello di Apple genera il suggerimento gratis su { -this-computer }. I dati restano qui.
 settings-general-predict-local = Il modello { $model } genera il suggerimento tramite { $server } su { -this-computer }. I dati restano qui.
 settings-general-predict-remote = Il modello { $model } usa { $server } all’indirizzo { $at }, esterno a { -this-computer }. Se attivi l’opzione, Trek invia gli ultimi messaggi del thread e ciò che digiti a { $at }.
@@ -114,13 +114,13 @@ settings-general-compact = Compatta il contesto di Claude a
 settings-general-compact-note = I modelli Claude riassumono la conversazione vicino a questa soglia di token, anche con un contesto da 1 milione. Se disattivi l’opzione, decide l’agente. La finestra impostata in Claude Code ha la precedenza. Vale per le nuove sessioni.
 settings-off = Disattivato
 settings-general-usage-limit = Al raggiungimento di un limite di utilizzo
-settings-general-usage-limit-ask = Il thread va in pausa. Una barra sopra il prompt ti propone di riprenderlo quando il limite si azzera.
-settings-general-usage-limit-resume = Il thread va in pausa e riprende da solo un minuto dopo l’azzeramento del limite.
+settings-general-usage-limit-ask = Il thread va in pausa. Dalla barra sopra il prompt puoi scegliere di farlo ripartire quando la quota torna disponibile.
+settings-general-usage-limit-resume = Il thread va in pausa e riprende da solo un minuto dopo il ripristino del limite.
 settings-general-usage-limit-ask-option = Chiedi
-settings-general-usage-limit-resume-option = Riprendi in automatico all’azzeramento
+settings-general-usage-limit-resume-option = Riprendi automaticamente
 settings-general-wrap-up = Concludi prima di raggiungere il limite
-settings-general-wrap-up-note = Quando l’agente si avvicina al limite, Trek gli chiede di completare la modifica in corso e indicare cosa resta da fare. Il thread va in pausa fino all’azzeramento. Vale per gli agenti che comunicano i consumi: Claude Code, Codex e Devin.
-settings-general-resume = Riprendi i thread interrotti all’avvio
+settings-general-wrap-up-note = Quando l’agente si avvicina al limite, Trek gli chiede di completare la modifica in corso e indicare cosa resta da fare. Il thread va in pausa fino al ripristino. Vale per gli agenti che comunicano i consumi: Claude Code, Codex e Devin.
+settings-general-resume = Riprendi all’avvio i thread interrotti
 settings-general-resume-note = Se Trek si chiude durante un turno, al riavvio ti propone di riprendere i thread interrotti. Con questa opzione ripartono da soli. I thread in attesa di una risposta restano in attesa e quelli che hai fermato restano fermi.
 settings-general-resume-message = Messaggio alla ripresa
 settings-general-resume-message-note = Trek invia questo messaggio quando riprende un thread. Con «Riprendi» puoi modificarlo prima dell’invio.
@@ -141,7 +141,7 @@ settings-general-dictation-not-downloaded = Da scaricare
 settings-general-inbox = Inbox
 settings-general-auto-title = Assegna un titolo automatico ai thread
 settings-general-auto-title-note = Dopo la prima risposta, un modello leggero e veloce genera un breve titolo usando il tuo account Claude Code. Se disattivi l’opzione, il titolo riprende l’inizio del primo messaggio.
-settings-general-settle = Segna come conclusi i thread terminati
+settings-general-settle = Segna automaticamente come conclusi i thread letti
 settings-general-settle-note = Dopo questo intervallo i thread già letti escono dall’inbox. I thread che aspettano una tua risposta non si concludono mai da soli.
 settings-general-settle-never = Mai
 settings-general-settle-days = { $days ->
@@ -150,7 +150,7 @@ settings-general-settle-days = { $days ->
 }
 settings-general-settle-week = 1 settimana
 settings-general-settle-on-merge = Segna i thread come conclusi al merge
-settings-general-settle-on-merge-note = Se un thread ha creato commit su un branch, si conclude quando unisci quel branch a quello predefinito, qui o su origin, oppure quando unisci il worktree dal tool Git.
+settings-general-settle-on-merge-note = Se un thread ha creato commit su un branch, si conclude al merge di quel branch in quello predefinito, qui o su origin, oppure al merge del worktree dal tool Git.
 
 settings-general-terminal = Terminale
 settings-general-open-links = Apri link in
@@ -211,16 +211,16 @@ settings-project-name = Nome
 
 settings-iphone-tools = Tool per iPhone
 settings-iphone-tools-note = { -os.kind ->
-    [windows] Gli agenti usano il tuo iPhone reale collegato via cavo: lo schermo (screenshot, elementi visibili, tocchi, scorrimenti, digitazione, tasti e Home, dopo aver montato l’immagine disco per sviluppatori nel tool iPhone), le app (per aprirne una o installarne una firmata per l’iPhone) e i file, tramite l’Apple Mobile Device Service installato da Dispositivi Apple. Un agente alla volta. L’installazione di app e la modifica dei file seguono il livello di accesso del thread. Vale per le nuove sessioni.
-   *[other] Gli agenti usano il tuo iPhone reale collegato via cavo: lo schermo via USB, i tocchi e la digitazione come tastiera e mouse Bluetooth da abbinare una volta, le app e i file via cavo. Non servono Xcode né la modalità sviluppatore. Un agente alla volta. L’installazione di app e la modifica dei file seguono il livello di accesso del thread. Vale per le nuove sessioni.
+    [windows] Gli agenti usano il tuo iPhone collegato via cavo: lo schermo (screenshot, elementi visibili, tocchi, scorrimenti, digitazione, tasti e Home, dopo aver montato l’immagine disco per sviluppatori nel tool iPhone), le app (per aprirne una o installarne una firmata per l’iPhone) e i file, tramite l’Apple Mobile Device Service installato da Dispositivi Apple. Un agente alla volta. L’installazione di app e la modifica dei file seguono il livello di accesso del thread. Vale per le nuove sessioni.
+   *[other] Gli agenti usano il tuo iPhone collegato via cavo: lo schermo via USB, i tocchi e la digitazione come tastiera e mouse Bluetooth da abbinare una volta, le app e i file via cavo. Non servono Xcode né la modalità sviluppatore. Un agente alla volta. L’installazione di app e la modifica dei file seguono il livello di accesso del thread. Vale per le nuove sessioni.
 }
 settings-iphone-follow = { -os.kind ->
     [windows] Mostra il tool iPhone
-   *[other] Mostra l’iPhone dal vivo
+   *[other] Mostra l’iPhone in tempo reale
 }
 settings-iphone-follow-note = { -os.kind ->
-    [windows] Quando l’agente del thread aperto inizia a usare l’iPhone, il tool iPhone si apre accanto alla chat con ciò che sta facendo e il pulsante «Ferma» per riprendere il telefono.
-   *[other] Quando l’agente del thread aperto inizia a usare l’iPhone, il tool iPhone si apre accanto alla chat con lo schermo dal vivo e il pulsante «Ferma» per riprendere il telefono.
+    [windows] Quando l’agente del thread aperto inizia a usare l’iPhone, il tool iPhone si apre accanto alla chat con ciò che sta facendo e il pulsante «Interrompi» per riprendere il telefono.
+   *[other] Quando l’agente del thread aperto usa l’iPhone, il tool iPhone si apre accanto alla chat. Mostra lo schermo in tempo reale e il pulsante «Interrompi» per riprendere il controllo.
 }
 
 ## Agent updates
@@ -231,7 +231,7 @@ agent-updates-checking = Controllo in corso…
 agent-updates-never-checked = Ancora nessun controllo.
 agent-updates-checked = Controllato { $ago }.
 agent-updates-checked-current = Controllato { $ago }: tutti gli agenti sono aggiornati.
-agent-updates-checked-current-some = Controllato { $ago }: tutti gli agenti che Trek controlla sono aggiornati.
+agent-updates-checked-current-some = Ultimo controllo { $ago }. Tutti gli agenti verificati da Trek sono aggiornati.
 agent-updates-unchecked = Impossibile controllare { $names }.
 agent-updates-unchecked-why = Impossibile controllare { $names }: { $why }.
 agent-updates-unchecked-version = Impossibile controllare { $names }: { $count ->
@@ -290,7 +290,7 @@ seal-device = { $kind ->
 ## Liquid glass
 
 settings-glass = Liquid Glass
-settings-glass-covered = Il desktop traspare sfocato dalla finestra. L’effetto è nascosto mentre lo sfondo riempie la finestra.
+settings-glass-covered = La finestra lascia intravedere il desktop sfocato. L’effetto scompare quando lo sfondo occupa tutta la finestra.
 settings-glass-frost = Satinatura
 settings-glass-frost-note = «{ settings-glass-clear }» lascia vedere di più il desktop, «{ settings-glass-frosted }» mantiene di più il colore del tema.
 settings-glass-clear = Trasparente
@@ -310,7 +310,7 @@ settings-updates-check-note = Ogni 15 minuti, in background.
 settings-updates-download = Scarica in automatico
 settings-updates-download-note = Prepara l’aggiornamento in background. Si installa quando riavvii o chiudi Trek, mai mentre un agente lavora.
 settings-updates-closed = Aggiorna anche quando Trek è chiuso
-settings-updates-closed-note = Ogni mezz’ora, mentre hai effettuato l’accesso a Windows, Trek si aggiorna da chiuso all’ultima versione del suo canale (un’attività nell’Utilità di pianificazione, sotto Trek).
+settings-updates-closed-note = Se hai effettuato l’accesso a Windows, un’attività pianificata controlla ogni mezz’ora se Trek è chiuso e lo aggiorna all’ultima versione del canale scelto. La trovi in Utilità di pianificazione › Trek.
 settings-updates-history = Cronologia delle versioni
 settings-updates-all = Tutte le versioni
 
@@ -401,7 +401,7 @@ settings-privacy-shared = Cosa condivide Trek
 settings-privacy-totals = Condividi i totali di utilizzo
 settings-privacy-never = Cosa non condivide mai
 settings-privacy-install = Questa installazione
-settings-privacy-install-id-note = { $id }. È casuale, e di questa installazione non si sa altro. «Reimposta» ne crea uno nuovo.
+settings-privacy-install-id-note = { $id }. L’identificativo casuale è l’unico dato che distingue questa installazione. «Reimposta» ne genera uno nuovo.
 settings-privacy-install-id-none = Ancora nessuno. Trek lo crea quando dai il consenso.
 settings-privacy-destination = PostHog ({ $host }).
 settings-privacy-destination-key = PostHog ({ $host }), con la chiave in { $path }.
@@ -441,15 +441,15 @@ settings-size-text-note = Messaggi tuoi e degli agenti.
 settings-size = Dimensione del testo
 settings-size-custom-interface = Dimensione personalizzata dell’interfaccia
 settings-size-custom-interface-note = Qualsiasi dimensione da { $from } a { $to }.
-settings-size-custom-text = Testo personalizzato della conversazione
+settings-size-custom-text = Dimensione personalizzata del testo della conversazione
 settings-size-custom-text-note = Qualsiasi dimensione da { $lo } a { $hi } punti.
 settings-size-no-keys = nessun tasto
-settings-size-interface-note = Tutto ciò che vedi nelle finestre di Trek: testo, controlli e spazi. { $larger } e { $smaller } scorrono le dimensioni e vanno anche oltre. { $reset } ripristina quella predefinita.
+settings-size-interface-note = Dimensioni di testo, controlli e spazi nelle finestre di Trek. Usa { $larger } e { $smaller } anche per superare i valori elencati. { $reset } ripristina le dimensioni predefinite.
 
 ## Keyboard Shortcuts
 
 settings-shortcuts-search = Cerca scorciatoie
-settings-shortcuts-note = Fai clic su una scorciatoia, poi premi i tasti che vuoi assegnarle. Esc interrompe l’ascolto. Trek conserva solo ciò che modifichi, quindi le altre scorciatoie restano le sue, comprese quelle nuove.
+settings-shortcuts-note = Fai clic su una scorciatoia e premi i tasti da assegnarle. Premi Esc per annullare. Trek salva solo le personalizzazioni e usa i valori predefiniti per le altre scorciatoie, comprese quelle nuove.
 settings-shortcuts-reset-all = Reimposta tutto
 settings-shortcuts-press = Premi i tasti…
 settings-shortcuts-none = Nessuna
@@ -477,7 +477,7 @@ settings-mcp-find = Cerca app o incolla l’indirizzo di un server
 settings-mcp-command = Il suo indirizzo o il comando da eseguire
 settings-mcp-header-name = Nome dell’header
 settings-mcp-header-value = Valore, conservato { -credential-store(case: "in") } (facoltativo)
-settings-mcp-header-has-spaces = Il nome di un header non contiene spazi, ad es. Authorization.
+settings-mcp-header-has-spaces = Il nome dell’header non deve contenere spazi. Esempio: Authorization.
 settings-mcp-stand-ins = { $server }: il valore di { $values } è ancora quello di esempio del README, non quello reale. Modifica il server per inserire il tuo.
 settings-mcp-gone = { $was } è stato rimosso nel frattempo. Trek non ha salvato nulla.
 settings-mcp-too-many = I server sono { $count }. Modificane uno alla volta, oppure annulla e aggiungili.
@@ -537,20 +537,20 @@ settings-allow-accessibility = Consenti Accessibilità
 settings-allow-screen-recording = Consenti registrazione schermo
 settings-computer-use = Uso del computer
 settings-computer-use-tools = Tool per l’uso del computer
-settings-computer-use-tools-note = Restano disattivati finché non li attivi. Con questi tool MCP di Trek gli agenti possono vedere lo schermo, fare clic, scrivere e passare da un’app all’altra, secondo il livello di autonomia che hai scelto.
+settings-computer-use-tools-note = Questi tool MCP di Trek sono disattivati per impostazione predefinita. Se li attivi, gli agenti possono vedere lo schermo, fare clic, scrivere e passare da un’app all’altra secondo il livello di autonomia scelto.
 settings-accessibility = Accessibilità
 settings-accessibility-note = Consente a Trek di fare clic e scrivere per l’agente.
 settings-screen-recording-note = Consente a Trek di catturare screenshot di altre app.
 settings-computer-background = Lavora in background
 settings-computer-background-note = Gli agenti fanno clic e scrivono in una finestra dietro le tue. Puntatore e tastiera restano a te e ciò che aprono resta dietro. L’app in primo piano è tua finché sei al Mac, anche se stai solo leggendo. Se serve a loro, aspettano e te la chiedono. Usano un’app già aperta invece di aprirne una seconda copia. Se disattivi l’opzione, usano puntatore e tastiera reali, in primo piano. Vale per le nuove sessioni.
 settings-computer-pip = Mostra cosa stanno facendo
-settings-computer-pip-note = Una piccola immagine mobile mostra dal vivo la finestra in cui lavora un agente, con il pulsante «Ferma». Puoi ridurla o nasconderla, e richiamarla dall’{ -tray-icon }.
+settings-computer-pip-note = Una piccola anteprima mobile mostra in tempo reale la finestra usata dall’agente e il pulsante «Interrompi». Puoi ridurla, nasconderla o riaprirla dall’{ -tray-icon }.
 settings-simulator-needs-a-mac = Il simulatore iOS richiede macOS, quindi Trek non lo offre su { -os }.
 settings-simulator-tools = Tool per il simulatore
 settings-simulator-tools-note = Gli agenti possono avviare simulatori, installare e aprire la tua app, catturare screenshot e usarla con i tocchi.
 settings-simulator-touch = Input tattile (AXe)
 settings-simulator-touch-note = Tocchi, scorrimenti e digitazione nel simulatore, per te e per gli agenti.
-settings-simulator-follow = Mostra il simulatore dal vivo
+settings-simulator-follow = Mostra il simulatore in tempo reale
 settings-simulator-follow-note = Quando l’agente del thread aperto inizia a usare un simulatore o ne esegue i test, il tool Simulatore si apre accanto alla chat con lo schermo del dispositivo e il risultato di ogni test.
 settings-android-tools = Tool per Android
 settings-android-tools-note = Gli agenti possono avviare emulatori Android, leggerne lo schermo, toccare, scrivere, installare e aprire la tua app. Il tool Android accanto alla chat installa l’emulatore se manca su questo computer.
@@ -566,8 +566,8 @@ settings-browser-keep-tabs-note = { -os.kind ->
 }
 settings-browser-suspend = Sospendi le schede inattive
 settings-browser-suspend-note = Una scheda che non guardi da 10 minuti libera la memoria della pagina e la ricarica quando ci torni. Nel frattempo vedi la pagina come l’hai lasciata. Se la memoria scarseggia, Trek sospende subito tutte le schede tranne le ultime. Restano attive quelle che riproducono audio, contengono testo che hai scritto, scaricano file, aspettano una tua risposta, sono usate da un agente o impostate su «Mantieni attiva» (clic destro sulla scheda).
-settings-browser-follow = Mostra il browser dal vivo
-settings-browser-follow-note = Quando l’agente del thread aperto inizia a usare il browser, il tool Browser si apre accanto alla chat. Evidenzia ogni elemento su cui agisce e ha il pulsante «Ferma» per riprendere il controllo.
+settings-browser-follow = Mostra il browser in tempo reale
+settings-browser-follow-note = Quando l’agente del thread aperto inizia a usare il browser, il tool Browser si apre accanto alla chat. Evidenzia ogni elemento su cui agisce e ha il pulsante «Interrompi» per riprendere il controllo.
 settings-adblock = Blocco della pubblicità
 settings-adblock-skipped = Ignorate: { $reasons }
 settings-adblock-allowed = Pubblicità consentita su { $sites }
@@ -585,8 +585,8 @@ settings-video-install = Installa { $tool }
 settings-subagents = Subagenti
 settings-subagents-tools = Tool per i subagenti
 settings-subagents-tools-note = Gli agenti possono affidare una revisione o un’implementazione ad altri agenti e modelli che hai in Trek e riceverne la risposta. Ognuno compare nel thread con il suo logo. Aprilo per seguirne il lavoro.
-settings-claude-extras = Workflow e risvegli di Claude Code
-settings-claude-extras-note = Claude Code riceve i propri script Workflow, i risvegli di /loop, il cambio di worktree e la scheda con i risultati della revisione del codice. Se disattivi l’opzione, se ne occupano i subagenti, i thread e i worktree di Trek e ogni richiesta è più leggera di circa 3.700 token.
+settings-claude-extras = Workflow e riattivazioni di Claude Code
+settings-claude-extras-note = Claude Code usa i propri script Workflow, le riattivazioni di /loop, il cambio di worktree e la scheda dei risultati della revisione del codice. Se disattivi l’opzione, Trek gestisce queste attività con subagenti, thread e worktree e risparmia circa 3.700 token per richiesta.
 settings-tools-no-server = Il server MCP di Trek (trek-mcp) non è accanto a questa build. Esegui cargo build -p trek-mcp, oppure usa l’app completa.
 
 ## Passwords & Keys: passkeys
@@ -697,7 +697,7 @@ settings-level-default = Predefinito per i nuovi thread
 settings-level-default-note = Puoi cambiarlo per ogni thread dal composer.
 settings-level-locked = Per sceglierlo, attiva «Consenti accesso completo» qui sotto.
 settings-full-access = Consenti accesso completo
-settings-full-access-note = Aggiunge il livello senza richieste e senza sandbox. Disattivato all’inizio.
+settings-full-access-note = Rende disponibile il livello senza richieste di conferma e senza sandbox. L’opzione è disattivata per impostazione predefinita.
 settings-full-access-title = Consentire l’accesso completo?
 settings-full-access-warning = Gli agenti eseguiranno comandi e modificheranno file ovunque su { -this-computer } senza chiedere il permesso. Usalo solo per lavori che lasceresti eseguire senza controllo.
 settings-level-table = Cosa significa ogni livello
@@ -731,7 +731,7 @@ settings-snapshots-window = Una finestra
 settings-snapshots-screen = Lo schermo
 settings-snapshots-hide = Nascondi Trek durante la cattura
 settings-snapshots-hide-desktop-note = Le finestre di Trek si riducono a icona per farti scegliere ciò che c’è dietro, poi tornano.
-settings-snapshots-hide-note = Trek si fa da parte per farti scegliere la finestra dietro.
+settings-snapshots-hide-note = Trek si nasconde per farti selezionare la finestra sottostante.
 settings-snapshots-format = Formato
 settings-snapshots-format-note = PNG è nitido per le interfacce. JPEG occupa meno per foto e schermate complesse.
 settings-snapshots-shadow = Ombra delle finestre
@@ -831,12 +831,12 @@ settings-verification-maintaining = Manutenzione in corso…
 settings-verification-where = «{ $name }» in { $folder }
 settings-verification-copy = Copia comando
 settings-verification-copied = Comando copiato
-settings-verification-cli = La sua CLI
+settings-verification-cli = CLI della skill
 settings-verification-cli-note = Gli agenti la eseguono dalla loro cartella di lavoro per usare e controllare l’app. Un turno che l’ha eseguita è contrassegnato come «Verificato».
-settings-verification-no-cli-note = Non ne è indicata nessuna, quindi Trek non può sapere quando un turno ha controllato il proprio lavoro. «Esegui manutenzione» ne aggiunge una, indicata come `cli:` nei metadati della skill.
+settings-verification-no-cli-note = La skill non specifica una CLI. Trek non può quindi rilevare le verifiche eseguite durante un turno. Scegli «Esegui manutenzione» per aggiungere la voce `cli:` ai metadati della skill.
 settings-verification-no-cli = Nessuna
 settings-verification-remind = Ricordamelo ogni settimana
-settings-verification-remind-note = Dopo una settimana dall’ultima manutenzione, Trek te lo ricorda con un pulsante che esegue «Esegui manutenzione».
+settings-verification-remind-note = Una settimana dopo l’ultima manutenzione, Trek mostra il pulsante «Esegui manutenzione» come promemoria.
 settings-project-new-threads = Nuovi thread
 settings-project-new-threads-note = Impostazioni iniziali dei nuovi thread di questo progetto. Ciò che resta su «Predefinito di Trek» segue Impostazioni → Generali e Autorizzazioni.
 settings-project-trek-default-is = Predefinito di Trek ({ $value })
@@ -845,10 +845,10 @@ settings-project-level = Livello di autonomia
 settings-project-runs-in = Posizione
 settings-project-runs-in-note = La cartella del progetto, oppure un worktree separato su un nuovo branch, così i thread non modificano gli stessi file. Puoi cambiarla per ogni thread dal composer.
 settings-project-copy = Copia nei nuovi worktree
-settings-project-copy-note = File che mancano in un nuovo checkout perché git li ignora, separati da virgole. Quelli che git non ignora non vengono copiati.
+settings-project-copy-note = Elenca, separati da virgole, i file da copiare nei nuovi worktree. Trek copierà solo quelli ignorati da git.
 settings-project-pull-requests = Pull request
 settings-project-checks = Invia all’agente i controlli non riusciti
-settings-project-checks-note = Trek lo fa senza chiedere quando non riescono i controlli di una pull request aperta da un thread. Al massimo due tentativi per pull request, perché ognuno è un turno a pagamento. Se disattivi l’opzione, il thread te lo propone.
+settings-project-checks-note = Se i controlli di una pull request aperta da un thread falliscono, Trek invia automaticamente gli errori all’agente. Ogni tentativo richiede un turno a pagamento, fino a due per pull request. Se disattivi l’opzione, Trek ti chiede prima conferma.
 settings-project-actions = Azioni
 settings-project-actions-note = Comandi che esegui spesso in questo progetto, come test, build o server di sviluppo. Li trovi nel menu «Esegui» della barra del titolo e si aprono in una scheda del terminale.
 settings-project-action-empty = Dai all’azione un nome e un comando.
@@ -907,7 +907,7 @@ privacy-totals = Per ogni giorno, il numero di token e il loro costo ai prezzi d
 privacy-totals-before = Per ogni giorno, il numero di token e il loro costo ai prezzi dell’API, per agente e modello. Le funzioni di Trek che usi. Quanti progetti, thread e agenti hai, e il tuo tema.
 privacy-totals-new = Ora Trek può contare anche fin dove arriva la configurazione di un agente e perché un turno non è riuscito, in una parola. Per aggiungerli, disattiva e riattiva questa opzione.
 privacy-added-label = Novità nei totali di utilizzo
-privacy-added = Fin dove è arrivata la configurazione di un agente, passo per passo, e perché un turno non è riuscito, in una parola.
+privacy-added = Avanzamento della configurazione di un agente, fase per fase, e motivo del fallimento di un turno, in una parola.
 privacy-never-label = Mai condivisi
 privacy-never = Prompt, codice, nomi di file, percorsi, trascrizioni, chiavi o email degli account.
 privacy-details = Privacy: tutti gli eventi e i dati che contengono
@@ -919,3 +919,29 @@ settings-adblock-note = { -os.kind ->
 }
 settings-material = Materiale
 settings-about-legal = Trek non è affiliato ai produttori degli agenti che esegue, né approvato da loro. Nomi e loghi di agenti e provider sono marchi dei rispettivi proprietari e servono solo a indicare quale agente usa un thread.
+
+## Why a skill couldn't be added, moved or made (Settings › Skills)
+
+skill-err-no-name = Dai un nome alla skill
+skill-err-name-taken = Esiste già una skill di nome { $name }
+skill-err-name-there = Lì c’è già una skill di nome { $name }
+skill-err-there = Esiste già una skill in { $path }
+skill-err-exists = { $path } esiste già
+skill-err-no-md = Questa cartella non contiene SKILL.md
+skill-err-not-folder = Non è una cartella
+skill-err-trash = Impossibile spostare { $path } nel Cestino
+skill-err-copy = Impossibile copiare la skill: { $why }
+skill-err-move = Impossibile spostare { $path }: { $why }
+skill-err-move-link = Impossibile spostare { $path }: { $why }
+skill-err-link-unread = è un collegamento illeggibile: { $error }
+skill-err-link-folder = è un collegamento alla cartella { $target } che non si può conservare: { $why }
+skill-err-link-file = è un collegamento al file { $target } che non si può conservare: non si può copiare il file al suo posto ({ $error }) e Windows crea collegamenti solo in modalità sviluppatore
+skill-err-junction = questo Windows non segue le giunzioni create senza un amministratore (Redirection Guard) e crea collegamenti solo in modalità sviluppatore
+mobile-no-avahi = Quando l’indirizzo di questo computer cambia, un telefono abbinato non può ritrovarlo da solo: Avahi, che lo annuncia sulla rete, non è in esecuzione. Per averlo, installa Avahi (Ubuntu o Debian: sudo apt install avahi-daemon; Fedora: sudo dnf install avahi; Arch: sudo pacman -S avahi) e avvialo con sudo systemctl enable --now avahi-daemon. Fino ad allora il telefono conserva gli indirizzi con cui è stato abbinato.
+mobile-start-failed = Impossibile avviare il server per i telefoni: { $error }. Nuovo tentativo in corso.
+mobile-unpair-failed = Impossibile annullare l’abbinamento: { $error }.
+mobile-phone-not-saved = Impossibile salvare il telefono: { $error }.
+mobile-update-not-started = Impossibile avviare l’aggiornamento: { $error }
+keyring-none = Nessun portachiavi ha risposto: Trek conserva le chiavi nel portachiavi del desktop (GNOME Keyring o KWallet, tramite Secret Service) e in questa sessione non ne è attivo nessuno. Avviane uno, oppure esporta la chiave nella shell da cui parte Trek ({ $error })
+keychain-shut-save = Impossibile salvare { $account } finché questo Mac non viene sbloccato
+keychain-shut-delete = Impossibile eliminare { $account } finché questo Mac non viene sbloccato

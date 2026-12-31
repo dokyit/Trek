@@ -46,8 +46,6 @@ struct BotAvatar: View {
     /// The bot it's of, or the character's number.
     var bot: String? = nil
     var pal: Int? = nil
-    /// Its name, whose first letter stands in while there's no picture.
-    var name: String = ""
     var link: HostLink
     var size: CGFloat = 34
     @Environment(AppModel.self) private var model
@@ -59,9 +57,11 @@ struct BotAvatar: View {
             if let image = (loaded ?? hash.flatMap { IconStore.shared.cached($0) })?.image {
                 Image(uiImage: image).resizable().interpolation(.high).scaledToFit()
                     .padding(pal != nil || bot != nil ? size * 0.06 : 0)
-            } else if !name.isEmpty {
-                Text(String(name.prefix(1)).uppercased())
-                    .font(.system(size: size * 0.42, weight: .semibold))
+            } else {
+                // While there's no picture, the Bots mark: one for every bot, never a letter,
+                // which beside the characters reads as a person's initial.
+                Image(symbol: IntegrationKind.bots.symbol)
+                    .font(.system(size: size * 0.44, weight: .regular))
                     .foregroundStyle(Trek.muted)
             }
         }
@@ -217,7 +217,7 @@ struct IntegrationRows: View {
                 ConnectionsView(link: link)
             } label: {
                 SettingsLabel(title: onMachine ? "Connections on \(MachineTag.short(link.name))" : "Connections",
-                              subtitle: "Google Workspace, Microsoft 365, GitHub and more", symbol: "point.3.connected.trianglepath.dotted")
+                              subtitle: "Google Workspace, Microsoft 365, GitHub and more", symbol: TrekSymbol.connections)
             }
         }
     }

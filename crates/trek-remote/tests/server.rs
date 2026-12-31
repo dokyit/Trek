@@ -71,6 +71,9 @@ fn settings() -> MacSettings {
         continue_on_other_account: None,
         phone_rules: None,
         send_failed_checks: None,
+        stay_reachable: None,
+        stay_refused: false,
+        last_selected: None,
     }
 }
 
@@ -114,6 +117,7 @@ fn long_transcript() -> Transcript {
         asked_by_trek: false,
         session_label: None,
         always_allow: None,
+        about: None,
     };
     items.push(Item {
         id: "rreq".into(),
@@ -311,6 +315,7 @@ impl RemoteHost for FakeHost {
             chart: None,
             projects: vec![],
             models: vec![],
+            waits: None,
         })
     }
 
@@ -601,19 +606,28 @@ async fn closed(c: &mut Client) {
 
 /// Pair a new device; returns the authenticated client (snapshot consumed) and its token.
 async fn pair(handle: &RemoteHandle, device_id: &str) -> (Client, String) {
+    let (c, paired) = pair_as(handle, device_id, None).await;
+    (c, paired["token"].as_str().unwrap().to_string())
+}
+
+/// [`pair`] a device that runs on `platform`; returns the whole `paired`.
+async fn pair_as(
+    handle: &RemoteHandle,
+    device_id: &str,
+    platform: Option<&str>,
+) -> (Client, Value) {
     let offer = handle.pairing_offer();
     let mut c = connect(handle).await;
     send(
         &mut c,
-        json!({"type": "pair", "id": "1", "protocol": 1, "code": offer.code, "device_id": device_id, "device_name": "Test iPhone", "app_version": "0.1.0"}),
+        json!({"type": "pair", "id": "1", "protocol": 1, "code": offer.code, "device_id": device_id, "device_name": "Test iPhone", "app_version": "0.1.0", "platform": platform}),
     )
     .await;
     let paired = recv(&mut c).await;
     assert_eq!(paired["type"], "paired", "{paired}");
-    let token = paired["token"].as_str().unwrap().to_string();
     let snapshot = recv(&mut c).await;
     assert_eq!(snapshot["type"], "snapshot");
-    (c, token)
+    (c, paired)
 }
 
 async fn hello(handle: &RemoteHandle, device_id: &str, token: &str) -> Client {
@@ -892,7 +906,7 @@ async fn a_channel_host_forwards_what_another_machine_asks() {
             }
         }
     });
-    let (mut c, _) = pair(&handle, "mac-a").await;
+    let (mut c, _) = pair_as(&handle, "mac-a", Some("macos")).await;
     send(&mut c, json!({"type": "machine_info", "id": "1"})).await;
     let info = recv(&mut c).await;
     assert_eq!(
@@ -2341,6 +2355,7 @@ async fn channel_host_round_trip() {
         effort: None,
         access: None,
         plan: false,
+        fast: false,
         images: vec![],
         files: vec![],
         study: None,
@@ -2563,7 +2578,7 @@ async fn welcome_lists_the_features_and_a_host_without_them_says_so() {
         start_with(|c| c.features = feature::ALL.iter().map(|f| f.to_string()).collect()).await;
     let offer = handle.pairing_offer();
     let mut c = connect(&handle).await;
-    send(&mut c, json!({"type": "pair", "id": "1", "protocol": 1, "code": offer.code, "device_id": "dev-f", "device_name": "Test iPhone"})).await;
+    send(&mut c, json!({"type": "pair", "id": "1", "protocol": 1, "code": offer.code, "device_id": "dev-f", "device_name": "Test Mac", "platform": "macos"})).await;
     let paired = recv(&mut c).await;
     // This link is plain: a sign-in on the phone isn't for it, and asked for is refused.
     let told: Vec<&str> = (feature::ALL.iter().copied())
@@ -2609,6 +2624,201 @@ async fn welcome_lists_the_features_and_a_host_without_them_says_so() {
             "{reply}"
         );
     }
+}
+
+/// What's between two computers isn't a phone's to ask for, whatever it says it is when it
+/// connects again; what the phone apps do ask for still works.
+#[tokio::test]
+async fn a_phone_is_served_what_the_phone_apps_ask_for() {
+    let mut config = ServerConfig::new(host_info());
+    config.bind = "127.0.0.1:0".parse().unwrap();
+    config.features = feature::ALL.iter().map(|f| f.to_string()).collect();
+    let (host, requests) = ChannelHost::new();
+    let handle = RemoteServer::start(config, Arc::new(host)).await.unwrap();
+    let asked = Arc::new(std::sync::Mutex::new(Vec::<&str>::new()));
+    let heard = asked.clone();
+    tokio::spawn(async move {
+        while let Ok(req) = requests.recv().await {
+            let what = match req {
+                HostRequest::Snapshot { reply } => {
+                    drop(reply.send(Ok(Snapshot::default())));
+                    continue;
+                }
+                HostRequest::MachineInfo { reply } => {
+                    drop(reply.send(Ok(MachineInfo {
+                        name: "Studio".into(),
+                        platform: "macos".into(),
+                        trek_version: "0.4.84".into(),
+                        home: "/Users/me".into(),
+                    })));
+                    "machine_info"
+                }
+                HostRequest::CloneProject { reply, .. } => {
+                    drop(reply.send(Ok("p-new".into())));
+                    "clone_project"
+                }
+                HostRequest::BotKinds { reply } => {
+                    drop(reply.send(Ok(BotKinds::default())));
+                    "bot_kinds"
+                }
+                HostRequest::BotHire { req, reply } => {
+                    assert_eq!(req.gives, ["mail"]);
+                    drop(reply.send(Err(HostError::bad_request("heard"))));
+                    "bot_hire"
+                }
+                HostRequest::BotEdit { req, reply } => {
+                    assert_eq!(req.routine.as_deref(), Some("Look again."));
+                    drop(reply.send(Err(HostError::bad_request("heard"))));
+                    "bot_edit"
+                }
+                HostRequest::SetSettings { change, reply } => {
+                    assert_eq!(change.stay_reachable, Some(true));
+                    drop(reply.send(Err(HostError::bad_request("heard"))));
+                    "set_settings"
+                }
+                HostRequest::SetPrefs { req, reply } => {
+                    assert_eq!(req.fast, Some(true));
+                    drop(reply.send(Err(HostError::bad_request("heard"))));
+                    "set_prefs"
+                }
+                HostRequest::AgentSignIn { reply, .. } => {
+                    drop(reply.send(Err(HostError::bad_request("heard"))));
+                    "agent_sign_in"
+                }
+                HostRequest::Answer { reply, .. } => {
+                    drop(reply.send(Err(HostError::bad_request("heard"))));
+                    "answer"
+                }
+                HostRequest::PutFiles { reply, .. } => {
+                    drop(reply.send(Ok(())));
+                    "put_files"
+                }
+                HostRequest::AgentThread { reply, .. } => {
+                    drop(reply.send(Ok("t".into())));
+                    "agent_thread"
+                }
+                _ => "something else",
+            };
+            heard.lock().unwrap().push(what);
+        }
+    });
+    let from = json!({"thread": "a", "title": "", "computer": "Laptop"});
+    let computers = [
+        json!({"type": "put_files", "project_id": "p", "files": [{"path": "notes.txt", "bytes_b64": "aGk="}]}),
+        // Not read at all: its body isn't one.
+        json!({"type": "put_files", "files": "not a list"}),
+        json!({"type": "agent_thread", "project_id": "p", "agent": "claude-code", "text": "x", "from": from}),
+        json!({"type": "agent_send", "thread_id": "t", "text": "x", "from": from, "when": "now"}),
+        json!({"type": "carry_ask", "project_id": "p", "commits": []}),
+        json!({"type": "schedule", "do": "list"}),
+    ];
+    let phones = [
+        json!({"type": "bot_hire", "role_key": "assistant", "name": "Quill", "gives": ["mail"], "picked": true, "people": "ana@example.com"}),
+        json!({"type": "bot_edit", "bot_id": "b", "routine": "Look again.", "memory": {"kind": "add", "text": "Tea"}}),
+        json!({"type": "set_settings", "stay_reachable": true}),
+        json!({"type": "agent_sign_in", "agent": "claude-code"}),
+        json!({"type": "set_prefs", "thread_id": "t", "fast": true}),
+        json!({"type": "answer", "thread_id": "t", "request_id": "r", "response": {"kind": "questions", "answers": []}}),
+    ];
+    for platform in [Some("ios"), Some("android"), Some("web"), None] {
+        let id = format!("phone-{}", platform.unwrap_or("old"));
+        let (mut c, paired) = pair_as(&handle, &id, platform).await;
+        let told =
+            |hello: &Value, f: &str| hello["features"].as_array().unwrap().contains(&json!(f));
+        for f in [feature::AGENT_THREADS, feature::CARRY, feature::SCHEDULES] {
+            assert!(!told(&paired, f), "{f}: {paired}");
+        }
+        for f in [
+            feature::MACHINES,
+            feature::BOT_SETUP,
+            feature::STAY_REACHABLE,
+            feature::AGENT_SIGN_IN,
+            feature::FAST,
+        ] {
+            assert!(told(&paired, f), "{f}: {paired}");
+        }
+
+        // The same device, now saying it's a computer.
+        let token = paired["token"].as_str().unwrap();
+        let mut again = connect(&handle).await;
+        send(&mut again, json!({"type": "hello", "id": "h", "protocol": 1, "device_id": id, "token": token, "platform": "macos"})).await;
+        let welcome = recv(&mut again).await;
+        assert_eq!(welcome["type"], "welcome", "{welcome}");
+        assert!(!told(&welcome, feature::CARRY), "{welcome}");
+        // It hears why when it may be a computer: it paired without saying what it is.
+        assert_eq!(told(&welcome, feature::PAIR_AGAIN), platform.is_none());
+        assert_eq!(recv(&mut again).await["type"], "snapshot");
+        closed(&mut c).await;
+
+        for req in &computers {
+            let mut req = req.clone();
+            req["id"] = json!("q");
+            send(&mut again, req).await;
+            let reply = recv(&mut again).await;
+            assert_eq!(
+                (
+                    reply["type"].as_str(),
+                    reply["code"].as_str(),
+                    reply["re"].as_str()
+                ),
+                (Some("error"), Some("bad_request"), Some("q")),
+                "{reply}"
+            );
+            assert!(
+                reply["message"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("Only a computer"),
+                "{reply}"
+            );
+        }
+        assert_eq!(asked.lock().unwrap().as_slice(), [] as [&str; 0]);
+
+        send(&mut again, json!({"type": "machine_info", "id": "m"})).await;
+        let info = recv(&mut again).await;
+        assert_eq!(
+            (info["platform"].as_str(), info["home"].as_str()),
+            (Some("macos"), Some("")),
+            "{info}"
+        );
+        send(&mut again, json!({"type": "clone_project", "id": "c", "url": "https://github.com/dokyit/trek.git", "folder": "~/trek", "name": "trek"})).await;
+        assert_eq!(recv(&mut again).await["project_id"], "p-new");
+        assert_eq!(
+            std::mem::take(&mut *asked.lock().unwrap()),
+            ["machine_info", "clone_project"]
+        );
+
+        // Bots set up, the computer kept reachable, an agent signed in on it, Fast, and answers.
+        send(&mut again, json!({"type": "bot_kinds", "id": "k"})).await;
+        assert_eq!(recv(&mut again).await["type"], "bot_kinds");
+        for req in &phones {
+            let mut req = req.clone();
+            req["id"] = json!("p");
+            send(&mut again, req).await;
+            let reply = recv(&mut again).await;
+            // The host's own answer: it was read and asked of it.
+            assert_eq!(
+                (reply["re"].as_str(), reply["message"].as_str()),
+                (Some("p"), Some("heard")),
+                "{reply}"
+            );
+        }
+        let sent: Vec<&str> = (phones.iter().map(|p| p["type"].as_str().unwrap())).collect();
+        let heard = std::mem::take(&mut *asked.lock().unwrap());
+        assert_eq!(heard, [&["bot_kinds"][..], &sent].concat());
+    }
+
+    // A computer is served all of it, and stays one.
+    let (mut mac, paired) = pair_as(&handle, "laptop", Some("macos")).await;
+    assert_eq!(
+        paired["features"].as_array().unwrap().len(),
+        feature::ALL.len() - 1,
+        "{paired}"
+    );
+    send(&mut mac, computers[0].clone()).await;
+    assert_eq!(recv(&mut mac).await["type"], "ack");
+    send(&mut mac, json!({"type": "machine_info"})).await;
+    assert_eq!(recv(&mut mac).await["home"], "/Users/me");
 }
 
 /// A phone on a USB cable reaches the Mac at a link-local IPv6 address on the cable's interface

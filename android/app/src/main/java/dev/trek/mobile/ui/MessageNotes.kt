@@ -21,7 +21,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.trek.mobile.R
 import dev.trek.mobile.model.MessageText
 import dev.trek.mobile.model.ModelNaming
 import dev.trek.mobile.proto.AgentOption
@@ -45,8 +44,8 @@ fun MessageNotes(parts: MessageText, agents: List<AgentOption>) {
         parts.bot?.let { Text("Sent with $it’s instructions", style = style, color = c.muted) }
         if (parts.context.isNotEmpty() || parts.ask) {
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                if (parts.ask) Note("Ask", R.drawable.ic_questionmark_bubble)
-                parts.context.take(4).forEach { Note(it, if (it == "Terminal") R.drawable.ic_apple_terminal else R.drawable.ic_doc_text) }
+                if (parts.ask) Note("Ask", TrekSymbol.question)
+                parts.context.take(4).forEach { Note(it, if (it == "Terminal") TrekSymbol.command else TrekSymbol.read) }
                 if (parts.context.size > 4) Note("+${parts.context.size - 4}", null)
             }
         }
@@ -63,7 +62,7 @@ fun MessageNotes(parts: MessageText, agents: List<AgentOption>) {
         }
         if (parts.restate) {
             Row(Modifier.semantics(mergeDescendants = true) {}.testTag("restate-note"), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(painterResource(R.drawable.lucide_message_square_quote), null, tint = c.muted, modifier = Modifier.size(lucide(10f)))
+                Icon(painterResource(TrekSymbol.restate), null, tint = c.muted, modifier = Modifier.size(sym(10f)))
                 Text("Asked to restate it first", style = style, color = c.muted)
             }
         }

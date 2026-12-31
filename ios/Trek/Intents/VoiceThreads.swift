@@ -262,6 +262,7 @@ extension Voice {
             s += " It stopped with an error: \(sentence(start(of: failure, limit: 160)))"
         }
         if t.waitsOnYou, t.needs != nil { s += " Now it's waiting on you. " + about(t) }
+        else if t.pausedAtLimit, let needs = t.needs { s += " " + sentence(needs.text) }
         return s
     }
 

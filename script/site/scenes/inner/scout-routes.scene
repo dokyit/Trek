@@ -1,0 +1,4 @@
+read src/routes.rs
+search "route(" => 38 matches
+hold @CUE@/scouts
+say 38 routes in four files.

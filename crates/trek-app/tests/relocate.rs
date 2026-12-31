@@ -804,11 +804,21 @@ fn a_launch_with_no_old_copy_left_offers_nothing_but_still_says_what_became_of_t
 #[test]
 fn the_toast_buttons_are_named_for_what_they_do() {
     // The labels live where toasts are drawn; this is the table's twin, so a new action is noticed.
-    for (action, label) in [
-        (UndoAction::MoveTrek, "Move Trek"),
-        (UndoAction::RemoveOldCopy(PathBuf::new()), "Remove old copy"),
-        (UndoAction::CancelMove, "Not now"),
+    // Only the one that deletes for good is red.
+    for (action, label, red) in [
+        (UndoAction::MoveTrek, "Move Trek", false),
+        (
+            UndoAction::RemoveOldCopy(PathBuf::new()),
+            "Remove old copy",
+            true,
+        ),
+        (UndoAction::CancelMove, "Not now", false),
     ] {
         assert_eq!(trek_app::root::toast_button_label(&action), label);
+        assert_eq!(
+            trek_app::root::toast_button_deletes(&action),
+            red,
+            "{label}"
+        );
     }
 }

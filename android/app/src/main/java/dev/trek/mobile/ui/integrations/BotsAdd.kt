@@ -52,6 +52,7 @@ import dev.trek.mobile.ui.form.words
 import dev.trek.mobile.ui.place
 import dev.trek.mobile.ui.theme.Trek
 import dev.trek.mobile.ui.theme.TrekType
+import dev.trek.mobile.ui.TrekSymbol
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -68,7 +69,7 @@ fun AddBotPage(model: AppModel, nav: Nav, hostId: String) {
         val list = asked.value ?: return@FormPage section { machineAsk(host, "Asking your Mac…", asked.failure) { scope.launch { state.loadBots() } } }
         list.platforms.firstOrNull { it.isTrek }?.let { trek ->
             section("Trek's own") {
-                link("New bot", trek.blurb, R.drawable.trek_bots, tag = "hire-bot") { nav.push(place(Places.HIRE_BOT, hostId)) }
+                link("New bot", trek.blurb, TrekSymbol.bots, tag = "hire-bot") { nav.push(place(Places.HIRE_BOT, hostId)) }
             }
         }
         section("Connect one", secretsLine(host, model.takesSecrets(hostId))) {
@@ -259,7 +260,7 @@ fun ConnectBotPage(model: AppModel, nav: Nav, hostId: String, platformKey: Strin
         check?.error?.let { why ->
             section(key = "error") {
                 row("error") {
-                    Icon(painterResource(R.drawable.ic_exclamationmark_triangle), null, tint = Trek.colors.failed, modifier = Modifier.size(18.dp))
+                    Icon(painterResource(TrekSymbol.warning), null, tint = Trek.colors.failed, modifier = Modifier.size(18.dp))
                     Text(why, style = TrekType.subheadline, color = Trek.colors.failed, modifier = Modifier.padding(start = 12.dp))
                 }
             }

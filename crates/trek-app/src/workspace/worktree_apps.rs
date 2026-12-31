@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use trek_core::import::worktree_apps::{self, Adopted, AppPlan, Histories, WorktreeApp};
 use trek_core::store::Store;
+use trek_i18n::t;
 
 #[derive(Debug, Default)]
 pub struct WorktreeApps {
@@ -54,15 +55,12 @@ impl WorktreeApps {
 
 /// What a bring-over did, as a toast says it.
 pub fn done_words(app: WorktreeApp, done: &Adopted) -> String {
-    let n = |count: usize, one: &str, many: &str| {
-        format!("{count} {}", if count == 1 { one } else { many })
-    };
-    format!(
-        "From {}: {}, {}, {}. The worktrees stay where they are.",
-        app.name(),
-        n(done.projects.len(), "project", "projects"),
-        n(done.worktrees, "worktree", "worktrees"),
-        n(done.new_threads + done.moved, "thread", "threads"),
+    t!(
+        "worktrees-adopted",
+        app = app.name(),
+        projects = done.projects.len(),
+        worktrees = done.worktrees,
+        threads = done.new_threads + done.moved
     )
 }
 
@@ -155,7 +153,11 @@ impl Workspace {
                         this.worktree_apps.done = Some((app, done));
                         words
                     }
-                    Err(e) => format!("Couldn't bring them over from {}: {e}", app.name()),
+                    Err(e) => t!(
+                        "worktrees-adopt-failed",
+                        app = app.name(),
+                        error = e.to_string()
+                    ),
                 };
                 cx.emit(WorkspaceEvent::Toast {
                     message,

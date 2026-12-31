@@ -19,7 +19,7 @@ struct SnoozeMenu: View {
                 Button("Wake now", systemImage: "sun.max") { model.wake(thread.id) }
             }
         } label: {
-            Label(thread.section == .snoozed ? "Snoozed" : "Snooze", systemImage: "moon.zzz")
+            Label(thread.section == .snoozed ? "Snoozed" : "Snooze", symbol: TrekSymbol.snooze)
         }
     }
 }
@@ -53,7 +53,7 @@ struct SnoozePicker: View {
             .navigationTitle("Snooze")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }.plainInBar()
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Snooze") {
                         model.snooze(thread.id, until: at)
@@ -61,6 +61,7 @@ struct SnoozePicker: View {
                     }
                     .fontWeight(.semibold)
                 }
+                .plainInBar()
             }
         }
         .presentationDetents([.large])
@@ -134,6 +135,9 @@ struct ThreadMenu: View, nonisolated Equatable {
         var delete: Bool
         /// A side chat opens beside it (`side_chat`).
         var sideChat = false
+        /// What it cost so far, as the Mac words it ("≈ $14.63 at API prices"): the menu is its
+        /// place on the screen. It changes with a turn, no faster than the plan's line above it.
+        var cost: String? = nil
     }
 
     // Read by `==`, which SwiftUI may call off the main thread.
@@ -141,6 +145,8 @@ struct ThreadMenu: View, nonisolated Equatable {
     /// For the snooze menu; not compared (`shown` says what's on screen).
     var thread: ThreadSummary?
     var usage: () -> Void
+    /// Open the cost's details (how it's billed, what was cached, what fills the context).
+    var cost: () -> Void = {}
     /// Open the side chat beside it.
     var side: () -> Void = {}
     var pickSnooze: () -> Void
@@ -165,6 +171,13 @@ struct ThreadMenu: View, nonisolated Equatable {
                     } else {
                         Label { Text(s.name) } icon: { AgentMenuIcon(agent: s.agent) }
                     }
+                    if let words = s.cost {
+                        Button(action: cost) {
+                            Image(systemName: "dollarsign.circle")
+                            Text("Cost")
+                            Text(words)
+                        }
+                    }
                 }
                 // A quick question beside the thread, which its agent doesn't hear: `/side` too.
                 if s.sideChat {
@@ -176,14 +189,14 @@ struct ThreadMenu: View, nonisolated Equatable {
                     // without scrolling to Archive.
                     ControlGroup {
                         if s.pinned {
-                            Button("Unpin", systemImage: "pin.slash") { model.threadAction(t.id, .unpin) }
+                            Button("Unpin", symbol: TrekSymbol.unpin) { model.threadAction(t.id, .unpin) }
                         } else {
-                            Button("Pin", systemImage: "pin") { model.threadAction(t.id, .pin, done: "Pinned") }
+                            Button("Pin", symbol: TrekSymbol.pin) { model.threadAction(t.id, .pin, done: "Pinned") }
                         }
                         if s.section == .settled {
-                            Button("Back to the inbox", systemImage: "tray.and.arrow.down") { model.threadAction(t.id, .unsettle) }
+                            Button("Back to the inbox", symbol: TrekSymbol.inbox) { model.threadAction(t.id, .unsettle) }
                         } else {
-                            Button("Settle", systemImage: "checkmark.circle") { model.threadAction(t.id, .settle, done: "Settled") }
+                            Button("Settle", symbol: TrekSymbol.settle) { model.threadAction(t.id, .settle, done: "Settled") }
                         }
                         Button("Copy title", systemImage: "doc.on.doc") { UIPasteboard.general.string = s.title }
                     }
@@ -191,12 +204,12 @@ struct ThreadMenu: View, nonisolated Equatable {
                         if s.snooze {
                             SnoozeMenu(thread: t, pickTime: pickSnooze)
                         }
-                        Button("Rename…", systemImage: "pencil", action: rename)
+                        Button("Rename…", symbol: TrekSymbol.rename, action: rename)
                         if s.regenerateTitle {
-                            Button("Regenerate title", systemImage: "text.badge.star") { model.regenerateTitle(t.id) }
+                            Button("Regenerate title", symbol: TrekSymbol.retry) { model.regenerateTitle(t.id) }
                         }
                         if s.markUnread {
-                            Button("Mark unread", systemImage: "circlebadge") { model.markUnread(t.id) }
+                            Button("Mark unread", symbol: TrekSymbol.unread) { model.markUnread(t.id) }
                         }
                     }
                 }
@@ -206,10 +219,10 @@ struct ThreadMenu: View, nonisolated Equatable {
             }
             if let s = shown, let t = thread {
                 if s.working {
-                    Button(s.subAgent ? "Stop sub-agent" : "Stop", systemImage: "stop.fill", role: .destructive) { model.interrupt(t.id) }
+                    Button(s.subAgent ? "Stop sub-agent" : "Stop", symbol: TrekSymbol.stop, role: .destructive) { model.interrupt(t.id) }
                 }
                 if !s.subAgent {
-                    Button("Archive", systemImage: "archivebox", role: .destructive, action: archive)
+                    Button("Archive", symbol: TrekSymbol.archive, role: .destructive, action: archive)
                     if s.delete {
                         Button("Delete…", systemImage: "trash", role: .destructive, action: delete)
                     }
@@ -231,6 +244,6 @@ extension ThreadMenu.Shown {
                   pinned: t.pinned, section: t.section, working: t.runState == .working,
                   snooze: model.serves(.snooze, on: t.id), regenerateTitle: model.serves(.regenerateTitle, on: t.id),
                   markUnread: model.serves(.markUnread, on: t.id), delete: model.serves(.delete, on: t.id),
-                  sideChat: model.serves(.sideChat, on: t.id))
+                  sideChat: model.serves(.sideChat, on: t.id), cost: t.cost?.label)
     }
 }

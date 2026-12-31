@@ -79,6 +79,7 @@ import dev.trek.mobile.ui.theme.Trek
 import dev.trek.mobile.ui.theme.TrekType
 import dev.trek.mobile.ui.theme.family
 import dev.trek.mobile.ui.theme.line
+import dev.trek.mobile.ui.TrekSymbol
 import kotlin.math.roundToInt
 
 /**
@@ -214,8 +215,8 @@ private fun LookMini(look: Look, mac: Boolean) {
             }
         }
         if (mac) Icon(
-            painterResource(R.drawable.ic_laptopcomputer), null, tint = colour(k.muted, dark),
-            modifier = Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 5.dp).size(14.5.dp),
+            painterResource(TrekSymbol.computer), null, tint = colour(k.muted, dark),
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 5.dp).size(12.dp),
         )
     }
 }

@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 /// in it.
 const PROGRAMS: &[(&str, &str, bool)] = &[
     ("VS Code", "code", true),
+    // Cursor until its 3.36, whose package puts both commands in one folder (`openers_on`).
+    ("Grok Build", "grok-build", true),
     ("Cursor", "cursor", true),
     ("Windsurf", "windsurf", true),
     ("Zed", "zeditor", true),
@@ -28,6 +30,14 @@ pub struct Opener {
 }
 
 impl Opener {
+    /// Its label in the menus: a program's name, or "Terminal" in Trek's language.
+    pub fn shown(&self) -> String {
+        match self.label {
+            "Terminal" => trek_i18n::t!("palette-terminal"),
+            name => name.to_string(),
+        }
+    }
+
     /// Start it on `dir`, detached from Trek's own input and output, in a process group of its
     /// own: the editor or terminal stays open when Trek quits.
     pub fn open(&self, dir: &Path) {
@@ -49,8 +59,21 @@ impl Opener {
     }
 }
 
-/// Those of `PROGRAMS` on the PATH, one per label (the first found).
+/// Those of `PROGRAMS` on the PATH, one per label (the first found). As last found
+/// (`trek_core::open_in::Kept`): the hub asks on every frame. None until the first look is done.
 pub fn openers() -> Vec<Opener> {
+    KEPT.get(find).unwrap_or_default()
+}
+
+/// Find them now, on the caller's thread, and keep them.
+pub fn warm() {
+    KEPT.look(find);
+}
+
+static KEPT: trek_core::open_in::Kept<Vec<Opener>> = trek_core::open_in::Kept::new();
+
+fn find() -> Vec<Opener> {
+    trek_core::open_in::looked();
     let path = std::env::var_os("PATH").unwrap_or_default();
     openers_on(&std::env::split_paths(&path).collect::<Vec<_>>())
 }
@@ -62,6 +85,15 @@ fn openers_on(dirs: &[PathBuf]) -> Vec<Opener> {
             continue;
         }
         if let Some(program) = dirs.iter().map(|d| d.join(name)).find(|p| is_program(p)) {
+            // The same program under its old command, not a second editor.
+            let real = std::fs::canonicalize(&program).unwrap_or_else(|_| program.clone());
+            if *name == "cursor"
+                && [&program, &real]
+                    .iter()
+                    .any(|p| is_program(&p.with_file_name("grok-build")))
+            {
+                continue;
+            }
             out.push(Opener {
                 label,
                 program,
@@ -105,5 +137,31 @@ mod tests {
             "a terminal starts in the folder"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Cursor's editor is Grok Build now and keeps its old command: one row, by the name of the
+    /// one that's installed.
+    #[test]
+    fn the_editor_that_was_cursor_is_offered_once() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let root = std::env::temp_dir().join(format!("trek-open-in-grok-{}", std::process::id()));
+        let folder = |name: &str, programs: &[&str]| {
+            let dir = root.join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            for p in programs {
+                let p = dir.join(p);
+                std::fs::write(&p, "#!/bin/sh\n").unwrap();
+                std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+            dir
+        };
+        let old = folder("old", &["cursor"]);
+        let new = folder("new", &["cursor", "grok-build"]);
+        let labels =
+            |dirs: &[PathBuf]| -> Vec<&str> { openers_on(dirs).iter().map(|o| o.label).collect() };
+        assert_eq!(labels(std::slice::from_ref(&old)), ["Cursor"]);
+        assert_eq!(labels(std::slice::from_ref(&new)), ["Grok Build"]);
+        assert_eq!(labels(&[old, new]), ["Grok Build", "Cursor"]);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

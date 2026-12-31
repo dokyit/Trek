@@ -32,7 +32,7 @@ Glass and vibrancy are the window server's work, so the offscreen render only st
 
 ## Code
 
-`crates/trek-app/src/themes.rs` and `crates/trek-core/src/themes.rs` (Trek themes; built-ins in `crates/trek-core/themes`, the agent skill in `crates/trek-core/skills/trek-theme`), `crates/trek-app/src/settings_view/pages.rs`, `palette.rs`, `composer.rs`, `integrations.rs`, `tray.rs`; settings in `crates/trek-core/src/settings.rs`.
+`crates/trek-app/src/themes.rs` and `crates/trek-core/src/themes.rs` (Trek themes; built-ins in `crates/trek-core/themes`, the agent skill in `crates/trek-core/skills/trek-theme`), `crates/trek-app/src/settings_view/pages.rs`, `crates/trek-palette/src/lib.rs`, `composer.rs`, `crates/trek-integrations/src/lib.rs`, `tray.rs`; settings in `crates/trek-core/src/settings.rs`.
 
 ## Verify
 

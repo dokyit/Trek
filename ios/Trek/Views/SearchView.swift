@@ -5,8 +5,7 @@ import SwiftUI
 /// thread the Mac has, settled long ago or a sub-agent's, and each one opens.
 struct SearchView: View {
     @Environment(AppModel.self) private var model
-    /// The threads opened from the results, kept by the tab view: it hides its "New thread" pill
-    /// while one is open, as on the other tabs.
+    /// The threads opened from the results, kept by the tab view.
     @Binding var path: [String]
     @State private var query = ""
     /// The Mac's answer, and the text it answers.
@@ -80,7 +79,8 @@ struct SearchView: View {
                 }
             }
             .navigationTitle("Search")
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { MachinePicker() } }
+            .bringsSidebarBack()
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { MachinePicker() }.plainInBar() }
             // In the bar and always there: left to itself the field sat in the navigation bar's
             // drawer, which an iPhone with iOS 27.2 opened collapsed, out of sight until the list
             // was pulled down: the tab came up with nothing to type in.
@@ -124,10 +124,10 @@ private struct SearchHitLine: View {
             VStack(alignment: .leading, spacing: 2) {
                 if result.thread.parentId != nil {
                     HStack(spacing: 5) {
-                        Image(systemName: "person.2")
+                        Image(symbol: TrekSymbol.subAgents)
                         Text(parent.map { "Sub-agent of \($0)" } ?? "Sub-agent")
                     }
-                    .font(.ui(.caption)).foregroundStyle(Trek.muted).lineLimit(1)
+                    .font(.ui(.footnote)).foregroundStyle(Trek.muted).lineLimit(1)
                 }
                 if let snippet = result.snippet {
                     Text(Self.highlighted(snippet, result.ranges ?? []))

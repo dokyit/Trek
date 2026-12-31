@@ -21,6 +21,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use trek_i18n::{Said, said};
 
 /// The most bots in one group.
 pub const MOST_BOTS: usize = 12;
@@ -48,7 +49,8 @@ pub struct Line {
     pub id: String,
     pub at: i64,
     pub from: Speaker,
-    pub text: String,
+    #[serde(flatten)]
+    pub text: Said,
     /// The bots it was passed to, by id.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub to: Vec<String>,
@@ -139,23 +141,23 @@ pub struct Member {
 }
 
 /// Why a group can't be made as asked.
-pub fn check_members(members: &[String], lead: Option<&str>) -> Result<(), String> {
+pub fn check_members(members: &[String], lead: Option<&str>) -> Result<(), Said> {
     if members.len() < 2 {
-        return Err("Pick at least two bots.".into());
+        return Err(said!("bot-group-too-few"));
     }
     if members.len() > MOST_BOTS {
-        return Err(format!("A group has at most {MOST_BOTS} bots."));
+        return Err(said!("bot-group-too-many", most = MOST_BOTS));
     }
     if let Some(l) = lead
         && !members.iter().any(|m| m == l)
     {
-        return Err("The lead has to be one of the group's bots.".into());
+        return Err(said!("bot-group-lead-outside"));
     }
     Ok(())
 }
 
 impl Group {
-    pub fn new(name: &str, members: Vec<String>, lead: Option<String>) -> Result<Group, String> {
+    pub fn new(name: &str, members: Vec<String>, lead: Option<String>) -> Result<Group, Said> {
         let mut seen = std::collections::HashSet::new();
         let members: Vec<String> = members
             .into_iter()
@@ -207,12 +209,12 @@ impl Group {
         }
     }
 
-    fn line(from: Speaker, text: String) -> Line {
+    fn line(from: Speaker, text: impl Into<Said>) -> Line {
         Line {
             id: uuid::Uuid::new_v4().simple().to_string(),
             at: crate::store::now_ms(),
             from,
-            text,
+            text: text.into(),
             to: vec![],
             answers: None,
             thread: None,
@@ -220,7 +222,7 @@ impl Group {
         }
     }
 
-    fn note(&mut self, text: String) {
+    fn note(&mut self, text: Said) {
         let line = Group::line(Speaker::Trek, text);
         self.push(line);
     }
@@ -251,9 +253,7 @@ impl Group {
         let id = line.id.clone();
         self.push(line);
         if to.is_empty() {
-            self.note(
-                "No bot was named, and the group has no lead: write @ and a bot's name.".into(),
-            );
+            self.note(said!("bot-group-nobody-named"));
             return;
         }
         for bot in to {
@@ -320,7 +320,7 @@ impl Group {
             .filter(|m| m != bot)
             .collect();
         let mut handed = vec![];
-        let mut held: Vec<String> = vec![];
+        let mut held: Vec<Said> = vec![];
         let hop = out.hop + 1;
         let mut chain = out.chain.clone();
         chain.push(bot.to_string());
@@ -328,20 +328,20 @@ impl Group {
             let who = Group::name_of(&members, &to).to_string();
             let count = self.handoffs.get(&out.request).copied().unwrap_or(0);
             if out.report {
-                held.push(format!(
-                    "Not passed to {who}: a report ends its round. Ask again to start another."
-                ));
+                held.push(said!("bot-group-held-report", bot = who));
             } else if chain.contains(&to) {
-                held.push(format!(
-                    "Not passed to {who}: it handed this work on, so it would go round in a loop."
-                ));
+                held.push(said!("bot-group-held-loop", bot = who));
             } else if hop > HOP_LIMIT {
-                held.push(format!(
-                    "Not passed to {who}: hand-offs go at most {HOP_LIMIT} bots deep."
+                held.push(said!(
+                    "bot-group-held-deep",
+                    bot = who,
+                    most = HOP_LIMIT as u32
                 ));
             } else if count >= MOST_HANDOFFS {
-                held.push(format!(
-                    "Not passed to {who}: one request is handed on at most {MOST_HANDOFFS} times."
+                held.push(said!(
+                    "bot-group-held-often",
+                    bot = who,
+                    most = MOST_HANDOFFS as u32
                 ));
             } else {
                 *self.handoffs.entry(out.request.clone()).or_default() += 1;
@@ -350,7 +350,7 @@ impl Group {
         }
         line.to = handed.clone();
         if answer.is_empty() {
-            line.text = "(no answer)".into();
+            line.text = said!("bot-group-no-answer");
         }
         self.push(line);
         for h in held {
@@ -386,14 +386,15 @@ impl Group {
 
     /// `bot` couldn't answer (its thread failed or was stopped): said in the group, and a round
     /// waiting on it goes on without it.
-    pub fn failed(&mut self, bot: &str, why: &str, members: &[Member]) {
+    pub fn failed(&mut self, bot: &str, why: impl Into<Said>, members: &[Member]) {
         let Some(i) = self.outs.iter().position(|o| o.bot == bot && o.sent) else {
             return;
         };
         let out = self.outs.remove(i);
         let members = self.in_group(members);
         let who = Group::name_of(&members, bot).to_string();
-        self.note(format!("{who} didn't answer: {}", why.trim()));
+        let why: Said = why.into();
+        self.note(said!("bot-group-failed", bot = who, why = why));
         self.close_round(&out.line, bot, "(didn't answer)", &members);
     }
 

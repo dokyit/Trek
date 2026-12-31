@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 use trek_core::handover::{self, Changed, Checkout, Facts, Handover};
 use trek_core::store::{Item, Thread};
 use trek_core::{AgentId, Effort};
+use trek_i18n::{Said, said};
 
 /// The agent a thread moves to when its next message goes, and the account it runs on there
 /// (`None`: the user's normal login).
@@ -64,6 +65,10 @@ impl Workspace {
     /// a new session, ending a turn under way. Everything else applies now, as `set_prefs_in`
     /// does. The rest of `prefs` (access, plan, fast) belongs to the thread and applies now too.
     pub fn choose_prefs_in(&mut self, scope: &Scope, prefs: Prefs, cx: &mut Context<Self>) {
+        // A board's are for what's asked next, each in a thread of its own: nothing to switch.
+        if *scope == Scope::Design {
+            return self.set_prefs_in(scope, prefs, cx);
+        }
         // What waits is kept across a restart with the unsent messages (`unsent`).
         self.unsent_changed();
         let mut prefs = prefs;
@@ -272,24 +277,24 @@ impl Workspace {
 
     /// Where the move waiting on `id` goes and what it's on now, as the bar names them ("Codex",
     /// "Codex · Work"; another account of the same agent: "the Work account" and "Default").
-    pub fn pending_switch_names(&self, id: &str) -> Option<(String, String)> {
+    pub fn pending_switch_names(&self, id: &str) -> Option<(Said, Said)> {
         let pending = self.pending_switch(id)?;
         let thread = self.thread(id)?;
         let label = |agent: &AgentId, account: Option<&str>| self.account_label(agent, account);
         Some(if pending.agent == thread.agent {
             (
                 label(&pending.agent, pending.account.as_deref())
-                    .map(|l| format!("the {l} account"))
-                    .unwrap_or_else(|| pending.agent.display_name()),
+                    .map(|l| said!("switch-to-account", account = l))
+                    .unwrap_or_else(|| pending.agent.display_name().into()),
                 label(&thread.agent, thread.account.as_deref())
-                    .unwrap_or_else(|| thread.agent.display_name()),
+                    .unwrap_or_else(|| thread.agent.display_name().into()),
             )
         } else {
             let named = |agent: &AgentId, account: Option<&str>| match account
                 .and_then(|a| label(agent, Some(a)))
             {
-                Some(l) => format!("{} · {l}", agent.display_name()),
-                None => agent.display_name(),
+                Some(l) => Said::from(agent.display_name()).and(" · ", l),
+                None => agent.display_name().into(),
             };
             (
                 named(&pending.agent, pending.account.as_deref()),
@@ -440,16 +445,11 @@ impl Workspace {
 }
 
 /// What a handover left out, as its preview says it (and that the new agent can look it up).
-pub fn left_out_words(handover: &Handover) -> Option<String> {
-    handover.left_out.list().map(|list| {
-        let mut said = format!("Left out: {list}.");
-        if handover.searchable {
-            said.push_str(&format!(
-                " The new agent can search the transcript on {} if it needs them, with secrets removed.",
-                crate::words::words().this_computer
-            ));
-        }
-        said
+pub fn left_out_words(handover: &Handover) -> Option<Said> {
+    // Said of this computer, and never saved.
+    (handover.left_out.list()).map(|list| match handover.searchable {
+        true => said!("handover-left-out-searchable", list = list),
+        false => said!("handover-left-out", list = list),
     })
 }
 
@@ -461,7 +461,7 @@ fn is_trek_command(text: &str) -> bool {
     let Some(cmd) = rest.split_whitespace().next() else {
         return false;
     };
-    cmd == "clear" || super::BUILTIN_COMMANDS.iter().any(|(n, _)| *n == cmd)
+    cmd == "clear" || super::BUILTIN_COMMANDS.contains(&cmd)
 }
 
 /// `text` is `/compact` (with what to keep, maybe): it compacts the session the thread has, which

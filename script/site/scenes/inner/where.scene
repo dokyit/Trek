@@ -1,0 +1,3 @@
+# A short answer, for a thread whose message box is the picture.
+read src/reports/ReportsPage.tsx
+say The reports page is in `src/reports`, and its export in `src/reports/export.ts`.

@@ -3,6 +3,10 @@
     {
       "idiom": "universal",
       "filename": "dawn.png"
+    },
+    {
+      "idiom": "ipad",
+      "filename": "dawn-ipad.png"
     }
   ],
   "info": {

@@ -82,6 +82,10 @@ data class FailingChecks(
     val auto: Boolean = false,
 )
 
+/** When the computer tries a turn the network failed again (ms); null: it is trying now. */
+@Serializable
+data class OfflineWait(val retries_at: Long? = null)
+
 /** A folder's git state in a row: files not committed, commits not pushed and not pulled, its default branch. */
 @Serializable
 data class GitSummary(
@@ -153,8 +157,23 @@ data class ThreadSummary(
     val pending_switch: PendingSwitch? = null,
     /** Large and idle: compacting would help once its prompt cache has gone (feature `compact_offer`). */
     val compact_offer: CompactOffer? = null,
+    /** It works in its model's fast mode (feature `fast`). */
+    val fast: Boolean = false,
+    /** Its last turn failed because its agent's login is gone (feature `turn_sign_in`). */
+    val sign_in: TurnSignIn? = null,
+    /** Another thread edits its folder too. */
+    val shares_folder: Boolean = false,
+    /** The network failed its turn, and the computer tries again by itself. */
+    val offline_wait: OfflineWait? = null,
+    /** Until when Muse messages it without asking (ms). */
+    val muse_until: Long? = null,
 ) {
     val runState: RunState get() = RunState.of(run_state)
+
+    /** The sign-in its last error asks for, where its computer ([features]) opens one when asked. Not while it works. */
+    fun offeredSignIn(features: Collection<String>): TurnSignIn? =
+        sign_in?.takeIf { Feature.TURN_SIGN_IN in features && Feature.AGENT_SIGN_IN in features && runState != RunState.WORKING }
+
     val sectionKind: Section get() = Section.of(section)
 
     /**
@@ -223,6 +242,14 @@ data class BackgroundTask(
 
 @Serializable
 data class ContextUse(val used: Long = 0, val window: Long = 0, val percent: Int = 0)
+
+/** The sign-in to offer under a thread's last error: `label` on its button, `hint` the end of the error's text that says the same. */
+@Serializable
+data class TurnSignIn(val agent: String = "", val label: String = "", val hint: String = "") {
+    /** [error] without its hint, unless nothing else would be left of it. */
+    fun without(error: String): String =
+        if (hint.isEmpty() || !error.endsWith(hint)) error else error.dropLast(hint.length).trim().ifEmpty { error }
+}
 
 /** A large idle thread compacting would help once its prompt cache has gone: the Compact chip. */
 @Serializable
@@ -309,7 +336,13 @@ data class ProjectSummary(
 }
 
 @Serializable
-data class ModelOption(val id: String, val label: String = "", val efforts: List<String> = emptyList())
+data class ModelOption(
+    val id: String,
+    val label: String = "",
+    val efforts: List<String> = emptyList(),
+    /** It has a fast mode (feature `fast`). */
+    val fast: Boolean = false,
+)
 
 @Serializable
 data class AgentOption(
@@ -406,6 +439,8 @@ data class Item(
     @Serializable(with = RemoteCardSerializer::class) val card: RemoteCard? = null,
     /** A tool call that sent out a sub-agent: shown as a row of its own, never folded with steps. */
     val sub_agent: SubAgentLink? = null,
+    /** What an approval's agent says the command is for (feature `approval_about`). */
+    val about: String? = null,
 ) {
     val isPendingRequest: Boolean
         get() = (kind == "approval" || kind == "question" || kind == "plan") && state == "pending"

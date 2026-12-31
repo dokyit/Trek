@@ -18,7 +18,7 @@ struct ChatGPTView: View {
     }
 
     var body: some View {
-        List {
+        CardList {
             ChatGPTSection()
 
             ForEach(listed) { a in
@@ -43,7 +43,7 @@ struct ChatGPTView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle("ChatGPT")
         .navigationBarTitleDisplayMode(.inline)
         .modifier(AccountRename(asked: $renaming) { id, label in
@@ -76,16 +76,16 @@ struct ChatGPTView: View {
                            week: PhoneTally.week(agent).words, page: a.ready ? ChatGPTEndpoints.usage : nil, pageWords: "Manage usage",
                            fix: !a.signedIn ? "Sign in again" : !a.usesPlan ? "Turn on plan use" : nil, fixing: accounts.signingIn,
                            runFix: { signIn(a, consent: a.signedIn) }) {
-            Button("Rename…", systemImage: "pencil") {
+            Button("Rename…", symbol: TrekSymbol.rename) {
                 renaming = .init(id: a.id, now: AccountLabels.label(ChatGPTAccounts.list(a.id)) ?? "")
             }
-            if a.ready, !active { Button("Use for New Threads", systemImage: "square.and.pencil") { accounts.use(a) } }
+            if a.ready, !active { Button("Use for New Threads", symbol: TrekSymbol.newThread) { accounts.use(a) } }
             if a.ready {
-                Button("Check Its Models", systemImage: "arrow.clockwise") {
+                Button("Check Its Models", symbol: TrekSymbol.retry) {
                     accounts.note = nil
                     Task { await accounts.readModels(a) }
                 }
-                Button("Sign In Again", systemImage: "person.crop.circle") { signIn(a) }
+                Button("Sign In Again", symbol: TrekSymbol.agents) { signIn(a) }
             }
             Divider()
             Button(a.signedIn ? "Sign Out…" : "Remove…", systemImage: a.signedIn ? "rectangle.portrait.and.arrow.right" : "trash", role: .destructive) { removing = a }
@@ -144,7 +144,7 @@ struct ChatGPTSection: View {
                     }
                 }
                 if let note = accounts.note {
-                    Label(note, systemImage: "exclamationmark.triangle.fill")
+                    Label(note, symbol: TrekSymbol.warning)
                         .font(.ui(.footnote)).foregroundStyle(Trek.failed)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("chatgpt-note")
@@ -249,7 +249,7 @@ struct ChatGPTPlanRow: View {
         .font(.ui(compact ? .footnote : .subheadline))
         .foregroundStyle(limited ? Trek.foreground : Trek.muted)
         .padding(compact && limited ? 10 : 0)
-        .background { if compact && limited { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Trek.foreground.opacity(0.06)) } }
+        .background { if compact && limited { RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous).fill(Trek.foreground.opacity(0.06)) } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chatgpt-plan")
     }
@@ -264,7 +264,7 @@ private struct ChatGPTWelcome: View {
             VStack(spacing: 16) {
                 AgentGlyph(key: "openai", size: 56).padding(.top, 28)
                 Text("You're using your ChatGPT plan")
-                    .font(.ui(.title2).weight(.semibold)).multilineTextAlignment(.center)
+                    .font(.ui(.title3).weight(.semibold)).multilineTextAlignment(.center)
                     .accessibilityAddTraits(.isHeader)
                 Text("ChatGPT threads on this \(ThisDevice.noun) use the usage included in your plan or credits. You can see it, and give Trek a limit, in ChatGPT's settings.")
                     .font(.ui(.body)).foregroundStyle(Trek.muted).multilineTextAlignment(.center)

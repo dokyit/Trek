@@ -37,6 +37,7 @@ use trek_agents::Command;
 use trek_core::queue::{self, Queued};
 use trek_core::settings::FollowUp;
 use trek_core::{RunState, orchestrate as orch};
+use trek_i18n::t;
 
 /// How an agent's message goes to a thread that's at work (`send_to_thread`'s `when`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -282,7 +283,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         cx.emit(WorkspaceEvent::Toast {
-            message: "Removed from the queue".into(),
+            message: t!("queue-removed"),
             undo: Some(UndoAction::Requeue {
                 thread: id.to_string(),
                 ix,

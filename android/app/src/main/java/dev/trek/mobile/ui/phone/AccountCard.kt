@@ -40,6 +40,7 @@ import dev.trek.mobile.proto.Limit
 import dev.trek.mobile.ui.Symbol
 import dev.trek.mobile.ui.TrekAlert
 import dev.trek.mobile.ui.TrekMenu
+import dev.trek.mobile.ui.TrekSymbol
 import dev.trek.mobile.ui.UsageBar
 import dev.trek.mobile.ui.form.FormField
 import dev.trek.mobile.ui.form.RowsScope
@@ -56,15 +57,15 @@ sealed interface AccountState {
     val words: String
     val symbol: Int
 
-    data class Ready(override val words: String) : AccountState { override val symbol get() = R.drawable.ic_checkmark_circle_fill }
-    data class Busy(override val words: String) : AccountState { override val symbol get() = R.drawable.ic_arrow_triangle_2_circlepath }
+    data class Ready(override val words: String) : AccountState { override val symbol get() = TrekSymbol.done }
+    data class Busy(override val words: String) : AccountState { override val symbol get() = TrekSymbol.retry }
     data class AtLimit(val resets: Long?) : AccountState {
         override val words get() = "Usage limit reached" + (resets?.let { " · Resets ${untilReset(it)}" } ?: "")
-        override val symbol get() = R.drawable.ic_clock_badge_exclamationmark_fill
+        override val symbol get() = TrekSymbol.usage
     }
     /** It has to be signed in to again, or turned on. */
-    data class Off(override val words: String) : AccountState { override val symbol get() = R.drawable.ic_person_crop_circle_badge_xmark }
-    data class Refused(override val words: String) : AccountState { override val symbol get() = R.drawable.ic_xmark_octagon_fill }
+    data class Off(override val words: String) : AccountState { override val symbol get() = TrekSymbol.agents }
+    data class Refused(override val words: String) : AccountState { override val symbol get() = TrekSymbol.failed }
     data class Unknown(override val words: String) : AccountState { override val symbol get() = R.drawable.ic_wifi_exclamationmark }
 
     val tint: Color

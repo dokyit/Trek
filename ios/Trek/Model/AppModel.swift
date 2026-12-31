@@ -193,16 +193,16 @@ final class AppModel {
     @ObservationIgnored var botChatFeeds: [String: BotChatFeed] = [:]
     /// Each computer's list of bots, by the computer's id (`botsFeed(on:)`).
     @ObservationIgnored var botsFeeds: [String: BotsFeed] = [:]
-    /// The Bots screens on show that have a foot of their own (a chat's composer, New bot's
-    /// button), wherever Bots was opened: the tabs' New thread pill stays out from under them.
-    var botFoots: Set<String> = []
     /// Messages on their way from each thread's composer: until the Mac has answered, an empty
-    /// composer doesn't drop the kept draft (the app may be ended before the answer comes).
-    @ObservationIgnored var sending: [String: Int] = [:]
+    /// composer doesn't drop the kept draft (the app may be ended before the answer comes). Watched:
+    /// a row's pencil waits for them too (`leftUnsent`).
+    var sending: [String: Int] = [:]
     /// Threads whose composer holds something typed under a secret's card: never kept on disk.
     @ObservationIgnored var offDisk: Set<String> = []
     /// The thread screens up, the one in view last (a side chat's sheet is over its thread's).
     @ObservationIgnored private(set) var screens: [String] = []
+    /// The project New thread was asked for in (a project's +), until its sheet has gone.
+    var newThreadProject: String?
     /// The views on each of those screens: an iPad window made narrow or wide draws the thread in
     /// a new view, and the old one goes after the new one is up.
     @ObservationIgnored private var views: [String: Set<UUID>] = [:]
@@ -828,8 +828,10 @@ final class AppModel {
             let qid = link.qualified(tid)
             protocolLog.info("transcript \(qid, privacy: .public): the host asked for it to be read again")
             if let s = stores[qid], s.subscribed { resubscribe(s, on: link, whole: true) }
-        case .ack(let re, _, _, _), .pong(let re), .machineInfo(let re, _):
+        case .ack(let re, _, _, _), .cloned(let re, _), .pong(let re), .machineInfo(let re, _):
             link.reply(re, message)
+        case .cloneProgress(let folder, let line):
+            if link.cloning?.running == true, link.cloning?.folder == folder { link.cloning?.line = line }
         case .usage(let re, _), .basecamp(let re, _), .notes(let re, _), .note(let re, _), .gitStatus(let re, _),
              .gitDiff(let re, _), .gitBranches(let re, _), .commands(let re, _, _), .settings(let re, _),
              .searchResults(let re, _), .attachment(let re, _), .backgroundOutput(let re, _), .icon(let re, _),
@@ -837,7 +839,7 @@ final class AppModel {
              .turnPreview(let re, _), .toolOutput(let re, _), .uploadProgress(let re, _), .sideChat(let re, _), .subAgent(let re, _),
              .switchPreview(let re, _), .rules(let re, _), .ruleTest(let re, _), .bots(let re, _), .botCheck(let re, _),
              .connections(let re, _), .connectionCatalog(let re, _), .phoneSignIn(let re, _), .botChat(let re, _),
-             .botPage(let re, _), .wakePeers(let re, _):
+             .botPage(let re, _), .botKinds(let re, _), .wakePeers(let re, _):
             link.reply(re, message)
         case .unlisted(let t):
             setUnlisted(qualify(t, on: link))
@@ -909,7 +911,7 @@ final class AppModel {
              .sendConsult(let tid, _, _, _, _, _), .sideChat(let tid, _, _), .subAgent(let tid, _),
              .subAgentAction(let tid, _, _, _), .toolOutput(let tid, _), .turnDiff(let tid, _, _):
             return t(tid)
-        case .setPrefs(let tid, _, _, _, _, _), .holdSwitch(let tid, _, _), .switchPreview(let tid), .alwaysAllow(let tid, _, _):
+        case .setPrefs(let tid, _, _, _, _, _, _), .holdSwitch(let tid, _, _), .switchPreview(let tid), .alwaysAllow(let tid, _, _):
             return t(tid)
         case .setViewed(let g, _, _):
             switch g {
@@ -917,7 +919,7 @@ final class AppModel {
             }
         case .worktreeRemove(let tid, _, _):
             return t(tid)
-        case .newThread(let pid, _, _, _, _, _, _, _, _, _, _):
+        case .newThread(let pid, _, _, _, _, _, _, _, _, _, _, _):
             return t(pid)
         case .gitStatus(let g), .gitDiff(let g, _), .gitCommit(let g, _), .gitPush(let g),
              .gitBranches(let g), .gitSwitch(let g, _):
@@ -943,11 +945,11 @@ final class AppModel {
         case .send(let tid, let text, let mode, let images, let files):
             return .send(threadId: b(tid), text: text, mode: mode, images: images, files: files)
         case .newThread(let pid, let agent, let model, let text, let worktree, let effort, let access, let plan, let images, let files,
-                        let study):
+                        let study, let fast):
             return .newThread(projectId: b(pid), agent: agent, model: model, text: text, worktree: worktree,
-                              effort: effort, access: access, plan: plan, images: images, files: files, study: study)
-        case .setPrefs(let tid, let a, let m2, let e, let ac, let p2):
-            return .setPrefs(threadId: b(tid), agent: a, model: m2, effort: e, access: ac, plan: p2)
+                              effort: effort, access: access, plan: plan, images: images, files: files, study: study, fast: fast)
+        case .setPrefs(let tid, let a, let m2, let e, let ac, let p2, let f):
+            return .setPrefs(threadId: b(tid), agent: a, model: m2, effort: e, access: ac, plan: p2, fast: f)
         case .threadAction(let tid, let action): return .threadAction(threadId: b(tid), action: action)
         case .answer(let tid, let rid, let r): return .answer(threadId: b(tid), requestId: rid, response: r)
         case .interrupt(let tid): return .interrupt(threadId: b(tid))
@@ -1059,13 +1061,6 @@ final class AppModel {
     static func notConnected(_ link: HostLink?) -> String {
         guard let link else { return notConnected }
         return "\(link.name) isn't connected."
-    }
-
-    /// The machines this iPhone is paired with and can't reach right now (live pairings only:
-    /// the demo's sample machine is always there).
-    var unreachable: [HostLink] {
-        mode == .live || Launch.demoOffline != nil || Launch.demoConnection != nil
-            ? links.filter { $0.connection != .connected && $0.connection != .idle } : []
     }
 
     /// Failures of an action become a toast; `ok` runs on success.
@@ -1319,9 +1314,10 @@ final class AppModel {
         }
     }
 
-    /// Change a thread's agent, model, effort, access or plan mode. The row changes here at once;
+    /// Change a thread's agent, model, effort, access, plan or fast mode. The row changes here at once;
     /// the host's own row follows (and puts it back if it refused).
-    func setPrefs(_ tid: String, agent: String? = nil, model: String? = nil, effort: String? = nil, access: Access? = nil, plan: Bool? = nil) {
+    func setPrefs(_ tid: String, agent: String? = nil, model: String? = nil, effort: String? = nil, access: Access? = nil, plan: Bool? = nil,
+                  fast: Bool? = nil) {
         let before = thread(tid)
         let agents = link(for: tid)?.agents ?? []
         if let i = threads.firstIndex(where: { $0.id == tid }) {
@@ -1337,8 +1333,11 @@ final class AppModel {
             if let effort { threads[i].effort = effort }
             if let access { threads[i].access = access }
             if let plan { threads[i].plan = plan }
+            if let fast { threads[i].fast = fast }
+            // A model without it leaves nothing on.
+            if agent != nil || model != nil, !hasFast(agent: threads[i].agent.key, model: threads[i].model, on: tid) { threads[i].fast = false }
         }
-        request(.setPrefs(threadId: tid, agent: agent, model: model, effort: effort, access: access, plan: plan)) { [weak self] reply in
+        request(.setPrefs(threadId: tid, agent: agent, model: model, effort: effort, access: access, plan: plan, fast: fast)) { [weak self] reply in
             // Refused: say why, and put the row back as the host has it.
             guard case .error(_, _, let text) = reply, let self else { return }
             self.show(text, error: true)
@@ -1346,9 +1345,15 @@ final class AppModel {
         }
     }
 
-    func threadAction(_ tid: String, _ action: ThreadAction, done: String? = nil) {
-        act(.threadAction(threadId: tid, action: action)) { [weak self] _ in
-            if let done { self?.show(done) }
+    /// `refused`: it wasn't taken; the toast says why.
+    func threadAction(_ tid: String, _ action: ThreadAction, done: String? = nil, refused: (() -> Void)? = nil) {
+        request(.threadAction(threadId: tid, action: action)) { [weak self] reply in
+            if case .error(_, _, let text) = reply {
+                self?.show(text, error: true)
+                refused?()
+            } else if let done {
+                self?.show(done)
+            }
         }
     }
 
@@ -1361,6 +1366,12 @@ final class AppModel {
         let models = agents.first { $0.key == agentKey }?.models ?? []
         let id = modelId ?? agents.first { $0.key == agentKey }?.defaultModel
         return models.first { $0.id == id }?.efforts ?? []
+    }
+
+    /// Whether that model has a fast mode, on a computer that serves it (`fast`).
+    func hasFast(agent agentKey: String, model modelId: String?, on qid: String) -> Bool {
+        guard let link = link(for: qid), link.serves(.fast) else { return false }
+        return ModelNaming.current(modelId, agent: link.agents.first { $0.key == agentKey })?.fast == true
     }
 
     func interrupt(_ tid: String) {
@@ -1381,11 +1392,11 @@ final class AppModel {
 
     func newThread(project: String, agent: String, model: String?, text: String, worktree: Bool,
                    effort: String? = nil, access: Access? = nil, plan: Bool = false, images: [ImageUpload] = [],
-                   files: [String] = [], study: StudyKind? = nil, failed: ((ErrorCode) -> Void)? = nil,
+                   files: [String] = [], study: StudyKind? = nil, fast: Bool = false, failed: ((ErrorCode) -> Void)? = nil,
                    opened: @escaping (String) -> Void) {
         let message = ClientMessage.newThread(projectId: project, agent: agent, model: model, text: text, worktree: worktree,
                                               effort: effort, access: access, plan: plan, images: images, files: files,
-                                              study: study?.rawValue)
+                                              study: study?.rawValue, fast: fast)
         let link = route(message)
         // The sheet shows the paywall instead; this stops any other way in (AppModel+Plus.swift).
         guard mayStart(agent, on: link) else {
@@ -1468,6 +1479,12 @@ final class AppModel {
             case .basecamp(_, var b):
                 // Its review rows open threads and mark them seen: their ids join shared state.
                 for i in b.review.indices { b.review[i].threadId = link.qualified(b.review[i].threadId) }
+                // So do the ones that waited, from a computer that says so (`basecamp_waits`).
+                if !link.serves(.basecampWaits) { b.waits = nil }
+                if var waits = b.waits {
+                    for i in waits.threads.indices { waits.threads[i].threadId = link.qualified(waits.threads[i].threadId) }
+                    b.waits = waits
+                }
                 withAnimation(.snappy) { link.basecamp[range] = b }
             case .error(_, _, let text): self.show(text, error: true)
             default: break
@@ -1704,7 +1721,7 @@ final class AppModel {
 
     /// Change a host's settings. Shown at once; its answer replaces it (or puts it back,
     /// saying why, when it refuses).
-    func changeSettings(_ change: SettingsChange, on link: HostLink? = nil, done: (() -> Void)? = nil) {
+    func changeSettings(_ change: SettingsChange, on link: HostLink? = nil, done: (() -> Void)? = nil, refused: (() -> Void)? = nil) {
         guard let link = link ?? selected else { return }
         let before = link.macSettings
         if let s = link.macSettings { link.macSettings = change.applied(to: s) }
@@ -1716,6 +1733,7 @@ final class AppModel {
             case .error(_, _, let text):
                 self?.show(text, error: true)
                 link?.macSettings = before
+                refused?()
             default: break
             }
         }
@@ -1800,7 +1818,20 @@ extension ThreadSummary {
     /// settled yet. A settled failure is history, as on the Mac (whose row still says "Failed"):
     /// counted, it raised a hand on the tab bar that no row under "Needs you" answered for. Only a
     /// failure can be settled with `needs`: a thread that asks for something is in the inbox.
-    var waitsOnYou: Bool { section != .settled && (needs != nil || runState == .needsYou || runState == .failed) }
+    /// Not one paused at its usage limit: the Mac's badge and its "Needs you" leave it out (it
+    /// asks nothing yet, and goes on or is resumed), and its Basecamp lists it for review. Counted
+    /// here, the sidebar said one more than Basecamp's page.
+    var waitsOnYou: Bool { section != .settled && ((needs != nil && !pausedAtLimit) || runState == .needsYou || runState == .failed) }
+
+    /// Paused at its usage limit, which is all it says of itself: its row says "Paused", among
+    /// the threads that wait on nobody.
+    var pausedAtLimit: Bool { needs?.kind == .limit }
+}
+
+extension AppModel {
+    /// The threads that wait for the user, on every computer and on this device. Which, not how
+    /// many: one answered as another asks leaves the count as it was.
+    var waitingThreads: [String] { threads.filter { $0.waitsOnYou && $0.section != .snoozed }.map(\.id) }
 }
 
 // MARK: Pairing storage

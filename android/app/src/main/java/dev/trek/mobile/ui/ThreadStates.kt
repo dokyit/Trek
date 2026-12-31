@@ -47,9 +47,9 @@ internal fun LinkedRow(model: AppModel, key: String, link: Item, onOpen: (String
     val opens = (t != null || link.open) && key != target
     val c = Trek.colors
     val icon = when (link.link) {
-        "started_by" -> R.drawable.ic_arrow_turn_down_right
-        "started" -> R.drawable.ic_plus_bubble
-        else -> R.drawable.ic_arrow_left_arrow_right
+        "started_by" -> TrekSymbol.from
+        "started" -> TrekSymbol.newThread
+        else -> TrekSymbol.handoff
     }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Row(Modifier.then(if (out) Modifier.fillMaxWidth() else Modifier)
@@ -148,17 +148,13 @@ internal fun PauseNotice(model: AppModel, row: HostThread) {
     var switch by remember(row.key) { mutableStateOf(false) }
     if (switch) ModelPickerSheet(model.ui.value.agents[row.hostId].orEmpty(), t.agent.key, t.model, t.effort,
         onModel = { a, m -> model.setPrefs(row.key, ClientMessage.SetPrefs("", agent = a.takeIf { it != t.agent.key }, model = m)) },
-        onEffort = { model.setPrefs(row.key, ClientMessage.SetPrefs("", effort = it)) }, onDismiss = { switch = false }, phone = model.phone.takeIf { phone })
+        onEffort = { model.setPrefs(row.key, ClientMessage.SetPrefs("", effort = it)) }, onDismiss = { switch = false }, phone = model.phone.takeIf { phone },
+        fast = t.fast, onFast = if (model.actions.serves(row, Feature.FAST) && t.pending_switch == null) { on -> model.setPrefs(row.key, ClientMessage.SetPrefs("", fast = on)) } else null)
     Column(Modifier.fillMaxWidth().controlShadow(21.dp).background(if (c.dark) c.glassTint else c.raised, shape)
         .border(.75.dp, if (cut == null) c.glassRim else tint.copy(.6f), shape)
         .padding(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(painterResource(when {
-                cut == null && pause?.wrapped == true -> R.drawable.ic_pause_circle_fill
-                cut == null -> R.drawable.ic_clock_badge_exclamationmark_fill
-                cut.state == "failed" -> R.drawable.ic_exclamationmark_triangle_fill
-                else -> R.drawable.ic_bolt_horizontal_circle
-            }), null, Modifier.size(19.dp), tint = tint)
+            Icon(painterResource(if (cut == null) TrekSymbol.usage else TrekSymbol.interrupted), null, Modifier.size(19.dp), tint = tint)
             Column {
                 Text(title, style = TrekType.subheadline, fontWeight = FontWeight.SemiBold, color = c.text)
                 Text(detail, style = TrekType.footnote, color = c.muted, maxLines = 3, overflow = TextOverflow.Ellipsis)

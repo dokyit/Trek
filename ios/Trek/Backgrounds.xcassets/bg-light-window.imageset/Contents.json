@@ -5,8 +5,22 @@
       "filename": "paper.jpg"
     },
     {
+      "idiom": "ipad",
+      "filename": "paper-ipad.jpg"
+    },
+    {
       "idiom": "universal",
       "filename": "night.jpg",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ]
+    },
+    {
+      "idiom": "ipad",
+      "filename": "night-ipad.jpg",
       "appearances": [
         {
           "appearance": "luminosity",

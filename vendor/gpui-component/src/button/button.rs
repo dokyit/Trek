@@ -222,6 +222,7 @@ pub struct Button {
     loading: bool,
     loading_icon: Option<Icon>,
     focus_ring_enabled: bool,
+    destructive: bool,
 
     tab_index: isize,
     tab_stop: bool,
@@ -271,6 +272,7 @@ impl Button {
             compact: false,
             outline: false,
             loading_icon: None,
+            destructive: false,
             dropdown_caret: false,
             hover_group: None,
             hover_group_held: false,
@@ -327,6 +329,14 @@ impl Button {
 
     pub fn role(mut self, role: impl Into<RoleOverride>) -> Self {
         self.role = role.into();
+        self
+    }
+
+    /// Trek: words and icon in the Danger button's red, in every state but disabled, over the
+    /// variant's own surface: a control that deletes something for good, short of its confirmation's
+    /// filled button.
+    pub fn destructive(mut self) -> Self {
+        self.destructive = true;
         self
     }
 
@@ -611,8 +621,14 @@ impl RenderOnce for Button {
         let mut base = self.base;
         let children = self.children;
         let instance_style = base.style().clone();
-        let normal_style = style.normal(self.outline, cx);
-        let selected_style = style.selected(self.outline, cx);
+        // Trek: a destructive button's words are red (`Button::destructive`).
+        let red =
+            (self.destructive && !disabled).then(|| cx.theme().button_danger_foreground);
+        let mut normal_style = style.normal(self.outline, cx);
+        let mut selected_style = style.selected(self.outline, cx);
+        if let Some(red) = red {
+            (normal_style.fg, selected_style.fg) = (red, red);
+        }
         let disabled_style = style.disabled(self.outline, cx);
         let icon_size = self.icon_size.unwrap_or_else(|| match self.size {
             Size::Size(v) => Size::Size(v * 0.75),
@@ -638,7 +654,24 @@ impl RenderOnce for Button {
         // the kit's own states, so its fill still gives way to the hovered one.
         let faces = (instance_style.background.is_none())
             .then(|| style.faces(self.outline, &normal_style, cx))
-            .flatten();
+            .flatten()
+            .map(|mut faces| {
+                if let Some(red) = red {
+                    for face in [
+                        &mut faces.rest,
+                        &mut faces.hover,
+                        &mut faces.pressed,
+                        &mut faces.chosen,
+                    ] {
+                        face.fg = red;
+                    }
+                    // Held down, a quiet button's fill is too firm for red words to read on.
+                    if matches!(style, ButtonVariant::Ghost) {
+                        faces.pressed.fill = crate::face::plain(red, cx).pressed.fill;
+                    }
+                }
+                faces
+            });
         let (hover_t, set_hover) = match faces {
             Some(_) => {
                 let (hovered, set) = crate::face::hover(&self.id, window, cx);
@@ -752,13 +785,13 @@ impl RenderOnce for Button {
                                 let hover_style = style.hovered(self.outline, cx);
                                 this.bg(hover_style.bg)
                                     .border_color(hover_style.border)
-                                    .text_color(hover_style.fg)
+                                    .text_color(red.unwrap_or(hover_style.fg))
                             })
                             .active(|this| {
                                 let active_style = style.active(self.outline, cx);
                                 this.bg(active_style.bg)
                                     .border_color(active_style.border)
-                                    .text_color(active_style.fg)
+                                    .text_color(red.unwrap_or(active_style.fg))
                             })
                             .when_some(hover_group, |this, group| {
                                 let idle_bg = style.hovered(self.outline, cx).bg.opacity(0.5);

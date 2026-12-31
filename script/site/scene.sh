@@ -31,6 +31,7 @@ T=$W/.agents/skills/verify-trek/scripts/trek-dev
 D=$S/demo
 CUE=$S/cue
 PORT=5199
+SIZE=${TREK_SITE_SIZE:-1360x850}   # the window, in points
 PY=${TREK_SITE_PYTHON:-python3}   # needs Pillow
 cd $W
 q() { "$@" >/dev/null 2>&1 || echo "FAILED: $*"; }
@@ -53,28 +54,43 @@ thread() {
   q $T control title "$2"
 }
 
+# KEEP_BUILD=1 stages again with the test app this checkout built last, without asking cargo.
 stage() {
+  local kept=() home
   q $T stop
+  if [[ -n ${KEEP_BUILD:-} ]]; then
+    home=${$(shotdir):h}
+    [[ -x $home/bin/trek ]] && { rm -rf $S/bin; mv $home/bin $S/bin; }
+  fi
   q $T reset --yes
-  $T start --size 1360x850 >/dev/null 2>&1 || { echo "FAILED: start"; return 1; }
+  [[ -n ${KEEP_BUILD:-} && -d $S/bin ]] && { mkdir -p $home; mv $S/bin $home/bin; kept=(--no-build); }
+  $T start --size $SIZE $kept >$S/start.log 2>&1 || { echo "FAILED: start"; tail -5 $S/start.log; return 1; }
   scene
 }
 
-scene() { # in a freshly started test app
+# setup SCENES PROJECT...: the demo projects, the scene files with their cues, the page's server and
+# the agents' names, in a freshly started test app.
+setup() {
+  local from=$1; shift
   rm -rf $D $CUE $S/scenes; mkdir -p $CUE $S/scenes
-  for name in atlas atlas-web billing-api atlas-ios; do
+  for name in $@; do
     mkdir -p $D/$name && python3 $HERE/make_repo.py $D/$name $name >/dev/null
   done
-  for f in $HERE/scenes/*.scene; do sed "s|@CUE@|$CUE|g; s|@SCENES@|$S/scenes|g" $f > $S/scenes/${f:t}; done
+  for f in $from/*.scene; do sed "s|@CUE@|$CUE|g; s|@SCENES@|$S/scenes|g" $f > $S/scenes/${f:t}; done
   # The page the agent opens in the Browser.
   [[ -f $S/server.pid ]] && kill $(cat $S/server.pid) 2>/dev/null && sleep 1   # the port is free a moment later
-  (cd $HERE/scenes && python3 -m http.server $PORT --bind 127.0.0.1 >/dev/null 2>&1 & echo $! > $S/server.pid)
+  local html=$HERE/scenes/sign-in.html; [[ -f $from/sign-in.html ]] && html=$from/sign-in.html
+  mkdir -p $S/page && cp $html $S/page/sign-in.html && cp $html $S/page/index.html
+  (cd $S/page && python3 -m http.server $PORT --bind 127.0.0.1 >/dev/null 2>&1 & echo $! > $S/server.pid)
   sleep 1; curl -sf -o /dev/null http://127.0.0.1:$PORT/sign-in.html || echo "FAILED: the demo page's server"
   q $T control dress "Claude Code|Sonnet 5.5|Opus 5.5"
   q $T control pace 0
   q $T control glass off
   q $T control theme paper
+}
 
+scene() { # in a freshly started test app
+  setup $HERE/scenes atlas atlas-web billing-api atlas-ios
   thread billing-api "site:codex:Fix the checkout timeout" \
     "Checkout times out for some customers. Find out why and fix it mock:scene $S/scenes/fix.scene"
   q $T control wait idle 40000
@@ -103,7 +119,7 @@ narrow() { # NAME
   [[ -n ${QUIET:-} ]] && return
   raw "resize 576 1000" "wait 600" >/dev/null
   shot $1
-  raw "resize 1360 850" "wait 600" >/dev/null
+  raw "resize ${SIZE/x/ }" "wait 600" >/dev/null
 }
 
 # answer TITLE N [SEND]: open the thread that asks and pick its Nth choice (from 0); SEND answers.
@@ -201,11 +217,11 @@ web() {
   # The one retouch: the window's three buttons, which macOS draws grey in a window that isn't in
   # front, come from a capture of an active Trek window in the same theme (lights.py).
   for theme in paper night; do
-    ${=PY} $HERE/lights.py $W/site/assets/img/ask/w-b-working-$theme.webp $S/lit $S/job-*-$theme.png(N) || return 1
+    ${=PY} $HERE/lights.py $HERE/scenes/inner/lights-$theme.png $S/lit $S/job-*-$theme.png(N) || return 1
   done
   for png in $S/lit/job-*.png(N); do
     cwebp -quiet -q 92 -m 6 -sharp_yuv $png -o $S/web/${png:t:r}.webp
-    cwebp -quiet -q 92 -m 6 -sharp_yuv -resize 1360 850 $png -o $S/web/${png:t:r}@1x.webp
+    cwebp -quiet -q 92 -m 6 -sharp_yuv -resize ${=SIZE/x/ } $png -o $S/web/${png:t:r}@1x.webp
   done
   # The first screen's narrow pictures: the sidebar, then the chat of the 576-wide window.
   crop side-job-work job-work 0 35 272 487
@@ -218,6 +234,9 @@ web() {
   crop detail-job-inbox job-inbox 0 196 272 366
   [[ -f $S/n-far-paper.png ]] && crop detail-job-far n-far 209 186 359 220
 }
+
+# home.sh takes the functions above and plays a scene of its own.
+[[ $ZSH_EVAL_CONTEXT == *:file* ]] && return
 
 case ${1:-} in
   stage) stage ;;

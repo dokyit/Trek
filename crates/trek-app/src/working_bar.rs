@@ -29,6 +29,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 use trek_core::store::{Item, ToolStatus};
 use trek_core::{AgentId, RunState};
+use trek_i18n::{Said, said, t};
 
 /// The header's height: the trail plus the gap above the composer.
 pub const HEIGHT: f32 = crate::mascot::HEIGHT + 6.;
@@ -97,17 +98,17 @@ struct Header {
     agents: usize,
     /// It waits on sub-agents rather than working itself (its turn is over, or blocked in a call
     /// for their answers): their logos, and "Waiting on Sol".
-    waiting: Option<(Vec<AgentId>, String)>,
+    waiting: Option<(Vec<AgentId>, Said)>,
     /// It's using the computer in the background: what its chip says ("Safari in the
     /// background", "Waiting: you're using Safari"), and whether its picture shows.
-    behind: Option<(String, bool)>,
+    behind: Option<(Said, bool)>,
 }
 
 #[derive(Clone, PartialEq)]
 pub struct Group {
-    summary: String,
+    summary: Said,
     kind: ToolKind,
-    phrase: String,
+    phrase: Said,
     /// The last `ROWS` calls, oldest first.
     rows: Vec<LiveRow>,
     /// Calls before those.
@@ -125,7 +126,7 @@ struct LiveRow {
     /// It was stopped: `failed` too, with a quiet cross.
     stopped: bool,
     /// A sub-agent's progress ("Reading src/routes.rs · 2 steps").
-    activity: Option<String>,
+    activity: Option<Said>,
 }
 
 impl Group {
@@ -220,8 +221,8 @@ impl Group {
     pub fn wire(&self) -> trek_remote::SubAgentActivity {
         use trek_remote::ToolKind as W;
         trek_remote::SubAgentActivity {
-            summary: self.summary.clone(),
-            phrase: self.phrase.clone(),
+            summary: self.summary.to_string(),
+            phrase: self.phrase.to_string(),
             kind: match self.kind {
                 ToolKind::Command => W::Command,
                 ToolKind::Edit => W::Edit,
@@ -250,7 +251,7 @@ impl Group {
     pub fn from_wire(a: &trek_remote::SubAgentActivity) -> Group {
         use trek_remote::ToolKind as W;
         Group {
-            summary: a.summary.clone(),
+            summary: (&a.summary).into(),
             kind: match a.kind {
                 W::Command => ToolKind::Command,
                 W::Edit => ToolKind::Edit,
@@ -260,7 +261,7 @@ impl Group {
                 W::Agent => ToolKind::Agent,
                 W::Other => ToolKind::Other,
             },
-            phrase: a.phrase.clone(),
+            phrase: (&a.phrase).into(),
             rows: a
                 .steps
                 .iter()
@@ -268,7 +269,7 @@ impl Group {
                 .map(|(n, s)| LiveRow {
                     id: format!("step-{}", a.earlier as usize + n),
                     op: activity::Op {
-                        verb: s.verb.clone(),
+                        verb: (&s.verb).into(),
                         text: s.text.clone(),
                         file: s.file.clone(),
                     },
@@ -338,15 +339,11 @@ fn group(ws: &Workspace, id: &str, tools: &[usize], headline: Option<&str>) -> O
             failed: status.fell_short(),
             stopped: *status == ToolStatus::Interrupted,
             activity: task.map(|t| {
-                let steps = if t.tool_uses == 1 {
-                    "1 step".to_string()
-                } else {
-                    format!("{} steps", t.tool_uses)
-                };
+                let steps = said!("sub-agent-steps", count = t.tool_uses);
                 if t.activity.is_empty() {
                     steps
                 } else {
-                    format!("{} · {steps}", t.activity)
+                    Said::from(&t.activity).and(" · ", steps)
                 }
             }),
         });
@@ -934,7 +931,7 @@ impl WorkingBar {
                     .min_w_0()
                     .truncate()
                     .text_color(theme.foreground.opacity(0.85))
-                    .child(g.summary.clone()),
+                    .child(g.summary.shown().into_owned()),
             )
             .child(
                 h_flex()
@@ -944,7 +941,7 @@ impl WorkingBar {
                     .opacity(phrase_opacity)
                     .child(div().child("·"))
                     .child(div().min_w_0().truncate().child(shimmer(
-                        g.phrase.clone().into(),
+                        g.phrase.shown().into_owned().into(),
                         clock,
                         still || !live,
                         muted,
@@ -1001,7 +998,7 @@ fn earlier_line(n: usize, open: Option<&Opener>, cx: &App) -> AnyElement {
         .px(px(4.))
         .text_size(to_rems(text::META))
         .text_color(theme.muted_foreground)
-        .child(format!("+{n} earlier"))
+        .child(t!("steps-earlier", count = n))
         .when_some(open, |el, o| {
             el.cursor_pointer()
                 .hover(|s| s.text_color(theme.foreground))
@@ -1043,7 +1040,8 @@ fn row(
             el.relative().top(px(5. * (1. - t))).opacity(t)
         })
         .when(!r.op.verb.is_empty(), |el| {
-            el.child(div().flex_none().text_color(muted).child(r.op.verb.clone()))
+            let verb = r.op.verb.shown().into_owned();
+            el.child(div().flex_none().text_color(muted).child(verb))
         })
         .map(|el| {
             let label = div()
@@ -1075,7 +1073,7 @@ fn row(
                 ))),
             }
         })
-        .when_some(r.activity.clone(), |el, a| {
+        .when_some(r.activity.as_ref(), |el, a| {
             el.child(
                 div()
                     .flex_none()
@@ -1083,7 +1081,7 @@ fn row(
                     .truncate()
                     .text_size(to_rems(text::META))
                     .text_color(muted)
-                    .child(a),
+                    .child(a.shown().into_owned()),
             )
         })
         .when_some(r.lines, |el, (a, d)| el.child(lines_chip(a, d, cx)))
@@ -1268,7 +1266,7 @@ impl Render for WorkingBar {
                                 .min_w_0()
                                 .truncate()
                                 .text_color(theme.foreground.opacity(0.88))
-                                .child(label.clone()),
+                                .child(label.shown().into_owned()),
                         )
                         .children(elapsed.map(|d| {
                             div()
@@ -1461,7 +1459,7 @@ impl RenderOnce for ListTrigger {
 /// "● Safari in the background · Show": the agent is using the computer behind the user's
 /// windows (or "Waiting: you're using Safari" while it waits for the app the user is in); the
 /// button brings its picture-in-picture window back (or puts it away).
-fn behind_chip(label: &str, showing: bool, workspace: &Entity<Workspace>, cx: &App) -> AnyElement {
+fn behind_chip(label: &Said, showing: bool, workspace: &Entity<Workspace>, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let b = workspace.read(cx).background_use.clone();
     h_flex()
@@ -1486,7 +1484,7 @@ fn behind_chip(label: &str, showing: bool, workspace: &Entity<Workspace>, cx: &A
                     crate::palette::emerald(cx)
                 }),
         )
-        .child(div().min_w_0().truncate().child(label.to_string()))
+        .child(div().min_w_0().truncate().child(label.shown().into_owned()))
         .child(
             div()
                 .id("background-use-toggle")
@@ -1497,7 +1495,11 @@ fn behind_chip(label: &str, showing: bool, workspace: &Entity<Workspace>, cx: &A
                 .rounded(px(fluent::control(radius::CONTROL)))
                 .text_color(theme.foreground.opacity(0.85))
                 .hover(|el| el.bg(theme.foreground.opacity(0.08)))
-                .child(if showing { "Hide" } else { "Show" })
+                .child(if showing {
+                    t!("connections-hide")
+                } else {
+                    t!("connections-show")
+                })
                 .on_click(move |_, _, cx| b.update(cx, |b, cx| b.toggle(cx))),
         )
         .into_any_element()
@@ -1613,11 +1615,7 @@ impl Element for Lift {
 
 /// "· 1 sub-agent", "· 3 sub-agents": the sub-agents at work beside the clock.
 pub fn agents_out(n: usize) -> String {
-    if n == 1 {
-        "· 1 sub-agent".into()
-    } else {
-        format!("· {n} sub-agents")
-    }
+    format!("· {}", t!("workers-count", count = n))
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -1631,7 +1629,7 @@ impl WorkingBar {
         if let Some((_, label)) = &h.waiting {
             return Some(match elapsed {
                 Some(d) => format!("{label} · {}", crate::time::elapsed(d)),
-                None => label.clone(),
+                None => label.to_string(),
             });
         }
         let mut out = trail_word(&s.thread, elapsed);
@@ -1652,7 +1650,7 @@ impl WorkingBar {
         let g = self.shown.as_ref()?.group.as_ref()?;
         let mut out = vec![format!("{} · {}", g.summary, g.phrase)];
         if g.earlier > 0 {
-            out.push(format!("+{} earlier", g.earlier));
+            out.push(t!("steps-earlier", count = g.earlier));
         }
         for r in &g.rows {
             let mut line = [r.op.verb.as_str(), r.op.text.as_str()]
@@ -1678,7 +1676,7 @@ impl WorkingBar {
             .as_ref()?
             .folding
             .as_ref()
-            .map(|(g, _)| g.summary.clone())
+            .map(|(g, _)| g.summary.to_string())
     }
 
     /// How often the bar redraws now (`None`: it doesn't).

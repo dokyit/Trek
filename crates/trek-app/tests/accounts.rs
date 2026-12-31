@@ -9,7 +9,7 @@ use common::{Trek, mock, open, open_with, run, runs};
 use gpui_kit::{TestAppContext, px};
 use std::rc::Rc;
 use trek_agents::{AgentStatus, UsageLimit};
-use trek_app::workspace::accounts::{AccountFetch, AccountState, DEFAULT_LABEL};
+use trek_app::workspace::accounts::{AccountFetch, AccountState};
 use trek_app::workspace::{Prefs, Route, Scope, SettingsPage};
 use trek_core::AgentId;
 use trek_core::RunState;
@@ -104,13 +104,14 @@ fn a_new_thread_runs_on_the_account_picked_for_it() {
         // Named on the composer now that there's more than one: the default until one's picked.
         assert!(trek.visible(cx, "model-pill-account"));
         assert_eq!(
-            trek.read(cx, |ws, _| ws.account_label_in(&Scope::Main)),
-            Some(DEFAULT_LABEL.to_string())
+            trek.read(cx, |ws, _| ws.account_label_in(&Scope::Main))
+                .as_deref(),
+            Some("Default")
         );
         set_account(&trek, cx, &Scope::Main, Some(&work));
         assert_eq!(
             trek.read(cx, |ws, _| ws.account_label_in(&Scope::Main)),
-            Some("Work".to_string())
+            Some("Work".into())
         );
         let id = trek.send(cx, "hello");
         trek.wait_done(cx, &id, RunState::Idle).await;
@@ -497,7 +498,7 @@ fn another_account_picks_the_thread_up_from_a_recap() {
             panic!("one divider: {dividers:?}");
         };
         let (from, to) = (from_name.clone().unwrap(), to_name.clone().unwrap());
-        assert!(from.ends_with(&format!("· {DEFAULT_LABEL}")), "{from}");
+        assert!(from.ends_with("· Default"), "{from}");
         assert!(to.ends_with("· Work"), "{to}");
         // The new session knows the conversation: the recap came with its first message.
         trek.update(cx, |ws, cx| ws.send_to(&id, "recall".into(), vec![], cx));
@@ -726,7 +727,7 @@ fn usage_tooltips_give_the_full_account_names() {
         let tree = trek
             .window(cx, |window, _| window.last_a11y_tree())
             .unwrap();
-        for name in [DEFAULT_LABEL, label] {
+        for name in ["Default", label] {
             assert!(
                 tree.nodes.iter().any(|(_, n)| n.tooltip() == Some(name)),
                 "{name}"
@@ -921,9 +922,9 @@ fn an_account_not_signed_in_says_so_on_the_usage_card() {
         let work = add(&trek, cx, &mock(), "Work");
         let row = |trek: &Trek, cx: &TestAppContext| {
             let rows = trek.read(cx, |ws, _| ws.account_rows(&mock()));
-            (rows[0].error.clone(), rows[0].no_limits)
+            (rows[0].error.clone().map(String::from), rows[0].no_limits)
         };
-        let not_signed_in = (Some("Not signed in".to_string()), false);
+        let not_signed_in = (Some("Not signed in".into()), false);
         // Before it has said anything, and when it says it isn't: not "no limits on this plan".
         assert_eq!(row(&trek, cx), not_signed_in);
         reports(&trek, cx, &work, AgentStatus::default());

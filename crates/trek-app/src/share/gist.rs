@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use trek_i18n::{Said, said};
 
 /// A thread's gist, as remembered.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -128,31 +129,31 @@ pub fn id_of(url: &str) -> String {
 }
 
 /// What went wrong, in words with the fix, from what `gh` said.
-pub fn explain(stderr: &str) -> String {
+pub fn explain(stderr: &str) -> Said {
     let lower = stderr.to_lowercase();
     if lower.contains("gh auth login")
         || lower.contains("not logged")
         || lower.contains("authentication")
     {
-        "GitHub CLI isn't signed in. Run `gh auth login` in a terminal, then try again.".into()
+        said!("share-gh-signed-out")
     } else if lower.contains("gist") && (lower.contains("scope") || lower.contains("403")) {
-        "Your GitHub CLI login can't make gists. Run `gh auth refresh -s gist`, then try again."
-            .into()
+        said!("share-gh-no-scope")
     } else if lower.contains("404") || lower.contains("not found") {
-        "GitHub doesn't have that gist any more.".into()
+        said!("share-gist-gone")
     } else {
         let line = stderr.trim().lines().last().unwrap_or("").trim();
         if line.is_empty() {
-            "GitHub CLI couldn't do it.".into()
+            said!("share-gh-failed")
         } else {
-            format!("GitHub CLI said: {line}")
+            said!("share-gh-said", line = line)
         }
     }
 }
 
 /// When `gh` isn't there at all.
-pub const NO_GH: &str =
-    "GitHub CLI (gh) isn't installed. Install it from cli.github.com, then run `gh auth login`.";
+fn no_gh() -> Said {
+    said!("share-gh-missing")
+}
 
 /// Run `gh` (`command`, set up to run it) with `op`'s arguments and `stdin`; what it printed, or
 /// why it failed. Blocks: call it off the UI thread.
@@ -160,7 +161,7 @@ pub fn run(
     mut command: std::process::Command,
     op: &Op,
     stdin: Option<&str>,
-) -> Result<String, String> {
+) -> Result<String, Said> {
     command
         .args(args(op))
         .stdin(if stdin.is_some() {
@@ -174,16 +175,16 @@ pub fn run(
         .env("GH_PROMPT_DISABLED", "1")
         .env("NO_COLOR", "1");
     let mut child = command.spawn().map_err(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => NO_GH.to_string(),
-        _ => format!("Couldn't run GitHub CLI: {e}"),
+        std::io::ErrorKind::NotFound => no_gh(),
+        _ => said!("share-gh-not-run", why = e.to_string()),
     })?;
     if let (Some(text), Some(mut pipe)) = (stdin, child.stdin.take()) {
         pipe.write_all(text.as_bytes())
-            .map_err(|e| format!("Couldn't hand the thread to GitHub CLI: {e}"))?;
+            .map_err(|e| said!("share-gh-not-given", why = e.to_string()))?;
     }
     let out = child
         .wait_with_output()
-        .map_err(|e| format!("GitHub CLI didn't finish: {e}"))?;
+        .map_err(|e| said!("share-gh-not-finished", why = e.to_string()))?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
@@ -192,8 +193,8 @@ pub fn run(
 }
 
 /// `gh`, found as Trek finds it for pull requests, run from the home folder.
-pub fn gh() -> Result<std::process::Command, String> {
-    crate::pr_card::gh(&trek_core::paths::home()).ok_or_else(|| NO_GH.to_string())
+pub fn gh() -> Result<std::process::Command, Said> {
+    crate::pr_card::gh(&trek_core::paths::home()).ok_or_else(no_gh)
 }
 
 /// Make a secret gist of `markdown`.
@@ -202,13 +203,13 @@ pub fn create(
     title: &str,
     filename: &str,
     markdown: &str,
-) -> Result<Gist, String> {
+) -> Result<Gist, Said> {
     let op = Op::Create {
         filename: filename.to_string(),
         description: description(title),
     };
     let out = run(command, &op, Some(markdown))?;
-    let url = url_in(&out).ok_or_else(|| "GitHub CLI made no link.".to_string())?;
+    let url = url_in(&out).ok_or_else(|| said!("share-gh-no-link"))?;
     Ok(Gist {
         id: id_of(&url),
         url,
@@ -218,11 +219,11 @@ pub fn create(
 }
 
 /// Replace `gist`'s file with `markdown`.
-pub fn update(command: std::process::Command, gist: &Gist, markdown: &str) -> Result<Gist, String> {
+pub fn update(command: std::process::Command, gist: &Gist, markdown: &str) -> Result<Gist, Said> {
     let dir = std::env::temp_dir().join(format!("trek-share-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| Said::from(e.to_string()))?;
     let source = dir.join(&gist.filename);
-    std::fs::write(&source, markdown).map_err(|e| e.to_string())?;
+    std::fs::write(&source, markdown).map_err(|e| Said::from(e.to_string()))?;
     let op = Op::Edit {
         id: gist.id.clone(),
         filename: gist.filename.clone(),
@@ -237,7 +238,7 @@ pub fn update(command: std::process::Command, gist: &Gist, markdown: &str) -> Re
 }
 
 /// Delete `gist` on GitHub.
-pub fn delete(command: std::process::Command, gist: &Gist) -> Result<(), String> {
+pub fn delete(command: std::process::Command, gist: &Gist) -> Result<(), Said> {
     run(
         command,
         &Op::Delete {

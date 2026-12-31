@@ -63,8 +63,11 @@ Use these rather than drawing your own, so every screen matches.
 | `FileChip`, `FileBadge`, `FolderIcon`, `FileTint` | `Steps.kt`: `FileChip`; `FileIcons.kt`: `FileBadge`, `FolderIcon`, `FileTint` |
 | Toasts, haptics | `Toasts.kt`: `Toasts`; `Chrome.kt`: `Haptics` |
 
-The app uses Lucide icons (`res/drawable/lucide_*.xml`) and matching symbols drawn for Trek
-(`res/drawable/ic_*.xml`). See `NOTICE` for credits.
+Trek's own symbols (a place, a status, an agent's tool, a Git step) are `TrekSymbol`'s (`ui/Symbols.kt`),
+by the same names as the iPhone's: the desktop app's Lucide icons, made into `res/drawable/lucide_*.xml`
+by `tools/trek-symbols.py`. What the phone's system draws itself (share, close, back, delete, copy)
+is `res/drawable/ic_*.xml`, drawn for Trek. `crates/trek-assets/tests/phone_symbols.rs` fails when the
+desktop changes one of its icons and a phone doesn't. See `NOTICE` for credits.
 File and folder icons are Catppuccin's, as on the iPhone (`res/drawable*/fi_*.xml`, Latte for light and
 Mocha for dark): `script/file-icons.py` imports them for every platform at once.
 

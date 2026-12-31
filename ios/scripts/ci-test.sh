@@ -24,6 +24,9 @@ args=(
   # The app has no shaders of its own, and MLX (whose shaders these are) can't run a model in a
   # simulator: left out, so the build needs no Metal toolchain.
   'EXCLUDED_SOURCE_FILE_NAMES=*.metal'
+  # Every device's pictures, as a build for any simulator has them: a build for one iPhone leaves
+  # the iPad's background art out, and the tests of that art read it (CalmArtTests).
+  ENABLE_ONLY_ACTIVE_RESOURCES=NO
 )
 
 case $what in

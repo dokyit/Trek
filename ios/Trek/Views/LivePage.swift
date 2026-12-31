@@ -24,7 +24,7 @@ struct LivePageBuilding: View {
                 .font(.system(size: size * 1.05, weight: .medium))
                 .foregroundStyle(Trek.muted)
                 .frame(width: 34, height: 34)
-                .background(Trek.foreground.opacity(0.05), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .background(Trek.foreground.opacity(0.05), in: SoftCorners(.control))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title ?? (interactive ? "Interactive page" : "Question"))
@@ -41,8 +41,8 @@ struct LivePageBuilding: View {
         }
         .padding(12)
         .background(Trek.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Trek.border, lineWidth: 0.5))
+        .clipShape(RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous).strokeBorder(Trek.border, lineWidth: 0.5))
         .accessibilityElement(children: .combine)
     }
 
@@ -122,8 +122,8 @@ struct LivePageCard: View {
             }
         }
         .background(Trek.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Trek.border, lineWidth: 0.5))
+        .clipShape(RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous).strokeBorder(Trek.border, lineWidth: 0.5))
         .sheet(isPresented: $showingSource) { LongTextSheet(title: title ?? "Page source", text: html) }
     }
 
@@ -133,7 +133,7 @@ struct LivePageCard: View {
                 .font(.system(size: size * 1.05, weight: .medium))
                 .foregroundStyle(Trek.accent)
                 .frame(width: 34, height: 34)
-                .background(Trek.foreground.opacity(0.05), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .background(Trek.foreground.opacity(0.05), in: SoftCorners(.control))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title ?? "Interactive page")
@@ -149,7 +149,7 @@ struct LivePageCard: View {
             Button {
                 withAnimation(.easeOut(duration: 0.2)) { running.toggle() }
             } label: {
-                Label(running ? "Stop" : "Run", systemImage: running ? "stop.fill" : "play.fill")
+                Label(running ? "Stop" : "Run", symbol: running ? TrekSymbol.stop : TrekSymbol.play)
                     .scaledFont(size * 0.82, weight: .semibold)
                     .foregroundStyle(Trek.foreground)
                     .padding(.horizontal, 11)

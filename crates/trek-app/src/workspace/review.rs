@@ -31,6 +31,7 @@ use std::time::{Duration, Instant};
 use trek_core::changes::{FileChange, FileStatus};
 use trek_core::checkpoint::Repo;
 use trek_core::store::Item;
+use trek_i18n::t;
 
 /// How long changes settle before the pending files are worked out again (an agent's edits
 /// come in bursts).
@@ -544,7 +545,7 @@ impl Workspace {
                     }
                     // Not kept: they're still pending (the count puts them back on the list).
                     Err(e) => cx.emit(WorkspaceEvent::Failure {
-                        message: format!("Couldn't keep the changes: {e:#}"),
+                        message: t!("review-keep-failed", error = format!("{e:#}")),
                     }),
                 }
                 ws.review_moved(&tid, cx);
@@ -565,7 +566,7 @@ impl Workspace {
     pub fn undo_files(&mut self, id: &str, paths: Option<Vec<String>>, cx: &mut Context<Self>) {
         if self.turn_running(id) {
             cx.emit(WorkspaceEvent::Toast {
-                message: "Stop the running turn to undo its changes.".into(),
+                message: t!("review-turn-running"),
                 undo: None,
             });
             return;
@@ -583,13 +584,8 @@ impl Workspace {
                 return;
             }
             review.undo_all_asked = Some(now);
-            let what = if n == 1 {
-                "the 1 file".to_string()
-            } else {
-                format!("all {n} files")
-            };
             cx.emit(WorkspaceEvent::Toast {
-                message: format!("Undo all again to put back {what} this chat changed."),
+                message: t!("review-undo-all-again", count = n),
                 undo: None,
             });
             cx.emit(WorkspaceEvent::ReviewChanged { id: id.to_string() });
@@ -626,7 +622,9 @@ impl Workspace {
             let undone = cx
                 .background_executor()
                 .spawn(async move {
-                    let r = Repo::find(&top).ok_or_else(|| anyhow::anyhow!("{} isn't a git repository any more", top.display()))?;
+                    let r = Repo::find(&top).ok_or_else(|| {
+                        anyhow::anyhow!("{} isn't a git repository any more", top.display())
+                    })?;
                     let undo = r.save_undo(&thread)?;
                     // Changed since its turn ended: as the undo kept it, against that turn's end.
                     let mut changed = vec![];
@@ -636,7 +634,11 @@ impl Workspace {
                             Some(end) => r.entries(end, &[path])? != r.entries(&undo, &[path])?,
                             None => false,
                         };
-                        if moved { changed.push(path.clone()) } else { go.push(path.clone()) }
+                        if moved {
+                            changed.push(path.clone())
+                        } else {
+                            go.push(path.clone())
+                        }
                     }
                     let refs: Vec<&str> = go.iter().map(String::as_str).collect();
                     let failed = r.restore_paths(&base, &refs)?;
@@ -650,29 +652,61 @@ impl Workspace {
                 match undone {
                     Ok((undo, go, changed, failed, top)) => {
                         let mut message = vec![];
-                        let undone: Vec<String> = go.iter().filter(|p| !failed.iter().any(|(f, _)| f == *p)).cloned().collect();
+                        let undone: Vec<String> = go
+                            .iter()
+                            .filter(|p| !failed.iter().any(|(f, _)| f == *p))
+                            .cloned()
+                            .collect();
                         if !undone.is_empty() {
-                            message.push(format!("Undid {}", files_named(&undone)));
+                            let (first, second) = first_names(&undone);
+                            message.push(t!(
+                                "review-undid",
+                                count = undone.len(),
+                                first = first,
+                                second = second
+                            ));
                         }
                         if !changed.is_empty() {
-                            let (one, it) = if changed.len() == 1 { ("was", "it") } else { ("were", "them") };
-                            message.push(format!("{} {one} changed since the turn ended, so {it} stayed: undo {it} a change at a time, or keep {it}", files_named(&changed)));
+                            let (first, second) = first_names(&changed);
+                            message.push(t!(
+                                "review-undo-kept",
+                                count = changed.len(),
+                                first = first,
+                                second = second
+                            ));
                         }
                         if let Some((path, why)) = failed.first() {
-                            let more = if failed.len() > 1 { format!(" and {} more", failed.len() - 1) } else { String::new() };
-                            let what = if path.is_empty() { why.clone() } else { format!("{path}: {why}") };
-                            message.push(format!("Couldn't undo {what}{more}"));
+                            let what = if path.is_empty() {
+                                why.clone()
+                            } else {
+                                format!("{path}: {why}")
+                            };
+                            message.push(t!(
+                                "review-undo-some-failed",
+                                what = what,
+                                more = failed.len() - 1
+                            ));
                         }
-                        let undo = (!undone.is_empty()).then(|| super::UndoAction::Unrestore { thread: tid.clone(), repo: top.clone(), sha: undo, paths: go });
+                        let undo = (!undone.is_empty()).then(|| super::UndoAction::Unrestore {
+                            thread: tid.clone(),
+                            repo: top.clone(),
+                            sha: undo,
+                            paths: go,
+                        });
                         if !message.is_empty() {
-                            cx.emit(WorkspaceEvent::Toast { message: message.join(" · "), undo });
+                            cx.emit(WorkspaceEvent::Toast {
+                                message: message.join(" · "),
+                                undo,
+                            });
                         }
                         // Open editors show the files put back; the folder's git state moved.
                         ws.files_epoch += 1;
                         ws.refresh_git_at(top, cx);
                         ws.forget_turn_changes(&tid, false, cx);
                     }
-                    Err(e) => cx.emit(WorkspaceEvent::Failure { message: format!("Couldn't undo the changes: {e:#}") }),
+                    Err(e) => cx.emit(WorkspaceEvent::Failure {
+                        message: t!("review-undo-failed", error = format!("{e:#}")),
+                    }),
                 }
                 ws.review_moved(&tid, cx);
                 cx.notify();
@@ -735,7 +769,11 @@ impl Workspace {
                         ws.save_review(&tid);
                     }
                     Err(e) => cx.emit(WorkspaceEvent::Failure {
-                        message: format!("Couldn't keep that change to {rel}: {e:#}"),
+                        message: t!(
+                            "review-keep-hunk-failed",
+                            file = rel,
+                            error = format!("{e:#}")
+                        ),
                     }),
                 }
                 ws.review_moved(&tid, cx);
@@ -755,7 +793,7 @@ impl Workspace {
     pub fn undo_hunk(&mut self, id: &str, rel: &str, patch: String, cx: &mut Context<Self>) {
         if self.turn_running(id) {
             cx.emit(WorkspaceEvent::Toast {
-                message: "Stop the running turn to undo its changes.".into(),
+                message: t!("review-turn-running"),
                 undo: None,
             });
             return;
@@ -798,7 +836,7 @@ impl Workspace {
                             paths: vec![rel.clone()],
                         };
                         cx.emit(WorkspaceEvent::Toast {
-                            message: format!("Undid a change to {name}"),
+                            message: t!("review-undid-hunk", file = name),
                             undo: Some(undo),
                         });
                         ws.files_epoch += 1;
@@ -806,7 +844,11 @@ impl Workspace {
                         ws.forget_turn_changes(&tid, false, cx);
                     }
                     Err(e) => cx.emit(WorkspaceEvent::Failure {
-                        message: format!("Couldn't undo that change to {rel}: {e:#}"),
+                        message: t!(
+                            "review-undo-hunk-failed",
+                            file = rel,
+                            error = format!("{e:#}")
+                        ),
                     }),
                 }
                 ws.review_moved(&tid, cx);
@@ -868,18 +910,17 @@ impl Workspace {
     }
 }
 
-/// "notes.md", "notes.md and lib.rs", "3 files": what a toast calls `paths`.
-fn files_named(paths: &[String]) -> String {
-    let name = |p: &String| {
-        Path::new(p)
-            .file_name()
-            .map_or(p.clone(), |n| n.to_string_lossy().to_string())
+/// The names of the first two of `paths` ("notes.md", "lib.rs"), which a toast says when there are
+/// no more.
+fn first_names(paths: &[String]) -> (String, String) {
+    let name = |i: usize| {
+        paths.get(i).map_or(String::new(), |p| {
+            Path::new(p)
+                .file_name()
+                .map_or(p.clone(), |n| n.to_string_lossy().to_string())
+        })
     };
-    match paths {
-        [one] => name(one),
-        [a, b] => format!("{} and {}", name(a), name(b)),
-        more => format!("{} files", more.len()),
-    }
+    (name(0), name(1))
 }
 
 /// Edits per file named since item `from`.

@@ -23,7 +23,11 @@ use crate::directx_renderer::shader_resources::{RawShaderBytes, ShaderModule, Sh
 use crate::*;
 use gpui::*;
 
-pub(crate) const DISABLE_DIRECT_COMPOSITION: &str = "GPUI_DISABLE_DIRECT_COMPOSITION";
+const DISABLE_DIRECT_COMPOSITION: &str = "GPUI_DISABLE_DIRECT_COMPOSITION";
+
+pub(crate) fn disable_direct_composition() -> bool {
+    std::env::var(DISABLE_DIRECT_COMPOSITION).is_ok_and(|value| value == "true" || value == "1")
+}
 const RENDER_TARGET_FORMAT: DXGI_FORMAT = DXGI_FORMAT_B8G8R8A8_UNORM;
 // This configuration is used for MSAA rendering on paths only, and it's guaranteed to be supported by DirectX 11.
 const PATH_MULTISAMPLE_COUNT: u32 = 4;
@@ -148,6 +152,21 @@ impl DirectXRendererDevices {
             annotation,
         })
     }
+}
+
+/// Trek: whether `devices` can make what a window is drawn with, and not only be made themselves.
+/// Asked of one a point large, as a window's own are at first. Without DirectComposition those are
+/// made for a window that's there, so then it isn't asked.
+pub(crate) fn can_draw(devices: &DirectXDevices) -> Result<()> {
+    if disable_direct_composition() {
+        return Ok(());
+    }
+    let devices = DirectXRendererDevices::new(devices, false)?;
+    let swap_chain =
+        create_swap_chain_for_composition(&devices.dxgi_factory, &devices.device, 1, 1)
+            .context("Creating a swap chain")?;
+    create_resources(&devices, &swap_chain, 1, 1).context("Creating its textures")?;
+    Ok(())
 }
 
 impl DirectXRenderer {

@@ -25,13 +25,13 @@ struct StudyPlace: View {
                 PlaceMissing(title: StudySessions.title, symbol: StudySessions.symbol, about: StudySessions.about,
                              runs: "It runs", computers: computers) { $0.needsUpdateLine(for: StudySessions.title) }
             } else {
-                Form {
+                CardForm {
                     start
                     past
                 }
                 .scrollContentBackground(.hidden)
                 .readableMargins()
-                .background(Trek.grouped)
+                .background(PageGround(color: Trek.grouped))
                 .navigationTitle(StudySessions.title)
             }
         }

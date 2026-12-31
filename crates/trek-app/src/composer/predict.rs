@@ -23,6 +23,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::ops::Range;
 use std::time::Duration;
+use trek_i18n::t;
 
 /// How long typing pauses before a prediction is asked for.
 const TYPING_PAUSE: Duration = Duration::from_millis(350);
@@ -31,8 +32,6 @@ const TYPING_PAUSE: Duration = Duration::from_millis(350);
 const MAX_LINES: usize = 5;
 /// The prompt's rows without a prediction (`Composer::new`), and the most it grows to.
 const ROWS: (usize, usize) = (2, 12);
-/// The chip after a prediction, while the prompt has the keyboard.
-const CHIP: &str = "Press Tab to accept";
 
 /// What a prediction is for: one draft's text. Anything else, and it no longer applies.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,7 +84,7 @@ fn spoken(rest: &str) -> String {
     } else {
         "."
     };
-    format!("Suggestion: {rest}{stop} Tab to accept.")
+    t!("composer-suggestion-spoken", text = format!("{rest}{stop}"))
 }
 
 /// The first word of `text` with the space before it: what the next-word key takes.
@@ -500,7 +499,8 @@ impl Composer {
                             // The chip: a small pill after the last word, on a line of its own when
                             // the last one has no room for it.
                             let chip_size = font_size * 0.82;
-                            let label = shape(CHIP, chip_color, chip_size, window);
+                            let accept = t!("composer-suggestion-accept");
+                            let label = shape(&accept, chip_color, chip_size, window);
                             let chip_width = label.width() + px(10.);
                             let chip_gap = px(7.);
                             let mut used = lines.len();

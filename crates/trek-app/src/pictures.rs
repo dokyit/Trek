@@ -185,7 +185,7 @@ fn scaled_to(path: &Path, longest: u32) -> Option<Arc<RenderImage>> {
 }
 
 /// Pixels as GPUI wants them (BGRA).
-fn as_drawn(mut pixels: image::RgbaImage) -> Arc<RenderImage> {
+pub(crate) fn as_drawn(mut pixels: image::RgbaImage) -> Arc<RenderImage> {
     for px in pixels.chunks_exact_mut(4) {
         px.swap(0, 2);
     }

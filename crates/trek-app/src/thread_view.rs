@@ -6,7 +6,7 @@ use crate::activity::{Place, ToolKind, kind_icon, placement, summarize, tool_kin
 use crate::composer::look;
 use crate::fluent;
 use crate::palette;
-use crate::scale::{radius, text, to_rems};
+use crate::scale::{radius, space, text, to_rems};
 use crate::setup::FreeHelp;
 use crate::ui::Tip as _;
 use crate::workspace::{ForkAt, ItemRef, Scope, Workspace, WorkspaceEvent};
@@ -32,6 +32,7 @@ use std::time::{Duration, Instant};
 use trek_agents::Decision;
 use trek_core::checkpoint::{Change, FileChange};
 use trek_core::orchestrate as orch;
+use trek_core::secrets::grants::Length;
 use trek_core::store::{Item, ToolStatus};
 
 mod permission_cards;
@@ -83,7 +84,7 @@ enum Row {
         ix: usize,
         key: SharedString,
         open: bool,
-        activity: Option<SharedString>,
+        activity: Option<Said>,
     },
     /// Consecutive tool calls folded into one summary line ("Ran 3 commands and edited 2 files").
     ToolGroup {
@@ -490,7 +491,18 @@ fn layout(items: &[Item], live_reasoning: Option<usize>) -> (Vec<Slot>, Vec<usiz
     (slots, item_row)
 }
 
+/// What a board of designs draws with its thread, by the id of a message or of a turn's end.
+#[derive(Clone)]
+pub struct Around {
+    /// Over what was asked (when, too): the frame it's for.
+    pub over: Rc<dyn Fn(&str, Option<i64>, &App) -> Option<AnyElement>>,
+    /// Under what was answered: what came of it.
+    pub end: Rc<dyn Fn(&str, &App) -> Option<AnyElement>>,
+}
+
 pub struct ThreadView {
+    /// The board's own parts (`Scope::Design`).
+    pub around: Option<Around>,
     composer: Entity<crate::composer::Composer>,
     selection: selection::Selection,
     workspace: Entity<Workspace>,
@@ -797,18 +809,12 @@ pub fn limit_when(
     resets_at: Option<i64>,
     now: i64,
 ) -> String {
+    let limit = scope.said().shown().into_owned();
+    let at = |r| crate::time::reset_clock(r, now).shown().into_owned();
     match resets_at {
-        Some(r) if r > now => format!(
-            "{} resets {}",
-            scope.label(),
-            crate::time::reset_clock(r, now)
-        ),
-        Some(r) => format!(
-            "{} reset {}",
-            scope.label(),
-            crate::time::reset_clock(r, now)
-        ),
-        None => scope.label(),
+        Some(r) if r > now => t!("limit-row-resets", limit = limit, at = at(r)),
+        Some(r) => t!("limit-row-reset", limit = limit, at = at(r)),
+        None => limit,
     }
 }
 
@@ -862,9 +868,9 @@ impl ThreadView {
             waits
         } else if at.busy {
             self.heard_turn = Some(at.thread.clone());
-            Some(format!("{name} is working"))
+            Some(t!("turn-working", name = name))
         } else if self.heard_turn.as_deref() == Some(at.thread.as_str()) {
-            Some(format!("{name} finished"))
+            Some(t!("turn-finished", name = name))
         } else {
             None
         };
@@ -876,6 +882,12 @@ impl ThreadView {
             .role(Role::Status)
             .aria_live(gpui_kit::accesskit::Live::Polite)
             .when_some(words, |el, words| el.aria_value(words))
+    }
+
+    /// What the board draws in its thread isn't what it was, nor maybe as tall.
+    pub fn around_changed(&mut self, cx: &mut Context<Self>) {
+        self.scroller.update(cx, |s, cx| s.remeasure(cx));
+        cx.notify();
     }
 
     pub fn new(
@@ -939,6 +951,7 @@ impl ThreadView {
         ];
         let scroller_sub = cx.observe(&scroller, |_, _, cx| cx.notify());
         let mut this = Self {
+            around: None,
             composer,
             selection: Default::default(),
             workspace,
@@ -1631,7 +1644,8 @@ impl ThreadView {
             self.remeasure_sub_agents(cx);
             return;
         }
-        let field = cx.new(|cx| InputState::new(window, cx).placeholder("Message the sub-agent"));
+        let field = cx
+            .new(|cx| InputState::new(window, cx).placeholder(t!("sub-agent-message-placeholder")));
         let sub = cx.subscribe_in(&field, window, |this, _, event: &InputEvent, window, cx| {
             if let InputEvent::PressEnter { .. } = event {
                 this.send_sub_message(window, cx);
@@ -1915,16 +1929,13 @@ impl ThreadView {
                                         .iter()
                                         .find(|t| &t.id == tool_id && t.done.is_none())
                                         .map(|t| {
-                                            let steps = if t.tool_uses == 1 {
-                                                "1 step".to_string()
-                                            } else {
-                                                format!("{} steps", t.tool_uses)
-                                            };
-                                            SharedString::from(if t.activity.is_empty() {
+                                            let steps =
+                                                said!("sub-agent-steps", count = t.tool_uses);
+                                            if t.activity.is_empty() {
                                                 steps
                                             } else {
-                                                format!("{} · {steps}", t.activity)
-                                            })
+                                                Said::from(&t.activity).and(" · ", steps)
+                                            }
                                         });
                                     kinds.push(tool_kind(title));
                                     running |= *status == ToolStatus::Running;
@@ -1959,7 +1970,7 @@ impl ThreadView {
                         ix,
                         open: self.expanded.contains(group.as_ref()),
                         key: group,
-                        summary: summarize(&tool_kinds).into(),
+                        summary: summarize(&tool_kinds).shown().into_owned().into(),
                         trouble: trouble.map(Into::into),
                         kind: tool_kinds.last().copied().unwrap_or(ToolKind::Thought),
                         running,
@@ -2183,17 +2194,19 @@ impl ThreadView {
         // Paper's tools read as what they did in Paper, then the name or text they were given
         // (never ids or the HTML they drew with).
         // A call for tools the agent held by name reads as which it loaded, never as JSON.
-        let worded = trek_core::paper::label(&title)
-            .map(|label| (label, trek_core::paper::about(&title, &detail)))
-            .or_else(|| crate::activity::tool_search(&title, &detail));
+        let worded = crate::activity::worded(&title, &detail);
         let code = activity.is_none() && worded.is_none() && !note;
         let (label, detail) = match (ours, worded) {
-            (Some(l), _) => (l.to_string(), SharedString::default()),
-            (None, _) if subagent => (detail.clone(), SharedString::default()),
+            (Some(l), _) => (l, SharedString::default()),
+            (None, _) if subagent => (detail.into(), SharedString::default()),
             (None, Some((label, about))) => (label, about.into()),
-            (None, None) => (title, detail.into()),
+            (None, None) if note => {
+                let (label, detail) = crate::workspace::carry::home_words(&title, &detail);
+                (label, detail.shown().into_owned().into())
+            }
+            (None, None) => (crate::activity::title_label(&title), detail.into()),
         };
-        let label = SharedString::from(label);
+        let label = SharedString::from(label.shown().into_owned());
         let detail = activity.unwrap_or(detail);
         let whole = note.then(|| whole_note(&label, &detail));
         let row = v_flex()
@@ -2458,7 +2471,13 @@ impl ThreadView {
                 }
                 None => el,
             };
-            h_flex().w_full().justify_center().px_6().child(el)
+            let row = h_flex().w_full().justify_center();
+            // The panel beside a board is narrow, and its message box has less room beside it too.
+            match at.scope {
+                Scope::Design => row.px(px(space::L)),
+                _ => row.px_6(),
+            }
+            .child(el)
         };
         let toggle = move |key: SharedString| toggle_row(view.clone(), key, row_ix);
         let ends_turn = trek_core::rewind::ends_turn(&item);
@@ -2480,12 +2499,12 @@ impl ThreadView {
         };
         let live = at.workspace.read(cx).live.get(&at.thread);
         // A tooltip, with why the files won't be restored when they won't (message `pos`).
-        let with_files = |tooltip: &str, pos: Option<usize>| -> SharedString {
+        let with_files = |tooltip: String, pos: Option<usize>| -> SharedString {
             match live.zip(pos).and_then(|(l, pos)| {
                 crate::workspace::NoCheckpoint::now(l, pos, at.in_repo, at.worktree_missing)
             }) {
                 Some(why) => format!("{tooltip} ({})", why.short()).into(),
-                None => tooltip.to_string().into(),
+                None => tooltip.into(),
             }
         };
         // The popover a rewind, undo or retry asks for confirmation in.
@@ -2549,6 +2568,10 @@ impl ThreadView {
         // footer, its error, or its interruption). The latest turn's are always there; earlier
         // ones show on hover.
         let turn_actions = |ix: usize| -> AnyElement {
+            // Beside a board, a request's thread is looked at: the board has its undo.
+            if at.scope == Scope::Design {
+                return div().into_any_element();
+            }
             let end = live
                 .and_then(|l| l.items.id_at(ix))
                 .unwrap_or_default()
@@ -2560,11 +2583,12 @@ impl ThreadView {
                 .filter(|(a, _)| *a == end)
                 .map(|(_, ask)| ask.clone());
             let busy = at.busy;
-            let tip = |what: &str, label: &str| -> SharedString {
+            // `running`: what it says while a turn runs.
+            let tip = |running: String, label: String| -> SharedString {
                 if busy {
-                    format!("Stop the running turn to {what}").into()
+                    running.into()
                 } else if start.is_none() {
-                    "This turn didn't start from a message of yours".into()
+                    t!("turn-not-yours").into()
                 } else {
                     with_files(label, start)
                 }
@@ -2582,7 +2606,7 @@ impl ThreadView {
                 action(
                     ("undo-turn", ix),
                     Icon::new(crate::assets::Lucide::Undo2),
-                    tip("undo", "Undo this turn"),
+                    tip(t!("turn-undo-running"), t!("turn-undo")),
                 )
                 .disabled(off),
             );
@@ -2602,7 +2626,7 @@ impl ThreadView {
                 action(
                     ("retry-turn", ix),
                     Icon::new(crate::assets::Lucide::RefreshCw),
-                    tip("retry", "Retry"),
+                    tip(t!("turn-retry-running"), t!("sidebar-retry")),
                 )
                 .disabled(off),
             );
@@ -2615,9 +2639,9 @@ impl ThreadView {
                     at.model.clone(),
                 );
                 let tooltip = if off {
-                    tip("retry", "")
+                    tip(t!("turn-retry-running"), String::new())
                 } else {
-                    "Retry with another model".into()
+                    t!("turn-retry-model").into()
                 };
                 action(
                     ("retry-with", ix),
@@ -2632,7 +2656,7 @@ impl ThreadView {
                             .min_w(px(220.))
                             .max_h(px(320.))
                             .scrollable(true)
-                            .label("Retry with");
+                            .label(t!("turn-retry-with"));
                         let models = ws.read(cx).models_for(&agent);
                         // The model it ran with: the thread's, else the agent's default (as the composer shows it).
                         let current = current
@@ -2671,7 +2695,7 @@ impl ThreadView {
                 action(
                     ("fork-turn", ix),
                     Icon::new(crate::assets::Lucide::GitFork),
-                    "Fork from here: a new thread with the conversation up to this point".into(),
+                    t!("turn-fork").into(),
                 )
                 .on_click(move |_, _, cx| {
                     let (thread, scope, end) = (thread.clone(), scope.clone(), end.clone());
@@ -2726,34 +2750,27 @@ impl ThreadView {
                             .find(|m| crate::composer::same_model(&k.model, &m.id))
                             .map(|m| m.name.clone())
                             .unwrap_or_else(|| k.model.clone());
-                        format!("{name} · {}", k.effort.label())
+                        let effort = crate::composer::pickers::effort_name(k.effort);
+                        format!("{name} · {effort}")
                     };
                     let who: Vec<String> = c.consultants.iter().map(name).collect();
-                    let then = if c.implement {
-                        "then implement"
-                    } else {
-                        "then report"
-                    };
+                    let models = who.join(", ");
+                    let then = if c.implement { "implement" } else { "report" };
                     let line = match c.style {
-                        orch::Style::Advise => format!(
-                            "Consulting {} · {}",
-                            who.join(", "),
-                            if c.implement {
-                                "advice, then implement"
-                            } else {
-                                "advice only"
-                            }
-                        ),
+                        orch::Style::Advise => {
+                            t!("consult-advise", models = models, then = then)
+                        }
                         orch::Style::Discuss => {
-                            format!("Consulting {} · discuss, {then}", who.join(", "))
+                            t!("consult-discuss", models = models, then = then)
                         }
                         orch::Style::Arena => match &c.judge {
-                            Some(j) => format!(
-                                "Design arena: {} · judged by {} · {then}",
-                                who.join(", "),
-                                name(j)
+                            Some(j) => t!(
+                                "consult-arena-judged",
+                                models = models,
+                                judge = name(j),
+                                then = then
                             ),
-                            None => format!("Design arena: {} · {then}", who.join(", ")),
+                            None => t!("consult-arena", models = models, then = then),
                         },
                     };
                     (
@@ -2782,6 +2799,8 @@ impl ThreadView {
                     Some(s) if own => s.words,
                     _ => words,
                 };
+                let counted = sent_there.as_ref().map(|s| s.message.counted(words));
+                let words = counted.as_deref().unwrap_or(words);
                 let sent_files: Vec<std::path::PathBuf> = sent_files
                     .into_iter()
                     .filter(|f| !videos.contains(f))
@@ -2839,11 +2858,14 @@ impl ThreadView {
                 };
                 let fold = |id: &'static str| {
                     let (view, key) = (view.clone(), key.clone());
-                    let label = if open { "Show less" } else { "Show all" };
+                    let label = match open {
+                        true => t!("sidebar-show-less"),
+                        false => t!("settings-keys-show-all"),
+                    };
                     div()
                         .id((id, ix))
                         .role(Role::Button)
-                        .aria_label(label)
+                        .aria_label(label.clone())
                         .test_support()
                         .text_size(to_rems(text::META))
                         .text_color(theme.muted_foreground)
@@ -2893,9 +2915,9 @@ impl ThreadView {
                         ("edit-user", ix),
                         Icon::new(crate::assets::Lucide::Pencil),
                         if busy {
-                            "Stop the running turn to edit".into()
+                            t!("message-edit-running").into()
                         } else {
-                            with_files("Edit and send again", Some(ix))
+                            with_files(t!("message-edit"), Some(ix))
                         },
                     )
                     .disabled(busy)
@@ -2937,9 +2959,9 @@ impl ThreadView {
                         // Not Undo's arrow: rewinding takes back this message and all after it.
                         Icon::new(crate::assets::Lucide::RotateCcwClock),
                         if busy {
-                            "Stop the running turn to rewind".into()
+                            t!("message-rewind-running").into()
                         } else {
-                            with_files("Rewind to here", Some(ix))
+                            with_files(t!("message-rewind"), Some(ix))
                         },
                     )
                     .disabled(busy),
@@ -2947,7 +2969,7 @@ impl ThreadView {
                 let fork = action(
                     ("fork-user", ix),
                     Icon::new(crate::assets::Lucide::GitFork),
-                    "Fork from here: a new thread with the conversation before this message".into(),
+                    t!("message-fork").into(),
                 )
                 .on_click(move |_, _, cx| {
                     let (thread, scope, item) = (thread.clone(), scope.clone(), item.clone());
@@ -2964,20 +2986,22 @@ impl ThreadView {
                     .when(!rewinding, |el| {
                         el.invisible().group_hover("user-msg", |s| s.visible())
                     })
-                    .children(sent.map(crate::time::clock))
+                    .children(sent.filter(|_| at.around.is_none()).map(crate::time::clock))
                     // A command Trek answered or an answer to the agent's question isn't somewhere
                     // to go back to: it only gets copy.
                     .child(
                         h_flex()
                             .gap(px(2.))
-                            .when(!aside, |el| el.child(edit).child(rewind).child(fork))
+                            .when(!aside && at.scope != Scope::Design, |el| {
+                                el.child(edit).child(rewind).child(fork)
+                            })
                             .child(
                                 Button::new(("copy-user", ix))
                                     .ghost()
                                     .xsmall()
                                     .map(control_button)
                                     .icon(Icon::new(IconName::Copy).text_color(muted))
-                                    .tooltip("Copy message")
+                                    .tooltip(t!("message-copy"))
                                     .on_click(move |_, window, cx| {
                                         // All of it, files and all, however much is on show.
                                         let Some(sent) = as_sent(cx) else {
@@ -2986,10 +3010,15 @@ impl ThreadView {
                                         cx.write_to_clipboard(ClipboardItem::new_string(
                                             said::copied(&sent),
                                         ));
-                                        crate::toast::push(window, "Copied", cx);
+                                        crate::toast::push(window, t!("connections-copied"), cx);
                                     }),
                             ),
                     );
+                // On a board it's only Copy, on the line that says which frame it was for.
+                let (beside, meta) = match &at.around {
+                    Some(_) => (Some(meta), None),
+                    None => (None, Some(meta)),
+                };
                 // What stands over the words is on the first part's row, what stands under them
                 // on the last's.
                 let first = part == 0;
@@ -2999,7 +3028,11 @@ impl ThreadView {
                             .id(nth("user-msg"))
                             // A screen reader reads each message as a group named for who sent it.
                             .role(Role::Group)
-                            .aria_label(if own { "You" } else { "Muse" })
+                            .aria_label(if own {
+                                t!("message-from-you")
+                            } else {
+                                "Muse".to_string()
+                            })
                             .test_support()
                             .w_full()
                             .group("user-msg")
@@ -3012,6 +3045,13 @@ impl ThreadView {
                             })
                             .when(first, |el| el.pt_4())
                             .gap(px(4.))
+                            .children(at.around.as_ref().filter(|_| first).map(|a| {
+                                h_flex()
+                                    .max_w_full()
+                                    .gap(px(space::S))
+                                    .children(beside)
+                                    .children((a.over)(&key, sent, cx))
+                            }))
                             .when(first && !own, |el| {
                                 el.child(crate::bots::from_muse(at.workspace.read(cx), ix, cx))
                             })
@@ -3191,10 +3231,10 @@ impl ThreadView {
                                             Icon::new(crate::assets::Lucide::MessageSquareQuote)
                                                 .xsmall(),
                                         )
-                                        .child("Asked to restate it first"),
+                                        .child(t!("message-restate")),
                                 )
                             })
-                            .when(last, |el| el.child(meta)),
+                            .children(meta.filter(|_| last)),
                     ),
                 )
                 .into_any_element()
@@ -3206,6 +3246,12 @@ impl ThreadView {
                     took_secs,
                 },
             ) => {
+                if let Some(around) = &at.around {
+                    let item = live.and_then(|l| l.items.id_at(ix)).unwrap_or_default();
+                    let came = (around.end)(item, cx);
+                    return column(div().w_full().pb(px(space::S)).children(came))
+                        .into_any_element();
+                }
                 let (workspace, thread) = (at.workspace.clone(), at.thread.clone());
                 // In a study session, an answer worth keeping goes to the learner's notebook.
                 let save_note = at.study.then(|| {
@@ -3250,18 +3296,12 @@ impl ThreadView {
                     } else {
                         palette::red(cx)
                     };
-                    let n = v.commands.len();
                     let tip = format!(
-                        "{} the project's verification skill {}:\n{}",
+                        "{}\n{}",
                         if v.passed {
-                            "Checked with"
+                            t!("verify-passed", count = v.commands.len())
                         } else {
-                            "The last check with"
-                        },
-                        if v.passed {
-                            format!("({} run{})", n, if n == 1 { "" } else { "s" })
-                        } else {
-                            "failed".into()
+                            t!("verify-failed")
                         },
                         v.commands
                             .iter()
@@ -3292,9 +3332,9 @@ impl ThreadView {
                             .xsmall(),
                         )
                         .child(if v.passed {
-                            "Verified"
+                            t!("verify-passed-label")
                         } else {
-                            "Verification failed"
+                            t!("verify-failed-label")
                         })
                         .tip(tip.clone())
                 });
@@ -3320,13 +3360,13 @@ impl ThreadView {
                                 .pr(px(4.))
                                 .text_size(px(text::BODY))
                                 .text_color(muted)
-                                .child("Is that what you meant?"),
+                                .child(t!("restate-ask")),
                         )
                         .child(
                             Button::new(("restate-yes", ix))
                                 .small()
                                 .map(|b| go_button(b, false, cx))
-                                .label("That's right — go ahead")
+                                .label(t!("restate-yes"))
                                 .on_click(move |_, _, cx| {
                                     let thread = thread2.clone();
                                     ws2.update(cx, |ws, cx| ws.go_ahead(&thread, cx));
@@ -3337,7 +3377,7 @@ impl ThreadView {
                                 .small()
                                 .ghost()
                                 .map(control_button)
-                                .label("Not quite…")
+                                .label(t!("restate-no"))
                                 .on_click(move |_, _, cx| {
                                     let (scope, thread) = (scope.clone(), thread.clone());
                                     ws.update(cx, |_, cx| {
@@ -3453,7 +3493,11 @@ impl ThreadView {
                             })
                             .text_color(muted),
                         )
-                        .tooltip(if on { "Stop reading" } else { "Read aloud" })
+                        .tooltip(if on {
+                            t!("answer-read-stop")
+                        } else {
+                            t!("answer-read-aloud")
+                        })
                         .on_click(move |_, window, cx| {
                             let text = ws
                                 .read(cx)
@@ -3479,7 +3523,7 @@ impl ThreadView {
                                     .xsmall()
                                     .map(control_button)
                                     .icon(Icon::new(IconName::Copy).text_color(muted))
-                                    .tooltip("Copy response")
+                                    .tooltip(t!("answer-copy"))
                                     .on_click(move |_, window, cx| {
                                         let text = workspace
                                             .read(cx)
@@ -3488,7 +3532,7 @@ impl ThreadView {
                                             .map(|l| Self::response_text(&l.items, ix))
                                             .unwrap_or_default();
                                         cx.write_to_clipboard(ClipboardItem::new_string(text));
-                                        crate::toast::push(window, "Copied", cx);
+                                        crate::toast::push(window, t!("connections-copied"), cx);
                                     }),
                             )
                             .when_some(read_aloud, |el, b| el.child(b))
@@ -3588,7 +3632,7 @@ impl ThreadView {
                                 })
                                 .xsmall(),
                             )
-                            .child(div().child("Thought"))
+                            .child(div().child(t!("thought-title")))
                             .on_click(toggle(toggles)),
                     )
                     .when_some(md.filter(|_| open), |el, md| {
@@ -3662,7 +3706,7 @@ impl ThreadView {
                         ix,
                         key,
                         open,
-                        activity,
+                        activity: activity.map(|a| a.shown().into_owned().into()),
                         title,
                         detail,
                         output,
@@ -3778,7 +3822,7 @@ impl ThreadView {
                         .xsmall()
                         .map(control_button)
                         .icon(Icon::new(crate::assets::Lucide::Square).text_color(muted))
-                        .tooltip("Stop this sub-agent")
+                        .tooltip(t!("sub-agent-stop"))
                         .on_click(move |_, _, cx| {
                             cx.stop_propagation();
                             ws.update(cx, |ws, cx| {
@@ -3798,7 +3842,7 @@ impl ThreadView {
                         .xsmall()
                         .map(control_button)
                         .icon(Icon::new(crate::assets::Lucide::MessageSquare).text_color(muted))
-                        .tooltip("Send the sub-agent a message")
+                        .tooltip(t!("sub-agent-message"))
                         .on_click(move |_, window, cx| {
                             cx.stop_propagation();
                             let row = row.clone();
@@ -3825,7 +3869,7 @@ impl ThreadView {
                         .xsmall()
                         .map(control_button)
                         .icon(Icon::new(crate::assets::Lucide::ArrowDown).text_color(muted))
-                        .tooltip("Go to where it works now")
+                        .tooltip(t!("sub-agent-onward"))
                         .on_click(move |_, _, cx| {
                             cx.stop_propagation();
                             ws.update(cx, |ws, cx| ws.reveal_sub_agent(&thread, &row, cx));
@@ -3841,7 +3885,7 @@ impl ThreadView {
                             Icon::new(crate::assets::Lucide::SquareArrowOutUpRight)
                                 .text_color(muted),
                         )
-                        .tooltip("Open the sub-agent's thread in a window")
+                        .tooltip(t!("sub-agent-open-window"))
                         .on_click(move |_, _, cx| {
                             cx.stop_propagation();
                             crate::thread_window::open(ws.clone(), &child, cx);
@@ -3889,14 +3933,14 @@ impl ThreadView {
                                                 .text_size(px(text::TITLE))
                                                 .font_medium()
                                                 .truncate()
-                                                .child(sub.label),
+                                                .child(sub.label.shown().into_owned()),
                                         )
                                         .child(
                                             div()
                                                 .text_size(px(text::BODY))
                                                 .text_color(muted)
                                                 .truncate()
-                                                .child(sub.detail),
+                                                .child(sub.detail.shown().into_owned()),
                                         ),
                                 )
                                 .when_some(sub.elapsed, |el, d| {
@@ -3996,7 +4040,12 @@ impl ThreadView {
                             .cursor_pointer()
                             .hover(|s| s.text_color(theme.foreground))
                             .child(Icon::new(crate::assets::Lucide::CornerDownRight).xsmall())
-                            .child(div().min_w_0().truncate().child(orch::wake_summary(&text)))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .child(orch::wake_summary(&text).shown().into_owned()),
+                            )
                             .child(
                                 Icon::new(if open {
                                     IconName::ChevronDown
@@ -4089,14 +4138,9 @@ impl ThreadView {
                     _ => FreeHelp::Stopped,
                 };
                 // The agent's login is gone: the thread's last word offers its sign-in, in place
-                // of the line that sends the user to Settings for it. Not once it's signed in
-                // again (from Settings, say), nor on an account added beside the normal login,
-                // which this sign-in wouldn't reach: Settings has that one's.
+                // of the line that sends the user to Settings for it.
                 let sign_in = (live.is_some_and(|l| l.items.len() == ix + 1)
-                    && (at.workspace.read(cx).thread(&at.thread))
-                        .is_none_or(|t| t.account.is_none())
-                    && crate::workspace::offers_sign_in(&at.agent, &text)
-                    && at.workspace.read(cx).agent_signed_in(&at.agent.key()) != Some(true))
+                    && (at.workspace.read(cx)).sign_in_offered(&at.thread, &at.agent, &text))
                 .then(|| at.agent.clone());
                 let text = match &sign_in {
                     Some(agent) => crate::workspace::without_hint(&text, &agent.display_name()),
@@ -4108,7 +4152,7 @@ impl ThreadView {
                     Button::new(("error-sign-in", ix))
                         .small()
                         .primary()
-                        .label(format!("Sign in to {}", agent.display_name()))
+                        .label(t!("error-sign-in-to", agent = agent.display_name()))
                         .on_click(move |_, _, cx| {
                             ws.update(cx, |ws, cx| ws.sign_in_again(&agent, cx))
                         })
@@ -4151,12 +4195,16 @@ impl ThreadView {
                                         .xsmall()
                                         .map(control_button)
                                         .icon(Icon::new(IconName::Copy).text_color(muted))
-                                        .tooltip("Copy error")
+                                        .tooltip(t!("error-copy"))
                                         .on_click(move |_, window, cx| {
                                             cx.write_to_clipboard(ClipboardItem::new_string(
                                                 copy_text.to_string(),
                                             ));
-                                            crate::toast::push(window, "Copied", cx);
+                                            crate::toast::push(
+                                                window,
+                                                t!("connections-copied"),
+                                                cx,
+                                            );
                                         }),
                                 )
                                 .when(turn, |el| el.child(turn_actions(ix))),
@@ -4202,7 +4250,7 @@ impl ThreadView {
                                         .flex_none()
                                         .font_medium()
                                         .text_color(tone)
-                                        .child("Usage limit reached"),
+                                        .child(t!("composer-limit-reached")),
                                 )
                                 .child(div().min_w_0().truncate().text_color(muted).child(when)),
                         )
@@ -4249,13 +4297,13 @@ impl ThreadView {
                             .py_2()
                             .text_size(to_rems(text::META))
                             .text_color(muted)
-                            .tip("The new agent picks the conversation up from a recap of it")
+                            .tip(t!("handoff-tip"))
                             .child(
                                 Icon::new(crate::assets::Lucide::ArrowLeftRight)
                                     .xsmall()
                                     .text_color(muted),
                             )
-                            .child("Context handoff")
+                            .child(t!("handoff-title"))
                             .child(side(&from, &from_model, from_name))
                             .child(Icon::new(IconName::ArrowRight).xsmall().text_color(muted))
                             .child(side(&to, &to_model, to_name)),
@@ -4292,16 +4340,16 @@ impl ThreadView {
                 let elsewhere = crate::workspace::sent_from_another_computer(&link.thread);
                 let tip = match (link.open, link.link) {
                     (false, Link::StartedBy) if elsewhere => {
-                        "An agent on another computer paired with Trek started this one"
+                        t!("lineage-tip-elsewhere")
                     }
                     (false, Link::ContinuedFrom) if elsewhere => {
-                        "Another computer paired with Trek sent this thread here"
+                        t!("lineage-tip-sent-here")
                     }
-                    (false, _) => "That thread was archived or deleted",
-                    (true, Link::Started) => "A thread this one's agent started: open it",
-                    (true, Link::ContinuedIn) => "This work went on in a new thread: open it",
-                    (true, Link::StartedBy) => "Another thread's agent started this one: open it",
-                    (true, Link::ContinuedFrom) => "This thread took over another's work: open it",
+                    (false, _) => t!("lineage-tip-gone"),
+                    (true, Link::Started) => t!("lineage-tip-started"),
+                    (true, Link::ContinuedIn) => t!("lineage-tip-continued-in"),
+                    (true, Link::StartedBy) => t!("lineage-tip-started-by"),
+                    (true, Link::ContinuedFrom) => t!("lineage-tip-continued-from"),
                 };
                 match link.state {
                     // A thread this one started (or handed off to): who runs it and how it's doing.
@@ -4360,7 +4408,7 @@ impl ThreadView {
                                                         div()
                                                             .flex_none()
                                                             .text_color(muted)
-                                                            .child(link.label),
+                                                            .child(link.label.shown().into_owned()),
                                                     )
                                                     .child(
                                                         div()
@@ -4375,7 +4423,7 @@ impl ThreadView {
                                                     .text_size(px(text::BODY))
                                                     .text_color(muted)
                                                     .truncate()
-                                                    .child(state.label()),
+                                                    .child(state.label().shown().into_owned()),
                                             ),
                                     )
                                     .when(link.open, |el| {
@@ -4408,7 +4456,7 @@ impl ThreadView {
                                         .on_click(go)
                                 })
                                 .child(icon.xsmall().text_color(muted))
-                                .child(link.label)
+                                .child(link.label.shown().into_owned())
                                 .child(
                                     div()
                                         .max_w(px(360.))
@@ -4510,7 +4558,20 @@ impl ThreadView {
                 if let Some(every) = crate::pr_card::words_change(&card) {
                     at.redraw_every(every);
                 }
+                let fold = SharedString::from(format!("checks:{row}"));
+                let passed = SharedString::from(format!("passed:{row}"));
+                let checks = Some(crate::pr_card::checks::Fold {
+                    passed: view
+                        .upgrade()
+                        .is_some_and(|v| v.read(cx).expanded.contains(passed.as_ref())),
+                    toggle_passed: std::rc::Rc::new(toggle_row(view.clone(), passed, row_ix)),
+                    open: view
+                        .upgrade()
+                        .is_some_and(|v| v.read(cx).expanded.contains(fold.as_ref())),
+                    toggle: std::rc::Rc::new(toggle_row(view.clone(), fold, row_ix)),
+                });
                 let actions = crate::pr_card::Actions {
+                    checks,
                     merge,
                     resolve,
                     open,
@@ -4708,9 +4769,9 @@ impl ThreadView {
         let theme = cx.theme().clone();
         let muted = theme.muted_foreground;
         let (title, action) = match &c.ask {
-            Ask::Rewind => ("Rewind to before this message?".to_string(), "Rewind"),
-            Ask::Undo => ("Undo this turn?".to_string(), "Undo turn"),
-            Ask::Retry(None) => ("Retry this turn?".to_string(), "Retry"),
+            Ask::Rewind => (t!("confirm-rewind-title"), t!("confirm-rewind")),
+            Ask::Undo => (t!("confirm-undo-title"), t!("confirm-undo")),
+            Ask::Retry(None) => (t!("confirm-retry-title"), t!("sidebar-retry")),
             Ask::Retry(Some(m)) => {
                 let name = ws
                     .models_for(&thread.agent)
@@ -4718,22 +4779,19 @@ impl ThreadView {
                     .find(|i| crate::composer::same_model(m, &i.id))
                     .map(|i| i.name)
                     .unwrap_or_else(|| m.clone());
-                (format!("Retry with {name}?"), "Retry")
+                (
+                    t!("confirm-retry-with-title", name = name),
+                    t!("sidebar-retry"),
+                )
             }
         };
         let mut body = match &c.ask {
-            Ask::Rewind => format!(
-                "This message and everything after it leave the conversation, and {agent} forgets them. Your message goes back in the composer."
-            ),
-            Ask::Undo => format!(
-                "This turn and everything after it leave the conversation, and {agent} forgets them. Your message goes back in the composer."
-            ),
-            Ask::Retry(_) => format!(
-                "This turn and everything after it leave the conversation, and {agent} gets your message again."
-            ),
+            Ask::Rewind => t!("confirm-rewind-note", agent = &agent),
+            Ask::Undo => t!("confirm-undo-note", agent = &agent),
+            Ask::Retry(_) => t!("confirm-retry-note", agent = &agent),
         };
         if recap {
-            body.push_str(&format!(" {agent} can't take its own session back to this point, so it continues in a new one with a recap."));
+            body = format!("{body} {}", t!("confirm-recap", agent = &agent));
         }
         let restore = c.restore;
         let toggle = cx.listener(|this, _: &ClickEvent, _, cx| {
@@ -4756,17 +4814,21 @@ impl ThreadView {
                 .text_size(px(text::BODY))
                 .text_color(muted)
                 .child(Spinner::new().xsmall())
-                .child("Checking which files changed…")
+                .child(t!("composer-restore-checking"))
                 .into_any_element(),
-            Files::Changes(changes) if changes.is_empty() => {
-                note("Nothing to put back: the files these turns changed are as they were.".into())
-            }
+            Files::Changes(changes) if changes.is_empty() => note(t!("confirm-files-unchanged")),
             Files::Changes(changes) => v_flex()
                 .gap(px(6.))
                 .child(
-                    crate::ui::check_row("restore-files", "Also restore files", restore, false, cx)
-                        .on_click(toggle)
-                        .test_support(),
+                    crate::ui::check_row(
+                        "restore-files",
+                        t!("confirm-restore-files"),
+                        restore,
+                        false,
+                        cx,
+                    )
+                    .on_click(toggle)
+                    .test_support(),
                 )
                 .child(
                     v_flex()
@@ -4775,11 +4837,11 @@ impl ThreadView {
                         .when(!restore, |el| el.opacity(0.5))
                         .children(changes.iter().take(FILES_SHOWN).map(|f| {
                             let what = match f.change {
-                                Change::Modified => "revert",
-                                Change::Added => "delete",
-                                Change::Deleted => "bring back",
-                                Change::Nested => "left as is",
-                                Change::Kept => "left as is (newer, not in checkpoints)",
+                                Change::Modified => t!("confirm-file-revert"),
+                                Change::Added => t!("confirm-file-delete"),
+                                Change::Deleted => t!("confirm-file-bring-back"),
+                                Change::Nested => t!("confirm-file-left"),
+                                Change::Kept => t!("confirm-file-kept"),
                             };
                             h_flex()
                                 .gap(px(8.))
@@ -4799,7 +4861,10 @@ impl ThreadView {
                                 div()
                                     .text_size(to_rems(text::META))
                                     .text_color(muted)
-                                    .child(format!("and {} more", changes.len() - FILES_SHOWN)),
+                                    .child(t!(
+                                        "composer-restore-more",
+                                        count = changes.len() - FILES_SHOWN
+                                    )),
                             )
                         }),
                 )
@@ -4808,14 +4873,14 @@ impl ThreadView {
                 .gap(px(6.))
                 .child(crate::ui::check_row(
                     "restore-files",
-                    "Also restore files",
+                    t!("confirm-restore-files"),
                     false,
                     true,
                     cx,
                 ))
                 .child(note(why.shown().into_owned()))
                 .into_any_element(),
-            Files::Failed(e) => note(format!("Couldn't check the files: {e}")),
+            Files::Failed(e) => note(t!("composer-restore-unchecked", why = e)),
         };
         crate::ui::menu_surface(cx)
             .id("confirm-card")
@@ -4847,7 +4912,7 @@ impl ThreadView {
                             .small()
                             .ghost()
                             .map(control_button)
-                            .label("Cancel")
+                            .label(t!("connections-cancel"))
                             .on_click(cx.listener(|this, _, _, cx| this.close_confirm(cx))),
                     )
                     .child(
@@ -4904,11 +4969,7 @@ impl ThreadView {
             self.clear_secrets(window, cx);
         }
         while self.secrets.1.len() < questions.iter().filter(|q| q.secret).count() {
-            let field = cx.new(|cx| {
-                InputState::new(window, cx)
-                    .masked(true)
-                    .placeholder("Type it here")
-            });
+            let field = cx.new(|cx| InputState::new(window, cx).masked(true));
             let sub = cx.subscribe_in(&field, window, |this, _, event: &InputEvent, window, cx| {
                 match event {
                     InputEvent::PressEnter { .. } => this.submit_answers(window, cx),
@@ -4917,6 +4978,9 @@ impl ThreadView {
                 }
             });
             self.secrets.1.push((field, sub));
+        }
+        for (field, _) in &self.secrets.1 {
+            crate::ui::keep_placeholder(field, t!("question-secret-placeholder"), window, cx);
         }
     }
 
@@ -4986,9 +5050,9 @@ impl ThreadView {
         let (id2, rid2) = (id.clone(), request_id.clone());
         let width = self.workspace.read(cx).column();
         let hint = if questions.len() > 1 {
-            "Or type below to answer the first open question in your own words."
+            t!("question-hint-several")
         } else {
-            "Or type your own answer below and send it."
+            t!("question-hint")
         };
         let body = v_flex()
             .gap(px(12.))
@@ -5014,7 +5078,7 @@ impl ThreadView {
                             div()
                                 .text_size(to_rems(text::META))
                                 .text_color(theme.muted_foreground)
-                                .child("Choose any that apply."),
+                                .child(t!("question-multi")),
                         )
                     })
                     .children(q.options.iter().enumerate().map(|(oi, (label, desc))| {
@@ -5082,19 +5146,17 @@ impl ThreadView {
                     }))
                     .when_some(q.secret.then(|| fields.next()).flatten(), |el, field| {
                         el.child(
-                        Input::new(&field)
-                            .small()
-                            .mask_toggle()
-                            .when(fluent::WINDOWS, |i| i.rounded(px(fluent::CONTROL_RADIUS))),
-                    )
-                    .child(
-                        div()
-                            .text_size(to_rems(text::META))
-                            .text_color(theme.muted_foreground)
-                            .child(
-                                "Private: Trek sends it to the agent without showing or saving it.",
-                            ),
-                    )
+                            Input::new(&field)
+                                .small()
+                                .mask_toggle()
+                                .when(fluent::WINDOWS, |i| i.rounded(px(fluent::CONTROL_RADIUS))),
+                        )
+                        .child(
+                            div()
+                                .text_size(to_rems(text::META))
+                                .text_color(theme.muted_foreground)
+                                .child(t!("question-secret-note")),
+                        )
                     })
             }));
         // Tall enough that a few questions show their options whole; a longer card scrolls.
@@ -5118,7 +5180,7 @@ impl ThreadView {
             .map(|el| crate::ui::needs_you_card(el, cx))
             .id("question-card")
             .role(Role::Group)
-            .aria_label(format!("{agent} has a question"))
+            .aria_label(t!("question-title", agent = &agent))
             .child(
                 h_flex()
                     .gap_2()
@@ -5128,7 +5190,7 @@ impl ThreadView {
                             .small()
                             .text_color(palette::needs_you_text(cx)),
                     )
-                    .child(crate::ui::card_heading().child(format!("{agent} has a question"))),
+                    .child(crate::ui::card_heading().child(t!("question-title", agent = agent))),
             )
             .child(
                 div()
@@ -5156,7 +5218,7 @@ impl ThreadView {
                             .small()
                             .ghost()
                             .map(control_button)
-                            .label("Skip")
+                            .label(t!("question-skip"))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.clear_secrets(window, cx);
                                 this.workspace.update(cx, |ws, cx| {
@@ -5168,7 +5230,7 @@ impl ThreadView {
                         Button::new("q-send")
                             .small()
                             .map(|b| go_button(b, !complete, cx))
-                            .label("Answer")
+                            .label(t!("server-answer"))
                             .disabled(!complete)
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.submit_answers(window, cx)),
@@ -5219,7 +5281,7 @@ impl ThreadView {
             .map(|el| crate::ui::needs_you_card(el, cx))
             .id("plan-card")
             .role(Role::Group)
-            .aria_label(format!("{agent}'s plan"))
+            .aria_label(t!("plan-title", agent = &agent))
             .child(
                 h_flex()
                     .gap_2()
@@ -5229,7 +5291,7 @@ impl ThreadView {
                             .small()
                             .text_color(palette::needs_you_text(cx)),
                     )
-                    .child(crate::ui::card_heading().child(format!("{agent}'s plan"))),
+                    .child(crate::ui::card_heading().child(t!("plan-title", agent = agent))),
             )
             .child(
                 div()
@@ -5247,13 +5309,13 @@ impl ThreadView {
                             .flex_1()
                             .text_size(to_rems(text::META))
                             .text_color(theme.muted_foreground)
-                            .child("Nothing has been changed yet."),
+                            .child(t!("plan-untouched")),
                     )
                     .child(
                         Button::new("plan-revise")
                             .small()
                             .map(|b| chip_button(b, cx))
-                            .label("Keep planning")
+                            .label(t!("plan-keep"))
                             .on_click(move |_, _, cx| {
                                 ws.update(cx, |ws, cx| ws.respond(&id2, &rid2, Decision::Deny, cx))
                             }),
@@ -5262,7 +5324,7 @@ impl ThreadView {
                         Button::new("plan-approve")
                             .small()
                             .map(|b| go_button(b, false, cx))
-                            .label("Approve and start")
+                            .label(t!("plan-approve"))
                             .on_click(move |_, _, cx| {
                                 ws2.update(cx, |ws, cx| ws.approve_plan(&id3, &rid3, cx))
                             }),
@@ -5327,11 +5389,11 @@ impl ThreadView {
                             div()
                                 .min_w_0()
                                 .truncate()
-                                .child(format!("Sub-agent “{name}” is asking")),
+                                .child(t!("sub-agent-asking", name = name)),
                         )
                         .child(
                             gpui_kit::component::button::Button::new("sub-agent-asking-open")
-                                .label("Open it")
+                                .label(t!("sub-agent-asking-open"))
                                 .ghost()
                                 .xsmall()
                                 .on_click(move |_, _, cx| {
@@ -5474,9 +5536,12 @@ impl ThreadView {
             let heading = crate::workspace::permission_requests::card_heading(
                 &agent,
                 &p.request_id,
-                &trek_core::approval_text::shown(&p.title),
+                &trek_core::approval_text::shown(&p.title.shown()),
             );
-            let spoken = spoken_request(&heading, &trek_core::approval_text::shown(&p.detail));
+            let spoken = spoken_request(
+                &heading,
+                &trek_core::approval_text::shown(&p.detail.shown()),
+            );
             let respond = move |decision: Decision| {
                 let ws = ws_handle.clone();
                 let id = id.clone();
@@ -5522,7 +5587,7 @@ impl ThreadView {
                                                 .id("permission-count")
                                                 .test_support()
                                                 .text_color(theme.muted_foreground)
-                                                .child(format!("1 of {waiting}")),
+                                                .child(t!("ask-count", waiting = waiting)),
                                         )
                                     }),
                             )
@@ -5530,7 +5595,7 @@ impl ThreadView {
                                 // What runs, drawn so nothing in it reads as something else
                                 // (`approval_text`). A long command scrolls here: the buttons
                                 // stay in reach, and a line under it says there's more.
-                                let shown = trek_core::approval_text::shown(&p.detail);
+                                let shown = trek_core::approval_text::shown(&p.detail.shown());
                                 let lines = shown.lines().count();
                                 el.child(
                                     div()
@@ -5557,11 +5622,8 @@ impl ThreadView {
                                                 .text_size(to_rems(text::META))
                                                 .text_color(theme.muted_foreground)
                                                 .child(match lines > PERMISSION_DETAIL_LINES {
-                                                    true => format!(
-                                                        "{lines} lines: scroll to read them all"
-                                                    ),
-                                                    false => "There's more: scroll to read it all"
-                                                        .to_string(),
+                                                    true => t!("approval-lines", lines = lines),
+                                                    false => t!("server-more"),
                                                 }),
                                         )
                                     },
@@ -5594,7 +5656,7 @@ impl ThreadView {
                                         .test_support()
                                         .text_size(to_rems(text::META))
                                         .text_color(theme.muted_foreground)
-                                        .child(trek_core::approval_text::shown(&words))
+                                        .child(trek_core::approval_text::shown(&words.shown()))
                                 },
                             ))
                             .children(writing)
@@ -5608,7 +5670,7 @@ impl ThreadView {
                                             .small()
                                             .ghost()
                                             .map(control_button)
-                                            .label("Deny")
+                                            .label(t!("rules-deny"))
                                             .children(hint(crate::keys::Id::DenyRequest, cx))
                                             .on_click(respond(Decision::Deny)),
                                     )
@@ -5619,8 +5681,8 @@ impl ThreadView {
                                         let lengths = crate::workspace::secret_use::lengths(&info.references);
                                         let (ws, thread, rid) = (ws_grant.clone(), id_grant.clone(), rid_grant.clone());
                                         let (button, label, menu_label) = match &info.bot {
-                                            Some(bot) => ("allow-bot", "Allow for this bot…", format!("Allow for {bot}")),
-                                            None => ("allow-project", "Allow in this project…", "Allow in this project".to_string()),
+                                            Some(bot) => ("allow-bot", t!("approval-for-this-bot"), t!("approval-for-bot", bot = bot)),
+                                            None => ("allow-project", t!("approval-in-project-ask"), t!("approval-in-project")),
                                         };
                                         el.child(
                                             Button::new(button)
@@ -5632,8 +5694,9 @@ impl ThreadView {
                                                     for length in lengths.clone() {
                                                         let (ws, thread, rid) = (ws.clone(), thread.clone(), rid.clone());
                                                         let label = match length {
-                                                            trek_core::secrets::grants::Length::Always => "Always, for this reference",
-                                                            l => l.label(),
+                                                            Length::Hour => t!("approval-hour"),
+                                                            Length::UntilQuit => t!("approval-until-quit"),
+                                                            Length::Always => t!("approval-always-reference"),
                                                         };
                                                         menu = menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
                                                             ws.update(cx, |ws, cx| ws.secret_allow_for(&thread, &rid, length, cx));
@@ -5648,7 +5711,7 @@ impl ThreadView {
                                             Button::new("allow-session")
                                                 .small()
                                                 .map(|b| chip_button(b, cx))
-                                                .label(more)
+                                                .label(more.shown().into_owned())
                                                 .children(hint(
                                                     crate::keys::Id::AllowRequestForSession,
                                                     cx,
@@ -5664,7 +5727,7 @@ impl ThreadView {
                                                 Button::new("always-allow")
                                                     .small()
                                                     .map(|b| chip_button(b, cx))
-                                                    .label("Always allow…")
+                                                    .label(t!("keys-allow-always"))
                                                     .children(hint(
                                                         crate::keys::Id::AlwaysAllowRequest,
                                                         cx,
@@ -5693,13 +5756,13 @@ impl ThreadView {
                                                 }
                                             })
                                             .label(if purchase_card {
-                                                SharedString::from(format!("Approve with {}", crate::presence::method()))
+                                                t!("approval-with-presence")
                                             } else if shop_card {
-                                                SharedString::from("Open checkout")
+                                                t!("approval-checkout")
                                             } else if secret_card.is_some() || hour {
-                                                SharedString::from("Allow once")
+                                                t!("approval-once")
                                             } else {
-                                                SharedString::from("Allow")
+                                                t!("rules-allow")
                                             })
                                             .children(hint(crate::keys::Id::AllowRequest, cx))
                                             .disabled(unread)
@@ -5873,14 +5936,29 @@ fn go_button(button: Button, _off: bool, cx: &App) -> Button {
     crate::ui::ember_button(button, cx)
 }
 
-/// What a sub-agent row shows.
+/// A sub-agent's step as the working bar words it ("Read src/auth.rs"), the start of a long one.
+fn step_words(op: crate::activity::Op) -> Said {
+    const MAX: usize = 90;
+    let room = MAX.saturating_sub(op.verb.len() + 1);
+    if op.verb.is_empty() {
+        orch::preview(&op.text, MAX).into()
+    } else if room == 0 {
+        orch::preview(&format!("{} {}", op.verb, op.text), MAX).into()
+    } else if op.text.is_empty() {
+        op.verb
+    } else {
+        op.verb.and(" ", orch::preview(&op.text, room))
+    }
+}
+
+/// What a sub-agent row shows, a phone's too.
 pub struct SubAgentRow {
     /// Whose logo it wears: the agent running it.
     pub agent: Option<trek_core::AgentId>,
     /// "Sol: Review the cache design"
-    pub label: String,
+    pub label: Said,
     /// Where it stands, and what it's doing or why it failed.
-    pub detail: String,
+    pub detail: Said,
     pub state: TaskState,
     pub elapsed: Option<std::time::Duration>,
     /// The thread it runs in, for one Trek runs.
@@ -5911,9 +5989,14 @@ impl SubAgentRow {
         };
         let with_error = |state: TaskState| match state {
             TaskState::Failed if !output.trim().is_empty() => {
-                format!("{} · {}", state.label(), orch::preview(output, 140))
+                state.label().and(" · ", orch::preview(output, 140))
             }
-            _ => state.label().to_string(),
+            _ => state.label(),
+        };
+        // What it was asked, else only what it is.
+        let asked = || match detail.trim().is_empty() {
+            true => said!("workers-one"),
+            false => detail.into(),
         };
         // A thread on another machine: the row as that machine reads it.
         if let Some((host, _)) = crate::machines::split_id(thread)
@@ -5931,11 +6014,7 @@ impl SubAgentRow {
                     .as_ref()
                     .and_then(|c| ws.thread(c))
                     .map(|t| t.agent.clone()),
-                label: if detail.trim().is_empty() {
-                    "Sub-agent".into()
-                } else {
-                    detail.to_string()
-                },
+                label: asked(),
                 detail: with_error(by_status),
                 state: by_status,
                 elapsed: None,
@@ -5954,7 +6033,7 @@ impl SubAgentRow {
                 };
                 return SubAgentRow {
                     agent: None,
-                    label: detail.to_string(),
+                    label: detail.into(),
                     detail: with_error(state),
                     state,
                     elapsed: None,
@@ -5969,28 +6048,22 @@ impl SubAgentRow {
                     // Its latest step, worded as the working bar words it ("Read src/auth.rs").
                     let step = ws.live.get(child).and_then(|l| {
                         l.items.iter().rev().find_map(|i| match i {
-                            Item::Tool { title, detail, .. } => {
-                                let op = crate::activity::op(title, detail, t.cwd.as_deref());
-                                let words = if op.verb.is_empty() || op.text.is_empty() {
-                                    format!("{}{}", op.verb, op.text)
-                                } else {
-                                    format!("{} {}", op.verb, op.text)
-                                };
-                                Some(orch::preview(&words, 90))
-                            }
+                            Item::Tool { title, detail, .. } => Some(step_words(
+                                crate::activity::op(title, detail, t.cwd.as_deref()),
+                            )),
                             _ => None,
                         })
                     });
-                    step.map_or_else(
-                        || state.label().to_string(),
-                        |s| format!("{} · {s}", state.label()),
-                    )
+                    match step {
+                        Some(step) => state.label().and(" · ", step),
+                        None => state.label(),
+                    }
                 }
                 other => with_error(other),
             };
             return SubAgentRow {
                 agent: Some(t.agent.clone()),
-                label: format!("{}: {}", ws.model_label(t), t.title),
+                label: format!("{}: {}", ws.model_label(t), t.title).into(),
                 detail,
                 state,
                 elapsed: Some(ws.task_elapsed(child)),
@@ -6030,15 +6103,11 @@ impl SubAgentRow {
             let state = of_done(now.done);
             return SubAgentRow {
                 agent: Some(agent.clone()),
-                label: if detail.trim().is_empty() {
-                    "Sub-agent".into()
-                } else {
-                    detail.to_string()
-                },
+                label: asked(),
                 detail: if state.live() {
-                    "Working again further down".to_string()
+                    said!("sub-agent-woken-working")
                 } else {
-                    format!("Woken again further down · {}", state.label())
+                    said!("sub-agent-woken", state = state.label())
                 },
                 state,
                 elapsed: Some(
@@ -6055,28 +6124,19 @@ impl SubAgentRow {
             Some(done) => of_done(done),
             None => by_status,
         };
-        let steps = |n: u64| {
-            if n == 1 {
-                "1 step".to_string()
-            } else {
-                format!("{n} steps")
-            }
-        };
         let line = match task {
             Some(t) if state == TaskState::Running && !t.activity.is_empty() => {
-                format!("{} · {}", t.activity, steps(t.tool_uses))
+                Said::from(&t.activity).and(" · ", said!("sub-agent-steps", count = t.tool_uses))
             }
-            Some(t) if t.tool_uses > 0 => format!("{} · {}", state.label(), steps(t.tool_uses)),
+            Some(t) if t.tool_uses > 0 => state
+                .label()
+                .and(" · ", said!("sub-agent-steps", count = t.tool_uses)),
             _ => with_error(state),
         };
         let cwd = ws.thread(thread).and_then(|t| t.cwd.clone());
         SubAgentRow {
             agent: Some(agent.clone()),
-            label: if detail.trim().is_empty() {
-                "Sub-agent".into()
-            } else {
-                detail.to_string()
-            },
+            label: asked(),
             detail: line,
             state,
             elapsed: task.map(|t| {
@@ -6119,11 +6179,11 @@ impl SubAgentRow {
         };
         SubAgentRow {
             agent: Some(trek_core::AgentId::from_key(&link.agent.key)),
-            label: link.label.clone(),
+            label: Said::from(&link.label),
             detail: if link.detail.is_empty() {
-                state.label().to_string()
+                state.label()
             } else {
-                link.detail.clone()
+                Said::from(&link.detail)
             },
             state,
             elapsed,
@@ -6204,8 +6264,8 @@ struct SentThere<'a> {
 /// one that reads the same.
 fn needs_you(name: &str, why: &str, more: usize) -> String {
     match more {
-        0 => format!("{name} needs you. {why}"),
-        _ => format!("{name} needs you. {why} {more} more after it."),
+        0 => t!("turn-needs-you", name = name, why = why),
+        _ => t!("turn-needs-you-more", name = name, why = why, more = more),
     }
 }
 
@@ -6220,7 +6280,11 @@ fn spoken_request(heading: &str, detail: &str) -> String {
         return heading.to_string();
     }
     match detail.char_indices().nth(SPOKEN_REQUEST_MAX) {
-        Some((end, _)) => format!("{heading}. {}… There's more in the card.", &detail[..end]),
+        Some((end, _)) => t!(
+            "approval-spoken-cut",
+            heading = heading,
+            start = &detail[..end]
+        ),
         None => format!("{heading}. {detail}"),
     }
 }
@@ -6263,6 +6327,8 @@ struct RowContext {
     streaming: Option<usize>,
     /// The thread is a study session (it works in a learner's study folder).
     study: bool,
+    /// The thread is a board's own: Trek writes it, so there's no turn to undo, retry or fork.
+    around: Option<Around>,
 }
 
 impl SentThere<'_> {
@@ -6424,6 +6490,10 @@ impl Render for ThreadView {
             "ThreadView"
         });
         self.draws += 1;
+        if let Some((.., field, _)) = &self.sub_message {
+            let words = t!("sub-agent-message-placeholder");
+            crate::ui::keep_placeholder(field, words, window, cx);
+        }
         self.make_room_for_pictures(window, cx);
         // The rows about to be drawn say how soon they want it again.
         self.drawn = true;
@@ -6529,6 +6599,8 @@ impl Render for ThreadView {
             verify_probe: t.and_then(|t| ws.verify_probe(t)),
             streaming,
             study: ws.is_study_session_in(&self.scope),
+            around: (self.around.clone())
+                .filter(|_| self.scope == Scope::Design && t.is_some_and(|t| t.editor_chat)),
         };
         // While the turn runs (text streaming in, the bar's hiker, tool rows), the window draws
         // what it brings at most 33 times a second: half the frames of a 60 Hz display, the
@@ -6577,7 +6649,7 @@ impl Render for ThreadView {
                         let link = gpui_kit::base::GlobalState::right_pressed_link(window, cx);
                         menu.when(!text.is_empty(), |menu| {
                             menu.item(
-                                PopupMenuItem::new("Copy")
+                                PopupMenuItem::new(t!("connections-copy"))
                                     .action(Box::new(gpui_kit::base::input::Copy))
                                     .on_click(move |_, _, cx| {
                                         cx.write_to_clipboard(ClipboardItem::new_string(
@@ -6587,9 +6659,13 @@ impl Render for ThreadView {
                             )
                         })
                         .when_some(link, |menu, link| {
-                            menu.item(PopupMenuItem::new("Copy link").on_click(move |_, _, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(link.to_string()))
-                            }))
+                            menu.item(PopupMenuItem::new(t!("connections-copy-link")).on_click(
+                                move |_, _, cx| {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(
+                                        link.to_string(),
+                                    ))
+                                },
+                            ))
                         })
                     })
                     // Register before MessageScroller's mask consumes wheel
@@ -6682,7 +6758,7 @@ impl ThreadView {
             .secondary()
             .small()
             .icon(IconName::ArrowDown)
-            .tooltip("Jump to latest")
+            .tooltip(t!("thread-jump-latest"))
             .rounded(px(fluent::control(theme.radius_full().as_f32())))
             .border_1()
             .border_color(theme.border)

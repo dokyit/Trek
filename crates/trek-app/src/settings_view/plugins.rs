@@ -83,6 +83,7 @@ impl SettingsView {
                         Button::new(SharedString::from(format!("plugin-problem-remove-{id}")))
                             .small()
                             .ghost()
+                            .destructive()
                             .label(t!("plugins-remove-more"))
                             .on_click(move |_, window, cx| {
                                 let (id, ws) = (id.clone(), ws.clone());
@@ -541,6 +542,7 @@ impl SettingsView {
                         .separator()
                         .item(
                             PopupMenuItem::new(t!("plugins-delete-more"))
+                                .danger()
                                 .icon(IconName::Delete)
                                 .on_click(move |_, window, cx| {
                                     let (id4, ws4) = (id3.clone(), ws3.clone());
@@ -641,6 +643,7 @@ impl SettingsView {
                         .separator()
                         .item(
                             PopupMenuItem::new(t!("plugins-delete-more"))
+                                .danger()
                                 .icon(IconName::Delete)
                                 .on_click(move |_, window, cx| {
                                     let (id3, ws3, name) = (id2.clone(), ws2.clone(), name.clone());
@@ -752,9 +755,13 @@ impl SettingsView {
     /// opens a new thread with it in the composer, to send as it is or change first.
     fn ask_an_agent(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
-        let sentences = core::ASK_EXAMPLES.iter().enumerate().map(|(i, sentence)| {
+        let sentences = [
+            t!("plugins-ask-campfire"),
+            t!("plugins-ask-marmot"),
+            t!("plugins-ask-chime"),
+        ];
+        let sentences = sentences.into_iter().enumerate().map(|(i, sentence)| {
             let ws = self.workspace.clone();
-            let text = sentence.to_string();
             h_flex()
                 .id(SharedString::from(format!("plugin-ask-{i}")))
                 .test_support()
@@ -776,13 +783,15 @@ impl SettingsView {
                         .min_w_0()
                         .text_size(px(text::BODY))
                         .line_height(relative(1.45))
-                        .child(format!("“{sentence}”")),
+                        .child(t!("rules-quoted", part = &sentence)),
                 )
                 .on_click(move |_, _, cx| {
-                    let text = text.clone();
+                    let sentence = sentence.clone();
                     ws.update(cx, |ws, cx| {
                         ws.navigate(crate::workspace::Route::Draft { project: None }, cx);
-                        cx.emit(crate::workspace::WorkspaceEvent::InsertIntoComposer(text));
+                        cx.emit(crate::workspace::WorkspaceEvent::InsertIntoComposer(
+                            sentence,
+                        ));
                     });
                 })
         });

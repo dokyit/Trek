@@ -30,7 +30,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
-import dev.trek.mobile.R
 import dev.trek.mobile.model.AppModel
 import dev.trek.mobile.model.connected
 import dev.trek.mobile.net.RequestFailed
@@ -63,6 +62,7 @@ import dev.trek.mobile.ui.integrations.machineAsk
 import dev.trek.mobile.ui.theme.Trek
 import dev.trek.mobile.ui.theme.TrekColors
 import dev.trek.mobile.ui.theme.TrekType
+import dev.trek.mobile.ui.TrekSymbol
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -161,7 +161,7 @@ fun RulesPage(model: AppModel, nav: Nav, hostId: String) {
             action("Add rule", enabled = pattern.isNotBlank() && !busy, key = "add", tag = "add-rule", onClick = ::add)
         } else if (rules != null) section(key = "off") {
             row("off") {
-                Icon(painterResource(R.drawable.ic_lock), null, tint = Trek.colors.muted, modifier = Modifier.size(15.6.dp))
+                Icon(painterResource(TrekSymbol.supervised), null, tint = Trek.colors.muted, modifier = Modifier.size(15.6.dp))
                 Text(
                     "Adding and removing rules from this phone is off on your Mac. Turn it on there in Settings › Phone, or change them on the Mac.",
                     style = TrekType.footnote, color = Trek.colors.muted, modifier = Modifier.padding(start = 12.dp),

@@ -34,8 +34,8 @@ struct SubAgentsCard: View {
                     .padding(.vertical, 4)
                 }
             }
-            .background(Trek.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Trek.border, lineWidth: 0.5))
+            .background(Trek.surface, in: RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous).strokeBorder(Trek.border, lineWidth: 0.5))
         }
     }
 
@@ -64,7 +64,7 @@ struct SubAgentsCard: View {
                         .foregroundStyle(Trek.muted)
                 }
                 Image(systemName: "chevron.down")
-                    .font(.ui(.caption).weight(.semibold))
+                    .font(.ui(.footnote).weight(.semibold))
                     .foregroundStyle(Trek.muted.opacity(0.8))
                     .rotationEffect(.degrees(open ? 180 : 0))
             }
@@ -120,7 +120,7 @@ struct SubAgentsCard: View {
                     .foregroundStyle(Trek.muted)
                 }
                 Image(systemName: "chevron.right")
-                    .font(.ui(.caption).weight(.semibold))
+                    .font(.ui(.footnote).weight(.semibold))
                     .foregroundStyle(Trek.muted.opacity(0.7))
                     .frame(height: 18)
                     .opacity(opens == nil && !shows ? 0 : 1)
@@ -134,7 +134,7 @@ struct SubAgentsCard: View {
         .allowsHitTesting(opens != nil || shows)
         .contextMenu {
             if let kid = opens, s.state == .running || s.state == .needsYou {
-                Button("Stop sub-agent", systemImage: "stop.fill", role: .destructive) { model.interrupt(kid) }
+                Button("Stop sub-agent", symbol: TrekSymbol.stop, role: .destructive) { model.interrupt(kid) }
             }
         }
         .accessibilityElement(children: .combine)

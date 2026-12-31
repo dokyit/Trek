@@ -5,8 +5,10 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -96,6 +98,9 @@ class ThreadShots(private val name: String, private val mode: String) {
             switched("streaming-answer", "t-chat", { stream = "t-chat"; still = true })
             switched("could-not-load", "t-chat", { noAnswer = "t-chat" })
             shot("crash-failed", "t-crash")
+            shot("long-message", "t-crash") { tap("show-all") }
+            switched("offline-bar", "t-wrap", { bar = "offline" })
+            switched("muse-bar", "t-wrap", { bar = "muse" })
             shot("docs-working", "t-docs")
             shot("failed", "t-vite")
             shot("limit", "t-limit")
@@ -121,7 +126,7 @@ class ThreadShots(private val name: String, private val mode: String) {
             shot("message-edit", "t-release") { first("edit") }
             shot("message-rewind", "t-release") { first("rewind") }
             shot("turn-retry-model", "t-release") { first("retry") }
-            shot("retry-models-menu", "t-release") { said("Retry with another model") }
+            shot("retry-models-menu", "t-release") { onAllNodesWithTag("turn-menu").onLast().performClick() }
             shot("queued-message-menu", "t-inbox") { first("queued-menu") }
             shot("actions-menu", "t-inbox") { said("Thread actions") }
             shot("snooze-sheet", "t-tailscale") { said("Thread actions"); settle(); words("Snooze"); settle(); words("Pick a time") }
@@ -151,11 +156,13 @@ class ThreadShots(private val name: String, private val mode: String) {
             shot("composer-focused", "t-ratelimit") { tap("composer") }
             shot("composer-draft", "t-ratelimit") { tap("composer"); onNodeWithTag("composer").performTextInput("Please use Postgres") }
             shot("context-sheet", "t-inbox") { tap("context-pill") }
+            shot("context-sheet-ready", "t-parity") { tap("context-pill") }
 
             // Cards that ask.
             shot("approval-destructive", "t-flaky")
             // At the largest text (font scale 1.5): the card's title wraps, its code block runs wide.
             shot("approval-destructive-large", "t-flaky")
+            shot("approval-menu", "t-flaky") { tap("approval-more") }
             shot("always-allow-rule", "t-flaky") { tap("approval-more"); settle(); tap("always-allow") }
             shot("question", "t-ratelimit")
             shot("question-several", "t-quiz")
@@ -171,6 +178,8 @@ class ThreadShots(private val name: String, private val mode: String) {
             shot("images", "t-markdown") { scrollTo("answer-image") }
             shot("image-viewer", "t-markdown") { scrollTo("answer-image"); first("answer-image") }
             shot("wrap-lists", "t-wrap")
+            shot("select-answer", "t-wrap") { onAllNodesWithTag("answer").onFirst().performTouchInput { longClick() } }
+            shot("quote-picker", "t-wrap") { first("quote") }
             shot("math", "t-math")
             shot("viz", "t-viz")
 

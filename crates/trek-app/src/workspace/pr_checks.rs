@@ -30,7 +30,7 @@ use std::time::Duration;
 use trek_core::RunState;
 use trek_core::settings::FollowUp;
 use trek_core::store::{Item, Store, Thread, ToolStatus, now_ms};
-use trek_i18n::{Said, said};
+use trek_i18n::{Said, said, t};
 use trek_remote as tr;
 
 /// How many times a project that asked for it sends a PR's failures by itself.
@@ -269,11 +269,11 @@ impl ChecksOffer {
     /// Above the composer, beside "CI failed".
     pub fn detail(&self) -> String {
         let pr = self.number.map(|n| format!("#{n}: ")).unwrap_or_default();
-        let names = self.failing.join(", ");
+        let checks = format!("{pr}{}", self.failing.join(", "));
         if self.stopped {
-            format!("{pr}{names}. Trek stopped sending it after {AUTO_TRIES} tries.")
+            t!("ci-stopped-sending", checks = checks, tries = AUTO_TRIES)
         } else {
-            format!("{pr}{names}")
+            checks
         }
     }
 }
@@ -451,7 +451,7 @@ impl PrChecks {
 
     /// What to tell the user about `failure`: its words the first time it's seen, `None` while
     /// it's the same news and for failures with nothing to say.
-    pub fn gh_news(&mut self, failure: GhFailure) -> Option<&'static str> {
+    pub fn gh_news(&mut self, failure: GhFailure) -> Option<Said> {
         let why = failure.explain()?;
         (self.told != Some(failure)).then(|| {
             self.told = Some(failure);
@@ -1208,7 +1208,7 @@ impl Workspace {
                         // with the next look.
                         if !auto {
                             cx.emit(WorkspaceEvent::Toast {
-                                message: "None of those checks is failing now.".into(),
+                                message: t!("ci-none-failing"),
                                 undo: None,
                             });
                         }
@@ -1515,7 +1515,7 @@ impl Workspace {
                 // never changes.
                 if let Some(why) = self.pr_checks.gh_news(failure) {
                     cx.emit(WorkspaceEvent::Toast {
-                        message: format!("Not watching your pull request's checks. {why}"),
+                        message: t!("ci-not-watching", why = why.shown()),
                         undo: None,
                     });
                 }

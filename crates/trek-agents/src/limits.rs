@@ -7,6 +7,7 @@
 use crate::status::UsageLimit;
 use chrono::{Datelike as _, NaiveDate, NaiveDateTime, NaiveTime, Offset as _, TimeZone as _};
 pub use trek_core::limit::LimitScope;
+use trek_i18n::{Said, said};
 
 /// A usage limit an agent reported.
 #[derive(Debug, Clone, PartialEq)]
@@ -479,6 +480,29 @@ fn window_ms(window: &str) -> Option<i64> {
     })
 }
 
+/// What `l` is called on screen: its label, whose English is what [`window_scope`] reads.
+pub fn limit_name(l: &UsageLimit) -> Said {
+    let (window, of) = match l.label.split_once(" · ") {
+        Some((window, of)) => (window, Some(of)),
+        None => (l.label.strip_suffix(" limit").unwrap_or_default(), None),
+    };
+    let window = match window {
+        "5-hour" => "session",
+        "Daily" => "daily",
+        "Weekly" => "weekly",
+        "Monthly" => "monthly",
+        // As its agent calls it.
+        _ => return l.label.as_str().into(),
+    };
+    match (window, of) {
+        (_, Some(name)) => said!("limit-window-of", window = window, name = name),
+        ("session", _) => said!("limit-session"),
+        ("daily", _) => said!("limit-daily"),
+        ("weekly", _) => said!("limit-weekly"),
+        _ => said!("limit-monthly"),
+    }
+}
+
 /// Which limit usage window `l` is: the account's 5-hour or weekly one, or a model's or
 /// surface's own ("Weekly · Fable").
 pub fn window_scope(l: &UsageLimit) -> LimitScope {
@@ -634,6 +658,30 @@ pub(crate) fn from_response(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_limits_name_is_its_label_in_english() {
+        for (label, translated) in [
+            ("5-hour limit", true),
+            ("Daily limit", true),
+            ("Weekly limit", true),
+            ("Monthly limit", true),
+            ("Weekly · Fable", true),
+            ("5-hour · gpt-reserve", true),
+            ("Weekly (scoped)", false),
+            ("Pay-as-you-go", false),
+            ("3-day limit", false),
+        ] {
+            let name = limit_name(&UsageLimit {
+                label: label.into(),
+                percent: 40.,
+                resets_at: None,
+                window: String::new(),
+            });
+            assert_eq!(name, label);
+            assert_eq!(name != Said::from(label), translated, "{label}");
+        }
+    }
 
     #[test]
     fn the_pace_says_how_far_through_its_window_a_limit_is() {

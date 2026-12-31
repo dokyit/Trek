@@ -28,22 +28,39 @@ internal object DemoSwitches {
     /** The pictures: what would move on by itself holds still (the answer stays part-way). */
     @Volatile var still: Boolean = false
 
+    /** The bar over `t-wrap`'s composer: `offline`, its turn failed with the network, or `muse`, Muse may message it for a while. */
+    @Volatile var bar: String? = null
+
     /** The release the demo computer's updater found, newer than this app: its update shows. */
     @Volatile var release: String? = null
     /** The update doesn't go through, as when the phone is out of the computer's reach. */
     @Volatile var updateFails: Boolean = false
     /** The demo computer doesn't answer what a page asks it for (its bots, rules, settings, Basecamp). */
     @Volatile var asksFail: Boolean = false
+    /** It refuses what a thread is told to do, and every changed setting. */
+    @Volatile var refuses: Boolean = false
+    /** It says there's no side chat yet, and then refuses to start one. */
+    @Volatile var startsNoSideChat: Boolean = false
+    /** What its word on a thread's side chat waits for. */
+    @Volatile var sideChatAfter: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     /** It takes its time over Basecamp: the page stays on "Reading the trail…". */
     @Volatile var asksWait: Boolean = false
 
+    /** `t-worktree`'s last turn failed because its agent's sign-in had ended (the iPhone's `-TrekDemoSignedOut 1`). */
+    @Volatile var signedOut: Boolean = false
+
     fun reset() {
+        signedOut = false
         steers = emptyList()
         bots = null
         cut = null
+        bar = null
         release = null
         updateFails = false
         asksFail = false
+        refuses = false
+        sideChatAfter = null
+        startsNoSideChat = false
         asksWait = false
         serverAsk = null
         subAsk = null

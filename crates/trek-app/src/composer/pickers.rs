@@ -9,8 +9,8 @@ use crate::fluent;
 use crate::mentions::{self, PickIcon, PickItem, PickKind, Trigger};
 use crate::palette;
 use crate::scale::{height, radius, space, text, to_rems};
-use crate::ui::Tip as _;
 use crate::ui::{self, Pill};
+use crate::ui::{FieldList as _, Tip as _};
 use crate::workspace::{
     Prefs, Route, Scope, SettingsPage, SettingsPlace, SettingsSection, Workspace, WorkspaceEvent,
 };
@@ -27,6 +27,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use trek_core::catalog::ModelInfo;
 use trek_core::{AgentId, Effort, HandHolding};
+use trek_i18n::t;
+
+impl Pickers {
+    /// ↑ or ↓ in the list of `n` the text before the caret opened; round from either end.
+    fn step(&mut self, back: bool, n: usize) {
+        self.picked = (self.picked + if back { n - 1 } else { 1 }) % n;
+        self.stepped = true;
+    }
+}
 
 /// The model menu's side panel.
 #[derive(Clone, Copy, PartialEq)]
@@ -56,6 +65,8 @@ pub struct Pickers {
     /// The `/`, `@` or `$` token being completed, and the highlighted row.
     pub trigger: Option<Trigger>,
     pub picked: usize,
+    /// The arrow keys put it there, since the last letter.
+    stepped: bool,
     /// The model the keyboard is on in the model list (↑ ↓, ↩ picks it).
     model_cursor: usize,
     /// Whether ↑ ↓ put it there since the list came up: then a row whose name is cut shows the
@@ -146,16 +157,29 @@ fn menu_fit(pill: Option<(f32, f32)>, viewport: f32) -> MenuFit {
     }
 }
 
+/// An effort as the menus name it: `Effort::label` is the English agents read.
+pub fn effort_name(effort: Effort) -> String {
+    match effort {
+        Effort::Off => t!("effort-off"),
+        Effort::Minimal => t!("effort-minimal"),
+        Effort::Low => t!("effort-low"),
+        Effort::Medium => t!("effort-medium"),
+        Effort::High => t!("effort-high"),
+        Effort::XHigh => t!("effort-xhigh"),
+        Effort::Max => t!("effort-max"),
+    }
+}
+
 /// What the model panel says for a local model server with nothing to list: one that's running
 /// and has no model yet says how to get one; one that isn't running, to start it.
 fn no_local_models(provider: &str, name: &str, running: bool) -> String {
     if !running {
-        return format!("No models came back from {name}. Is it running?");
+        return t!("composer-models-none-running", name = name);
     }
     match provider {
-        "ollama" => "No models yet. In a terminal: ollama pull qwen3-coder".into(),
-        "lmstudio" => format!("No models yet. In {name}, download one and keep its server on."),
-        _ => format!("No models yet. Start {name} with a model file."),
+        "ollama" => t!("composer-models-none-ollama"),
+        "lmstudio" => t!("composer-models-none-lm-studio", name = name),
+        _ => t!("composer-models-none-file", name = name),
     }
 }
 
@@ -173,13 +197,15 @@ fn should_fetch_models(
 impl Pickers {
     pub fn new(window: &mut Window, cx: &mut App) -> Self {
         Self {
-            model_search: cx.new(|cx| InputState::new(window, cx).placeholder("Search models")),
+            model_search: cx
+                .new(|cx| InputState::new(window, cx).placeholder(t!("composer-model-search"))),
             model_open: false,
             access_open: false,
             sub: None,
             rail: None,
             trigger: None,
             picked: 0,
+            stepped: false,
             model_cursor: 0,
             model_keyed: false,
             model_scroll: ScrollHandle::new(),
@@ -266,12 +292,12 @@ pub fn context_ring(used: u64, window: u64, cx: &App) -> AnyElement {
     if frac < CONTEXT_QUIET {
         return div().into_any_element();
     }
-    let tip = format!(
-        "Context {:.0}% · {} of {}",
-        frac * 100.,
-        // Written as the context card, the ring's tooltip and the hub write it: one count, one way.
-        crate::context_popover::fmt_tokens(used),
-        crate::context_popover::fmt_tokens(window)
+    // Written as the context card, the ring's tooltip and the hub write it: one count, one way.
+    let tip = t!(
+        "composer-context",
+        percent = format!("{:.0}", frac * 100.),
+        used = crate::context_popover::fmt_tokens(used),
+        window = crate::context_popover::fmt_tokens(window)
     );
     h_flex()
         .id("context-ring")
@@ -332,7 +358,8 @@ pub fn model_pill<H: PickerHost>(
     // the model's name (which would be cut short for it otherwise).
     let account = ws
         .account_label_for(host.scope(), &prefs)
-        .filter(|_| account_room && !narrow);
+        .filter(|_| account_room && !narrow)
+        .map(|l| l.shown().into_owned());
     let theme = cx.theme().clone();
     let open = host.pickers_ref().model_open;
     let me = cx.entity();
@@ -416,7 +443,7 @@ pub fn model_pill<H: PickerHost>(
                                     .when(max, |el| {
                                         el.text_color(palette::accent(cx)).font_medium()
                                     })
-                                    .child(prefs.effort.label()),
+                                    .child(effort_name(prefs.effort)),
                             ),
                     )
                 })
@@ -436,7 +463,7 @@ pub fn model_pill<H: PickerHost>(
         )
         .content(move |_, window, cx| {
             let fit = model_menu_fit(&pill_at, window);
-            me.update(cx, |h, cx| model_menu(h, fit, cx))
+            me.update(cx, |h, cx| model_menu(h, fit, window, cx))
         })
         .into_any_element()
 }
@@ -469,7 +496,12 @@ fn close_model_menu<H: PickerHost>(this: &mut H, cx: &mut Context<H>) {
     cx.notify();
 }
 
-fn model_menu<H: PickerHost>(host: &mut H, fit: MenuFit, cx: &mut Context<H>) -> AnyElement {
+fn model_menu<H: PickerHost>(
+    host: &mut H,
+    fit: MenuFit,
+    window: &Window,
+    cx: &mut Context<H>,
+) -> AnyElement {
     let prefs = shown_prefs(host, cx);
     let ws = host.workspace().read(cx);
     let models = ws.models_for_in(host.scope(), &prefs.agent);
@@ -488,6 +520,7 @@ fn model_menu<H: PickerHost>(host: &mut H, fit: MenuFit, cx: &mut Context<H>) ->
     let choices = ws.account_choices_for(host.scope(), &prefs.agent);
     let account_label = ws
         .account_label_for(host.scope(), &prefs)
+        .map(|l| l.shown().into_owned())
         .unwrap_or_default();
     let on_thread = ws.thread_id_in(host.scope()).is_some();
     let theme = cx.theme().clone();
@@ -512,7 +545,7 @@ fn model_menu<H: PickerHost>(host: &mut H, fit: MenuFit, cx: &mut Context<H>) ->
                             .small()
                             .text_color(muted),
                     ))
-                    .child(div().flex_1().child("Fast"))
+                    .child(div().flex_1().child(t!("composer-model-fast")))
                     .child(
                         Switch::new("mm-fast-switch")
                             .small()
@@ -535,8 +568,8 @@ fn model_menu<H: PickerHost>(host: &mut H, fit: MenuFit, cx: &mut Context<H>) ->
                             .justify_center()
                             .child(look::effort_bars(prefs.effort, cx)),
                     )
-                    .child(div().flex_1().child("Effort"))
-                    .child(div().text_color(muted).child(prefs.effort.label()))
+                    .child(div().flex_1().child(t!("composer-model-effort")))
+                    .child(div().text_color(muted).child(effort_name(prefs.effort)))
                     .child(Icon::new(IconName::ChevronRight).xsmall().text_color(muted))
                     .on_hover(cx.listener(|this: &mut H, hovered: &bool, _, cx| {
                         if *hovered {
@@ -554,7 +587,7 @@ fn model_menu<H: PickerHost>(host: &mut H, fit: MenuFit, cx: &mut Context<H>) ->
             look::row("mm-model", sub == Some(Sub::Model), cx)
                 .test_support()
                 .child(look::row_icon(ui::agent_glyph(&prefs.agent, cx)))
-                .child(div().flex_1().child("Model"))
+                .child(div().flex_1().child(t!("settings-general-model")))
                 // The whole name when the slot cuts it.
                 .when(value_cut.is_some(), |el| el.tip(value.clone()))
                 .child(
@@ -584,7 +617,7 @@ fn model_menu<H: PickerHost>(host: &mut H, fit: MenuFit, cx: &mut Context<H>) ->
                             .small()
                             .text_color(muted),
                     ))
-                    .child(div().flex_1().child("Account"))
+                    .child(div().flex_1().child(t!("composer-model-account")))
                     .child(
                         div()
                             .text_color(muted)
@@ -608,7 +641,14 @@ fn model_menu<H: PickerHost>(host: &mut H, fit: MenuFit, cx: &mut Context<H>) ->
 
     let panel = match sub {
         Some(Sub::Effort) => Some(effort_panel(&prefs, current_info.as_ref(), cx)),
-        Some(Sub::Model) => Some(model_panel(host, &prefs, current.as_deref(), fit.room, cx)),
+        Some(Sub::Model) => Some(model_panel(
+            host,
+            &prefs,
+            current.as_deref(),
+            fit.room,
+            window,
+            cx,
+        )),
         Some(Sub::Account) if !choices.is_empty() => {
             Some(account_panel(&prefs, choices, on_thread, cx))
         }
@@ -663,7 +703,7 @@ fn effort_panel<H: PickerHost>(
                 div()
                     .flex_1()
                     .when(e == Effort::Max, |el| el.text_color(palette::accent(cx)))
-                    .child(e.label()),
+                    .child(effort_name(e)),
             )
             .when(e == current, |el| {
                 el.child(Icon::new(IconName::Check).size(px(13.)))
@@ -698,14 +738,14 @@ fn account_panel<H: PickerHost>(
                     v_flex()
                         .flex_1()
                         .min_w_0()
-                        .child(div().truncate().child(c.label))
+                        .child(div().truncate().child(c.label.shown().into_owned()))
                         .when_some(c.detail, |el, who| {
                             el.child(
                                 div()
                                     .text_size(to_rems(text::META))
                                     .truncate()
                                     .text_color(muted)
-                                    .child(who),
+                                    .child(who.shown().into_owned()),
                             )
                         }),
                 )
@@ -727,9 +767,7 @@ fn account_panel<H: PickerHost>(
                     .py(px(6.))
                     .text_size(to_rems(text::META))
                     .text_color(muted)
-                    .child(
-                        "Another account goes on in a new session, from a recap of this thread.",
-                    ),
+                    .child(t!("composer-account-note")),
             )
         })
         .into_any_element()
@@ -751,7 +789,7 @@ fn model_choices<H: PickerHost>(host: &H, prefs: &Prefs, cx: &App) -> Choices {
         .rail
         .clone()
         .unwrap_or_else(|| Rail::Agent(prefs.agent.clone()));
-    let favorites = ws.settings.general.favorite_models.clone();
+    let favorites = ws.favorite_models();
     let query_clean = host
         .pickers_ref()
         .model_search
@@ -803,6 +841,7 @@ fn show_model_panel<H: PickerHost>(host: &mut H, window: &mut Window, cx: &mut C
     let p = host.pickers();
     p.sub = Some(Sub::Model);
     let search = p.model_search.clone();
+    crate::ui::keep_placeholder(&search, t!("composer-model-search"), window, cx);
     if !search.read(cx).focus_handle(cx).is_focused(window) {
         search.update(cx, |s, cx| s.focus(window, cx));
     }
@@ -886,6 +925,7 @@ fn model_panel<H: PickerHost>(
     prefs: &Prefs,
     current: Option<&str>,
     room: f32,
+    window: &Window,
     cx: &mut Context<H>,
 ) -> AnyElement {
     let Choices { rail, list, custom } = model_choices(host, prefs, cx);
@@ -932,7 +972,7 @@ fn model_panel<H: PickerHost>(
     } else {
         ws.unready_agents()
     };
-    let favorites = ws.settings.general.favorite_models.clone();
+    let favorites = ws.favorite_models();
     let searching = !host
         .pickers_ref()
         .model_search
@@ -949,8 +989,8 @@ fn model_panel<H: PickerHost>(
     // Devin and routed Codex setups can each offer models from several providers, so say
     // "through" rather than making the rail look like a provider taxonomy.
     let source = match &rail {
-        Rail::Favorites => "Favorite models".to_string(),
-        Rail::Agent(agent) => format!("Models through {}", agent.display_name()),
+        Rail::Favorites => t!("composer-models-favorite"),
+        Rail::Agent(agent) => t!("composer-models-through", agent = agent.display_name()),
         Rail::Unready(agent) => agent.display_name(),
     };
     let google_note = match &rail {
@@ -966,6 +1006,9 @@ fn model_panel<H: PickerHost>(
         _ => None,
     };
 
+    let keyed = host.pickers_ref().model_keyed;
+    let on_row = keyed && has_keyboard(host, window, cx);
+    let rows_in_all = list.len() + usize::from(custom.is_some());
     let custom_row = custom.map(|(agent, custom_id)| {
         let agent2 = agent.clone();
         let id2 = custom_id.clone();
@@ -976,6 +1019,12 @@ fn model_panel<H: PickerHost>(
         )
         .test_support()
         .group("model-row")
+        .row_beside_field(
+            t!("composer-model-use", model = &custom_id),
+            list.len(),
+            rows_in_all,
+            on_row && cursor == list.len(),
+        )
         .when(cursor == list.len(), |el| el.bg(look::chip_fill(cx)))
         .child(
             h_flex()
@@ -991,7 +1040,7 @@ fn model_panel<H: PickerHost>(
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .child(format!("Use \"{}\"", custom_id)),
+                        .child(t!("composer-model-use", model = custom_id)),
                 ),
         )
         .on_click(cx.listener(move |this: &mut H, _, _, cx| {
@@ -1049,7 +1098,7 @@ fn model_panel<H: PickerHost>(
                 .small()
                 .text_color(theme.muted_foreground)
                 .into_any_element(),
-            "Favorites".into(),
+            t!("composer-model-favorites").into(),
             Rail::Favorites,
             cx,
         ));
@@ -1104,7 +1153,6 @@ fn model_panel<H: PickerHost>(
     let cuts = model_names::middle_cuts(&shown, &measure);
     let shown_w: Vec<f32> = shown.iter().map(|(_, w)| *w).collect();
     let shown: Vec<String> = shown.into_iter().map(|(n, _)| n.to_string()).collect();
-    let keyed = host.pickers_ref().model_keyed;
     let model_scroll = host.pickers_ref().model_scroll.clone();
     let mut rows: Vec<AnyElement> = Vec::with_capacity(list.len() + 8);
     for (i, (agent, m)) in list.into_iter().enumerate() {
@@ -1186,7 +1234,13 @@ fn model_panel<H: PickerHost>(
             .test_support()
             .group("model-row")
             // The whole name, provider and all, as a screen reader says it.
-            .aria_label(model_names::spoken_name(&m.name))
+            .row_beside_field(
+                model_names::spoken_name(&m.name),
+                i,
+                rows_in_all,
+                on_row && i == cursor,
+            )
+            .aria_selected(selected)
             .when(i == cursor, |el| el.bg(look::chip_fill(cx)))
             .when(cut.is_some(), |el| el.tip(whole.clone()))
             .child(
@@ -1219,12 +1273,7 @@ fn model_panel<H: PickerHost>(
                         cx.stop_propagation();
                         let key = fav_key.clone();
                         this.workspace().update(cx, |ws, cx| {
-                            let favs = &mut ws.settings.general.favorite_models;
-                            if let Some(i) = favs.iter().position(|f| *f == key) {
-                                favs.remove(i);
-                            } else {
-                                favs.push(key);
-                            }
+                            ws.star_model(key);
                             ws.save_settings(cx);
                         });
                     })),
@@ -1244,18 +1293,15 @@ fn model_panel<H: PickerHost>(
     // running, no key) isn't "no match".
     let (empty_text, fix): (String, Option<SettingsPlace>) = {
         if is_inflight {
-            ("Loading models…".into(), None)
+            (t!("composer-models-loading"), None)
         } else {
             match &rail {
-                Rail::Favorites => (
-                    "Hover a model and press the star to keep it here.".into(),
-                    None,
-                ),
+                Rail::Favorites => (t!("composer-models-no-favorites"), None),
                 Rail::Unready(_) => (
                     unready_note.clone().unwrap_or_default(),
                     Some(SettingsPlace::from(SettingsPage::Agents)),
                 ),
-                Rail::Agent(_) if searching => ("No models match.".into(), None),
+                Rail::Agent(_) if searching => (t!("composer-models-no-match"), None),
                 Rail::Agent(AgentId::Direct(provider)) => {
                     let name = AgentId::Direct(provider.clone()).display_name();
                     if trek_core::catalog::is_local_provider(provider) {
@@ -1266,13 +1312,13 @@ fn model_panel<H: PickerHost>(
                         )
                     } else {
                         (
-                            format!("No models came back from {name}. Check its key."),
+                            t!("composer-models-none-key", name = name),
                             Some(SettingsSection::ApiKeys.into()),
                         )
                     }
                 }
                 Rail::Agent(agent) => (
-                    format!("{} hasn't listed its models yet.", agent.display_name()),
+                    t!("composer-models-unlisted", agent = agent.display_name()),
                     None,
                 ),
             }
@@ -1311,7 +1357,7 @@ fn model_panel<H: PickerHost>(
                                         .test_support()
                                         .text_size(px(text::LABEL))
                                         .text_color(theme.muted_foreground)
-                                        .child(trek_core::google::NOTE),
+                                        .child(t!("settings-agents-google-note")),
                                 )
                             })
                             .when(!unready_panel, |el| {
@@ -1327,6 +1373,8 @@ fn model_panel<H: PickerHost>(
                     .child(
                         v_flex()
                             .id("model-list")
+                            .role(Role::ListBox)
+                            .aria_label(t!("settings-page-models"))
                             .track_scroll(&model_scroll)
                             .p(px(4.))
                             .max_h(px((room - PANEL_CHROME).min(360.)))
@@ -1417,7 +1465,7 @@ pub fn access_pill<H: PickerHost>(
             Pill::new("access-pill")
                 .small(small)
                 .open(open)
-                .when(compact, |p| p.tooltip(hh.label()))
+                .when(compact, |p| p.tooltip(crate::settings_view::level_name(hh)))
                 .child(hand_icon(hh).size(px(look::ICON)).text_color(tint))
                 // What it may touch stays easy to read: the ink of the model's name, and the full
                 // ink for full access.
@@ -1427,7 +1475,7 @@ pub fn access_pill<H: PickerHost>(
                         div()
                             .text_color(theme.foreground.opacity(if full { 1. } else { 0.82 }))
                             .when(full, |el| el.font_medium())
-                            .child(hh.label()),
+                            .child(crate::settings_view::level_name(hh)),
                     )
                 }),
         )
@@ -1477,7 +1525,7 @@ fn access_menu<H: PickerHost>(host: &mut H, cx: &mut Context<H>) -> AnyElement {
                             .font_medium()
                             // The line under it says how to turn it on, so that stays readable.
                             .when(locked, |el| el.opacity(0.55))
-                            .child(level.label()),
+                            .child(crate::settings_view::level_name(level)),
                     )
                     .child(
                         div()
@@ -1486,13 +1534,13 @@ fn access_menu<H: PickerHost>(host: &mut H, cx: &mut Context<H>) -> AnyElement {
                             .line_height(relative(1.4))
                             .text_color(theme.muted_foreground)
                             .child(match (&locked_there, locked) {
-                                (Some(name), true) => format!(
-                                    "Locked on {name}. Only {name} can unlock it, in its own Settings → Permissions: nothing that reaches it over a network can. Auto is the most to choose from here."
-                                ),
-                                (None, true) => {
-                                    "Turn on in Settings → Permissions to use it.".to_string()
+                                (Some(name), true) => {
+                                    t!("composer-full-access-locked", name = name)
                                 }
-                                _ => level.description().to_string(),
+                                (None, true) => {
+                                    t!("composer-full-access-off")
+                                }
+                                _ => crate::settings_view::level_note(level),
                             }),
                     ),
             )
@@ -1576,6 +1624,7 @@ pub fn update_trigger<H: PickerHost>(host: &mut H, cx: &mut Context<H>) {
     if next.as_ref().map(|t| (&t.kind, &t.query)) != p.trigger.as_ref().map(|t| (&t.kind, &t.query))
     {
         p.picked = 0;
+        p.stepped = false;
     }
     let mention = next.as_ref().is_some_and(|t| t.kind == PickKind::Mention);
     p.trigger = next;
@@ -1888,6 +1937,7 @@ pub fn accept_pick<H: PickerHost>(
         }
     });
     host.pickers().picked = 0;
+    host.pickers().stepped = false;
     update_trigger(host, cx);
     cx.notify();
 }
@@ -1916,8 +1966,8 @@ pub fn picker_action<H: PickerHost>(
             p.trigger = None;
             host.overlay_changed(cx);
         }
-        "up" => p.picked = (p.picked + n - 1) % n,
-        "down" => p.picked = (p.picked + 1) % n,
+        "up" => p.step(true, n),
+        "down" => p.step(false, n),
         _ => {
             let at = p.picked.min(n - 1);
             let at = if key == "tab" && slash_ghost(host, cx).is_some() {
@@ -1983,8 +2033,8 @@ pub fn picker_key<H: PickerHost>(
             p.trigger = None;
             host.overlay_changed(cx);
         }
-        "up" if n > 0 => p.picked = (p.picked + n - 1) % n,
-        "down" if n > 0 => p.picked = (p.picked + 1) % n,
+        "up" if n > 0 => p.step(true, n),
+        "down" if n > 0 => p.step(false, n),
         "enter" | "tab" if n > 0 && !ks.modifiers.shift => {
             if ks.key == "enter" {
                 p.swallow_enter = Some(std::time::Instant::now());
@@ -2003,8 +2053,16 @@ pub fn picker_key<H: PickerHost>(
     cx.notify();
 }
 
+/// Whether a field these lists are beside has the keyboard. Where another one has it, that one
+/// is what a screen reader is at, not the row of a list still open here.
+fn has_keyboard<H: PickerHost>(host: &H, window: &Window, cx: &App) -> bool {
+    let search = &host.pickers_ref().model_search;
+    host.input().read(cx).focus_handle(cx).is_focused(window)
+        || search.read(cx).focus_handle(cx).is_focused(window)
+}
+
 /// The open picker: its rows over the composer.
-pub fn picker<H: PickerHost>(host: &H, cx: &mut Context<H>) -> Option<AnyElement> {
+pub fn picker<H: PickerHost>(host: &H, window: &Window, cx: &mut Context<H>) -> Option<AnyElement> {
     let p = host.pickers_ref();
     let t = p.trigger.as_ref()?;
     let items = picker_items(host, cx);
@@ -2018,13 +2076,20 @@ pub fn picker<H: PickerHost>(host: &H, cx: &mut Context<H>) -> Option<AnyElement
     };
     let no_folder = host.workspace().read(cx).cwd_in(host.scope()).is_none();
     let empty = match t.kind {
-        PickKind::Mention if no_folder => "Open a project to mention its files",
-        PickKind::Mention if p.indexing.is_some() && !indexed_here => "Indexing project files…",
-        PickKind::Mention => "No matching files",
-        PickKind::Skill => "No matching skills",
-        PickKind::Slash => "No matching commands",
+        PickKind::Mention if no_folder => t!("composer-files-no-project"),
+        PickKind::Mention if p.indexing.is_some() && !indexed_here => t!("composer-files-indexing"),
+        PickKind::Mention => t!("composer-files-no-match"),
+        PickKind::Skill => t!("composer-skills-no-match"),
+        PickKind::Slash => t!("composer-commands-no-match"),
     };
-    let picked = p.picked.min(items.len().saturating_sub(1));
+    let of = items.len();
+    let picked = p.picked.min(of.saturating_sub(1));
+    let on_row = p.stepped && has_keyboard(host, window, cx);
+    let list = match t.kind {
+        PickKind::Mention => t!("palette-files"),
+        PickKind::Skill => t!("settings-page-skills"),
+        PickKind::Slash => t!("palette-commands"),
+    };
     // Commands and skills are two-line rows (name over description) with no icon, as the
     // design's skill popover; files and agents keep the icon that tells them apart.
     let files = t.kind == PickKind::Mention;
@@ -2054,6 +2119,8 @@ pub fn picker<H: PickerHost>(host: &H, cx: &mut Context<H>) -> Option<AnyElement
                 v_flex()
                     .id("picker-list")
                     .test_support()
+                    .role(Role::ListBox)
+                    .aria_label(list)
                     .gap(px(if files { 2. } else { 8. }))
                     .max_h(px(if files { 300. } else { 290. }))
                     .overflow_y_scroll()
@@ -2070,6 +2137,15 @@ pub fn picker<H: PickerHost>(host: &H, cx: &mut Context<H>) -> Option<AnyElement
                         h_flex()
                             .id(("pick", i))
                             .test_support()
+                            .row_beside_field(
+                                match detail.is_empty() {
+                                    true => item.label.to_string(),
+                                    false => format!("{}, {detail}", item.label),
+                                },
+                                i,
+                                of,
+                                on_row && i == picked,
+                            )
                             .px(px(12.))
                             .py(px(6.))
                             .min_h(px(if files { 30. } else { 47. }))

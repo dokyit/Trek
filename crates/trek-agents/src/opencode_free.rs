@@ -15,6 +15,7 @@ use std::path::Path;
 use std::time::Duration;
 use trek_core::UsageCost;
 use trek_core::catalog::ModelInfo;
+use trek_i18n::{Said, said};
 
 pub use crate::opencode::own_model;
 
@@ -45,13 +46,13 @@ pub enum Data {
 
 impl Data {
     /// In a few words, for beside a model's name.
-    pub fn words(self) -> &'static str {
+    pub fn words(self) -> Said {
         match self {
-            Data::NotKept => "not kept or trained on",
-            Data::KeptAMonth => "not trained on, kept for 30 days",
-            Data::Trial => "for trials only: send nothing private",
-            Data::MayTrain => "may be used to improve the model",
-            Data::Unknown => "Trek doesn't know what its provider keeps",
+            Data::NotKept => said!("setup-data-not-kept"),
+            Data::KeptAMonth => said!("setup-data-kept-a-month"),
+            Data::Trial => said!("setup-data-trial"),
+            Data::MayTrain => said!("setup-data-may-train"),
+            Data::Unknown => said!("setup-data-unknown"),
         }
     }
 }
@@ -189,7 +190,7 @@ pub fn said_cost(model: Option<&str>, usd: Option<f64>) -> Option<UsageCost> {
 
 /// The models the OpenCode at `bin` offers for nothing on this computer now, as it says itself.
 /// Empty when it says there are none; what goes wrong is in words for the panel.
-pub async fn free_models(bin: &Path) -> Result<Vec<FreeModel>, String> {
+pub async fn free_models(bin: &Path) -> Result<Vec<FreeModel>, Said> {
     let stamp = crate::acp::stamp(bin);
     let free = if crate::opencode::is_1x(bin, stamp).await {
         // Without a refresh it lists what it shipped with, models since retired among them.
@@ -211,7 +212,7 @@ fn named_free(ids: Vec<String>) -> Vec<FreeModel> {
 }
 
 /// What the OpenCode at `bin` prints for `args`, its free models left out if `hide`.
-async fn list(bin: &Path, args: &[&str], hide: bool) -> Result<String, String> {
+async fn list(bin: &Path, args: &[&str], hide: bool) -> Result<String, Said> {
     let db = crate::opencode::db_env(bin, crate::acp::stamp(bin)).await;
     let mut command = trek_core::procs::async_command(bin);
     command
@@ -227,14 +228,14 @@ async fn list(bin: &Path, args: &[&str], hide: bool) -> Result<String, String> {
     }
     let out = tokio::time::timeout(LIST_LIMIT, command.output())
         .await
-        .map_err(|_| "OpenCode took too long to list its models.".to_string())?
-        .map_err(|e| format!("OpenCode didn't start: {e}"))?;
+        .map_err(|_| said!("setup-list-late"))?
+        .map_err(|e| said!("setup-not-started", error = e.to_string()))?;
     if !out.status.success() {
         let said = String::from_utf8_lossy(&out.stderr);
         let last = said.lines().rev().find(|l| !l.trim().is_empty());
         return Err(match last {
-            Some(line) => format!("OpenCode couldn't list its models: {}", line.trim()),
-            None => "OpenCode couldn't list its models.".to_string(),
+            Some(line) => said!("setup-list-failed-why", why = line.trim()),
+            None => said!("setup-list-failed"),
         });
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())

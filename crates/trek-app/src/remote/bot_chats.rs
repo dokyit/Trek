@@ -14,6 +14,7 @@ use std::collections::HashSet;
 use std::hash::{BuildHasher as _, RandomState};
 use std::sync::OnceLock;
 use trek_core::bots::access::{Grant, shown_name};
+use trek_core::bots::memory::NOTE_CHARS;
 use trek_core::bots::{Author, Bot, Platform, Status};
 use trek_core::orchestrate;
 use trek_core::store::Item;
@@ -23,7 +24,7 @@ use trek_remote as tr;
 const PAGE: u32 = 50;
 const PAGE_MOST: u32 = 100;
 /// The most of one text, and of a page's texts together, in bytes.
-const TEXT: usize = 16 << 10;
+pub(super) const TEXT: usize = 16 << 10;
 const TEXTS: usize = 256 << 10;
 /// The longest message a phone sends to a bot, in bytes.
 const MESSAGE: usize = 32 << 10;
@@ -102,7 +103,7 @@ impl Workspace {
         let doing = match (status, &about) {
             (Status::Working, Some(t)) => Some(page::step(t, self)),
             (Status::NeedsYou, about) => (about.as_ref())
-                .and_then(|t| self.bot_thread_asks(t))
+                .and_then(|t| self.bot_thread_asks_phone(t))
                 .or_else(|| page::wants(b, self))
                 .or_else(|| {
                     let (_, who, _) = waiting.as_ref()?;
@@ -136,7 +137,7 @@ impl Workspace {
             look: page::look(b, status, self),
             lead: trek.is_some_and(|t| t.lead)
                 || self.staff().lead.as_deref() == Some(b.id.as_str()),
-            schedule: self.schedule_times(b).0,
+            schedule: self.schedule_times(b).0.map(String::from),
             next_run: self.bot_next_run(b),
             doing: doing.map(|d| page::preview(&d, 80)),
             since,
@@ -149,7 +150,7 @@ impl Workspace {
     }
 
     /// Bot `id`, which a phone may read and write to (Muse has a page of its own).
-    fn phone_bot(&mut self, id: &str, cx: &mut Context<Self>) -> tr::HostResult<Bot> {
+    pub(super) fn phone_bot(&mut self, id: &str, cx: &mut Context<Self>) -> tr::HostResult<Bot> {
         self.bots_ensure(cx);
         match self.bot(id) {
             None => Err(tr::HostError::not_found("That bot isn't here any more.")),
@@ -182,7 +183,7 @@ impl Workspace {
     /// Why nothing can be written to `b` now.
     fn cant_write(&self, b: &Bot) -> Option<String> {
         if let Some(why) = self.staff_halted(&b.id) {
-            return Some(why);
+            return Some(why.into());
         }
         if b.trek.is_some() {
             return None;
@@ -332,7 +333,7 @@ impl Workspace {
                 cx,
             )?;
             if open.is_none() {
-                self.bot_note(&b.id, "Was given a task", false);
+                self.bot_note(&b.id, trek_i18n::said!("bot-log-task"), false);
             }
             return Ok((Some(thread), open));
         }
@@ -433,7 +434,7 @@ impl Workspace {
         let Some(t) = &b.trek else { return Ok(out) };
         out.instructions = cut(&t.instructions, TEXT).0;
         out.routine = cut(&t.routine, TEXT).0;
-        out.schedule = self.schedule_times(&b).0;
+        out.schedule = self.schedule_times(&b).0.map(String::from);
         out.last_run = t.last_run;
         out.threads = (t.threads.iter().rev())
             .filter_map(|id| self.thread(id))
@@ -459,7 +460,7 @@ impl Workspace {
                 | Grant::Accounts {
                     connection: name, ..
                 } => (offered.iter().find(|o| o.name == *name))
-                    .map_or_else(|| shown_name(name), |o| o.shown.clone()),
+                    .map_or_else(|| shown_name(name).into(), |o| o.shown.to_string()),
                 Grant::Kind { kind } => (offered.iter().filter_map(|o| o.kind))
                     .find(|(id, _)| id == kind)
                     .map_or_else(|| kind.clone(), |(_, name)| name.to_string()),
@@ -477,11 +478,14 @@ impl Workspace {
         out.memory = (self.bot_memory(id).ordered().into_iter())
             .take(NOTES)
             .map(|n| tr::BotNote {
-                text: cut(&n.text, 1 << 10).0,
+                id: Some(n.id.clone()),
+                // All of it: a phone sends back what it changed of this.
+                text: cut(&n.text, 4 * NOTE_CHARS).0,
                 at: n.at,
                 pinned: n.pinned,
             })
             .collect();
+        out.edit = Some(self.bot_editable(&b, t));
         Ok(out)
     }
 }

@@ -78,6 +78,7 @@ struct PaywallView: View {
                         .accessibilityLabel("Close")
                         .accessibilityIdentifier("plus-close")
                 }
+                .plainInBar()
             }
         }
         .task {
@@ -137,7 +138,7 @@ struct PaywallView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .contentCard(radius: 22)
+        .contentCard(radius: .panel)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("plus-status")
     }
@@ -160,8 +161,7 @@ struct PaywallView: View {
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(f == feature ? Trek.onEmber : Trek.foreground)
                         .frame(width: 30, height: 30)
-                        .background(f == feature ? Trek.ember : Trek.foreground.opacity(0.08),
-                                    in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .background(f == feature ? Trek.ember : Trek.foreground.opacity(0.08), in: SoftCorners(.control))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(f.title).font(.ui(.subheadline).weight(.semibold)).foregroundStyle(Trek.foreground)
                         Text(f.detail).font(.ui(.footnote)).foregroundStyle(Trek.muted)
@@ -178,7 +178,7 @@ struct PaywallView: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .contentCard(radius: 24)
+        .contentCard(radius: .panel)
     }
 
     private var planFirst: Bool {
@@ -212,7 +212,7 @@ struct PaywallView: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .contentCard(radius: 24)
+        .contentCard(radius: .panel)
     }
 
     /// The features listed, in order: only what the phone has now (widgets and pets aren't on
@@ -279,14 +279,14 @@ struct PaywallView: View {
             .accessibilityIdentifier("plus-buy")
 
             Text(w.terms)
-                .font(.ui(.caption))
+                .font(.ui(.footnote))
                 .foregroundStyle(Trek.muted)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("plus-terms")
             if picked == .lifetime {
                 Text(Self.lifetimeCancelNote)
-                    .font(.ui(.caption).weight(.medium))
+                    .font(.ui(.footnote).weight(.medium))
                     .foregroundStyle(Trek.foreground.opacity(0.85))
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
@@ -332,7 +332,7 @@ struct PaywallView: View {
             .font(.ui(.footnote))
             .tint(Trek.link)
             Text("No account. Purchases are Apple's: Trek sees none of them, and this app sends no usage data.")
-                .font(.ui(.caption))
+                .font(.ui(.footnote))
                 .foregroundStyle(Trek.muted)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -456,7 +456,7 @@ private struct PlusPlanCard: View {
                         Text(words.title).font(.ui(.headline)).foregroundStyle(Trek.foreground)
                         if let badge = words.badge {
                             Text(badge)
-                                .font(.ui(.caption).weight(.bold))
+                                .font(.ui(.footnote).weight(.bold))
                                 .foregroundStyle(Trek.onEmber)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 3)
@@ -476,9 +476,9 @@ private struct PlusPlanCard: View {
             }
             .padding(16)
             .contentShape(Rectangle())
-            .background(Trek.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .background(Trek.surface, in: RoundedRectangle(cornerRadius: Trek.corner(.panel), style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                RoundedRectangle(cornerRadius: Trek.corner(.panel), style: .continuous)
                     .strokeBorder(selected ? Trek.ember : Trek.foreground.opacity(0.08), lineWidth: selected ? 2 : 1)
             )
         }

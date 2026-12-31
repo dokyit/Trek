@@ -167,6 +167,7 @@ pub fn ruling<'a>(req: &'a HostRequest, facts: Facts) -> Ruling<'a> {
         | HostRequest::Search { req: _, reply: _ }
         | HostRequest::MachineInfo { reply: _ }
         | HostRequest::Bots { reply: _ }
+        | HostRequest::BotKinds { reply: _ }
         | HostRequest::Staff { reply: _ }
         | HostRequest::Connections { reply: _ }
         | HostRequest::ConnectionCatalog { reply: _ } => trek(Look),
@@ -266,6 +267,7 @@ pub fn ruling<'a>(req: &'a HostRequest, facts: Facts) -> Ruling<'a> {
                 effort: _,
                 access,
                 plan: _,
+                fast,
                 images,
                 files,
                 study,
@@ -278,7 +280,9 @@ pub fn ruling<'a>(req: &'a HostRequest, facts: Facts) -> Ruling<'a> {
             };
             let brings = when(!images.is_empty() || !files.is_empty(), Never);
             let study = when(study.is_some(), Tap);
-            project(level.max(brings).max(study), project_id)
+            // The same work, at a higher price.
+            let fast = when(*fast, Tap);
+            project(level.max(brings).max(study).max(fast), project_id)
         }
         HostRequest::Send { req, reply: _ } => {
             let SendRequest {
@@ -307,6 +311,7 @@ pub fn ruling<'a>(req: &'a HostRequest, facts: Facts) -> Ruling<'a> {
                 effort: _,
                 access,
                 plan,
+                fast,
                 hold,
             } = req;
             // Unheld, another agent takes over now, and cuts off the turn that's running.
@@ -314,7 +319,12 @@ pub fn ruling<'a>(req: &'a HostRequest, facts: Facts) -> Ruling<'a> {
             // Out of plan mode, a thread above asking first does what it had only planned.
             let acts = when(*plan == Some(false) && facts.above, Tap);
             let access = when(access.is_some(), Tap);
-            thread(Everyday.max(moves).max(acts).max(access), thread_id)
+            // The same work, at a higher price.
+            let fast = when(*fast == Some(true), Tap);
+            thread(
+                Everyday.max(moves).max(acts).max(access).max(fast),
+                thread_id,
+            )
         }
         HostRequest::ThreadAction { req, reply: _ } => {
             let ThreadActionRequest { thread_id, action } = req;
@@ -530,9 +540,33 @@ pub fn ruling<'a>(req: &'a HostRequest, facts: Facts) -> Ruling<'a> {
             };
             trek(class.max(when(facts.muse, Never)))
         }
-        HostRequest::BotCheck { req: _, reply: _ }
-        | HostRequest::BotAdd { req: _, reply: _ }
-        | HostRequest::BotHire { req: _, reply: _ } => trek(Tap),
+        HostRequest::BotCheck { req: _, reply: _ } | HostRequest::BotAdd { req: _, reply: _ } => {
+            trek(Tap)
+        }
+        HostRequest::BotHire { req, reply: _ } => {
+            let BotHireRequest {
+                role_key: _,
+                name: _,
+                role: _,
+                instructions: _,
+                agent: _,
+                schedule: _,
+                routine: _,
+                pal: _,
+                picked: _,
+                project_id,
+                gives,
+                people,
+                about,
+            } = req;
+            // A kind that's given something (a project to work in, a mailbox) is the person's to
+            // make: Muse's own have the safe set and nothing more.
+            let given = project_id.is_some()
+                || !gives.is_empty()
+                || !people.is_empty()
+                || !about.is_empty();
+            trek(Tap.max(when(given, Never)))
+        }
         // What a bot was told and remembers, and what the person has seen of it, is theirs.
         HostRequest::BotChat { req: _, reply: _ }
         | HostRequest::BotPage {
@@ -540,6 +574,21 @@ pub fn ruling<'a>(req: &'a HostRequest, facts: Facts) -> Ruling<'a> {
             reply: _,
         }
         | HostRequest::BotSeen { req: _, reply: _ } => trek(Tap.max(when(facts.muse, Never))),
+        HostRequest::BotEdit { req, reply: _ } => {
+            // What it is and does; nothing here changes what it may do.
+            let BotEditRequest {
+                bot_id: _,
+                name: _,
+                role: _,
+                instructions: _,
+                agent: _,
+                schedule: _,
+                routine: _,
+                pal: _,
+                memory: _,
+            } = req;
+            trek(Tap.max(when(facts.muse, Never)))
+        }
         HostRequest::BotSend { req: _, reply: _ } => trek(message_to_bot(facts)),
         HostRequest::StaffAction { req, reply: _ } => {
             let class = match req {
@@ -659,6 +708,10 @@ pub fn ruling<'a>(req: &'a HostRequest, facts: Facts) -> Ruling<'a> {
         HostRequest::Schedule { req: _, reply: _ } => trek(Never),
         // Whose account the computer's agents run on is the person's to say.
         HostRequest::AgentSignIn { agent: _, reply: _ } => trek(Never),
+        // What the person has drawn, before they've shown it to anyone.
+        HostRequest::Designs { reply: _ }
+        | HostRequest::Design { req: _, reply: _ }
+        | HostRequest::DesignPicture { req: _, reply: _ } => trek(Never),
     }
 }
 
@@ -682,6 +735,8 @@ fn setting(change: &SettingsChange) -> Class {
         resume_interrupted,
         continue_on_other_account,
         send_failed_checks,
+        stay_reachable,
+        last_selected,
     } = change;
     [
         when(theme.is_some(), Everyday),
@@ -703,6 +758,9 @@ fn setting(change: &SettingsChange) -> Class {
         when(resume_interrupted.is_some(), Tap),
         when(continue_on_other_account.is_some(), Tap),
         when(send_failed_checks.is_some(), Tap),
+        // Whether the computer sleeps.
+        when(stay_reachable.is_some(), Tap),
+        when(last_selected.is_some(), Tap),
     ]
     .into_iter()
     .max()

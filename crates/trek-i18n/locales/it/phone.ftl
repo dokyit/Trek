@@ -28,8 +28,8 @@ android-first-start = Il primo avvio di un dispositivo richiede circa un minuto.
 
 android-make-device = Crea un dispositivo virtuale
 android-install-emulator = Installa l’emulatore di Android
-android-setup-emulator-note = Trek scarica da Google l’emulatore e un’immagine di sistema Android nel tuo SDK Android e crea un dispositivo virtuale formato telefono.
-android-setup-sdk-note = Trek scarica l’SDK Android di Google (adb, l’emulatore e un’immagine di sistema Android) in una cartella propria e crea un dispositivo virtuale formato telefono. Android Studio non serve.
+android-setup-emulator-note = Trek scarica da Google l’emulatore e un’immagine di sistema Android nel tuo SDK Android, poi crea uno smartphone virtuale.
+android-setup-sdk-note = Trek scarica l’SDK Android di Google (adb, emulatore e immagine di sistema) in una cartella dedicata e crea uno smartphone virtuale. Android Studio non è necessario.
 android-set-up = Configura…
 android-setup-plan = { $parts } ({ $size }), da dl.google.com. Scaricandoli accetti la licenza dell’SDK Android.
 android-accept-install = Accetta e installa
@@ -50,7 +50,7 @@ android-download-no-archive = Trek non riesce ad aprire l’archivio scaricato
 android-unpack-failed = Impossibile estrarlo: { $error }
 android-no-package = Il repository di Google non ha { $package } per questo computer
 android-no-image = Il repository di Google non ha un’immagine di sistema per il processore di questo computer
-android-image-no-download = L’immagine di sistema non ha un download
+android-image-no-download = Nessun download disponibile per l’immagine di sistema
 
 ## A device's state and errors
 
@@ -85,23 +85,23 @@ iphone-fix-get-source = Scarica il sorgente
 iphone-fix-open-mirroring = Apri Duplicazione iPhone
 iphone-none = Nessun iPhone
 iphone-screen-untrusted = Non autorizzato
-iphone-screen-mirrored = Dal vivo in Duplicazione iPhone
+iphone-screen-mirrored = In diretta in Duplicazione iPhone
 iphone-screen-reconnecting = Riconnessione in corso…
-iphone-screen-live-wifi = Dal vivo · Wi-Fi
-iphone-screen-live = Dal vivo
+iphone-screen-live-wifi = In diretta · Wi-Fi
+iphone-screen-live = In diretta
 iphone-screen-locked = Bloccato
-iphone-screen-none-wifi = Assente via Wi-Fi
+iphone-screen-none-wifi = Non rilevato via Wi-Fi
 iphone-camera-allow = Consenti la fotocamera
 iphone-camera-denied = Fotocamera non consentita
-iphone-screen-none-cable = Assente con questo cavo
+iphone-screen-none-cable = Non rilevato via cavo
 iphone-screen-locked-idle = Bloccato o inattivo
-iphone-taps-unlock = Sblocca l’iPhone per toccare
+iphone-taps-unlock = Sblocca l’iPhone per controllarlo
 iphone-setup-checking = Controllo degli strumenti di questo Mac per compilare il driver…
 iphone-taps-installing = Installazione del driver in corso…
 iphone-setup-building = Compilazione dell’app di Trek per iPhone con il suo driver. Richiede qualche minuto.
 iphone-setup-installing = Installazione sull’iPhone. Tienilo sbloccato e vicino.
 iphone-taps-install-failed = Installazione del driver non riuscita
-iphone-driver-not-built = L’app di Trek per iPhone è installata, ma il suo driver non è stato compilato. Riprova, oppure blocca l’iPhone per toccarlo tramite Duplicazione iPhone.
+iphone-driver-not-built = L’app di Trek per iPhone è installata, ma la compilazione del driver non è riuscita. Riprova o blocca l’iPhone per controllarlo tramite Duplicazione iPhone.
 iphone-assistive-on = Attivo
 iphone-assistive-waiting = Disattivato fino a un tocco
 iphone-ask-failed = Impossibile chiedere a macOS quali iPhone sono collegati: { $e }
@@ -111,16 +111,16 @@ iphone-taps-starting = Avvio del driver in corso…
 iphone-taps-not-started = Il driver non si è avviato
 iphone-taps-ready = Pronti · { $link }
 iphone-taps-ready-mirroring = Pronti · Duplicazione iPhone
-iphone-driver-expiring = La firma gratuita di Trek Driver scade { $left }. Rinnovala per continuare a toccare l’iPhone.
+iphone-driver-expiring = La firma gratuita di Trek Driver scade { $left }. Rinnovala per continuare a controllare l’iPhone.
 iphone-taps-not-set-up = Non configurati
-iphone-choose-allow = Stesso account Apple di questo Mac? Consenti Trek in Privacy e sicurezza › Accessibilità, così può toccare tramite Duplicazione iPhone. Un altro account? Sull’iPhone apri Impostazioni › Bluetooth e tocca «Trek».
+iphone-choose-allow = Se usi lo stesso account Apple del Mac, autorizza Trek in Privacy e sicurezza › Accessibilità per controllare il telefono tramite Duplicazione iPhone. Se usi un altro account, apri Impostazioni › Bluetooth sull’iPhone e tocca «Trek».
 iphone-taps-pair = Abbina una volta via Bluetooth
 iphone-bluetooth-off = Il Bluetooth è disattivato
-iphone-bluetooth-on = Attiva il Bluetooth per consentire a Trek di toccare l’iPhone.
+iphone-bluetooth-on = Attiva il Bluetooth per consentire a Trek di inviare tocchi all’iPhone.
 iphone-bluetooth-denied = Bluetooth non consentito
 iphone-bluetooth-allow = Consenti Trek in Impostazioni di Sistema › Privacy e sicurezza › Bluetooth.
 iphone-bluetooth-missing = Bluetooth non disponibile
-iphone-taps-lock = Blocca l’iPhone per toccare
+iphone-taps-lock = Blocca l’iPhone per controllarlo
 iphone-taps-need-mirroring = Serve Duplicazione iPhone
 iphone-accessibility = Consenti Accessibilità
 iphone-accessibility-allow = Consenti Trek in Impostazioni di Sistema › Privacy e sicurezza › Accessibilità.
@@ -134,41 +134,41 @@ iphone-expires-hour = entro un’ora
 iphone-expires-one-hour = tra un’ora
 iphone-expires-hours = tra { $h } ore
 iphone-taps-expired = Driver scaduto
-iphone-driver-expired = La firma gratuita di Trek Driver è scaduta dopo 7 giorni. Rinnovala per toccare l’iPhone mentre è sbloccato.
+iphone-driver-expired = La firma gratuita di Trek Driver è scaduta dopo 7 giorni. Rinnovala per controllare l’iPhone anche quando è sbloccato.
 iphone-taps-outdated = Il driver va aggiornato
-iphone-driver-cable-only = Il driver sull’iPhone funziona solo via cavo. Aggiornalo per toccare via Wi-Fi.
+iphone-driver-cable-only = Il driver installato sull’iPhone funziona solo via cavo. Aggiornalo per usare i controlli via Wi-Fi.
 iphone-taps-not-installed = Driver non installato
-iphone-driver-install = Installa Trek Driver per toccare l’iPhone via { $link } mentre è sbloccato.
-iphone-or-lock = Oppure blocca l’iPhone per toccarlo tramite Duplicazione iPhone.
-iphone-lock = Blocca l’iPhone per consentire a Trek di toccarlo.
-iphone-view-only = Sola visualizzazione mentre l’iPhone è sbloccato. Bloccalo per toccarlo qui tramite Duplicazione iPhone.
+iphone-driver-install = Installa Trek Driver per controllare l’iPhone via { $link } quando è sbloccato.
+iphone-or-lock = In alternativa, blocca l’iPhone per controllarlo tramite Duplicazione iPhone.
+iphone-lock = Blocca l’iPhone per consentire a Trek di controllarlo.
+iphone-view-only = Quando l’iPhone è sbloccato puoi solo visualizzarne lo schermo. Bloccalo per controllarlo tramite Duplicazione iPhone.
 iphone-choose = Stesso account Apple di questo Mac? Blocca l’iPhone e apri Duplicazione iPhone. Un altro account? Sull’iPhone apri Impostazioni › Bluetooth e tocca «Trek».
-iphone-untrusted = Sblocca l’iPhone e tocca Autorizza quando chiede di questo Mac.
+iphone-untrusted = Sblocca l’iPhone e tocca Autorizza quando compare la richiesta di connessione del Mac.
 iphone-unreachable = Attiva Wi-Fi e Bluetooth su entrambi, sulla stessa rete, con l’iPhone vicino.
 iphone-pair = Sull’iPhone apri Impostazioni › Bluetooth e tocca «Trek» in Altri dispositivi.
-iphone-unlock-wifi = Sblocca l’iPhone per consentire a Trek di toccarlo via Wi-Fi.
+iphone-unlock-wifi = Sblocca l’iPhone per consentire a Trek di controllarlo via Wi-Fi.
 
 ## How the iPhone tool works
 
-iphone-how-screen = Mentre l’iPhone è sbloccato, il suo schermo arriva dal cavo USB. iOS mostra allora le 9:41 nella barra di stato, anche sull’iPhone, e Trek ci disegna sopra l’ora vera. Mentre è bloccato e Trek lo tocca tramite Duplicazione iPhone, l’immagine arriva da Duplicazione iPhone.
+iphone-how-screen = Quando l’iPhone è sbloccato, Trek riceve l’immagine via USB. iOS mostra le 9:41 nella barra di stato anche sul telefono. Trek sovrappone l’ora effettiva. Quando controlli l’iPhone bloccato tramite Duplicazione iPhone, l’immagine proviene da quell’app.
 iphone-how-mirroring-title = Tocchi tramite Duplicazione iPhone
-iphone-how-mirroring = Un iPhone con lo stesso account Apple di questo Mac non accetta Trek come tastiera Bluetooth, quindi Trek lo tocca tramite Duplicazione iPhone, in background. Si connette solo mentre l’iPhone è bloccato e vicino. Scegli «Autentica automaticamente» nelle impostazioni di Duplicazione iPhone per non dover usare Touch ID ogni volta.
+iphone-how-mirroring = Se il Mac e l’iPhone usano lo stesso account Apple, l’iPhone non accetta Trek come tastiera Bluetooth. Trek invia quindi i tocchi in background tramite Duplicazione iPhone. Tieni il telefono bloccato e vicino al Mac. Per evitare di usare Touch ID ogni volta, scegli «Autentica automaticamente» nelle impostazioni di Duplicazione iPhone.
 iphone-how-bluetooth-title = Tocchi via Bluetooth
-iphone-how-bluetooth = Un iPhone con un altro account Apple si abbina una volta con Trek come tastiera e mouse Bluetooth: Impostazioni › Bluetooth, «Trek» in Altri dispositivi. Trek attiva AssistiveTouch mentre tocca e poi lo disattiva.
+iphone-how-bluetooth = Se l’iPhone usa un altro account Apple, abbinalo una volta a Trek come tastiera e mouse Bluetooth. Apri Impostazioni › Bluetooth e seleziona «Trek» in Altri dispositivi. Trek attiva AssistiveTouch solo durante l’invio dei tocchi.
 iphone-how-usb-title = Tocchi via USB
 iphone-how-usb = Mentre l’iPhone è sbloccato, Trek tocca, scorre e scrive tramite Trek Driver, un piccolo test runner dentro l’app di Trek per iPhone. Si avvia al primo tocco (circa 10 secondi) e si ferma quando non serve più. La sua firma gratuita dura 7 giorni. Il tool ti avvisa quando rinnovarla.
 iphone-how-others-title = Altri modi
 iphone-how-others-driver = Mentre l’iPhone è bloccato, i tocchi passano da Duplicazione iPhone (un iPhone con l’account Apple di questo Mac) o dal Bluetooth (un altro account).
-iphone-how-others-mirroring-driver = Mentre l’iPhone è sbloccato, lo tocca Trek Driver. Un iPhone con un altro account Apple può invece abbinarsi a Trek via Bluetooth.
+iphone-how-others-mirroring-driver = Quando l’iPhone è sbloccato, Trek Driver gestisce i tocchi. Se usi un altro account Apple, puoi anche abbinare l’iPhone a Trek via Bluetooth.
 iphone-how-others-mirroring = Un iPhone con un altro account Apple può invece abbinarsi a Trek via Bluetooth, e allora riceve i tocchi anche mentre è sbloccato.
 iphone-how-others-bluetooth-driver = Un iPhone con l’account Apple di questo Mac riceve invece i tocchi da Duplicazione iPhone, e da Trek Driver mentre è sbloccato.
 iphone-how-others-bluetooth = Un iPhone con l’account Apple di questo Mac riceve invece i tocchi da Duplicazione iPhone, mentre è bloccato.
 iphone-how-files-title = App e file
 iphone-how-files = L’installazione delle app e la copia dei file passano dal cavo (o dal Wi-Fi), senza nulla da configurare.
 iphone-how-wifi-title = Via Wi-Fi
-iphone-how-wifi = Senza cavo, Trek raggiunge un iPhone già collegato e autorizzato una volta, se nel Finder è attiva per lui l’opzione «Mostra questo iPhone se è attiva la connessione al Wi-Fi» e Xcode vi si connette in rete. Mentre è sbloccato, immagine e tocchi arrivano tramite Trek Driver, un po’ più lenti che via cavo. Mentre è bloccato, i tocchi passano da Duplicazione iPhone.
+iphone-how-wifi = Dopo il primo collegamento via cavo e l’autorizzazione, puoi usare il Wi-Fi se nel Finder hai attivato «Mostra questo iPhone se è attiva la connessione al Wi-Fi» e Xcode si connette al telefono in rete. Con l’iPhone sbloccato, Trek Driver gestisce schermo e tocchi con un leggero ritardo rispetto al cavo. Con l’iPhone bloccato, i tocchi passano da Duplicazione iPhone.
 iphone-how-hands-title = Il tuo mouse e la tua tastiera
-iphone-how-hands = Fai clic sull’immagine per toccare, o tieni premuto per un tocco prolungato. Un trascinamento arriva all’iPhone come l’hai fatto, pause comprese, quando rilasci (tramite Duplicazione iPhone, come uno scorrimento dritto). Scorri con il trackpad o la rotella del mouse. Dopo un clic, ciò che scrivi va all’iPhone. Esc o un clic fuori da questo tool ti ridà la tastiera.
+iphone-how-hands = Fai clic per simulare un tocco o tieni premuto per un tocco prolungato. Al rilascio, l’iPhone riproduce il trascinamento con le stesse pause. Duplicazione iPhone lo converte in uno scorrimento rettilineo. Usa il trackpad o la rotella del mouse per scorrere. Dopo un clic, la tastiera controlla l’iPhone. Premi Esc o fai clic fuori dal tool per tornare a scrivere sul computer.
 
 ## What keeps iPhone Mirroring from the iPhone
 
@@ -203,7 +203,7 @@ iphone-driver-too-many-apps = L’iPhone ha già il numero massimo di app di un 
 iphone-driver-xcode-unreachable = Xcode non raggiunge l’iPhone: collegalo una volta (poi Xcode lo raggiunge anche via Wi-Fi), oppure connetti entrambi allo stesso Wi-Fi.
 iphone-driver-stopped-said = Trek Driver non si è avviato: { $l }
 iphone-driver-stopped = Trek Driver non si è avviato (xcodebuild è terminato senza dire perché).
-iphone-driver-over-cable = Trek Driver sull’iPhone funziona solo via cavo: reinstalla il driver per toccare via Wi-Fi.
+iphone-driver-over-cable = Trek Driver funziona solo via cavo. Reinstalla il driver per controllare l’iPhone via Wi-Fi.
 iphone-driver-no-address = Impossibile determinare l’indirizzo di questo Mac sulla rete dell’iPhone ({ $ip }): connetti entrambi allo stesso Wi-Fi.
 iphone-driver-other-build = L’app di Trek per iPhone è la build { $app }, ma Trek Driver è stato compilato con la { $driver }: reinstalla il driver.
 iphone-driver-no-folder = Impossibile creare { $folder }: { $e }
@@ -237,7 +237,7 @@ iphone-screen-needs-image = Per mostrare qui lo schermo dell’iPhone e toccarlo
 iphone-image-choose = Scegli la cartella…
 iphone-image-mounting = Montaggio dell’immagine disco per sviluppatori, firmata da Apple per questo iPhone, in corso…
 iphone-screen-looking = Ricerca dello schermo dell’iPhone in corso…
-iphone-screen-hint = Fai clic per toccare, trascina per scorrere. Scrivi nella casella e premi Invio per scrivere sull’iPhone (Shift+Invio preme poi anche Invio).
+iphone-screen-hint = Fai clic per simulare un tocco e trascina per scorrere. Scrivi nella casella e premi Invio per trasferire il testo all’iPhone. Con Shift+Invio invii anche il tasto Invio.
 iphone-type-placeholder = Scrivi sull’iPhone…
 
 ## The iPhone's services: what went wrong, before ": " and the system's own words
@@ -278,8 +278,8 @@ iphone-file-not-removed = Impossibile rimuoverlo
 ## The iPhone's screen on a PC: what went wrong
 
 iphone-type-us-keyboard = Per ora su questo PC si scrive come con una tastiera americana, che non ha { $character }. Scrivi il resto, oppure incollalo sull’iPhone.
-iphone-image-no-chip = Questa immagine disco per sviluppatori non ha nulla per questo iPhone (chip { $chip }): copia quella di un Mac con un Xcode più recente.
-iphone-image-no-place = { $manifest } non dice dov’è l’immagine di questo iPhone.
+iphone-image-no-chip = L’immagine disco per sviluppatori non supporta questo iPhone (chip { $chip }). Copia l’immagine da un Mac con una versione più recente di Xcode.
+iphone-image-no-place = { $manifest } non specifica il percorso dell’immagine per questo iPhone.
 iphone-image-bad-manifest = { $manifest } non è il manifest di un’immagine disco per sviluppatori.
 iphone-image-not-there = { $folder } non ha un’immagine disco per sviluppatori: scegli la cartella iOS_DDI copiata da un Mac con Xcode (/Library/Developer/DeveloperDiskImages/iOS_DDI).
 iphone-image-incomplete = In { $folder } manca { $file }, che il suo manifest indica: copia di nuovo l’intera cartella iOS_DDI.
@@ -290,8 +290,8 @@ iphone-image-not-asked = Impossibile chiedere all’iPhone la sua immagine disco
 iphone-cryptex-unread = Impossibile leggere il cryptex dell’immagine disco per sviluppatori
 iphone-chip-unread = Impossibile leggere l’ID del chip dell’iPhone
 iphone-chip-not-number = L’ID del chip dell’iPhone non è un numero.
-iphone-image-not-installed = Impossibile installare l’immagine disco per sviluppatori ({ $e }). Deve venire da un Xcode che conosce l’iOS di questo iPhone.
-iphone-image-not-mounted = Impossibile montare l’immagine disco per sviluppatori ({ $e }). Deve venire da un Xcode che conosce l’iOS di questo iPhone.
+iphone-image-not-installed = Impossibile installare l’immagine disco per sviluppatori ({ $e }). Usa un’immagine di Xcode compatibile con la versione di iOS installata su questo iPhone.
+iphone-image-not-mounted = Impossibile montare l’immagine disco per sviluppatori ({ $e }). Usa un’immagine di Xcode compatibile con la versione di iOS installata su questo iPhone.
 iphone-image-signing-unread = Impossibile leggere per cosa è firmata l’immagine dell’iPhone
 iphone-chip-key-unsaid = L’iPhone non ha indicato il suo { $key }.
 iphone-tunnel-not-opened = Impossibile aprire il tunnel CoreDevice dell’iPhone (iOS 17 o successivo)
@@ -322,10 +322,10 @@ iphone-look-again = Cerca di nuovo l’iPhone
 iphone-looking = Ricerca dell’iPhone in corso…
 iphone-open-store = Apri il Microsoft Store
 iphone-agent-using = L’agente sta usando il tuo iPhone
-iphone-agent-has = L’agente ha il tuo iPhone
-iphone-agent-stop-tip = Riprendi l’iPhone: i tool per iPhone dell’agente si fermano per questo turno
-iphone-agent-taken = L’iPhone è tuo. L’agente potrà usarlo di nuovo dal prossimo turno.
-iphone-agent-looking = Screenshot dello schermo…
+iphone-agent-has = L’agente ha il controllo dell’iPhone
+iphone-agent-stop-tip = Riprendi il controllo dell’iPhone e disattiva i relativi tool dell’agente per il resto del turno
+iphone-agent-taken = Hai di nuovo il controllo dell’iPhone. L’agente potrà usarlo dal prossimo turno.
+iphone-agent-looking = Acquisizione dello screenshot…
 iphone-agent-reading = Lettura dello schermo…
 iphone-agent-tapping = Tocco in corso…
 iphone-agent-swiping = Scorrimento in corso…
@@ -336,7 +336,7 @@ iphone-agent-copying = Copia di un file…
 iphone-agent-removing = Rimozione di un file…
 iphone-agent-files = Consultazione dei suoi file…
 iphone-agent-apps = Elenco delle sue app…
-iphone-agent-releasing = Rilascio dell’iPhone…
+iphone-agent-releasing = Restituzione del controllo dell’iPhone…
 iphone-agent-checking = Controllo dell’iPhone…
 
 ## An agent's request to install an app or change files, on the thread's card
@@ -363,8 +363,8 @@ iphone-installed = { $name } è sull’iPhone. Se è un’app firmata per lo svi
 iphone-not-installed = Impossibile installare { $name }: { $e }
 iphone-apps-failed = { iphone-apps-not-listed }: { $e }
 iphone-apps-none = { -os.kind ->
-    [mac] Ancora nessuna tua app su questo iPhone. Installane una firmata per lui con «{ iphone-install-app }» o trascina qui un .ipa.
-   *[other] Ancora nessuna tua app su questo iPhone. Installane una firmata per lui con «{ iphone-install-app }»
+    [mac] Nessuna tua app su questo iPhone. Installane una firmata per questo dispositivo con «{ iphone-install-app }» o trascina qui un file .ipa.
+   *[other] Nessuna tua app su questo iPhone. Installane una firmata per questo dispositivo con «{ iphone-install-app }»
 }
 iphone-app-files-tip = Questa app accetta file: apri i suoi Documenti
 
@@ -401,7 +401,7 @@ iphone-home-bar-tip = Schermata Home (o trascina verso l’alto per il selettore
 iphone-how = Come funziona
 iphone-typing-keys = Ciò che scrivi va all’iPhone · esc
 iphone-none-yet = In attesa di un iPhone via cavo. Collegalo con un cavo dati, sbloccalo e tocca Autorizza se lo chiede.
-iphone-picture-locked = Bloccato. Il suo schermo compare qui quando lo sblocchi o mentre Trek lo tocca.
+iphone-picture-locked = iPhone bloccato. Lo schermo compare qui quando lo sblocchi o quando Trek lo controlla.
 iphone-picture-wifi-starting = Via Wi-Fi lo schermo arriva tramite Trek Driver, che si sta avviando…
 iphone-picture-wifi-plug = Collega l’iPhone per vederne lo schermo: via Wi-Fi arriva tramite Trek Driver.
 iphone-picture-unlock = Sblocca l’iPhone per vederne lo schermo.
