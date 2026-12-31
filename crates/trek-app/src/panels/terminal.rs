@@ -480,8 +480,9 @@ fn shell_command(setting: &str, cwd: Option<PathBuf>, job: Option<&Job>) -> Comm
     cmd.env("TERM_PROGRAM", "Trek");
     if windows {
         // A shell started from the Start menu has the PATH of whatever started that; a terminal
-        // has the one Windows would give a new session (and `login_path` adds agent CLIs' folders).
-        cmd.env("PATH", trek_core::detect::login_path());
+        // has the one Windows would give a new session now, with what was installed since Trek
+        // started (and `login_path_now` adds agent CLIs' folders).
+        cmd.env("PATH", trek_core::detect::login_path_now());
     }
     for (name, value) in &setup_env {
         cmd.env(name, value);

@@ -235,7 +235,11 @@ pub fn setup_env_for(login: &str, npm: Option<&Path>, own_root: &Path) -> Vec<(S
 
 /// `setup_env_for` this computer.
 pub fn setup_env() -> Vec<(String, String)> {
-    setup_env_for(crate::detect::login_path(), find_npm().as_deref(), &root())
+    setup_env_for(
+        &crate::detect::login_path_now(),
+        find_npm().as_deref(),
+        &root(),
+    )
 }
 
 /// Whether a shell's `output` says `npm`, `npx` or `node` couldn't be found: zsh's "command not
