@@ -12,6 +12,7 @@ import dev.trek.mobile.model.introduction
 import dev.trek.mobile.model.link
 import dev.trek.mobile.model.offersWake
 import dev.trek.mobile.model.saysItSleeps
+import dev.trek.mobile.model.sleeps
 import dev.trek.mobile.model.ticket
 import dev.trek.mobile.model.ticketOfHash
 import dev.trek.mobile.model.wakeRoutes
@@ -31,6 +32,7 @@ import dev.trek.mobile.ui.stateWords
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,8 +48,10 @@ import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import org.junit.Assert.assertEquals
@@ -664,6 +668,91 @@ class WakeTest {
             scope.cancel()
             server.shutdown()
         }
+    }
+
+    /** A computer that answers over an encrypted link, can wake `other`, and counts how often it was dialled. */
+    private class Machine(val id: String, other: String) {
+        private val cert = HeldCertificate.Builder().commonName("Trek").build()
+        private val server = MockWebServer()
+        @Volatile var up = true
+        val dials = AtomicInteger()
+        val sockets = CopyOnWriteArrayList<WebSocket>()
+        /** The id of each `wake` it was sent. */
+        val wakes = CopyOnWriteArrayList<String>()
+        val name = id.replaceFirstChar(Char::uppercase)
+        val pairing get() = Pairing(id, name, "127.0.0.1:${server.port}", transport = Transport.Tls(CertificatePin.Full(Fingerprint.of(cert.certificate.encoded))), token = "token-$id")
+
+        init {
+            server.useHttps(HandshakeCertificates.Builder().heldCertificate(cert).build().sslSocketFactory(), false)
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    dials.incrementAndGet()
+                    if (!up) return MockResponse().setResponseCode(503)
+                    return MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                        override fun onMessage(webSocket: WebSocket, text: String) {
+                            val o = wireJson.parseToJsonElement(text).jsonObject
+                            val re = o["id"]?.jsonPrimitive?.content.orEmpty()
+                            when (o["type"]?.jsonPrimitive?.content) {
+                                "hello" -> {
+                                    sockets.add(webSocket)
+                                    webSocket.send("""{"type":"welcome","re":"$re","protocol":1,"host":{"id":"$id","name":"$name"},"features":["wake"]}""")
+                                }
+                                "wake_peers" -> webSocket.send("""{"type":"wake_peers","re":"$re","can":["$other"]}""")
+                                "wake" -> wakes.add(re)
+                            }
+                        }
+                    })
+                }
+            }
+            server.start()
+        }
+
+        fun stop() = server.shutdown()
+    }
+
+    /** The app with Studio, which sleeps and is still listened to, and Laptop, which can wake it. */
+    private fun sleepingOverALink(test: (model: AppModel, studio: Machine, laptop: Machine, until: (String, () -> Boolean) -> Unit) -> Unit) {
+        val studio = Machine("studio", "laptop")
+        val laptop = Machine("laptop", "studio")
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val store = PairingStore(File(Files.createTempDirectory("trek").toFile(), "p.bin"), object : Sealer {
+            override fun seal(plain: ByteArray) = plain
+            override fun open(sealed: ByteArray) = sealed
+        })
+        store.save(studio.pairing)
+        store.save(laptop.pairing)
+        val model = AppModel(store, OkHttpClient(), scope, "test", { "Phone" })
+        fun host(id: String) = model.ui.value.hosts.first { it.hostId == id }
+        fun until(what: String, test: () -> Boolean) {
+            val end = System.currentTimeMillis() + 15_000
+            while (!test()) {
+                check(System.currentTimeMillis() < end) { "Never $what: ${model.ui.value.hosts}" }
+                Thread.sleep(20)
+            }
+        }
+        try {
+            model.start()
+            until("introduced") { host("studio").connected && "studio" in host("laptop").canWake }
+            studio.sockets[0].send("""{"type":"going_to_sleep"}""")
+            until("left alone") { host("studio").sleeps }
+            test(model, studio, laptop, ::until)
+        } finally {
+            scope.cancel()
+            studio.stop()
+            laptop.stop()
+        }
+    }
+
+    /** It says so on the connection it had. Gone again before it's reached, it isn't said to sleep. */
+    @Test fun oneThatSaysItsAwakeIsntSaidToSleep() = sleepingOverALink { model, studio, _, until ->
+        fun host() = model.ui.value.hosts.first { it.hostId == "studio" }
+        assertTrue(host().stateWords().startsWith("Went to sleep"))
+        studio.up = false
+        studio.sockets[0].send("""{"type":"awake"}""")
+        until("looked for") { studio.dials.get() > 1 }
+        assertNull(host().sleptAt)
+        until("given up on") { host().unreachable }
+        assertFalse(host().stateWords(), host().stateWords().startsWith("Went to sleep"))
     }
 
     private companion object {

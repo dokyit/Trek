@@ -330,6 +330,8 @@ class TrekConnection(
         lastHeard = System.currentTimeMillis()
         // What else it sends in a half-wake doesn't count.
         if (ServerMessage.decode(text) != ServerMessage.Awake) return
+        // Told first: however the search goes now, it isn't asleep.
+        listener.onMessage(ServerMessage.Awake)
         endRest()
         checkNow()
     }

@@ -68,9 +68,14 @@ class Waking(
                 delay(LEAVE_AFTER)
                 leaveAlone(hostId, said)
             }
-        } else if (message is ServerMessage.Awake) sleepSaid.remove(hostId)
-        // On its way out it may still answer; a word later than that means it stayed up.
-        else if (sleepSaid[hostId]?.let { now() - it > SLEEPS_WITHIN } == true) sleepSaid.remove(hostId)
+        } else if (message is ServerMessage.Awake) {
+            sleepSaid.remove(hostId)
+            // One that pauses may say something from the middle of its sleep (`Asleep`).
+            change(hostId) { if (it.pauses) it else it.copy(sleptAt = null) }
+        } else if (sleepSaid[hostId]?.let { now() - it > SLEEPS_WITHIN } == true) {
+            // On its way out it may still answer; a word later than that means it stayed up.
+            sleepSaid.remove(hostId)
+        }
     }
 
     /** Its connection moved from `was` to `state`, already on its [HostUi]. */

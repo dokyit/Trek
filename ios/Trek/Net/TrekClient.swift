@@ -487,6 +487,8 @@ final class TrekClient: Backend {
         heardAt = timeline.now()
         // What else it sends in a half-wake doesn't count.
         guard case .awake = message else { return }
+        // Told first: however the search goes now, it isn't asleep.
+        onMessage?(message)
         endRest()
         startOver()
         beginSearch()

@@ -512,6 +512,36 @@ struct WakeTests {
         #expect(studio.computer.dials == 3)
     }
 
+    /// As `sleeping`, with Studio over a client of its own, which dials `mac` and still listens to it.
+    private func sleepingOverALink(_ mac: LeftAloneTests.Sleeper) -> (studio: HostLink, client: TrekClient, laptop: (link: HostLink, computer: Computer)) {
+        let client = TrekClient(address: "10.0.0.2:7420", auth: .hello(deviceId: "d", token: "t"), transport: .plain, hostId: "studio", hostName: "Studio")
+        client.timeline = clock
+        client.paths = NeverHangsTests.WiFi()
+        client.makeFinder = { _ in LeftAloneTests.Finder() }
+        client.makeLink = { [clock] address, _ in LeftAloneTests.Link(address, mac: mac, timeline: clock) }
+        let studio = attach(HostLink(paired: paired("studio"), backend: client)), laptop = pair("laptop")
+        connect(laptop.link, laptop.computer)
+        run(1.5)
+        laptop.computer.says(can: ["studio"])
+        mac.open.first?.onMessage?(.goingToSleep(nil))
+        run(2.5)
+        return (studio, client, laptop)
+    }
+
+    /// It says so on the connection it had. Gone again before it's reached, it isn't said to sleep.
+    @Test func oneThatSaysItsAwakeIsntSaidToSleep() throws {
+        let mac = LeftAloneTests.Sleeper()
+        let (studio, client, _) = sleepingOverALink(mac)
+        #expect(studio.sleeps && studio.bannerWords.hasPrefix("Went to sleep"))
+        mac.up = false
+        try #require(mac.open.first).onMessage?(.awake)
+        #expect(studio.sleptAt == nil && !client.resting)
+        run(30)
+        #expect(mac.dials.count > 1 && studio.connection != .connected)
+        #expect(!studio.bannerWords.hasPrefix("Went to sleep"), "\(studio.bannerWords)")
+        client.stop()
+    }
+
     /// Laptop came to its network since, and its connection here never dropped.
     @Test func oneThatNobodyCanWakeIsIntroducedAgainFromTheFront() {
         let (studio, laptop) = asleep()
