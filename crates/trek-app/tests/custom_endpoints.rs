@@ -407,7 +407,10 @@ fn a_chats_session_and_folder_are_ready_before_its_message_goes() {
         trek.update(cx, |ws, cx| {
             ws.reap_idle_sessions(cx.background_executor().now())
         });
-        assert!(folder(&trek, cx).is_none() && !unsent.exists());
+        assert!(folder(&trek, cx).is_none());
+        // On Windows once the git its session ran there has ended.
+        trek.wait(cx, "its folder to go", |_| !unsent.exists())
+            .await;
 
         trek.type_text(cx, " there");
         trek.wait(cx, "a session to start again", |ws| ws.warm.is_some())

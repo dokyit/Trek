@@ -585,7 +585,7 @@ mod tests {
         // Something added, then its file deleted: git still has it.
         let added = super::new_chat_dir().unwrap();
         std::fs::write(added.join("a.txt"), "mine").unwrap();
-        crate::worktree::git(&added, &["add", "."]).unwrap();
+        crate::worktree::git(&added, &["add", "-f", "a.txt"]).unwrap();
         std::fs::remove_file(added.join("a.txt")).unwrap();
         assert!(!super::remove_unused_chat_dir(&added));
         assert!(added.exists());
