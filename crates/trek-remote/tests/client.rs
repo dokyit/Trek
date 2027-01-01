@@ -1607,6 +1607,15 @@ async fn a_phone_cant_move_work() {
 
 /// A route to `to` that counts the connections made through it, and what the client sent on them.
 async fn counted(to: SocketAddr) -> (String, Arc<Mutex<(usize, usize)>>) {
+    counted_until(to, Arc::default()).await
+}
+
+/// `counted`, which hangs up at once when `gone`: Windows takes two seconds to say that nobody
+/// listens at `to` any more.
+async fn counted_until(
+    to: SocketAddr,
+    gone: Arc<std::sync::atomic::AtomicBool>,
+) -> (String, Arc<Mutex<(usize, usize)>>) {
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let route = listener.local_addr().unwrap().to_string();
@@ -1615,6 +1624,9 @@ async fn counted(to: SocketAddr) -> (String, Arc<Mutex<(usize, usize)>>) {
     tokio::spawn(async move {
         while let Ok((inbound, _)) = listener.accept().await {
             counts.lock().unwrap().0 += 1;
+            if gone.load(std::sync::atomic::Ordering::SeqCst) {
+                continue;
+            }
             let counts = counts.clone();
             tokio::spawn(async move {
                 let Ok(outbound) = tokio::net::TcpStream::connect(to).await else {
@@ -1684,7 +1696,8 @@ async fn a_machine_that_sleeps_is_sent_nothing_until_its_wanted_or_says_its_awak
 #[tokio::test]
 async fn one_that_doesnt_answer_while_its_looked_for_is_left_alone_again() {
     let m = machine().await;
-    let (route, seen) = counted(m.handle.local_addr()).await;
+    let gone = Arc::<std::sync::atomic::AtomicBool>::default();
+    let (route, seen) = counted_until(m.handle.local_addr(), gone.clone()).await;
     let auth = m.pair_auth("machine-a");
     let options = ClientOptions {
         look: Duration::from_millis(200),
@@ -1699,6 +1712,7 @@ async fn one_that_doesnt_answer_while_its_looked_for_is_left_alone_again() {
     })
     .await;
     // Its end is looked into once, for a moment; the front of the window so soon after, not.
+    gone.store(true, std::sync::atomic::Ordering::SeqCst);
     m.handle.shutdown();
     tokio::time::sleep(Duration::from_millis(1000)).await;
     let before = seen.lock().unwrap().0;
