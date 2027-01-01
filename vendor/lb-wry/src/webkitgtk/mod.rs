@@ -167,7 +167,10 @@ impl InnerWebView {
     let xlib = Xlib::open()?;
 
     let gdk_display = gdk::Display::default().ok_or(crate::Error::X11DisplayNotFound)?;
-    let gx11_display: &X11Display = gdk_display.downcast_ref().unwrap();
+    // Trek: GTK on another display than X11's is an error to report, not a panic.
+    let gx11_display: &X11Display = gdk_display
+      .downcast_ref()
+      .ok_or(crate::Error::X11DisplayNotFound)?;
     let raw = gx11_display.as_ptr();
 
     let x11_display = unsafe { gdkx11::ffi::gdk_x11_display_get_xdisplay(raw) };

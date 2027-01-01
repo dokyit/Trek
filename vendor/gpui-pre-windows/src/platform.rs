@@ -1520,7 +1520,8 @@ fn check_device_lost(device: &ID3D11Device) -> bool {
     match device_state {
         Ok(_) => false,
         Err(err) => {
-            log::error!("DirectX device lost detected: {:?}", err);
+            // Trek: a warning, as it's recovered from; a recovery that fails panics (its caller).
+            log::warn!("DirectX device lost detected: {:?}", err);
             true
         }
     }
