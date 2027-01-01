@@ -61,6 +61,13 @@ fn an_answer_from_off_the_job_wakes_nobody_after_a_stop() {
             let ask = json!({ "id": other, "prompt": "mock:say Which format?" });
             call(&trek, cx, id, "send_to_thread", ask).await.unwrap();
         }
+        // One it only reads once its turn is over: still there when everyone is stopped.
+        let later =
+            json!({ "id": other, "prompt": "mock:say And the next?", "when": "after_turn" });
+        let sent = call(&trek, cx, &lead, "send_to_thread", later)
+            .await
+            .unwrap();
+        assert_eq!(sent["delivery"], "waits_for_turn_end", "{sent}");
         let before = [told(&trek, cx, &lead), told(&trek, cx, &ids[0])];
         trek.update(cx, |ws, cx| ws.stop_team(&lead, cx));
         all_stopped(&trek, cx, &lead).await;
@@ -103,13 +110,18 @@ fn a_stop_leaves_the_threads_of_an_old_job_alone() {
         let trek = open(cx);
         let lead = trek.send(cx, "mock:say Two parts.");
         trek.wait_done(cx, &lead, RunState::Idle).await;
-        let params = json!({ "title": "Old", "prompt": "mock:say Done." });
-        let old = call(&trek, cx, &lead, "start_thread", params)
-            .await
-            .unwrap();
-        let old = old["id"].as_str().unwrap().to_string();
-        trek.wait_done(cx, &old, RunState::Idle).await;
-        heard_out(&trek, cx, &lead).await;
+        let mut olds = vec![];
+        for title in ["Old", "Older"] {
+            let params = json!({ "title": title, "prompt": "mock:say Done." });
+            let old = call(&trek, cx, &lead, "start_thread", params)
+                .await
+                .unwrap();
+            let old = old["id"].as_str().unwrap().to_string();
+            trek.wait_done(cx, &old, RunState::Idle).await;
+            heard_out(&trek, cx, &lead).await;
+            olds.push(old);
+        }
+        let [old, older] = olds.try_into().unwrap();
         assert_eq!(trek.read(cx, |ws, _| ws.team_lead(&old)), lead);
         let next = async |cx: &mut TestAppContext, title: &str| {
             std::thread::sleep(Duration::from_millis(5));
@@ -138,9 +150,10 @@ fn a_stop_leaves_the_threads_of_an_old_job_alone() {
         let works = |cx: &TestAppContext, id: &str| {
             trek.read(cx, |ws, _| ws.live[id].turn_started.is_some())
         };
-        // From the old one there's no job to stop but its own.
-        let of = trek.read(cx, |ws, _| ws.team_lead(&old));
-        assert_eq!(of, old);
+        // From an old one there's no job to stop but its own, gone on with or not.
+        for old in [&old, &older] {
+            assert_eq!(trek.read(cx, |ws, _| ws.team_lead(old)), *old);
+        }
         trek.update(cx, |ws, cx| ws.stop_team(&lead, cx));
         all_stopped(&trek, cx, &lead).await;
         assert!(works(cx, &old), "the user's own work goes on");

@@ -638,8 +638,8 @@ macos = "yes"
 windows = "yes"
 linux = "yes"
 live = ["route project:{project}", "pace 1", "send mock:start-thread mock:long 20s", "wait 2500", "count team-glance 1", "click team-glance", "wait 500", "count team-count 1", "click team-fold", "wait 500", "count team-view 0", "tools team", "wait 500", "count team-row#* 2", "count team-stop 1", "click team-stop", "wait 1500", "count team-stop 0", "tools off", "pace 0"]
-code = ["crates/trek-app/src/workspace/team.rs", "crates/trek-app/src/workspace/team/board.rs", "crates/trek-app/src/panels/team.rs", "crates/trek-app/src/working_bar.rs", "crates/trek-core/src/team.rs", "crates/trek-core/src/team/board.rs", "crates/trek-core/src/store/team.rs", "crates/trek-core/src/store/team_posts.rs", "crates/trek-ipc/src/team.rs"]
-tests = ["crates/trek-app/tests/team.rs", "crates/trek-app/tests/team/board.rs", "crates/trek-core/src/team.rs", "crates/trek-core/src/team/board.rs"]
+code = ["crates/trek-app/src/workspace/team.rs", "crates/trek-app/src/workspace/team/board.rs", "crates/trek-app/src/workspace/team/took.rs", "crates/trek-app/src/workspace/find.rs", "crates/trek-app/src/panels/team.rs", "crates/trek-app/src/working_bar.rs", "crates/trek-core/src/team.rs", "crates/trek-core/src/team/board.rs", "crates/trek-core/src/store/team.rs", "crates/trek-core/src/store/team_posts.rs", "crates/trek-ipc/src/team.rs"]
+tests = ["crates/trek-app/tests/team.rs", "crates/trek-app/tests/team/board.rs", "crates/trek-app/tests/team/stop.rs", "crates/trek-app/tests/team/took.rs", "crates/trek-app/tests/machines/team.rs", "crates/trek-core/src/team.rs", "crates/trek-core/src/team/board.rs"]
 
 [[feature.promise]]
 what = "What an agent posts reaches those at work it matters to and nobody else, and starts nobody's turn"
@@ -658,6 +658,36 @@ what = "Stop all stops the lead and everyone under it, and wakes nobody"
 macos = "crates/trek-app/tests/team.rs::stopping_the_team_stops_everyone_and_wakes_nobody"
 windows = "crates/trek-app/tests/team.rs::stopping_the_team_stops_everyone_and_wakes_nobody"
 linux = "crates/trek-app/tests/team.rs::stopping_the_team_stops_everyone_and_wakes_nobody"
+
+[[feature.promise]]
+what = "After Stop all no answer from a thread off the job wakes anyone on it"
+macos = "crates/trek-app/tests/team/stop.rs::an_answer_from_off_the_job_wakes_nobody_after_a_stop"
+windows = "crates/trek-app/tests/team/stop.rs::an_answer_from_off_the_job_wakes_nobody_after_a_stop"
+linux = "crates/trek-app/tests/team/stop.rs::an_answer_from_off_the_job_wakes_nobody_after_a_stop"
+
+[[feature.promise]]
+what = "Stop all reaches the threads of this job and leaves those of an old one alone"
+macos = "crates/trek-app/tests/team/stop.rs::a_stop_leaves_the_threads_of_an_old_job_alone"
+windows = "crates/trek-app/tests/team/stop.rs::a_stop_leaves_the_threads_of_an_old_job_alone"
+linux = "crates/trek-app/tests/team/stop.rs::a_stop_leaves_the_threads_of_an_old_job_alone"
+
+[[feature.promise]]
+what = "A thread a worker started on another computer is on the job and stops with it"
+macos = "crates/trek-app/tests/machines/team.rs::what_a_worker_there_starts_is_on_the_job_and_stops_with_it"
+windows = "crates/trek-app/tests/machines/team.rs::what_a_worker_there_starts_is_on_the_job_and_stops_with_it"
+linux = "crates/trek-app/tests/machines/team.rs::what_a_worker_there_starts_is_on_the_job_and_stops_with_it"
+
+[[feature.promise]]
+what = "A post goes into another agent's turn only where a message from its writer might"
+macos = "crates/trek-app/tests/team/board.rs::a_post_reaches_a_turn_only_where_a_message_might"
+windows = "crates/trek-app/tests/team/board.rs::a_post_reaches_a_turn_only_where_a_message_might"
+linux = "crates/trek-app/tests/team/board.rs::a_post_reaches_a_turn_only_where_a_message_might"
+
+[[feature.promise]]
+what = "What a job took counts each of its threads once"
+macos = "crates/trek-app/tests/team/took.rs::a_job_takes_what_its_threads_took_once_each"
+windows = "crates/trek-app/tests/team/took.rs::a_job_takes_what_its_threads_took_once_each"
+linux = "crates/trek-app/tests/team/took.rs::a_job_takes_what_its_threads_took_once_each"
 
 [[feature]]
 id = "sub-agents-in-thread"

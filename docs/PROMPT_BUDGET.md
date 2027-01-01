@@ -491,7 +491,7 @@ costs nothing until it's read.
 ## 2026-12-31: a board for the agents of one job
 
 Off by default, and nothing goes out while it's off. With Settings › Tools › Team board on,
-`team_post` and `team_read` add 1,297 characters of schema to orchestrate's (14,044 to 15,341,
+`team_post` and `team_read` add 1,321 characters of schema to orchestrate's (14,044 to 15,365,
 budget 16,300, `orchestrate-team`), and one note of 378 characters goes with the others
 (`trek_core::team::AGENT_NOTE`): about 420 tokens a request together, for every thread, cached after
 the first. The note is the same for a lead, its workers and a thread that never has one, so that no
