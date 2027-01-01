@@ -50,7 +50,10 @@ pub(super) fn named(items: &[Item]) -> Vec<Named> {
                 out.extend(link_targets(text).into_iter().map(Named::Link));
                 out.extend(pictures_in_code(text).into_iter().map(Named::Code));
             }
-            Item::User { text, .. } if text.contains('@') => {
+            // (Another thread's agent attaches nothing by naming it.)
+            Item::User { text, .. }
+                if text.contains('@') && trek_core::queue::said_by_peer(text).is_none() =>
+            {
                 out.push(Named::Mentions(text.clone()));
             }
             Item::Tool { id, detail, .. } if crate::paper_card::of_row(id).is_some() => {
@@ -423,6 +426,24 @@ mod tests {
         assert!(allowed("../secret", cwd, &named).is_none());
         assert!(allowed("out", cwd, &named).is_none(), "not a folder");
         assert!(allowed("out/missing.png", cwd, &named).is_none());
+
+        // A video named in the user's message goes, and not for another thread's agent naming it.
+        let sender = trek_core::queue::Sender {
+            thread: "t-9".into(),
+            name: "Parser".into(),
+        };
+        let words = "look at @clip.mov";
+        let theirs = trek_core::queue::Queued::from_peer(sender, words).text;
+        for (text, goes) in [(words.to_string(), true), (theirs, false)] {
+            let named = super::named(&[Item::User {
+                text,
+                images: vec![],
+                at: None,
+                resume: None,
+                aside: false,
+            }]);
+            assert_eq!(allowed("clip.mov", cwd, &named).is_some(), goes);
+        }
 
         // A page of a linked PDF is the PDF; a picture named in code goes only as a picture; a
         // Paper card's pictures go as they are. Other code (a key's file) names nothing.

@@ -1233,6 +1233,43 @@ fn a_resume_the_user_asked_for_goes_on_without_what_is_held() {
     });
 }
 
+/// A later message that never went, held or left as a row, leaves its sender waiting for the answer
+/// to the one before, which the thread's agent did get.
+#[test]
+fn one_that_is_held_leaves_its_sender_waiting_for_the_answer_before() {
+    run(async |cx| {
+        for called_off in [false, true] {
+            let trek = open_with(cx, |s| s.general.on_usage_limit = OnUsageLimit::Ask);
+            test_clock(&trek, cx);
+            set_reach(&trek, cx, OtherThreads::Project);
+            let from = trek.quiet_thread(cx);
+            let id = trek.quiet_thread(cx);
+            let how = tell(&trek, cx, (&from, &id), "mock:limit 5s", None);
+            assert_eq!(how, "started_turn");
+            let tid = id.clone();
+            trek.wait(cx, "the limit to pause it", move |ws| {
+                ws.pause(&tid).is_some() && !ws.turn_running(&tid)
+            })
+            .await;
+            let how = tell(&trek, cx, (&from, &id), "Skip the docs.", None);
+            assert_eq!(how, "waits_for_limit_reset");
+            if called_off {
+                trek.update(cx, |ws, cx| ws.end_pause(&id, false, cx));
+                cx.run_until_parked();
+            } else {
+                set_level(&trek, cx, &id, HandHolding::FullAccess);
+                for _ in 0..60 {
+                    cx.executor().advance_clock(Duration::from_secs(5));
+                    cx.run_until_parked();
+                }
+            }
+            assert_eq!(waiting_words(&trek, cx, &id), ["Skip the docs."]);
+            let awaited = trek.read(cx, |ws, _| ws.store.awaited_replies().unwrap());
+            assert_eq!(awaited, [(id.clone(), from.clone())], "{called_off}");
+        }
+    });
+}
+
 /// A thread another computer's agent started keeps to that computer's rules: it writes only where
 /// they hold too.
 #[test]

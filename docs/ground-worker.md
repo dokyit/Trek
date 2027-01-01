@@ -150,7 +150,7 @@ same.
 | Each paired phone or computer, by its id and its token's hash | It can answer any card |
 | Each bot: its access, level, connections, folders, who may write to it and from where, its instructions, jobs and agent, what it starts on by itself, its threads | What it may do and who it listens to. Muse's switch and what it may do are here too |
 | Group chats: their bots, lead and threads | Which bot a thread belongs to |
-| The permission rules, the default level, Full access unlocked, rules and “Allow for session” from a phone, chats going on by themselves after a quit | What runs unasked |
+| The permission rules, the default level, Full access unlocked, rules and “Allow for session” from a phone, chats going on by themselves after a quit, which other threads agents reach | What runs unasked, and what an agent reads and writes outside its own thread |
 | The threads at Auto or Full access, and those held for Muse | The same, thread by thread |
 
 The staff's file (tasks, limits, what may leave, the product digest) has a hash of its own, as have the activity logs,

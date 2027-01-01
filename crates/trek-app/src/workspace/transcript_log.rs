@@ -121,16 +121,12 @@ impl Workspace {
                 scrub.unwrap_or_else(|| store.items(&id).map_or(true, |all| all.iter().any(moved)));
             let answer = match method.as_str() {
                 "transcript_search" => session_log::Query::from_args(&params)
-                    .and_then(|q| session_log::search(&path, &q)),
+                    .and_then(|q| session_log::search(&path, &q, scrub)),
                 _ => {
                     let n = |k: &str| params.get(k).and_then(Value::as_u64).map(|v| v as usize);
-                    session_log::read(&path, n("start"), n("end"))
+                    session_log::read(&path, n("start"), n("end"), scrub)
                 }
             };
-            let answer = answer.map(|a| match scrub {
-                true => crate::share::render::redact_secrets(&a),
-                false => a,
-            });
             let _ = reply.try_send(Reply::Done(answer.map(Value::String)));
         })
         .detach();

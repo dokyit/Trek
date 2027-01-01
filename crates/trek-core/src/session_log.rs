@@ -759,14 +759,29 @@ impl Matcher {
     }
 }
 
-fn read_lines(path: &Path) -> Result<String, String> {
+/// The log at `path`. `hide`: without what looks like a secret, line for line.
+fn read_lines(path: &Path, hide: bool) -> Result<String, String> {
     match std::fs::read(path) {
+        Ok(bytes) if hide => Ok(hidden(&String::from_utf8_lossy(&bytes))),
         Ok(bytes) => Ok(String::from_utf8_lossy(&bytes).into_owned()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             Err("This thread has no transcript yet.".into())
         }
         Err(e) => Err(format!("Couldn't read the transcript: {e}")),
     }
+}
+
+/// Each entry by itself: a key that begins in one and has no end there doesn't go on to another's.
+fn hidden(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut from = 0;
+    let next = format!("\n{HEADER}");
+    while from < text.len() {
+        let end = (text[from..].find(&next)).map_or(text.len(), |n| from + n + 1);
+        out.push_str(&crate::scrub::redact_lines(&text[from..end]));
+        from = end;
+    }
+    out
 }
 
 /// `line` for showing: whole, or cut around `at` with a note on how to see all of it.
@@ -800,9 +815,9 @@ fn entry_of<'a>(headers: &[usize], lines: &[&'a str], i: usize) -> Option<&'a st
 
 /// Search the transcript at `path`: the latest `max` matching lines, each with `context` lines
 /// around it and the entry it's in, numbered as `read` takes them.
-pub fn search(path: &Path, q: &Query) -> Result<String, String> {
+pub fn search(path: &Path, q: &Query, hide: bool) -> Result<String, String> {
     let matcher = Matcher::new(q)?;
-    let text = read_lines(path)?;
+    let text = read_lines(path, hide)?;
     let lines: Vec<&str> = text.lines().collect();
     let headers: Vec<usize> = lines
         .iter()
@@ -904,8 +919,13 @@ fn start_before(lines: &[&str], end: usize) -> usize {
 
 /// Lines `start` to `end` (1-based, inclusive; `end` defaults to `MAX_READ` lines on) of the
 /// transcript at `path`, numbered. Without `start`, the last ones up to `end`, or of all.
-pub fn read(path: &Path, start: Option<usize>, end: Option<usize>) -> Result<String, String> {
-    let text = read_lines(path)?;
+pub fn read(
+    path: &Path,
+    start: Option<usize>,
+    end: Option<usize>,
+    hide: bool,
+) -> Result<String, String> {
+    let text = read_lines(path, hide)?;
     let lines: Vec<&str> = text.lines().collect();
     let total = lines.len();
     let start = match start {
@@ -1280,6 +1300,51 @@ mod tests {
         let _ = std::fs::remove_dir_all(d);
     }
 
+    /// What's hidden is the same wherever a page begins: a key's lines are, with its first line on
+    /// the page before, and the lines keep their numbers.
+    #[test]
+    fn a_page_that_begins_inside_a_key_shows_none_of_it() {
+        let d = dir("hidden");
+        let mut logs = Logs::new(d.clone());
+        let edge = |what: &str| format!("-----{what} {} KEY-----", "PRIVATE");
+        let body = (0..20)
+            .map(|n| format!("MIIEvQ{n:02}{}", "aB3d".repeat(12)))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let key = format!("{}\n{body}\n{}", edge("BEGIN"), edge("END"));
+        let items = vec![
+            ("u1".to_string(), user("show me the key")),
+            ("t1".to_string(), tool("c1", &key, ToolStatus::Done)),
+            ("a1".to_string(), said("That was the key.")),
+        ];
+        let path = logs
+            .record("th", &rows(&items), Delta::default(), true)
+            .unwrap();
+        let whole = read(&path, Some(1), None, false).unwrap();
+        let at = |what: &str| {
+            let line = whole.lines().find(|l| l.contains(what)).unwrap();
+            line.split_once('\t')
+                .unwrap()
+                .0
+                .trim()
+                .parse::<usize>()
+                .unwrap()
+        };
+        let (inside, after) = (at("MIIEvQ05"), at("That was the key."));
+        for start in [1, inside] {
+            let page = read(&path, Some(start), Some(inside + 5), true).unwrap();
+            assert!(!page.contains("MIIEvQ"), "{page}");
+        }
+        let last = read(&path, Some(after), Some(after), true).unwrap();
+        assert!(last.contains("That was the key."), "{last}");
+        let q = |args: serde_json::Value| Query::from_args(&args).unwrap();
+        for query in ["MIIEvQ05", "aB3daB3d"] {
+            let found = search(&path, &q(json!({ "query": query })), true).unwrap();
+            assert!(found.starts_with("No line"), "{found}");
+        }
+        let _ = std::fs::remove_dir_all(d);
+    }
+
     #[test]
     fn searches_find_exact_lines_with_their_entry() {
         let d = dir("search");
@@ -1300,32 +1365,42 @@ mod tests {
             .record("th", &rows(&items), Delta::default(), true)
             .unwrap();
         let q = |args: serde_json::Value| Query::from_args(&args).unwrap();
-        let out = search(&path, &q(json!({"query": "mismatched", "context": 0}))).unwrap();
+        let out = search(
+            &path,
+            &q(json!({"query": "mismatched", "context": 0})),
+            false,
+        )
+        .unwrap();
         assert!(out.starts_with("2 matching lines"), "{out}");
         assert!(out.contains("-- in #2 L4 turn 1"), "{out}");
         assert!(out.contains(":\terror[E0308]: mismatched types"));
         // Words in any order; a quoted phrase as one.
-        let out = search(&path, &q(json!({"query": "parser.rs \"42:17\""}))).unwrap();
+        let out = search(&path, &q(json!({"query": "parser.rs \"42:17\""})), false).unwrap();
         assert!(out.starts_with("1 matching line "), "{out}");
         assert!(
             out.contains("-\terror[E0308]"),
             "context lines around it: {out}"
         );
-        let out = search(&path, &q(json!({"query": r"E0\d+", "regex": true}))).unwrap();
+        let out = search(&path, &q(json!({"query": r"E0\d+", "regex": true})), false).unwrap();
         assert!(out.contains("E0308"));
-        assert!(search(&path, &q(json!({"query": "(", "regex": true}))).is_err());
-        let none = search(&path, &q(json!({"query": "nowhere"}))).unwrap();
+        assert!(search(&path, &q(json!({"query": "(", "regex": true})), false).is_err());
+        let none = search(&path, &q(json!({"query": "nowhere"})), false).unwrap();
         assert!(none.starts_with("No line"));
         // Only the latest matches past `max`.
-        let out = search(&path, &q(json!({"query": "e", "max": 1, "context": 0}))).unwrap();
+        let out = search(
+            &path,
+            &q(json!({"query": "e", "max": 1, "context": 0})),
+            false,
+        )
+        .unwrap();
         assert!(out.contains("the latest 1 shown"), "{out}");
         // Reading lines back.
-        let lines = read(&path, Some(4), Some(6)).unwrap();
+        let lines = read(&path, Some(4), Some(6), false).unwrap();
         assert!(lines.starts_with("Transcript lines 4-6 of"), "{lines}");
         assert!(lines.contains("4\t### #2"));
-        assert!(read(&path, Some(999), None).is_err());
+        assert!(read(&path, Some(999), None, false).is_err());
         assert!(Query::from_args(&json!({})).is_err());
-        assert!(search(&d.join("none.log"), &q(json!({"query": "x"}))).is_err());
+        assert!(search(&d.join("none.log"), &q(json!({"query": "x"})), false).is_err());
         let _ = std::fs::remove_dir_all(d);
     }
 
@@ -1340,7 +1415,7 @@ mod tests {
             std::fs::write(&path, text).unwrap();
         };
         let head = |start, end| {
-            let out = read(&path, start, end).unwrap();
+            let out = read(&path, start, end, false).unwrap();
             out.lines().next().unwrap().to_string()
         };
         write(1000, "x");
@@ -1359,7 +1434,7 @@ mod tests {
         write(2, &"z".repeat(MAX_ANSWER + 1));
         assert_eq!(head(None, None), "Transcript lines 2-2 of 2:");
         write(0, "");
-        assert!(read(&path, None, None).is_err());
+        assert!(read(&path, None, None, false).is_err());
         let _ = std::fs::remove_dir_all(d);
     }
 
