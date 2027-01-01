@@ -640,7 +640,7 @@ pub fn tools() -> Vec<(&'static str, &'static str, Value)> {
         (
             "thread_status",
             "How a thread is doing: working, waiting_for_approval (on the user), paused (at a usage limit), interrupted (cut off when Trek closed), finished or failed; and a preview of its last answer.",
-            json!({ "type": "object", "properties": { "id": { "type": "string", "description": "The thread's id, from start_thread, handoff or list_threads." } }, "required": ["id"] }),
+            json!({ "type": "object", "properties": { "id": { "type": "string", "description": "Its id, from start_thread, handoff or list_threads." } }, "required": ["id"] }),
         ),
         (
             "read_thread",
@@ -648,7 +648,7 @@ pub fn tools() -> Vec<(&'static str, &'static str, Value)> {
             json!({
                 "type": "object",
                 "properties": {
-                    "id": { "type": "string", "description": "The thread's id, from start_thread, handoff or list_threads." },
+                    "id": { "type": "string", "description": "Its id, from start_thread, handoff or list_threads." },
                     "wait": { "type": "boolean", "description": "Wait for it to finish. Default false: answer at once." },
                     "timeout_seconds": { "type": "integer", "minimum": 10, "maximum": 1800, "description": "With wait=true, how long to wait (default 600). The thread keeps going." }
                 },
@@ -661,7 +661,7 @@ pub fn tools() -> Vec<(&'static str, &'static str, Value)> {
             json!({
                 "type": "object",
                 "properties": {
-                    "id": { "type": "string", "description": "The thread's id, from start_thread or list_threads." },
+                    "id": { "type": "string", "description": "Its id, from start_thread or list_threads." },
                     "prompt": { "type": "string", "description": "The message." },
                     "when": { "type": "string", "enum": ["now", "after_turn", "stop_first"], "description": "If it's working: now (default) joins the running turn; after_turn waits for its end, for separate work to do next; stop_first, for a thread you started, stops the turn, then sends: for \"stop doing that\"." }
                 },
