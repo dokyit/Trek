@@ -1647,6 +1647,48 @@ fn what_is_kept_from_muse_stays_so_where_its_transcript_is_read_and_news_of_it_g
     });
 }
 
+/// What `read_thread` gives of a thread, one its agent started or another in reach, has nothing in
+/// it that looks like a secret.
+#[test]
+fn a_thread_read_by_another_keeps_its_secrets() {
+    run(async |cx| {
+        let trek = open(cx);
+        allow(&trek, cx, OtherThreads::Project);
+        let id = trek.quiet_thread(cx);
+        let token = format!("ghp_{}", "a1B2".repeat(9));
+        let phrase = "correct horse battery staple";
+        // The second is cut for its length in the middle of what it gives away.
+        let most = trek_core::orchestrate::RESULT_CAP;
+        let long = "word ".repeat(most / 5 - 4);
+        for (said, kept, shown) in [
+            (
+                format!("The build used {token}."),
+                token.as_str(),
+                "The build used [redacted].",
+            ),
+            (
+                format!("{long}password=\"{phrase}\" and more"),
+                "correct",
+                "word",
+            ),
+        ] {
+            for starter in [None, Some(id.clone())] {
+                let other = stored_thread(&trek, cx, |t| t.started_by = starter.clone());
+                let item = Item::Assistant { text: said.clone() };
+                trek.update(cx, |ws, _| {
+                    ws.store.append_items(&other, [(&*other, &item)]).unwrap()
+                });
+                let asked = json!({ "id": other });
+                let read = transcript_call(&trek, cx, &id, "read_thread", asked)
+                    .await
+                    .unwrap();
+                let answer = read["answer"].as_str().unwrap();
+                assert!(answer.contains(shown) && !answer.contains(kept), "{read}");
+            }
+        }
+    });
+}
+
 /// In another project, a thread takes messages only from an agent that could start one like it
 /// there: one that asks first, unless the sender has Full access.
 #[test]

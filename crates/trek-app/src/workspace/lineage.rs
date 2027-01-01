@@ -1091,7 +1091,8 @@ impl Workspace {
         }
     }
 
-    /// A thread as the lineage tools describe it; with its last answer (capped) when `answer`.
+    /// A thread as the lineage tools describe it; with its last answer (capped, and without what
+    /// looks like a secret) when `answer`.
     fn thread_json(&self, id: &str, answer: bool) -> Value {
         self.thread_json_in(id, self.thread_state(id), answer)
     }
@@ -1132,8 +1133,10 @@ impl Workspace {
             .then(|| self.thread_answer(id))
             .flatten()
         {
+            // For another thread's agent, maybe another vendor's: as its transcript
+            // (`transcript_log`), and before it's cut, which could leave half a secret.
             v["answer"] = json!(orch::cap(
-                &a,
+                &crate::share::render::redact_secrets(&a),
                 orch::RESULT_CAP,
                 "Open the thread for the rest."
             ));
