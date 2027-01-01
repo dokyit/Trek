@@ -25,7 +25,6 @@ import dev.trek.mobile.ui.Tab
 import dev.trek.mobile.ui.TrekRoot
 import dev.trek.mobile.ui.theme.TrekTheme
 import java.io.File
-import java.net.BindException
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CoroutineScope
@@ -37,8 +36,11 @@ import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import org.junit.After
@@ -90,14 +92,20 @@ class HeldShots(private val name: String, private val mode: String) {
     }
 
     /** A computer: what it heard, and its live connection. */
-    private inner class Computer(val id: String, val title: String, port: Int = 0) {
+    private inner class Computer(val id: String, val title: String) {
         val heard = CopyOnWriteArrayList<String>()
         val sockets = CopyOnWriteArrayList<WebSocket>()
+        /**
+         * It doesn't answer: every connection ends before it's made. It keeps its port meanwhile,
+         * since Linux can hold one given up for a minute after its last connection.
+         */
+        @Volatile var away = false
         val server = MockWebServer().also { s ->
             servers.add(s)
             s.useHttps(HandshakeCertificates.Builder().heldCertificate(cert).build().sslSocketFactory(), false)
-            repeat(4) {
-                s.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+            s.dispatcher = object : Dispatcher() {
+                override fun peek() = MockResponse().apply { if (away) socketPolicy = SocketPolicy.DISCONNECT_AT_START }
+                override fun dispatch(request: RecordedRequest) = MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
                     override fun onMessage(webSocket: WebSocket, text: String) {
                         val o = wireJson.parseToJsonElement(text).jsonObject
                         val re = o["id"]?.jsonPrimitive?.content
@@ -115,9 +123,9 @@ class HeldShots(private val name: String, private val mode: String) {
                         }
                     }
                     override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(code, reason) }
-                }))
+                })
             }
-            s.start(port)
+            s.start()
         }
         fun pairing() = Pairing(id, title, "127.0.0.1:${server.port}", transport = Transport.Tls(CertificatePin.Full(Fingerprint.of(cert.certificate.encoded))), token = "token-$id")
     }
@@ -143,8 +151,8 @@ class HeldShots(private val name: String, private val mode: String) {
         settle(4)
         if (name != "not-answering") studio.sockets.last().send("""{"type":"going_to_sleep"}""")
         Thread.sleep(200)
+        studio.away = true
         studio.sockets.last().close(1001, "Bye")
-        studio.server.shutdown()
         until("gone") { host().lost && (laptop == null || model.ui.value.canWakeHeld(host())) }
         settle(4)
         compose.onNodeWithTag("send").performClick()
@@ -158,19 +166,11 @@ class HeldShots(private val name: String, private val mode: String) {
                 settle(2)
                 compose.onNodeWithTag("held-cancel").assertIsDisplayed()
                 until("asked to wake it") { "wake" in laptop!!.heard }
-                // It wakes. Its port may be another connection's for a moment meanwhile.
-                lateinit var back: Computer
-                until("back on its port") {
-                    try {
-                        back = Computer("studio", "Studio", studio.server.port)
-                        true
-                    } catch (_: BindException) {
-                        false
-                    }
-                }
-                until("sent") { "send" in back.heard }
+                // It wakes.
+                studio.away = false
+                until("sent") { "send" in studio.heard }
                 settle(8)
-                assertEquals(1, back.heard.count { it == "send" })
+                assertEquals(1, studio.heard.count { it == "send" })
                 assertEquals("", model.draft(key))
                 assertTrue(compose.onAllNodesWithTag("held-notice").fetchSemanticsNodes().isEmpty())
                 return
