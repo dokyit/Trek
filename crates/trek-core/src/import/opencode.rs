@@ -1,6 +1,6 @@
 //! OpenCode sessions: `~/.local/share/opencode/opencode.db`. OpenCode 1.x keeps them in
 //! `session`, `message` and `part`; OpenCode 2 in `session_v2` and `session_message` (one row per
-//! message, its parts inside). 2.0 copies 1.x's sessions into its own tables once, under the same
+//! message, its parts inside, or since autumn 2026 a reply's in `session_part`). 2.0 copies 1.x's sessions into its own tables once, under the same
 //! ids, and leaves the old tables as they were, so a database may have both, and a session may be
 //! in both: the copy that changed last is the one read.
 //!
@@ -20,6 +20,7 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+pub mod replies;
 pub mod share;
 
 /// OpenCode's data folder (`$XDG_DATA_HOME/opencode`, as OpenCode finds it).
@@ -82,16 +83,18 @@ impl Tables {
     }
 }
 
+fn has_table(conn: &Connection, name: &str) -> bool {
+    conn.query_row(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1",
+        [name],
+        |_| Ok(()),
+    )
+    .is_ok()
+}
+
 /// The tables this database has: 1.x's, 2's, or both.
 fn tables(conn: &Connection) -> Vec<Tables> {
-    let has = |name: &str| {
-        conn.query_row(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1",
-            [name],
-            |_| Ok(()),
-        )
-        .is_ok()
-    };
+    let has = |name: &str| has_table(conn, name);
     let mut out = vec![];
     if has("session") && has("message") && has("part") {
         out.push(Tables::V1);
@@ -651,17 +654,43 @@ fn finish_reply(t: &mut Transcript, data: &Value, aborted: bool) {
     }
 }
 
-/// OpenCode 2's messages, in order: each is a row, an assistant reply's text, reasoning and tool
-/// calls inside it (`content`). What OpenCode adds itself (`synthetic` notes, `system`
-/// instructions, compaction summaries, model switches, idle marks) isn't part of the conversation.
-fn load_v2(conn: &Connection, id: &str) -> anyhow::Result<Vec<Item>> {
-    let mut st =
-        conn.prepare("SELECT type, data FROM session_message WHERE session_id = ?1 ORDER BY seq")?;
+/// The parts of session `id`'s replies that OpenCode 2 keeps in rows of their own, by message, in
+/// order. Databases from before it did have no such table.
+fn parts_v2(conn: &Connection, id: &str) -> anyhow::Result<HashMap<String, Vec<Value>>> {
+    let mut parts: HashMap<String, Vec<Value>> = HashMap::new();
+    if !has_table(conn, "session_part") {
+        return Ok(parts);
+    }
+    let mut st = conn.prepare(
+        "SELECT message_id, data FROM session_part WHERE session_id = ?1 ORDER BY message_id, ordinal",
+    )?;
     let rows = st.query_map([id], |r| {
         Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
     })?;
+    for (message, data) in rows.filter_map(Result::ok) {
+        if let Ok(part) = serde_json::from_str(&data) {
+            parts.entry(message).or_default().push(part);
+        }
+    }
+    Ok(parts)
+}
+
+/// OpenCode 2's messages, in order: each is a row, an assistant reply's text, reasoning and tool
+/// calls in rows of their own (`parts_v2`) or, written by an earlier 2.x, inside it (`content`). What OpenCode adds itself (`synthetic` notes, `system`
+/// instructions, compaction summaries, model switches, idle marks) isn't part of the conversation.
+fn load_v2(conn: &Connection, id: &str) -> anyhow::Result<Vec<Item>> {
+    let mut parts = parts_v2(conn, id)?;
+    let mut st = conn
+        .prepare("SELECT id, type, data FROM session_message WHERE session_id = ?1 ORDER BY seq")?;
+    let rows = st.query_map([id], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+        ))
+    })?;
     let mut t = Transcript::default();
-    for (kind, data) in rows.filter_map(Result::ok) {
+    for (message, kind, data) in rows.filter_map(Result::ok) {
         let Ok(m) = serde_json::from_str::<Value>(&data) else {
             continue;
         };
@@ -675,7 +704,12 @@ fn load_v2(conn: &Connection, id: &str) -> anyhow::Result<Vec<Item>> {
             }
             "assistant" => {
                 t.activity(created);
-                for p in m["content"].as_array().into_iter().flatten() {
+                // Both when an earlier 2.x went on with a message a later one had begun.
+                let apart = parts.remove(&message).unwrap_or_default();
+                for p in apart
+                    .iter()
+                    .chain(m["content"].as_array().into_iter().flatten())
+                {
                     match p["type"].as_str() {
                         Some("text") => {
                             let text = p["text"].as_str().unwrap_or_default();
@@ -1194,6 +1228,65 @@ mod tests {
             scan_conn(&conn, i64::MAX, &HashSet::from([V2.to_string()])).len(),
             1
         );
+    }
+
+    /// Recorded with OpenCode 2.7.0: a reply's parts are rows of `session_part`, and its message's
+    /// own `content` is empty.
+    #[test]
+    fn replies_opencode_2_keeps_in_parts_of_their_own_are_read() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(include_str!("../../fixtures/opencode-2-parts.sql"))
+            .unwrap();
+        let found = scan_conn(&conn, 0, &HashSet::new());
+        assert_eq!((found.len(), found[0].skip), (1, None));
+        let id = found[0].native_id.clone();
+        let items = load_conn(&conn, &id).unwrap();
+        assert!(matches!(&items[0], Item::User { .. }), "{items:?}");
+        assert!(matches!(&items[1], Item::Reasoning { .. }), "{items:?}");
+        assert_eq!(
+            items[2],
+            Item::Tool {
+                id: "call_c2e01535647e468993680910".into(),
+                title: "shell".into(),
+                detail: "ls".into(),
+                output: "notes.txt\n".into(),
+                status: ToolStatus::Done
+            }
+        );
+        assert!(matches!(&items[3], Item::Reasoning { .. }), "{items:?}");
+        assert_eq!(items[4], Item::Assistant { text: "1".into() });
+        assert!(matches!(&items[5], Item::TurnEnd { .. }), "{items:?}");
+        assert_eq!(items.len(), 6, "{items:?}");
+        // A reply an earlier 2.x wrote, its parts still inside it, reads as before beside them.
+        conn.execute(
+            "INSERT INTO session_message VALUES ('msg_old', ?1, 'assistant', 1, 1, 1, ?2)",
+            rusqlite::params![
+                id,
+                json!({ "time": { "created": 1 }, "content": [{ "type": "text", "text": "Earlier." }] })
+                    .to_string()
+            ],
+        )
+        .unwrap();
+        let items = load_conn(&conn, &id).unwrap();
+        assert!(
+            items.contains(&Item::Assistant {
+                text: "Earlier.".into()
+            }),
+            "{items:?}"
+        );
+        assert!(items.contains(&Item::Assistant { text: "1".into() }));
+        // And one it went on with, after a later version began it: the parts, then what's inside.
+        conn.execute(
+            "UPDATE session_message SET data = json_set(data, '$.content', json(?1)) WHERE seq = 17",
+            [json!([{ "type": "text", "text": "And more." }]).to_string()],
+        )
+        .unwrap();
+        let items = load_conn(&conn, &id).unwrap();
+        let at = |t: &str| {
+            let item = Item::Assistant { text: t.into() };
+            items.iter().position(|i| *i == item)
+        };
+        assert_eq!(at("And more."), at("1").map(|i| i + 1), "{items:?}");
     }
 
     #[test]

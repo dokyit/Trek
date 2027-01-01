@@ -807,9 +807,20 @@ impl SettingsView {
                 },
             ));
         }
+        // A password manager's login ended in the terminal: its sheet comes back.
+        subs.push(cx.subscribe_in(
+            &workspace,
+            window,
+            |this: &mut Self, _, event: &WorkspaceEvent, window, cx| {
+                if let WorkspaceEvent::SetupFinished { command } = event {
+                    this.manager_login_ended(command, window, cx);
+                }
+            },
+        ));
         // Each page reads the Mac again whenever it's opened.
         subs.push(cx.observe(&workspace, |this: &mut Self, ws, cx| {
             let route = ws.read(cx).route.clone();
+            this.managers.went_to(&route);
             // A tool Trek finished downloading (ffmpeg, yt-dlp) shows as installed at once.
             let downloaded = ws.read(cx).media_revision;
             if downloaded != this.media_revision {

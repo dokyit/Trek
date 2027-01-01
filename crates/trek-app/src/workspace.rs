@@ -2207,7 +2207,11 @@ pub enum WorkspaceEvent {
         command: String,
         cwd: Option<PathBuf>,
     },
-    /// The same for one of the user's project actions, which the shell they chose runs.
+    /// A command of `RunInTerminal`'s ended, however it went.
+    SetupFinished {
+        command: String,
+    },
+    /// `RunInTerminal` for one of the user's project actions, which the shell they chose runs.
     RunProjectAction {
         command: String,
         cwd: Option<PathBuf>,
@@ -5367,6 +5371,9 @@ impl Workspace {
             let read = cx
                 .background_executor()
                 .spawn(async move {
+                    if let Err(e) = trek_core::import::opencode::replies::restore(&store, &tid) {
+                        tracing::warn!("replies of {tid}: {e:#}");
+                    }
                     let checkpointed: HashSet<String> = store
                         .checkpoints(&tid)
                         .unwrap_or_default()
@@ -5540,6 +5547,12 @@ impl Workspace {
             Err(e) if thread.is_some() => return self.read_again(id, &e, cx),
             Err(_) => return,
         };
+        // Saved by a Trek that missed its replies: read off the main thread, where they're found.
+        if (thread.as_ref())
+            .is_some_and(|t| trek_core::import::opencode::replies::lacks_replies(t.source, &rows))
+        {
+            return self.read_stored(id, cx);
+        }
         let live = self.live.entry(id.to_string()).or_default();
         live.rest = vec![];
         live.reads_failed = 0;
@@ -7660,6 +7673,11 @@ impl Workspace {
             // Its session was ended for being idle, or its turn failed and Trek takes it up again:
             // it opens again, with a recap to fall back on should the agent have lost it meanwhile.
             None if (self.live.get(id)).is_some_and(|l| l.reaped || l.recovery.is_some()) => {
+                (thread.native_id.clone(), None, false, recap())
+            }
+            // Another app's session, and that app's to move or delete since: the recap is there if
+            // it won't open.
+            None if thread.source != ThreadSource::Trek => {
                 (thread.native_id.clone(), None, false, recap())
             }
             None => (thread.native_id.clone(), None, false, None),
