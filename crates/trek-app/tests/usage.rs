@@ -886,3 +886,191 @@ fn a_usage_read_that_runs_late_keeps_the_last_reading() {
         assert!(answers.borrow().is_empty(), "both answers were used");
     });
 }
+
+const HOUR: i64 = 3_600_000;
+const MINUTE: i64 = 60_000;
+
+/// A plan of `limits`: each its label, its hours, how long until it resets and how much is used.
+fn plan_of(now: i64, limits: &[(&str, i64, i64, f32)]) -> AgentStatus {
+    AgentStatus {
+        plan: Some("Plan".into()),
+        logged_in: true,
+        limits: limits
+            .iter()
+            .map(|(label, hours, left, percent)| UsageLimit {
+                label: (*label).into(),
+                percent: *percent,
+                resets_at: Some(now + left),
+                window: format!("{hours}h"),
+            })
+            .collect(),
+        ..Default::default()
+    }
+}
+
+/// Under the card's title: how long the plan in use lasts at its pace, and who has the most room
+/// once it's low.
+#[test]
+fn the_usage_card_says_how_long_the_plan_in_use_lasts() {
+    use trek_agents::limits::Outlook;
+    run(async |cx| {
+        let trek = open(cx);
+        install(&trek, cx);
+        let now = trek.read(cx, |ws, _| ws.now());
+        let claude = |trek: &Trek, cx: &mut TestAppContext, left: i64, percent: f32| {
+            let week = ("Weekly limit", 168, 76 * HOUR, 41.);
+            let fable = ("Weekly · Fable", 168, 76 * HOUR, 90.);
+            let st = plan_of(now, &[("5-hour limit", 5, left, percent), week, fable]);
+            trek.update(cx, |ws, cx| {
+                ws.agent_status.insert(AgentId::ClaudeCode.key(), st);
+                cx.notify();
+            });
+        };
+        trek.update(cx, |ws, _| {
+            ws.draft_prefs.agent = AgentId::ClaudeCode;
+            ws.draft_prefs.model = Some("claude-opus-5-5".into());
+            ws.agent_status.insert(
+                AgentId::Codex.key(),
+                plan_of(
+                    now,
+                    &[
+                        ("5-hour limit", 5, 202 * MINUTE, 12.),
+                        ("Weekly limit", 168, 120 * HOUR, 18.),
+                    ],
+                ),
+            );
+            // More room still, but Devin isn't installed here: nobody can go on with it.
+            ws.agent_status
+                .insert(devin().key(), plan("Devin Pro", 5., None));
+        });
+        let says = |trek: &Trek, cx: &TestAppContext| trek.read(cx, |ws, _| ws.usage_summary());
+        let name = || "Claude Code".to_string();
+        let codex = Some(("Codex".to_string(), 82.));
+
+        // Running out before it resets, and low: and Codex by its fullest limit.
+        claude(&trek, cx, 91 * MINUTE, 81.);
+        let said = says(&trek, cx).expect("running out");
+        let Some((of, Outlook::RunsOut(at))) = said.outlook else {
+            panic!("{said:?}");
+        };
+        assert_eq!((of, (at - now) / MINUTE), (name(), 49));
+        assert_eq!(said.most_room, codex);
+        trek.render(cx);
+        trek.click(cx, "usage");
+        trek.render(cx);
+        assert!(trek.visible(cx, "usage-outlook") && trek.visible(cx, "usage-most-room"));
+        // Not over the list of providers to pick from.
+        trek.click(cx, "usage-choose");
+        trek.render(cx);
+        assert!(!trek.visible(cx, "usage-outlook"));
+        trek.click(cx, "usage-choose");
+
+        // It lasts: that alone (Fable's own week, nearly full, isn't Opus's).
+        claude(&trek, cx, 142 * MINUTE, 42.);
+        let said = says(&trek, cx).expect("lasting");
+        assert_eq!(said.outlook, Some((name(), Outlook::Lasts)));
+        assert_eq!(said.most_room, None);
+
+        // The window only just began: nothing, and no empty line.
+        claude(&trek, cx, 291 * MINUTE, 3.);
+        assert_eq!(says(&trek, cx), None);
+        trek.render(cx);
+        assert!(trek.visible(cx, "usage-card") && !trek.visible(cx, "usage-outlook"));
+
+        // Used up: when it opens, and where to go meanwhile.
+        claude(&trek, cx, 72 * MINUTE, 100.);
+        let said = says(&trek, cx).expect("out");
+        let until = Outlook::Out(Some(now + 72 * MINUTE));
+        assert_eq!(said.outlook, Some((name(), until)));
+        assert_eq!(said.most_room, codex);
+
+        // Fable in use: its own week is what runs out, by its name.
+        claude(&trek, cx, 142 * MINUTE, 42.);
+        trek.update(cx, |ws, _| {
+            ws.draft_prefs.model = Some("claude-fable-5-1".into())
+        });
+        let said = says(&trek, cx).expect("Fable's");
+        assert!(
+            matches!(&said.outlook, Some((of, Outlook::RunsOut(_))) if of == "Fable"),
+            "{said:?}"
+        );
+
+        // Codex lower still: nobody has more.
+        claude(&trek, cx, 91 * MINUTE, 81.);
+        trek.update(cx, |ws, _| {
+            ws.draft_prefs.model = Some("claude-opus-5-5".into());
+            ws.agent_status
+                .insert(AgentId::Codex.key(), plan("ChatGPT Plus", 95., None));
+        });
+        assert_eq!(says(&trek, cx).expect("still").most_room, None);
+    });
+}
+
+/// The sentence is about the account in use, and names it; the one with the most room may be the
+/// same agent's other one. Figures kept from long ago say nothing of the pace.
+#[test]
+fn the_usage_sentence_names_the_account_and_leaves_old_figures_alone() {
+    use trek_agents::limits::Outlook;
+    use trek_app::workspace::usage::Snapshot;
+    run(async |cx| {
+        let trek = open(cx);
+        install(&trek, cx);
+        let now = trek.read(cx, |ws, _| ws.now());
+        let low = plan_of(now, &[("5-hour limit", 5, 91 * MINUTE, 81.)]);
+        let roomy = plan_of(now, &[("5-hour limit", 5, 142 * MINUTE, 10.)]);
+        let work = trek.update(cx, |ws, cx| {
+            let id = ws
+                .add_account(&AgentId::ClaudeCode, cx)
+                .expect("an account");
+            ws.rename_account(&id, "Work", cx);
+            ws.draft_prefs.agent = AgentId::ClaudeCode;
+            ws.draft_prefs.model = Some("claude-opus-5-5".into());
+            ws.agent_status
+                .insert(AgentId::ClaudeCode.key(), roomy.clone());
+            ws.accounts.status.insert(id.clone(), low.clone());
+            ws.draft_prefs.account = Some(id.clone());
+            id
+        });
+        let says = |trek: &Trek, cx: &TestAppContext| trek.read(cx, |ws, _| ws.usage_summary());
+        let said = says(&trek, cx).expect("the account's");
+        assert!(
+            matches!(&said.outlook, Some((of, Outlook::RunsOut(_))) if of == "Claude Code (Work)"),
+            "{said:?}"
+        );
+        assert_eq!(said.most_room, Some(("Claude Code (Default)".into(), 90.)));
+
+        // The same figures, read two hours ago in an earlier run.
+        let kept = |limits: &AgentStatus, ago: i64| Snapshot {
+            read_at: now - ago,
+            plan: limits.plan.clone(),
+            limits: limits.limits.clone(),
+            note: None,
+        };
+        trek.update(cx, |ws, _| {
+            ws.accounts.status.remove(&work);
+            ws.accounts
+                .cached
+                .insert(work.clone(), kept(&low, 2 * HOUR));
+        });
+        let said = says(&trek, cx).expect("low all the same");
+        assert_eq!(said.outlook, None, "no pace from old figures");
+        assert!(said.most_room.is_some());
+        // Used up until later today holds, however old.
+        let mut out = low.clone();
+        out.limits[0].percent = 100.;
+        trek.update(cx, |ws, _| {
+            ws.accounts
+                .cached
+                .insert(work.clone(), kept(&out, 2 * HOUR));
+        });
+        let said = says(&trek, cx).expect("out");
+        assert!(matches!(said.outlook, Some((_, Outlook::Out(Some(_))))));
+        // A plan whose figures are that old isn't where to go.
+        trek.update(cx, |ws, _| {
+            ws.agent_status.remove(&AgentId::ClaudeCode.key());
+            ws.usage_cached
+                .insert(AgentId::ClaudeCode.key(), kept(&roomy, 2 * HOUR));
+        });
+        assert_eq!(says(&trek, cx).expect("out").most_room, None);
+    });
+}

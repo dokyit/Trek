@@ -3,9 +3,11 @@
 
 use crate::scale::{text, to_rems};
 use crate::ui::{self, Tip as _};
-use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex};
+use crate::workspace::usage::UsageSummary;
+use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use trek_agents::limits::Outlook;
 use trek_core::AgentId;
 use trek_i18n::t;
 
@@ -30,6 +32,11 @@ fn warning(left: f32) -> Option<Warning> {
     }
 }
 
+/// `left` percent is little enough to say so.
+pub fn is_low(left: f32) -> bool {
+    warning(left).is_some()
+}
+
 pub fn tint(left: f32, normal: Hsla, cx: &App) -> Hsla {
     match warning(left) {
         Some(Warning::Critical) => crate::palette::red(cx),
@@ -45,6 +52,53 @@ pub fn pause_tint(cleared: bool, wrapped: bool, cx: &App) -> Hsla {
         crate::palette::caution(cx)
     } else {
         crate::palette::red(cx)
+    }
+}
+
+/// The Usage card's words under its title (`Workspace::usage_summary`): how long the plan in use
+/// lasts at its pace, and who has the most room once it's low. In the ink when there's something
+/// to do about it, and quiet when it lasts.
+pub fn summary(said: UsageSummary, now: i64, cx: &App) -> Div {
+    let quiet = cx.theme().muted_foreground;
+    let calm = said.most_room.is_none() && matches!(said.outlook, Some((_, Outlook::Lasts)) | None);
+    let line = |id: &'static str, words: String| {
+        div()
+            .id(id)
+            .test_support()
+            .text_size(to_rems(text::LABEL))
+            .line_height(relative(1.5))
+            .child(words)
+    };
+    v_flex()
+        .children(said.outlook.map(|(name, outlook)| {
+            line("usage-outlook", outlook_words(&name, outlook, now))
+                .when(calm, |el| el.text_color(quiet))
+        }))
+        .children(said.most_room.map(|(name, left)| {
+            line(
+                "usage-most-room",
+                t!("usage-most-room", name = name, left = format!("{left:.0}")),
+            )
+            .text_color(quiet)
+        }))
+}
+
+/// "At this pace, Claude Code runs out in about 49m.", as of `now`.
+fn outlook_words(name: &str, outlook: Outlook, now: i64) -> String {
+    match outlook {
+        // Readings are whole percents: nothing under a minute is known.
+        Outlook::RunsOut(at) => t!(
+            "usage-runs-out",
+            name = name,
+            time = crate::time::countdown(at.max(now + 60_000), now)
+        ),
+        Outlook::Lasts => t!("usage-lasts", name = name),
+        Outlook::Out(Some(at)) => t!(
+            "usage-out-until",
+            name = name,
+            time = crate::time::countdown(at, now)
+        ),
+        Outlook::Out(None) => t!("usage-out", name = name),
     }
 }
 
@@ -136,7 +190,36 @@ pub fn pace_mark(id: impl Into<SharedString>, pace: f32, cx: &App) -> impl IntoE
 
 #[cfg(test)]
 mod tests {
-    use super::{Warning, warning};
+    use super::{Outlook, Warning, outlook_words, warning};
+
+    #[test]
+    fn the_sentence_says_what_happens_and_about_when() {
+        const MINUTE: i64 = 60_000;
+        let at = 1_000_000_000_000;
+        let says = |outlook| outlook_words("Claude Code", outlook, at);
+        assert_eq!(
+            says(Outlook::RunsOut(at + 49 * MINUTE)),
+            "At this pace, Claude Code runs out in about 49m."
+        );
+        assert_eq!(
+            says(Outlook::RunsOut(at + (26 * 60 + 5) * MINUTE)),
+            "At this pace, Claude Code runs out in about 1d 2h."
+        );
+        // Never "about under a minute".
+        assert_eq!(
+            says(Outlook::RunsOut(at + 10_000)),
+            "At this pace, Claude Code runs out in about 1m."
+        );
+        assert_eq!(
+            says(Outlook::Lasts),
+            "At this pace, Claude Code lasts until it resets."
+        );
+        assert_eq!(
+            says(Outlook::Out(Some(at + 72 * MINUTE))),
+            "Claude Code is out. It opens again in 1h 12m."
+        );
+        assert_eq!(says(Outlook::Out(None)), "Claude Code is out.");
+    }
 
     #[test]
     fn warnings_follow_remaining_allowance() {

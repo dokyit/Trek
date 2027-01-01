@@ -627,7 +627,7 @@ impl Onboarding {
         self.workspace.update(cx, |ws, cx| {
             ws.remember_onboarding_step(step.key(), cx);
             if step != Step::Welcome && step != Step::Finish {
-                ws.saw_setup_step(step.key(), cx);
+                ws.looked_at_setup_step(step.key(), cx);
             }
         });
         self.entered(cx);
@@ -673,16 +673,35 @@ impl Onboarding {
         }
     }
 
-    /// Continue: the next step, or out at the end.
+    /// Continue: the next step, or out at the end. The step it leaves is settled as it is.
     fn advance(&mut self, cx: &mut Context<Self>) {
-        match next_step(self.step, &self.here) {
-            Some(next) => self.go(next, cx),
+        let step = self.step;
+        match next_step(step, &self.here) {
+            Some(next) => {
+                self.go(next, cx);
+                if self.step != step {
+                    self.keep(step, cx);
+                }
+            }
             None => self.finish(cx),
         }
     }
 
-    /// One step alone, with Done: opened from Settings › Get Set Up (Done goes back there), or
-    /// a step the walk doesn't take (the Mac's permissions).
+    /// Done on a step opened alone: it's settled as it is.
+    fn done(&mut self, cx: &mut Context<Self>) {
+        self.keep(self.step, cx);
+        self.finish(cx);
+    }
+
+    fn keep(&self, step: Step, cx: &mut Context<Self>) {
+        if step != Step::Welcome && step != Step::Finish {
+            self.workspace
+                .update(cx, |ws, cx| ws.keep_setup_step(step.key(), cx));
+        }
+    }
+
+    /// One step alone, with Done: opened from Settings › Get Set Up or the card under a new
+    /// thread (Done goes back there), or a step the walk doesn't take (the Mac's permissions).
     fn single(&self, cx: &App) -> bool {
         self.workspace.read(cx).onboarding_return.is_some()
             || (self.step != Step::Welcome && !self.here.contains(&self.step))
@@ -867,7 +886,7 @@ impl Onboarding {
                     Button::new("ob-next")
                         .map(|b| crate::ui::ember_button(b, cx))
                         .label(t!("settings-setup-done"))
-                        .on_click(cx.listener(|this, _, _, cx| this.finish(cx))),
+                        .on_click(cx.listener(|this, _, _, cx| this.done(cx))),
                 )
                 .into_any_element();
         }

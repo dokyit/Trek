@@ -3,6 +3,7 @@
 //! terminal, and the setup checklist's state.
 
 use super::{Route, Scope, SettingsPage, Workspace, WorkspaceEvent};
+use crate::onboarding::Step;
 use crate::permissions::{self, Grant, Permission, Status};
 use crate::setup::{Connect, Feature, Stage};
 use gpui_kit::Context;
@@ -169,14 +170,42 @@ impl Workspace {
         }
     }
 
-    /// Setup step `key` was opened: the checklist ticks it off.
-    pub fn saw_setup_step(&mut self, key: &str, cx: &mut Context<Self>) {
-        // Only written down: nothing else follows from a tick (`save_settings` would sync the
-        // phone server and the defaults as well).
-        if self.settings.onboarding.saw(key)
-            && let Err(e) = self.settings.save()
-        {
+    /// Setup step `key` was opened: the card under a new thread doesn't suggest it again.
+    pub fn looked_at_setup_step(&mut self, key: &str, cx: &mut Context<Self>) {
+        let new = self.settings.onboarding.look_at(key);
+        self.note_setup(new, cx);
+    }
+
+    /// Setup step `key` was settled, with Done or Continue: the checklist ticks it off, whether
+    /// something was changed on it or the user keeps it as it was.
+    pub fn keep_setup_step(&mut self, key: &str, cx: &mut Context<Self>) {
+        let new = self.settings.onboarding.keep(key);
+        self.note_setup(new, cx);
+    }
+
+    /// Only written down: nothing else follows from a tick (`save_settings` would sync the phone
+    /// server and the defaults as well).
+    fn note_setup(&mut self, new: bool, cx: &mut Context<Self>) {
+        if new && let Err(e) = self.settings.save() {
             self.save_failed(&e, cx);
+        }
+    }
+
+    /// Whether setup is over, looked at on every move to another screen: everything on its list
+    /// is done. A look or an access level chosen in Settings is settled from then on, even if the
+    /// user goes back to the one Trek starts with.
+    pub(super) fn follow_setup(&mut self, cx: &mut Context<Self>) {
+        let setup = &self.settings.onboarding;
+        if !setup.completed || setup.setup_over {
+            return;
+        }
+        for item in crate::setup::checklist_here(self) {
+            if item.done && matches!(item.step, Step::Appearance | Step::Approvals) {
+                self.keep_setup_step(item.step.key(), cx);
+            }
+        }
+        if !self.setup_left() {
+            self.finish_setup(cx);
         }
     }
 
@@ -210,10 +239,15 @@ impl Workspace {
         });
     }
 
-    /// Open setup step `step` from the checklist; done, it comes back to the checklist.
-    pub fn open_setup_step(&mut self, step: crate::onboarding::Step, cx: &mut Context<Self>) {
+    /// Open setup step `step` alone, from the checklist or the card under a new thread; done, it
+    /// comes back to where it was opened.
+    pub fn open_setup_step(&mut self, step: Step, cx: &mut Context<Self>) {
+        let from = match &self.route {
+            Route::Onboarding => Route::Settings(SettingsPage::GetSetUp),
+            route => route.clone(),
+        };
         self.open_onboarding(Some(step), cx);
-        self.onboarding_return = Some(Route::Settings(SettingsPage::GetSetUp));
+        self.onboarding_return = Some(from);
     }
 
     /// No agent can answer yet: nothing signed in here, not even an API key or a local model.
