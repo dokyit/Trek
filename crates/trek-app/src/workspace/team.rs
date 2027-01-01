@@ -177,14 +177,27 @@ impl Team {
     }
 }
 
-/// The first line of `text` with words on it, without Markdown's marks around it.
+/// The first line of `text` that says something, without Markdown's marks around it: a rule and a
+/// heading over it ("**Done**") don't, unless there's nothing else.
 fn first_line(text: &str) -> String {
-    (text
-        .lines()
-        .map(|l| l.trim_matches(['#', '*', '>', ' ', '\t'])))
-    .find(|l| !l.is_empty())
-    .unwrap_or_default()
-    .replace("**", "")
+    let heads = |l: &&str| {
+        let bold = l.strip_prefix("**").and_then(|l| l.strip_suffix("**"));
+        l.starts_with('#') || bold.is_some_and(|b| !b.contains("**"))
+    };
+    let lines = || {
+        (text.lines().map(str::trim)).filter(|l| {
+            // Nor what a block of code is in.
+            !l.starts_with("```") && l.chars().any(char::is_alphanumeric)
+        })
+    };
+    let line = (lines().find(|l| !heads(l)).or_else(|| lines().next())).unwrap_or_default();
+    let line = ["- ", "* ", "+ "]
+        .iter()
+        .find_map(|b| line.strip_prefix(b))
+        .unwrap_or(line);
+    line.trim_matches(['#', '*', '>', ' ', '\t'])
+        .replace("**", "")
+        .replace('`', "")
 }
 
 impl Workspace {
@@ -661,6 +674,31 @@ impl Workspace {
         for job in self.teams.jobs.values_mut() {
             job.told.remove(id);
             job.board.forgets(id);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::first_line;
+
+    /// Agents open an answer with a rule, a heading or a list as readily as with a sentence.
+    #[test]
+    fn a_first_line_says_something() {
+        for (text, line) in [
+            ("All good.\nMore.", "All good."),
+            (
+                "---\n\n**Done**: Fixed `slug`.\n\n**Left**: nothing",
+                "Done: Fixed slug.",
+            ),
+            ("---\n**Done**\n- Fixed the sum.", "Fixed the sum."),
+            ("## Result\n\n> It holds.", "It holds."),
+            ("```\n***\n```\n**3 of 4** pass", "3 of 4 pass"),
+            ("# Only this", "Only this"),
+            ("- -1 is right", "-1 is right"),
+            ("---", ""),
+        ] {
+            assert_eq!(first_line(text), line, "{text:?}");
         }
     }
 }
