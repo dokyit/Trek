@@ -202,7 +202,7 @@ impl ThreadView {
         } else {
             // The rows after it moved.
             self.flash = None;
-            self.count = rows.rows.len();
+            self.row_ids = self.ids_of_rows(cx);
             let height = self.row_line(cx) * PART_LINES as f32;
             self.scroller.update(cx, |s, cx| {
                 _ = s.splice_with_height(was, now.len(), height, cx);

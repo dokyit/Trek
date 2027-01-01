@@ -21,7 +21,7 @@ struct ThreadTruthTests {
 
     private func setUp(serves: [MacFeature]) -> (model: AppModel, backend: RecordingBackend) {
         let backend = RecordingBackend()
-        let link = HostLink(paired: PairedMac(address: "10.0.0.2:7420", token: "t", hostName: "T-Book", hostId: "book",
+        let link = HostLink(paired: PairedMac(address: "10.0.0.2:7420", token: "t", hostName: "W-Desk", hostId: "book",
                                               transport: .tls(.full(String(repeating: "ab", count: 32)))), backend: backend)
         link.connection = .connected
         link.features = Set(serves.map(\.rawValue))
@@ -79,16 +79,16 @@ struct ThreadTruthTests {
     @Test func outputThatIsOnlyItsEndSaysSo() throws {
         let end = String(repeating: "x", count: 4096)
         let cut = try tool(#""status": "done", "output": "\#(end)", "output_len": 2097152"#)
-        #expect(cut.outputNote(served: true, on: "T-Book") == "The last \(ToolCall.size(4096)) of \(ToolCall.size(2_097_152)).")
+        #expect(cut.outputNote(served: true, on: "W-Desk") == "The last \(ToolCall.size(4096)) of \(ToolCall.size(2_097_152)).")
         #expect(cut.hasMoreOutput(served: true))
         let running = try tool(#""status": "running", "output": "\#(end)", "output_len": 2097152"#)
         #expect(!running.hasMoreOutput(served: true), "its end is what's of interest, and moves")
         // An older Mac doesn't say: output as long as a row gets is likely only the end.
         let old = try tool(#""status": "done", "output": "\#(end)""#)
-        #expect(old.outputNote(served: false, on: "T-Book") == "The last \(ToolCall.size(4096)). Update Trek on T-Book to see the rest here.")
+        #expect(old.outputNote(served: false, on: "W-Desk") == "The last \(ToolCall.size(4096)). Update Trek on W-Desk to see the rest here.")
         #expect(!old.hasMoreOutput(served: false))
-        #expect(old.outputNote(served: true, on: "T-Book") == nil, "all of it")
-        #expect(try tool(#""status": "done", "output": "ok""#).outputNote(served: false, on: "T-Book") == nil)
+        #expect(old.outputNote(served: true, on: "W-Desk") == nil, "all of it")
+        #expect(try tool(#""status": "done", "output": "ok""#).outputNote(served: false, on: "W-Desk") == nil)
     }
 
     // MARK: What's asked for

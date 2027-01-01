@@ -12,6 +12,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use tokio::io::{AsyncWriteExt, BufReader};
+use trek_core::claude_updates::{Meant, Updates};
 use trek_core::permission_rules::{PermissionRule, RuleKind};
 use trek_core::project_config::{Allowed, Guards, Loads, Standing, Yes, add_settings};
 use trek_core::store::interrupted;
@@ -1192,7 +1193,8 @@ fn cli_args(config: &SessionConfig) -> Vec<String> {
         .map(str::trim)
         .filter(|n| !n.is_empty())
     {
-        flag(&mut args, "--append-system-prompt", notes);
+        let notes = format!("{notes}\n\n{}", trek_core::claude_updates::AGENT_NOTE);
+        flag(&mut args, "--append-system-prompt", &notes);
     }
     for dir in config.read_dirs.iter().filter(|d| d.is_dir()) {
         flag(&mut args, "--add-dir", &dir.display().to_string());
@@ -1594,6 +1596,8 @@ struct Turns {
     spending: HashMap<String, (f64, u64)>,
     /// The request streaming now: its id, model and prompt tokens.
     streaming: Option<(String, String, TokenUsage)>,
+    /// What Claude writes between its tool calls, told from its thoughts.
+    updates: Updates,
 }
 
 /// A message written to Claude that it hasn't said it read.
@@ -2165,6 +2169,64 @@ impl Turns {
         }
     }
 
+    /// `out`, which `translate` made of `v`, with what the main conversation's `thinking` blocks
+    /// turned out to be put in before what follows them. A model that sends updates has its blocks
+    /// held until then: a summary comes whole, a moment before the call or text after it.
+    fn read_updates(&mut self, v: &Value, out: &mut Vec<AgentEvent>) {
+        if !v["parent_tool_use_id"].is_null() {
+            return;
+        }
+        let model = |m: &Value| m["model"].as_str().unwrap_or_default().to_string();
+        let mut said = vec![];
+        match v["type"].as_str() {
+            Some("stream_event") => {
+                let e = &v["event"];
+                match (
+                    e["type"].as_str(),
+                    e["content_block"]["type"].as_str(),
+                    e["delta"]["type"].as_str(),
+                ) {
+                    (Some("message_start"), ..) => {
+                        said.push(self.updates.message(&model(&e["message"])))
+                    }
+                    (Some("content_block_start"), Some("tool_use"), _) => {
+                        said.push(self.updates.call())
+                    }
+                    (Some("content_block_start"), Some("text"), _) => {
+                        said.push(self.updates.text())
+                    }
+                    // Still a sign that it thinks.
+                    (Some("content_block_delta"), _, Some("thinking_delta"))
+                        if self.updates.on() =>
+                    {
+                        *out = vec![AgentEvent::ReasoningDelta(String::new())];
+                    }
+                    (Some("message_stop"), ..) => said.push(self.updates.end()),
+                    _ => {}
+                }
+            }
+            Some("assistant") => {
+                for b in v["message"]["content"].as_array().into_iter().flatten() {
+                    said.push(match b["type"].as_str() {
+                        Some("thinking") => {
+                            (self.updates).thinking(b["thinking"].as_str().unwrap_or_default())
+                        }
+                        Some("tool_use") => self.updates.call(),
+                        Some("text") => self.updates.text(),
+                        _ => None,
+                    });
+                }
+            }
+            Some("result") => said.push(self.updates.end()),
+            _ => {}
+        }
+        let said = said.into_iter().flatten().map(|s| match s {
+            Meant::Update(text) => AgentEvent::TextDone(text),
+            Meant::Thought(text) => AgentEvent::ReasoningDelta(format!("{text}\n\n")),
+        });
+        out.splice(0..0, said);
+    }
+
     /// What the turn has used so far, when `v` adds to it: the main thread's requests as their
     /// messages end, sub-agents' as they come (their streams don't).
     fn spent_so_far(&mut self, v: &Value) -> Option<AgentEvent> {
@@ -2378,6 +2440,7 @@ impl Turns {
             }
         }
         let mut out = translate(v, pending, streamed_text);
+        self.read_updates(v, &mut out);
         // At work on what began the turn: that doesn't go again.
         if out.iter().any(AgentEvent::at_work) {
             self.taken.retain(|t| t.waited || t.failed);
@@ -6608,11 +6671,125 @@ mod tests {
                 .any(|a| a == "--append-system-prompt" || a.contains("Verify")),
             "{args:?}"
         );
-        assert_eq!(std::fs::read_to_string(&file.0).unwrap(), notes);
+        let told = std::fs::read_to_string(&file.0).unwrap();
+        assert!(told.starts_with(notes), "{told}");
         // No notes, no file, and nothing else changes.
         let mut plain = cli_args(&config());
         assert!(notes_in_file(&mut plain).unwrap().is_none());
         assert_eq!(plain, cli_args(&config()));
+    }
+
+    /// A message's lines as Claude Code 2.1.358 writes them, a block at a time: `(kind, words)`.
+    fn message_lines(model: &str, blocks: &[(&str, &str)]) -> Vec<Value> {
+        let event =
+            |e: Value| json!({ "type": "stream_event", "parent_tool_use_id": null, "event": e });
+        let mut lines = vec![event(
+            json!({ "type": "message_start", "message": { "id": "msg_1", "model": model, "usage": {} } }),
+        )];
+        for (i, (kind, words)) in blocks.iter().enumerate() {
+            let block = match *kind {
+                "tool_use" => {
+                    json!({ "type": kind, "id": format!("t{i}"), "name": "Bash", "input": { "command": words } })
+                }
+                _ => json!({ "type": kind, *kind: words }),
+            };
+            lines.push(event(json!({ "type": "content_block_start", "index": i, "content_block": { "type": kind } })));
+            if *kind != "tool_use" {
+                let delta = json!({ "type": format!("{kind}_delta"), *kind: words });
+                lines.push(event(
+                    json!({ "type": "content_block_delta", "index": i, "delta": delta }),
+                ));
+            }
+            lines.push(json!({ "type": "assistant", "parent_tool_use_id": null,
+                "message": { "id": "msg_1", "model": model, "content": [block] } }));
+            lines.push(event(json!({ "type": "content_block_stop", "index": i })));
+        }
+        lines.push(event(json!({ "type": "message_stop" })));
+        lines
+    }
+
+    /// What the user is shown of it: messages, thoughts (whole) and calls, in order.
+    fn shown(
+        turns: &mut Turns,
+        model: &str,
+        blocks: &[(&str, &str)],
+    ) -> Vec<(&'static str, String)> {
+        let mut out: Vec<(&'static str, String)> = vec![];
+        for line in message_lines(model, blocks) {
+            for ev in turns.step(&line, &mut HashMap::new(), &mut false) {
+                match ev {
+                    AgentEvent::TextDone(t) => out.push(("message", t)),
+                    AgentEvent::ReasoningDelta(t) if !t.is_empty() => {
+                        out.push(("thought", t.trim().into()))
+                    }
+                    AgentEvent::ToolStarted { .. } => out.push(("call", String::new())),
+                    _ => {}
+                }
+            }
+        }
+        out
+    }
+
+    /// What Claude writes between two tool calls comes in a `thinking` block from Opus 5.5 on.
+    /// It's said to the user, so it's a message, in its place before the call.
+    #[test]
+    fn what_claude_writes_between_tool_calls_is_a_message() {
+        let call = ("call", String::new());
+        let mut turns = Turns::default();
+        let drafted = "I've drafted the reply, and I'm checking the port next.\n\n";
+        let blocks = [
+            ("thinking", ""),
+            ("thinking", drafted),
+            ("tool_use", "nc -z host 22"),
+            ("tool_use", "ls"),
+        ];
+        assert_eq!(
+            shown(&mut turns, "claude-opus-5-6", &blocks),
+            [
+                ("message", drafted.trim().to_string()),
+                call.clone(),
+                call.clone()
+            ]
+        );
+        // Before an answer it's reasoning, whose summaries this session shows. So is one alone
+        // before a call from then on; the second of two is what's said.
+        assert_eq!(
+            shown(
+                &mut turns,
+                "claude-opus-5-6",
+                &[("thinking", "Counting."), ("text", "Two.")]
+            ),
+            [
+                ("thought", "Counting.".to_string()),
+                ("message", "Two.".into())
+            ]
+        );
+        let blocks = [
+            ("thinking", "Weighing it up."),
+            ("tool_use", "ls"),
+            ("thinking", "Where next?"),
+            ("thinking", "Reading the second file."),
+            ("tool_use", "cat b"),
+        ];
+        assert_eq!(
+            shown(&mut turns, "claude-opus-5-6", &blocks),
+            [
+                ("thought", "Weighing it up.".to_string()),
+                call.clone(),
+                ("thought", "Where next?".into()),
+                ("message", "Reading the second file.".into()),
+                call.clone(),
+            ]
+        );
+        // An older model writes such text as text: its thoughts are thoughts.
+        assert_eq!(
+            shown(
+                &mut Turns::default(),
+                "claude-opus-4-8",
+                &[("thinking", "Hm."), ("tool_use", "ls")]
+            ),
+            [("thought", "Hm.".to_string()), call]
+        );
     }
 
     /// Through a stand-in `claude.cmd` (npm's shim, see `tests_cmd_args`), notes with line breaks,
@@ -6655,7 +6832,8 @@ mod tests {
         expected[at + 1] = file.display().to_string();
         assert_eq!(argv[2..], expected[..], "{argv:?}");
         // Trimmed, as the flag would have had them.
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), notes.trim());
+        let told = std::fs::read_to_string(&file).unwrap();
+        assert!(told.starts_with(notes.trim()), "{told}");
         cli.stop().await;
         assert!(!file.exists(), "the notes' file goes with the process");
     }
@@ -6674,7 +6852,13 @@ mod tests {
         assert!(
             has(
                 &notes,
-                &["--append-system-prompt", "Verify with ./app check."]
+                &[
+                    "--append-system-prompt",
+                    &format!(
+                        "Verify with ./app check.\n\n{}",
+                        trek_core::claude_updates::AGENT_NOTE
+                    )
+                ]
             ),
             "{notes:?}"
         );

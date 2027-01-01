@@ -25,7 +25,7 @@ struct SecretAnswerTests {
     private func setUp(_ transport: Transport = pin, serves: Bool = true, waiting: Bool = true,
                        drafts: DraftStore = DraftStore(url: nil)) -> (model: AppModel, link: HostLink, backend: RecordingBackend) {
         let backend = RecordingBackend()
-        let link = HostLink(paired: PairedMac(address: "10.0.0.2:7420", token: "t", hostName: "T-Book", hostId: "book", transport: transport),
+        let link = HostLink(paired: PairedMac(address: "10.0.0.2:7420", token: "t", hostName: "W-Desk", hostId: "book", transport: transport),
                             backend: backend)
         link.connection = .connected
         link.features = serves ? [MacFeature.secretAnswer.rawValue] : []
@@ -135,7 +135,7 @@ struct SecretAnswerTests {
         model.answerSecret(e, ask, in: "book:t", declined: false)
         link.failPending()
         #expect(e.phase == .typing && e.value == value)
-        #expect(e.note?.contains("T-Book didn’t say it arrived") == true)
+        #expect(e.note?.contains("W-Desk didn’t say it arrived") == true)
     }
 
     @Test func answeredMeanwhileOnTheMacItsLetGoOf() {
@@ -245,7 +245,7 @@ struct SecretAnswerTests {
             model.answerSecret(e, ask, in: "book:t", declined: false)
             if gone { e.moved(to: nil) }
             link.reply(backend.sent.last?.id, .error(re: nil, code: .hostError, message: "Trek on this Mac couldn't save it, so the agent carries on without it."))
-            #expect(model.toast?.text == "Trek on T-Book couldn't save it, so the agent carries on without it.")
+            #expect(model.toast?.text == "Trek on W-Desk couldn't save it, so the agent carries on without it.")
             #expect(e.value.isEmpty && e.phase == .typing)
             #expect(gone || !e.moved(to: nil), "no second word about it")
         }
@@ -397,7 +397,7 @@ struct SecretAnswerTests {
             link.request(.ping) { if case .error(_, _, let t) = $0 { said.append(t) } }
             link.reply(backend.sent.last?.id, .error(re: nil, code: .conflict, message: text))
         }
-        #expect(said == ["Codex isn't set up on T-Book", SecretWords.inCard])
+        #expect(said == ["Codex isn't set up on W-Desk", SecretWords.inCard])
     }
 
     /// It's typed, never spoken: Siri neither reads it as a question nor takes an answer to it.

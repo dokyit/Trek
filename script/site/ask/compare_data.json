@@ -258,6 +258,54 @@
         "An iPhone and iPad app out of beta"
       ]
     },
+    "herdr": {
+      "short": "Herdr",
+      "pick_name": "Herdr",
+      "cols": {
+        "Herdr": {
+          "agents": "y|Any terminal agent",
+          "models": "u|Up to the agent",
+          "open": "y|Apache-2.0",
+          "windows": "y|x86_64",
+          "linux": "y|x86_64 and ARM64",
+          "free": "y|Free",
+          "worktree": "y|When you choose",
+          "review": "p|By a community mod",
+          "undo": "p|Per change, by a community mod",
+          "pr": "p|By a community mod",
+          "inbox": "p|Shows who waits, not why",
+          "browser": "p|By a community plugin",
+          "cloud": "p|On a server, over SSH"
+        },
+        "Herdr TUI": {
+          "agents": "y|Any terminal agent",
+          "models": "u|Up to the agent",
+          "open": "y|Apache-2.0",
+          "windows": "y|x86_64",
+          "linux": "y|x86_64 and ARM64",
+          "free": "y|Free",
+          "worktree": "y|When you choose",
+          "review": "p|By a community plugin",
+          "undo": "p|By a community plugin",
+          "pr": "p|By a community plugin",
+          "inbox": "p|Shows who waits, not why",
+          "browser": "p|By a community plugin",
+          "cloud": "p|On a server, over SSH"
+        }
+      },
+      "pick_other": [
+        "Agents that keep running when you quit the app",
+        "Agents on any machine you reach over SSH",
+        "Each agent in its own terminal, as it is",
+        "An app your agent can rebuild for you"
+      ],
+      "pick_trek": [
+        "An inbox that says what each agent wants",
+        "Line comments, and undo of any turn",
+        "API-key and local models built in",
+        "A browser that agents drive"
+      ]
+    },
     "superset": {
       "short": "Paradev",
       "pick_name": "Paradev",
@@ -301,7 +349,7 @@
       "cols": {
         "T3 Code": {
           "agents": "y|10 named, plus ACP",
-          "models": "p|API keys, not local",
+          "models": "p|API keys; local via a router",
           "open": "y|MIT",
           "windows": "y|Windows 10 and 11",
           "linux": "y|Linux",
@@ -310,7 +358,7 @@
           "review": "y|Line comments",
           "undo": "p|Files only in unshared worktrees",
           "pr": "y|Nine git hosts",
-          "inbox": "p|Back to the top of Active",
+          "inbox": "p|Marked in the thread list, not in a list of their own",
           "browser": "y|Agents drive it",
           "cloud": "p|On a server you run"
         }
@@ -328,7 +376,7 @@
       ],
       "pick_trek": [
         "Local models from Ollama or LM Studio",
-        "Inbox rows that say what each needs",
+        "Inbox rows that show the command to allow",
         "Undo in any thread, files too"
       ]
     },

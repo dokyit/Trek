@@ -32,7 +32,7 @@ struct ServerAskTests {
 
     private func setUp() throws -> (model: AppModel, link: HostLink, backend: RecordingBackend, ask: ServerAsk) {
         let backend = RecordingBackend()
-        let link = HostLink(paired: PairedMac(address: "10.0.0.2:7420", token: "t", hostName: "T-Book", hostId: "book",
+        let link = HostLink(paired: PairedMac(address: "10.0.0.2:7420", token: "t", hostName: "W-Desk", hostId: "book",
                                               transport: .tls(.full(String(repeating: "ab", count: 32)))), backend: backend)
         link.connection = .connected
         link.features = [MacFeature.serverAnswer.rawValue]

@@ -14,7 +14,7 @@ nonisolated struct MachineGlance: Equatable {
 
 nonisolated enum SettingsGlance {
     /// "Connected to Alex's MacBook Air", "Connected to 2 machines", "1 of 2 machines connected",
-    /// "Connecting to T-Book…", "Can't reach T-Book", "T-Book hasn't let this iPhone in yet".
+    /// "Connecting to W-Desk…", "Can't reach W-Desk", "W-Desk hasn't let this iPhone in yet".
     static func headline(_ machines: [MachineGlance], demo: Bool) -> String {
         if demo { return "Exploring the demo" }
         guard let first = machines.first else { return "Not connected" }

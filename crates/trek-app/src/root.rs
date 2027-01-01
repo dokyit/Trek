@@ -356,6 +356,8 @@ impl TrekWindow {
                     | WorkspaceEvent::Attention { .. }
                     | WorkspaceEvent::ActivateMain
                     | WorkspaceEvent::OpenPalette => {}
+                    // Settings' to hear (`manager_login_ended`).
+                    WorkspaceEvent::SetupFinished { .. } => {}
                     // The editor's AI side bar takes these (`ide::ai::AiPane`).
                     WorkspaceEvent::FocusAiInput
                     | WorkspaceEvent::ReviewChanged { .. }
@@ -515,6 +517,9 @@ impl TrekWindow {
                         };
                         let cwd = cwd.clone();
                         if matches!(this.workspace.read(cx).route, Route::Settings(_)) {
+                            // A sheet of Settings' would stay over the terminal. Closed first: it
+                            // gives the keys back to what had them, and the terminal takes them.
+                            gpui_kit::component::WindowExt::close_all_dialogs(window, cx);
                             this.workspace.update(cx, |ws, cx| ws.leave_settings(cx));
                         }
                         if this.workspace.read(cx).ide() {

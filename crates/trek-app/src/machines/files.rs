@@ -14,7 +14,7 @@
 //!
 //! A folder goes as one zip of its files (`pack_folder`: what git ignores and `.git` left out),
 //! named `<folder> folder.zip` so the agent there can tell what it is; here the message still
-//! shows the folder. Until 0.4.67 a folder was refused ("Folders can't go to T-Book yet").
+//! shows the folder. Until 0.4.67 a folder was refused ("Folders can't go to W-Desk yet").
 //!
 //! What can't go says why, before anything is sent (`refusal`): the machine runs an older Trek, a
 //! file over the limit or gone. A machine without `machine_files` still takes pictures the old
@@ -549,33 +549,33 @@ mod tests {
             path: p.clone(),
             image: true,
         };
-        assert_eq!(refusal("T-Book", true, &[file(&mov), pic(&png)]), None);
+        assert_eq!(refusal("W-Desk", true, &[file(&mov), pic(&png)]), None);
         assert_eq!(
-            refusal("T-Book", false, &[file(&mov)]).as_deref(),
+            refusal("W-Desk", false, &[file(&mov)]).as_deref(),
             Some(&*format!(
-                "T-Book needs Trek 0.4.61 or later to receive files. Update Trek there, or start the thread on {}.",
+                "W-Desk needs Trek 0.4.61 or later to receive files. Update Trek there, or start the thread on {}.",
                 crate::words::words().this_computer
             ))
         );
         // Pictures alone still go to an older Trek, inline as they always did.
-        assert_eq!(refusal("T-Book", false, &[pic(&png)]), None);
+        assert_eq!(refusal("W-Desk", false, &[pic(&png)]), None);
         // A folder goes (packed as it's sent); to a Trek that takes no files it's said as a
         // file is.
-        assert_eq!(refusal("T-Book", true, &[file(&d)]), None);
+        assert_eq!(refusal("W-Desk", true, &[file(&d)]), None);
         assert!(
-            refusal("T-Book", false, &[file(&d)])
+            refusal("W-Desk", false, &[file(&d)])
                 .unwrap()
-                .starts_with("T-Book needs Trek 0.4.61 or later to receive files.")
+                .starts_with("W-Desk needs Trek 0.4.61 or later to receive files.")
         );
-        let gone = refusal("T-Book", true, &[file(&d.join("gone.mov"))]).unwrap();
+        let gone = refusal("W-Desk", true, &[file(&d.join("gone.mov"))]).unwrap();
         assert!(gone.starts_with("gone.mov isn't there any more"), "{gone}");
         // Over 2 GB: a sparse file, so the disk isn't asked for it.
         let big = d.join("big.mov");
         let f = std::fs::File::create(&big).unwrap();
         f.set_len(tr::MAX_UPLOAD + 1).unwrap();
         assert_eq!(
-            refusal("T-Book", true, &[file(&big)]).as_deref(),
-            Some("big.mov is 2.0 GB: files of up to 2 GB can go to T-Book.")
+            refusal("W-Desk", true, &[file(&big)]).as_deref(),
+            Some("big.mov is 2.0 GB: files of up to 2 GB can go to W-Desk.")
         );
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -626,8 +626,8 @@ mod tests {
         std::fs::create_dir_all(&empty).unwrap();
         assert_eq!(pack_folder(&empty, &d.join("out")), Err(PackError::Empty));
         assert_eq!(
-            PackError::Empty.words("empty", "T-Book"),
-            "empty has no files to send to T-Book (what git ignores stays behind)."
+            PackError::Empty.words("empty", "W-Desk"),
+            "empty has no files to send to W-Desk (what git ignores stays behind)."
         );
         let _ = std::fs::remove_dir_all(&d);
     }

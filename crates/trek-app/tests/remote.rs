@@ -4975,14 +4975,14 @@ fn a_phone_on_the_usb_cable_is_let_in_and_said_to_come_by_link_local() {
 #[test]
 fn the_tailnet_lists_its_other_devices() {
     let status = r#"{"Self":{"UserID":7,"OS":"macOS"},"User":{"7":{"LoginName":"dokyit@"}},"Peer":{
-        "k1":{"HostName":"T-Book","DNSName":"t-book.tail1234.ts.net.","OS":"windows","Online":true,
+        "k1":{"HostName":"W-Desk","DNSName":"w-desk.tail1234.ts.net.","OS":"windows","Online":true,
               "TailscaleIPs":["100.77.1.2","fd7a:115c:a1e0::4"]}}}"#;
     let tailnet = trek_app::remote::Tailnet::parse(status).unwrap();
     assert_eq!(tailnet.peers.len(), 1);
     let peer = &tailnet.peers[0];
     assert_eq!(
         (peer.host_name.as_str(), peer.dns_name.as_str(), peer.online),
-        ("T-Book", "t-book.tail1234.ts.net.", true)
+        ("W-Desk", "w-desk.tail1234.ts.net.", true)
     );
     assert_eq!(
         peer.ips,
@@ -6250,7 +6250,7 @@ fn another_machines_files_are_kept_under_its_name_and_its_pictures_go_as_images(
         // A name that tries to climb out, from a machine whose name does too.
         let clip = piece(
             "../../../../etc/724640981761510973.mov",
-            "../T-Book",
+            "../W-Desk",
             false,
             b"movie",
         );
@@ -6261,7 +6261,7 @@ fn another_machines_files_are_kept_under_its_name_and_its_pictures_go_as_images(
         assert_eq!(kept.parent(), Some(dir.as_path()));
         let name = kept.file_name().unwrap().to_string_lossy().to_string();
         assert!(
-            name.starts_with("T-Book ") && name.ends_with(" 724640981761510973.mov"),
+            name.starts_with("W-Desk ") && name.ends_with(" 724640981761510973.mov"),
             "{name}"
         );
         assert_eq!(std::fs::read(&kept).unwrap(), b"movie");
@@ -6274,12 +6274,12 @@ fn another_machines_files_are_kept_under_its_name_and_its_pictures_go_as_images(
         ))
         .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
         .unwrap();
-        let shot = piece("shot.png", "T-Book", true, &png);
+        let shot = piece("shot.png", "W-Desk", true, &png);
         let shot_id = shot.upload_id.clone();
         let shot_at =
             std::path::PathBuf::from(machine_piece(&trek, cx, shot).await.unwrap().path.unwrap());
         // Says it's a picture, isn't one: mentioned like any file.
-        let fake = piece("fake.png", "T-Book", true, b"not a picture");
+        let fake = piece("fake.png", "W-Desk", true, b"not a picture");
         let fake_id = fake.upload_id.clone();
         let fake_at =
             std::path::PathBuf::from(machine_piece(&trek, cx, fake).await.unwrap().path.unwrap());

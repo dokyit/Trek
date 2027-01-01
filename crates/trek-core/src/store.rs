@@ -1636,6 +1636,19 @@ impl Store {
             out.retitled = true;
         }
         t.imported_title = Some(imp.title.clone());
+        // OpenCode can move a session to another folder, and then opens it only there. Continued
+        // or moved in Trek, the thread's folder is Trek's to say.
+        if imp.source == ThreadSource::OpenCode
+            && t.cwd != imp.cwd
+            && t.worktree.is_none()
+            && imp.cwd.as_deref().is_some_and(Path::exists)
+            && !Self::has_items_in(c, &t.id)?
+        {
+            let (project, worktree) = Self::imported_place(c, imp)?;
+            t.cwd = imp.cwd.clone();
+            t.project_id = project;
+            t.worktree = worktree;
+        }
         // Earlier imports kept OpenCode's model as its raw JSON, which no agent understands.
         if t.model.as_deref().is_some_and(|m| m.starts_with('{')) {
             t.model = imp.model.clone();
@@ -1657,11 +1670,11 @@ impl Store {
         Ok(out)
     }
 
-    fn new_imported(
+    /// The project an imported session is filed under, and the adopted worktree it works in.
+    fn imported_place(
         c: &Connection,
         imp: &ImportedThread,
-        level: HandHolding,
-    ) -> rusqlite::Result<Thread> {
+    ) -> rusqlite::Result<(Option<String>, Option<Worktree>)> {
         // In a worktree brought in from another app: its repository's project, not one per folder.
         let adopted = imp
             .cwd
@@ -1678,9 +1691,18 @@ impl Store {
                 .map(|p| project_in(c, p))
                 .transpose()?,
         };
+        Ok((project.map(|p| p.id), adopted.map(|a| a.worktree())))
+    }
+
+    fn new_imported(
+        c: &Connection,
+        imp: &ImportedThread,
+        level: HandHolding,
+    ) -> rusqlite::Result<Thread> {
+        let (project_id, worktree) = Self::imported_place(c, imp)?;
         Ok(Thread {
             id: uuid::Uuid::now_v7().to_string(),
-            project_id: project.map(|p| p.id),
+            project_id,
             title: imp.title.clone(),
             agent: imp.source.agent().unwrap_or(AgentId::ClaudeCode),
             model: imp.model.clone(),
@@ -1705,7 +1727,7 @@ impl Store {
             imported_title: Some(imp.title.clone()),
             import_hidden: None,
             import_kept: false,
-            worktree: adopted.map(|a| a.worktree()),
+            worktree,
             native_at: None,
             reopen: None,
             paused: None,
@@ -1976,6 +1998,30 @@ impl Store {
         let n = delete_rows(&tx, ids)?;
         tx.commit()?;
         Ok(n)
+    }
+
+    /// Put `rows` in place of a thread's items, if those are still exactly the ones in `had` (a row
+    /// that couldn't be read, or one added since, is never dropped). False when they aren't.
+    pub fn replace_items(
+        &self,
+        thread_id: &str,
+        had: &HashSet<String>,
+        rows: &[(String, Item)],
+    ) -> Result<bool> {
+        self.may_remove_items()?;
+        let mut conn = lock(&self.conn);
+        let tx = conn.transaction()?;
+        let now: HashSet<String> = tx
+            .prepare_cached("SELECT id FROM items WHERE thread_id = ?1")?
+            .query_map([thread_id], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        if now != *had {
+            return Ok(false);
+        }
+        tx.execute("DELETE FROM items WHERE thread_id = ?1", [thread_id])?;
+        append_rows(&tx, thread_id, rows.iter().map(|(id, i)| (id.as_str(), i)))?;
+        tx.commit()?;
+        Ok(true)
     }
 
     /// Keep the first `len` items of a thread (as `items` lists them); returns how many rows went.
@@ -4337,6 +4383,40 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    /// OpenCode opens a session only in the folder it's in now.
+    #[test]
+    fn an_opencode_session_moved_to_another_folder_is_followed_until_continued_here() {
+        let s = Store::in_memory().unwrap();
+        let dir = std::env::temp_dir().join(format!("trek-moved-{}", uuid::Uuid::new_v4()));
+        let folder = |name: &str| {
+            let p = dir.join(name);
+            std::fs::create_dir_all(&p).unwrap();
+            p
+        };
+        let at = |cwd: &Path| ImportedThread {
+            source: ThreadSource::OpenCode,
+            cwd: Some(cwd.to_path_buf()),
+            ..imported("moved", "t")
+        };
+        let (one, two, three) = (folder("one"), folder("two"), folder("three"));
+        s.upsert_imported(&[at(&one)]).unwrap();
+        let first = by_native(&s, "moved");
+        s.upsert_imported(&[at(&two)]).unwrap();
+        let t = by_native(&s, "moved");
+        assert_eq!(t.cwd.as_deref(), Some(two.as_path()));
+        assert!(t.project_id.is_some() && t.project_id != first.project_id);
+        // A folder that isn't there is nowhere to go.
+        s.upsert_imported(&[at(&dir.join("gone"))]).unwrap();
+        assert_eq!(by_native(&s, "moved").cwd.as_deref(), Some(two.as_path()));
+        let said = Item::Assistant {
+            text: "here".into(),
+        };
+        s.append_items(&t.id, [("a1", &said)]).unwrap();
+        s.upsert_imported(&[at(&three)]).unwrap();
+        assert_eq!(by_native(&s, "moved").cwd.as_deref(), Some(two.as_path()));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

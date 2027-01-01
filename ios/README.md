@@ -224,7 +224,8 @@ paths:
   unless it bypasses `request`. The demo's Mac runs in the app and is never asked about.
 - **Privacy manifest:** `Trek/PrivacyInfo.xcprivacy` (in the synchronized group, so it's copied
   into `Trek.app`). No tracking. Required-reason APIs: UserDefaults (`CA92.1`) and file timestamps
-  of the app's own cache files (`C617.1`); nothing reads disk space, boot time or the active
+  of the app's own cache files (`C617.1`), free storage for downloaded models (`85F4.1`,
+  `E174.1`) and time since start for the characters' timers (`35F9.1`); nothing reads the active
   keyboards. Collected data: the feedback form alone (message, optional email, versions), to
   PostHog. A new use of a required-reason API needs its reason there, checked against
   [Apple's list](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api).

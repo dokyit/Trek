@@ -225,7 +225,7 @@ struct VoiceTests {
     @Test func oneMachineAnsweringIsEnoughAndTheOtherIsNamed() async throws {
         let quiet = studio(NeverConnects())
         quiet.paired.hostId = "pc"
-        quiet.paired.hostName = "T-Book"
+        quiet.paired.hostName = "W-Desk"
         quiet.connection = .offline("")
         quiet.listed = false
         let model = AppModel()
@@ -237,7 +237,7 @@ struct VoiceTests {
         #expect(found.threads.map(\.title) == ["Fix login"])
         // Studio's are the only threads: its name goes unsaid.
         #expect(found.words.hasPrefix("“Fix login” in trek asks: Which?"))
-        #expect(found.words.contains("Couldn't reach T-Book in time."))
+        #expect(found.words.contains("Couldn't reach W-Desk in time."))
     }
 
     // MARK: Start a thread
@@ -410,7 +410,7 @@ struct VoiceTests {
 
     @Test func machinesAreListedForSpeech() {
         #expect(Voice.list(["Studio"]) == "Studio")
-        #expect(Voice.list(["Studio", "T-Book"]) == "Studio or T-Book")
+        #expect(Voice.list(["Studio", "W-Desk"]) == "Studio or W-Desk")
         #expect(Voice.list(["A", "B", "C"]) == "A, B or C")
         #expect(Voice.clip(String(repeating: "word ", count: 20)).hasSuffix("…"))
     }

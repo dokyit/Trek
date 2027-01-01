@@ -444,7 +444,7 @@ struct ThreadLinkTests {
     @Test func itOpensAThreadThisIPhoneLists() {
         let model = AppModel()
         model.links = [HostLink(paired: .demo, backend: MockHost()),
-                       HostLink(paired: .demoPC, backend: MockHost(name: "T-Book", id: "demo-pc", platform: "windows"))]
+                       HostLink(paired: .demoPC, backend: MockHost(name: "W-Desk", id: "demo-pc", platform: "windows"))]
         func thread(_ id: String) -> ThreadSummary {
             ThreadSummary(id: id, title: id, project: nil, agent: AgentRef(key: "claude-code", name: "Claude Code"), model: nil, modelLabel: nil,
                           runState: .idle, needs: nil, section: .inbox, unseen: false, pinned: false, branch: nil, worktree: false,

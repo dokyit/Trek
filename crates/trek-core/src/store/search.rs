@@ -176,6 +176,19 @@ fn ensure_item_triggers(conn: &Connection) -> rusqlite::Result<()> {
     set_state(conn, "item_triggers", ITEM_TRIGGERS_VERSION)
 }
 
+/// OpenCode's threads are indexed again, once: Trek read only the user's side of what OpenCode 2
+/// wrote after it began to keep replies apart. What's there is found until the new read replaces it.
+fn forget_partial_opencode(conn: &Connection) -> rusqlite::Result<()> {
+    if state(conn, "opencode_parts")? >= 1 {
+        return Ok(());
+    }
+    conn.execute(
+        "DELETE FROM import_indexed WHERE thread_id IN (SELECT id FROM threads WHERE source = ?1)",
+        [ThreadSource::OpenCode.key()],
+    )?;
+    set_state(conn, "opencode_parts", 1)
+}
+
 /// Create (or rebuild) the index. Cheap: rows that already exist are left to `backfill_search`.
 pub(super) fn ensure_schema(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(
@@ -189,11 +202,13 @@ pub(super) fn ensure_schema(conn: &Connection) -> rusqlite::Result<()> {
         )
         .optional()?;
     if version == Some(VERSION) {
-        return ensure_item_triggers(conn);
+        ensure_item_triggers(conn)?;
+        return forget_partial_opencode(conn);
     }
     conn.execute_batch(SCHEMA)?;
     conn.execute_batch(&ITEM_TRIGGERS.replace("{new_body}", &body("new.data")))?;
     set_state(conn, "item_triggers", ITEM_TRIGGERS_VERSION)?;
+    set_state(conn, "opencode_parts", 1)?;
     // Keys for today's threads (cheap); their titles are indexed with the rest.
     conn.execute_batch("INSERT INTO title_docs (thread_id) SELECT id FROM threads WHERE id IS NOT NULL ORDER BY rowid")?;
     // Everything up to today's last row is backfilled; the triggers cover what comes after.
@@ -1483,6 +1498,53 @@ mod tests {
         drop(held);
         drop(s);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Threads of OpenCode's indexed by a Trek that missed their replies are read again, once.
+    #[test]
+    fn opencode_threads_indexed_without_their_replies_are_indexed_again() {
+        let s = Store::in_memory().unwrap();
+        let one = |source, id: &str| crate::import::ImportedThread {
+            source,
+            native_id: id.into(),
+            title: id.into(),
+            cwd: None,
+            branch: None,
+            model: None,
+            effort: None,
+            created_at: 1,
+            updated_at: 10,
+            additions: 0,
+            deletions: 0,
+            skip: None,
+            legacy_title: None,
+        };
+        s.upsert_imported(&[
+            one(ThreadSource::OpenCode, "oc"),
+            one(ThreadSource::Codex, "cx"),
+        ])
+        .unwrap();
+        let index_all = || {
+            for t in s.imported_to_index(10).unwrap() {
+                s.index_imported(&t.thread_id, Some(&[user("flux")]), 10)
+                    .unwrap();
+            }
+        };
+        index_all();
+        // As the Trek before this one left it.
+        s.with(|c| {
+            c.execute("DELETE FROM search_state WHERE key = 'opencode_parts'", [])?;
+            ensure_schema(c)
+        })
+        .unwrap();
+        let again = s.imported_to_index(10).unwrap();
+        assert_eq!(
+            again.iter().map(|t| &*t.native_id).collect::<Vec<_>>(),
+            ["oc"]
+        );
+        index_all();
+        s.with(ensure_schema).unwrap();
+        assert!(s.imported_to_index(10).unwrap().is_empty());
     }
 
     #[test]

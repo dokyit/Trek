@@ -455,13 +455,13 @@ async fn a_file_goes_up_in_pieces_and_comes_out_whole() {
     std::fs::write(&path, &bytes).unwrap();
     let mut heard = vec![];
     let up = client
-        .upload_file(&path, "T-Book", false, |done, total| {
+        .upload_file(&path, "W-Desk", false, |done, total| {
             heard.push((done, total))
         })
         .await
         .unwrap();
     assert!(valid_upload_id(&up.upload_id));
-    assert_eq!(up.path, "/kept/T-Book clip.mov");
+    assert_eq!(up.path, "/kept/W-Desk clip.mov");
     let total = bytes.len() as u64;
     assert_eq!(
         heard,
@@ -491,7 +491,7 @@ async fn a_file_goes_up_in_pieces_and_comes_out_whole() {
         assert!(kept == &bytes, "the bytes came out as they went in");
         assert_eq!(
             (name.as_str(), from.as_str(), *image),
-            ("clip.mov", "T-Book", false)
+            ("clip.mov", "W-Desk", false)
         );
     }
 
@@ -499,21 +499,21 @@ async fn a_file_goes_up_in_pieces_and_comes_out_whole() {
     let png = dir.join("shot.png");
     std::fs::write(&png, b"\x89PNG\r\n\x1a\nrest").unwrap();
     let up = client
-        .upload_file(&png, "T-Book", true, |_, _| {})
+        .upload_file(&png, "W-Desk", true, |_, _| {})
         .await
         .unwrap();
     assert!(m.host.uploads.lock().unwrap()[&up.upload_id].3);
     let empty = dir.join("empty.txt");
     std::fs::write(&empty, b"").unwrap();
     let up = client
-        .upload_file(&empty, "T-Book", false, |_, _| {})
+        .upload_file(&empty, "W-Desk", false, |_, _| {})
         .await
         .unwrap();
     assert!(m.host.uploads.lock().unwrap()[&up.upload_id].0.is_empty());
 
     // A file that isn't there is said to be unreadable, before anything is sent.
     let gone = client
-        .upload_file(&dir.join("gone.mov"), "T-Book", false, |_, _| {})
+        .upload_file(&dir.join("gone.mov"), "W-Desk", false, |_, _| {})
         .await
         .unwrap_err();
     assert!(
