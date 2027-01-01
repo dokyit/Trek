@@ -3821,11 +3821,11 @@ impl Workspace {
                 });
             }
             tr::ServerNotice::Connected { device_id } => {
-                (remote.wake).device(&device_id, true, Instant::now());
+                (remote.wake).device(&device_id, true, std::time::Instant::now());
                 remote.connected.insert(device_id);
             }
             tr::ServerNotice::Disconnected { device_id } => {
-                (remote.wake).device(&device_id, false, Instant::now());
+                (remote.wake).device(&device_id, false, std::time::Instant::now());
                 remote.connected.remove(&device_id);
             }
             tr::ServerNotice::PushChanged { device_id, on } => {

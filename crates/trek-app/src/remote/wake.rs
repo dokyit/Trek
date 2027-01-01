@@ -223,7 +223,7 @@ impl WakeHost {
     }
 
     /// The system says it's going to sleep, and the devices were told.
-    pub(super) fn going_to_sleep(&mut self, now: Instant) {
+    pub(crate) fn going_to_sleep(&mut self, now: Instant) {
         self.said_at = Some(now);
     }
 
