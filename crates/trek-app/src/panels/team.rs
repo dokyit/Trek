@@ -421,9 +421,7 @@ impl TeamPanel {
         let m = &team.members[0];
         let muted = cx.theme().muted_foreground;
         let took = self.took.as_ref().filter(|t| t.lead == team.lead);
-        let until = took.and_then(|t| t.ended(team)).unwrap_or_else(now_ms);
-        let time = (team.since)
-            .map(|from| (from, until))
+        let time = (team.since.zip(Took::until(took, team)))
             .map(|(from, to)| Duration::from_millis((to - from).max(0) as u64))
             .map(trek_time::elapsed);
         let under: Vec<String> = time.into_iter().chain(took.and_then(Took::cost)).collect();

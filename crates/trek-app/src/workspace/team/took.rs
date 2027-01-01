@@ -4,7 +4,7 @@ use super::{Stands, Team};
 use crate::workspace::Workspace;
 use std::collections::HashMap;
 use trek_core::pricing::Spend;
-use trek_core::store::{Activity, Store, UsageRow};
+use trek_core::store::{Activity, Store, UsageRow, now_ms};
 use trek_i18n::t;
 
 /// What a job took, as its store has it.
@@ -100,6 +100,16 @@ impl Took {
     pub fn ended(&self, team: &Team) -> Option<i64> {
         (self.at_work == 0 && team.count(Stands::live) == 0)
             .then(|| self.turns.values().flatten().map(|(_, to)| *to).max())?
+    }
+
+    /// Until when `team`'s job has gone on, going by what it `took`. `None`: it's over, and since
+    /// when isn't known here, where others worked on it on other computers.
+    pub fn until(took: Option<&Self>, team: &Team) -> Option<i64> {
+        if team.elsewhere && team.count(Stands::live) == 0 {
+            return None;
+        }
+        let ended = took.and_then(|t| t.ended(team));
+        Some(ended.unwrap_or_else(now_ms))
     }
 
     /// What it used, in words: of this computer alone where others worked on it elsewhere.

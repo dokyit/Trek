@@ -535,6 +535,8 @@ impl Workspace {
                 TaskState::NeedsYou => Stands::NeedsYou,
                 TaskState::Running if t.paused.is_some() => Stands::Paused,
                 TaskState::Running => Stands::Working,
+                // From an earlier run, before the transcript that says so is read.
+                TaskState::Done | TaskState::Failed if self.halted(&t.id) => Stands::Stopped,
                 TaskState::Done => Stands::Finished,
                 TaskState::Failed => Stands::Failed,
                 TaskState::Cancelled => Stands::Stopped,

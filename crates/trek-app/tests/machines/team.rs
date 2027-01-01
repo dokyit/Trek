@@ -2,7 +2,7 @@
 //! stands, and Stop all.
 
 use super::*;
-use trek_app::workspace::team::{Ask, Stands};
+use trek_app::workspace::team::{Ask, Stands, Took};
 
 const E: &str = "machine-e";
 
@@ -244,6 +244,19 @@ fn the_cost_says_its_this_computers_alone() {
         });
         let cost = took.cost().unwrap();
         assert!(cost.ends_with("on this computer"), "{cost}");
+        // Nor is when it ended, once it has.
+        let until = |trek: &Trek, cx: &TestAppContext| {
+            let team = trek.read(cx, |ws, _| ws.team_of(&lead).unwrap());
+            Took::until(Some(&took), &team)
+        };
+        assert!(until(&trek, cx).is_some());
+        trek.update(cx, |ws, cx| ws.stop_team(&lead, cx));
+        let row = tr::ThreadSummary {
+            interrupted: true,
+            ..agent_row("t-1", "Build", tr::RunState::Idle, now_ms() + 1_000)
+        };
+        row_now(&trek, cx, E, row);
+        assert_eq!(until(&trek, cx), None);
     });
 }
 
