@@ -767,7 +767,7 @@ pub enum ThreadAction {
     /// "Send to agent": the failing checks and the useful end of their logs go to the thread, as
     /// a message queued behind a turn under way.
     SendFailedChecks,
-    /// "Dismiss": quiet until a new commit fails, or another check.
+    /// "Dismiss": quiet until a new commit fails.
     DismissFailedChecks,
     /// The limit bar's "Continue on <account>" (feature `continue_on_account`): the paused thread
     /// moves to `account` (`None`: the normal login) and carries on now, from a recap. `conflict`

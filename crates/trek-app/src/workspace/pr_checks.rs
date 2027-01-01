@@ -26,7 +26,7 @@ use gpui_kit::{Context, EntityId, Task};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use trek_core::RunState;
 use trek_core::settings::FollowUp;
 use trek_core::store::{Item, Store, Thread, ToolStatus, now_ms};
@@ -103,12 +103,13 @@ impl Looked {
     }
 }
 
-/// What's been dealt with: this commit's failures, sent or dismissed. A new commit, or another
-/// check failing on this one, is news again.
+/// What's been dealt with, sent or dismissed: this commit. Its checks end minutes apart, so another
+/// one failing on it later isn't asked about again; a new commit that fails is.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Handled {
     pub oid: String,
+    /// What was failing then. Sending by itself goes by these too ([`Watched::auto_step`]).
     pub checks: Vec<String>,
 }
 
@@ -163,8 +164,15 @@ impl Watched {
             .count()
     }
 
-    /// Whether there's a failure the user hasn't dealt with.
+    /// Whether there's a failure to ask the user about: on a commit they haven't dealt with.
     pub fn open(&self) -> bool {
+        !pr_card::failing(&self.card).is_empty()
+            && !self.card.phase.terminal()
+            && (self.handled.as_ref()).is_none_or(|h| h.oid != self.card.head_oid)
+    }
+
+    /// Whether a check is failing that wasn't when this commit was dealt with.
+    fn unsent(&self) -> bool {
         let failing = pr_card::failing(&self.card);
         !failing.is_empty()
             && !self.card.phase.terminal()
@@ -173,12 +181,15 @@ impl Watched {
             })
     }
 
-    /// Note that what's failing now has been dealt with.
-    fn deal_with(&mut self) {
-        self.handled = Some(Handled {
-            oid: self.card.head_oid.clone(),
-            checks: pr_card::failing(&self.card),
-        });
+    /// Note that what's failing now has been dealt with. `oid`: the commit it was asked about. One
+    /// pushed since, with nothing failing yet, isn't dealt with.
+    fn deal_with(&mut self, oid: &str) {
+        let checks = pr_card::failing(&self.card);
+        let oid = match checks.is_empty() {
+            true => oid.to_string(),
+            false => self.card.head_oid.clone(),
+        };
+        self.handled = Some(Handled { oid, checks });
     }
 
     /// What `gh` says now; when to look next.
@@ -201,9 +212,10 @@ impl Watched {
     }
 
     /// What a project that sends by itself does now. It waits for every check to finish, so one
-    /// try covers them all, and for the thread to be free.
+    /// try covers them all, and for the thread to be free. A check that fails after a send on the
+    /// same commit is still sent, though the user isn't asked about it.
     pub fn auto_step(&self, on: bool, idle: bool) -> AutoStep {
-        if !on || !self.open() || self.pending() > 0 {
+        if !on || !self.unsent() || self.pending() > 0 {
             return AutoStep::Nothing;
         }
         if self.tries >= AUTO_TRIES {
@@ -306,6 +318,9 @@ pub struct PrChecks {
     rate_looked_at: i64,
     /// (thread, url) whose log is being fetched to send.
     sending: HashSet<(String, String)>,
+    /// Threads sent a failure that have been at work since, and when it went
+    /// (`Workspace::pr_checks_on_it`). Not kept: what they had running ends with Trek.
+    sent: HashMap<String, Instant>,
     poller: Option<Task<()>>,
     /// The failure `gh` has been seen to have that the user was told about (no login, no `gh`):
     /// said once, again only after a look has worked in between.
@@ -987,6 +1002,7 @@ impl Workspace {
             v.retain(|w| w.url() != url);
             if v.is_empty() {
                 self.pr_checks.watched.remove(id);
+                self.pr_checks.sent.remove(id);
             }
         }
         let _ = self.store.set_pr_check(id, url, None);
@@ -1091,10 +1107,42 @@ impl Workspace {
         self.pr_checks_save(id, url);
     }
 
-    /// What `id`'s row and composer say, while it's listed.
-    pub fn pr_checks_offer(&self, id: &str) -> Option<ChecksOffer> {
+    /// Whether `id` is still at work since a failure was sent to it: in a turn, or between turns
+    /// while its sub-agents, or commands it has started since, go on. A command counts for as long
+    /// as it would keep the computer awake, so a dev server, or one that hangs, hides nothing.
+    fn pr_checks_on_it(&self, id: &str) -> bool {
+        let (Some(sent), Some(t)) = (self.pr_checks.sent.get(id), self.thread(id)) else {
+            return false;
+        };
+        let now = Instant::now();
+        match t.run_state {
+            RunState::Working | RunState::NeedsYou => true,
+            RunState::Failed => false,
+            RunState::Idle => {
+                self.waiting(id)
+                    || self.live.get(id).is_some_and(|l| {
+                        l.turn_started.is_some()
+                            || l.loading
+                            || l.preparing
+                            || l.background_work()
+                                .any(|b| b.started >= *sent && l.works_until(b, now).is_some())
+                    })
+            }
+        }
+    }
+
+    /// The failing pull request to ask the user about for `id`, a thread of this computer's: one on
+    /// a commit not dealt with, and none while the thread is on a failure it was sent. The bar, the
+    /// rows, the card's button, Basecamp, phones and other computers all go by this.
+    fn pr_checks_ask(&self, id: &str) -> Option<ChecksOffer> {
         self.pr_checks
             .offer(id)
+            .filter(|_| !self.pr_checks_on_it(id))
+    }
+
+    /// What `id`'s row and composer say, while it's listed.
+    pub fn pr_checks_offer(&self, id: &str) -> Option<ChecksOffer> {
+        self.pr_checks_ask(id)
             .or_else(|| self.machine_checks(id).map(|(offer, _)| offer))
     }
 
@@ -1139,7 +1187,7 @@ impl Workspace {
     /// Inbox, the Dock badge and Basecamp alike (`attention::why_needed`). Not while it's at work
     /// or asking: it may be on it already, and what it's asking comes first.
     pub fn checks_failing(&self, t: &Thread) -> bool {
-        t.run_state == RunState::Idle && self.pr_checks.offer(&t.id).is_some()
+        t.run_state == RunState::Idle && self.pr_checks_ask(&t.id).is_some()
     }
 
     /// Whether `id`'s composer shows what's failing. Not while it's at work or asking: it may be on
@@ -1148,7 +1196,7 @@ impl Workspace {
         if let Some((_, bar)) = self.machine_checks(id) {
             return bar;
         }
-        self.pr_checks.offer(id).is_some()
+        self.pr_checks_ask(id).is_some()
             && self
                 .thread(id)
                 .is_some_and(|t| matches!(t.run_state, RunState::Idle | RunState::Failed))
@@ -1169,7 +1217,7 @@ impl Workspace {
             let what = said!("machine-do-send-failed-checks");
             return self.machine_checks_do(id, what, send, cx);
         }
-        let Some(offer) = self.pr_checks.offer(id) else {
+        let Some(offer) = self.pr_checks_ask(id) else {
             return;
         };
         self.pr_checks_send_url(id, &offer.url, false, cx);
@@ -1230,11 +1278,12 @@ impl Workspace {
                 let auto_try = auto.then_some(tries + 1);
                 let message = failure_message(card.number, &card.head, &failed, auto_try);
                 if let Some(w) = this.pr_checks.get_mut(&id, &url) {
-                    w.deal_with();
+                    w.deal_with(&card.head_oid);
                     if auto {
                         w.tries += 1;
                     }
                 }
+                this.pr_checks.sent.insert(id.clone(), Instant::now());
                 this.pr_checks_save(&id, &url);
                 this.send_as(&id, message, vec![], Some(FollowUp::Queue), cx);
             });
@@ -1242,18 +1291,19 @@ impl Workspace {
         self.keep(task);
     }
 
-    /// The user's "Dismiss": this failure stays quiet until a new commit fails, or another check.
+    /// The user's "Dismiss": this commit's failures stay quiet until a new commit fails.
     pub fn pr_checks_dismiss(&mut self, id: &str, cx: &mut Context<Self>) {
         if crate::machines::is_remote(id) {
             let dismiss = tr::ThreadAction::DismissFailedChecks;
             let what = said!("machine-do-dismiss-failed-checks");
             return self.machine_checks_do(id, what, dismiss, cx);
         }
-        let Some(offer) = self.pr_checks.offer(id) else {
+        let Some(offer) = self.pr_checks_ask(id) else {
             return;
         };
         if let Some(w) = self.pr_checks.get_mut(id, &offer.url) {
-            w.deal_with();
+            let oid = w.card.head_oid.clone();
+            w.deal_with(&oid);
         }
         self.pr_checks_save(id, &offer.url);
         cx.notify();
@@ -1314,6 +1364,23 @@ impl Workspace {
         }
     }
 
+    /// Threads done with what they were sent: what still fails may be asked about from here on.
+    fn pr_checks_free_again(&mut self, cx: &mut Context<Self>) {
+        let done: Vec<String> = (self.pr_checks.sent.keys())
+            .filter(|id| !self.pr_checks_on_it(id))
+            .cloned()
+            .collect();
+        if done.is_empty() {
+            return;
+        }
+        for id in done {
+            self.pr_checks.sent.remove(&id);
+        }
+        // Time alone may have brought it back: phones hear of it with the next push.
+        self.threads_gen += 1;
+        cx.notify();
+    }
+
     /// Look at `url` at the next chance rather than when it's due, and take that chance now if the
     /// card isn't following it closely (the verify driver's `checks-demo`).
     pub fn pr_checks_look_now(&mut self, id: &str, url: &str, cx: &mut Context<Self>) {
@@ -1328,6 +1395,7 @@ impl Workspace {
     /// may be asked of GitHub at all.
     pub fn pr_checks_tick(&mut self, cx: &mut Context<Self>) {
         self.pr_checks_run_auto(cx);
+        self.pr_checks_free_again(cx);
         let now = now_ms();
         if matches!(self.pr_checks.pause, Some(Pause::Limited { until }) if until <= now) {
             self.pr_checks.pause = None;
@@ -1702,35 +1770,49 @@ mod tests {
     }
 
     #[test]
-    fn a_failure_dealt_with_stays_quiet_until_a_new_commit_or_another_check_fails() {
-        let mut w = watched(
-            "a",
-            vec![
-                check("test", CheckState::Fail),
-                check("lint", CheckState::Pass),
-            ],
-        );
+    fn a_failure_dealt_with_stays_quiet_until_a_new_commit_fails() {
+        let both = |lint| vec![check("test", CheckState::Fail), check("lint", lint)];
+        let mut w = watched("a", both(CheckState::Running));
         assert!(w.open());
-        w.deal_with();
+        w.deal_with("a");
         assert!(!w.open());
-        // Another check on the same commit is news.
-        w.saw(
-            card(
-                "a",
-                vec![
-                    check("test", CheckState::Fail),
-                    check("lint", CheckState::Fail),
-                ],
-            ),
-            2,
-        );
-        assert!(w.open());
-        w.deal_with();
+        // Checks end minutes apart: another one failing on the same commit doesn't ask again.
+        w.saw(card("a", both(CheckState::Fail)), 2);
         assert!(!w.open());
-        // Passing is nothing to say; a new commit failing is news again.
+        // A project that sends by itself still sends what hasn't gone, as one try.
+        assert_eq!(w.auto_step(true, true), AutoStep::Send);
+        w.deal_with("a");
+        assert_eq!(w.auto_step(true, true), AutoStep::Nothing);
+        // Passing is nothing to say; a new commit failing is news.
         w.saw(card("b", vec![check("test", CheckState::Pass)]), 3);
         assert!(!w.open());
         w.saw(card("b", vec![check("test", CheckState::Fail)]), 4);
+        assert!(w.open());
+    }
+
+    #[test]
+    fn a_commit_pushed_while_the_log_was_read_isnt_dealt_with_by_that_send() {
+        let mut w = watched("a", vec![check("test", CheckState::Fail)]);
+        w.saw(card("b", vec![check("test", CheckState::Running)]), 2);
+        w.deal_with("a");
+        w.saw(card("b", vec![check("test", CheckState::Fail)]), 3);
+        assert!(w.open());
+    }
+
+    #[test]
+    fn what_an_older_trek_saved_as_dealt_with_still_is() {
+        let mut saved = serde_json::to_value(watched(
+            "a",
+            vec![
+                check("test", CheckState::Fail),
+                check("lint", CheckState::Fail),
+            ],
+        ))
+        .unwrap();
+        saved["handled"] = serde_json::json!({"oid": "a", "checks": ["test"]});
+        let mut w: Watched = serde_json::from_value(saved).unwrap();
+        assert!(!w.open());
+        w.saw(card("b", vec![check("test", CheckState::Fail)]), 2);
         assert!(w.open());
     }
 
@@ -1785,13 +1867,13 @@ mod tests {
         );
 
         // First try.
-        w.deal_with();
+        w.deal_with("a");
         w.tries += 1;
         assert_eq!(w.auto_step(true, true), AutoStep::Nothing, "already sent");
         // Second, on a new commit.
         w.saw(card("b", fail.clone()), 2);
         assert_eq!(w.auto_step(true, true), AutoStep::Send);
-        w.deal_with();
+        w.deal_with("a");
         w.tries += 1;
         // A third failure: it says so, once, and sends nothing.
         w.saw(card("c", fail.clone()), 3);
