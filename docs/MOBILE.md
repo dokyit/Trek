@@ -1566,7 +1566,7 @@ the packet, so it asks a computer that's connected to wake one that isn't.
   wake it. It holds off that computer's own sleep; being connected doesn't. Don't send it for a
   connection that came by itself.
 - A peer in `wake_peers` has `"asleep":true` when it said it was going to sleep and hasn't been heard
-  from since. The computer asked then doesn't dial it (a dial half-wakes a Mac on Wi-Fi) and answers
+  from since. The computer asked then doesn't dial it (a dial can wake a Mac halfway, on Wi-Fi and on a cable) and answers
   from what it knew. Left out otherwise.
 - `wake_peers` names the other computers the sender is paired with (16 at most, 8 routes each), in
   place of those it named before. `ticket` is SHA-256, in lowercase hex, of `trek-wake:` followed by

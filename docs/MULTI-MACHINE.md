@@ -250,8 +250,9 @@ On Wi-Fi a computer often can't be woken, and a laptop often only while it's plu
 that's shut down usually can't be. Only IPv4 networks are used. Two networks with the same private
 addresses can't be told apart, so Wake may show on the wrong one and do nothing.
 
-**Left alone while it sleeps.** On Wi-Fi any packet for a sleeping Mac wakes it halfway: it answers
-for some ten seconds with its screen off, and sleeps again. So once B said it's going to sleep, A
+**Left alone while it sleeps.** The packet isn't all that wakes a Mac. On Wi-Fi anything sent to it can wake it
+halfway, and on a cable so does a plain connection to a port it announces, Trek's among them (a push from Apple does too): it answers
+with its screen off, for ten seconds to three minutes, and sleeps again. So once B said it's going to sleep, A
 sends it nothing: no pings and no dials, also when A's network changes. A keeps the old connection open
 only to listen on (`Client::rest`), shows B as asleep and offers Wake, whatever B says from a half-wake.
 That ends when B says it's `awake`, when somebody asks for B (Wake, or opening one of its threads:
@@ -263,6 +264,14 @@ B's `awake` can't arrive once the old connection is gone. So A looks for B once,
 that connection ends, and when Trek's window comes to the front with the connection ended or silent
 for five minutes (`Client::look`; one such look in five minutes at most). A B that's only half awake
 answers, says that it's going to sleep, and is left alone again.
+
+**The phones** don't leave a sleeping computer alone yet: in front, they go on dialling it. A Mac on a cable is
+woken halfway by that and lets the phone in, so the phone shows it connected and Wake isn't offered. Wake shows
+where a dial finds nothing.
+
+**Tried on real computers:** the desktop app waking a Mac mini on a cable from full sleep (its kernel log named
+the packet), the hold after it, and the look. Not yet: a phone's Wake, waking through a third computer, Windows
+and Linux.
 
 **Staying awake.** A computer the network woke goes back to sleep within seconds. When it's used
 after a sleep, however short, Trek holds that off for two minutes after the last use, and through a

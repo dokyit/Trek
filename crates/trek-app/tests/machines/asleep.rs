@@ -387,7 +387,7 @@ async fn paired_wakes(trek: &Trek, cx: &mut TestAppContext) -> tr::RemoteHandle 
     machine
 }
 
-/// A Mac on Wi-Fi goes on answering from half-wakes. It's asleep here all the same, from its word
+/// A Mac goes on answering from half-wakes. It's asleep here all the same, from its word
 /// that it goes to sleep until its word that it's awake, or until somebody wants it.
 #[test]
 fn a_machine_that_answers_from_its_sleep_is_asleep_until_it_says_otherwise() {

@@ -5669,7 +5669,7 @@ fn a_computer_that_went_to_sleep_is_woken_and_the_message_waiting_for_it_goes() 
     });
 }
 
-/// The computer goes on answering, as a Mac on Wi-Fi does from half-wakes. A message waits for it to
+/// The computer goes on answering, as a Mac does from half-wakes. A message waits for it to
 /// be woken, goes by itself, and that computer stays up for whoever woke it.
 #[test]
 fn a_computer_woken_halfway_gets_the_message_and_stays_up() {
