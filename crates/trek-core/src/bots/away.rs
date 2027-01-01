@@ -131,6 +131,25 @@ impl Times {
     pub fn due(&self, now: i64) -> bool {
         self.next().is_some_and(|n| n <= now)
     }
+
+    /// Whether its time came round in the last few minutes, however often it did before without a
+    /// run. That's less than the time between two looks for a computer that sleeps (`look_again`
+    /// in trek-remote's client): each time has it looked for once at most.
+    pub fn just_due(&self, now: i64) -> bool {
+        const LATELY_MS: i64 = 290_000;
+        if let Schedule::Hours { .. } = self.schedule {
+            // Counted from its last run.
+            let every = self.next().map_or(0, |next| next - self.last);
+            let since = now - self.last;
+            return every > 0 && since >= every && since % every < LATELY_MS;
+        }
+        let last = self.last.max(now - LATELY_MS);
+        Self {
+            last,
+            ..self.clone()
+        }
+        .due(now)
+    }
 }
 
 /// What a bot's own file keeps of its schedule while another computer runs it, to put back when

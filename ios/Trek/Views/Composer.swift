@@ -33,6 +33,9 @@ struct Composer: View {
     var echoDropped: (count: Int, text: String) = (0, "")
     /// What the box says at its top, each a row of its own (`View.notice`).
     var notices: AnyView? = nil
+    /// What's typed was sent and waits for its computer (`HeldNotice`, among the notices): that
+    /// notice's own buttons send meanwhile.
+    var waits = false
     /// The thread's controls (model, access, plan), in the box's last row. Kept in the box while
     /// it's one line too, with nothing to show: the sheets they open are theirs.
     var controls: AnyView? = nil
@@ -235,7 +238,7 @@ struct Composer: View {
                 Button {
                     if stops { stop() } else { send() }
                 } label: {
-                    face(stops ? Trek.foreground : Trek.ember) {
+                    face(waits ? Trek.muted.opacity(0.35) : stops ? Trek.foreground : Trek.ember) {
                         if uploading {
                             ProgressView().tint(Trek.onEmber).controlSize(.small)
                         } else {
@@ -247,7 +250,7 @@ struct Composer: View {
                     }
                 }
                 .buttonStyle(.press)
-                .disabled(uploading)
+                .disabled(uploading || waits)
                 .transition(.opacity)
                 .accessibilityLabel(uploading ? "Sending its files" : stops ? "Stop" : "Send")
             }

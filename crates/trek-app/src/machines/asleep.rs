@@ -100,7 +100,7 @@ impl Workspace {
             self.machines.save();
         }
         if !pauses {
-            return;
+            return self.machine_may_sleep(host, cx);
         }
         self.machine_changed_reach(host, cx);
         let after = match plugged_in {
@@ -169,6 +169,8 @@ impl Workspace {
         m.asleep = Asleep::default();
         let listed = m.listed;
         self.machine_changed_reach(host, cx);
+        // It was passed over while it wasn't known to be awake.
+        self.introduce_machines(cx);
         // What waited for it to be back (`machine_event`, `machine_message`).
         self.carry_settle(host, cx);
         if listed {

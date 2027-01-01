@@ -276,6 +276,7 @@ listed, so an older Mac (no list) simply doesn't show them. The protocol version
 | `agent_threads` | `agent_thread` and `agent_send`: threads another Trek's agents start and message here (0.4.84; see "Threads another computer's agents start"). Not for phones |
 | `turn_diff` | `turn_diff`: what a turn did to one of its files (0.4.84; see "The rest of a turn") |
 | `tool_output` | `tool_output`: a call's output whole, when its row has only the end of it (0.4.84; see "The rest of a turn") |
+| `wake` | `wake_info`, `wake_peers`, `wake`, `in_use`, `wake_card`, and the pushed `awake`: a computer that's asleep woken by another on its network (see "Waking a computer") |
 | `carry` | `carry_ask`, `carry_take`, `carry_state`, `carry_back`, `carry_piece`, `carry_done`, `carry_stay`, `carry_apart`: a thread's work moved from another Trek to this one, and back (see "Carrying a thread"). Not for phones |
 | `schedules` | `schedule`: a bot's schedule run by another Trek (see "A bot's schedule on another computer"). Not for phones |
 | `agent_sign_in` | `agent_sign_in`: an agent's own sign-in opened on this computer, asked for from a phone (see "Signing in to an agent from the phone") |
@@ -453,6 +454,10 @@ it's plugged in or unplugged; others leave it out. The phone keeps it with the p
 "Went to sleep at 8:54 PM. Windows pauses Trek while it sleeps on battery. Press a key on it to go
 on." where it would say it can't reach the computer, without "on battery" for one that's plugged in
 ([MULTI-MACHINE.md](MULTI-MACHINE.md), "Asleep, or paused"). Older phones ignore both.
+
+`{"type":"awake"}` (feature `wake`) goes to those same connections once the system is fully awake, or
+has stayed up after all. It isn't sent from the short spells in which a sleeping Mac answers the
+network. A phone needn't act on it: it dials while it's in front.
 
 #### The Mac's look
 
@@ -1556,6 +1561,42 @@ sub-agents), its last 256 KiB at most. `total` is the whole's length in bytes.
   → {"type":"tool_output","re":"9","thread_id":"t","call_id":"call_7","output":"…","total":7812}
 ```
 
+#### Waking a computer
+
+Feature `wake`; how it works is in docs/MULTI-MACHINE.md, "Waking a computer". A phone can't send
+the packet, so it asks a computer that's connected to wake one that isn't.
+
+```json
+{"type":"wake_info","id":"1"}
+  → {"type":"wake_info","re":"1","adapters":[{"mac":"a4:83:e7:00:11:22","ip":"192.168.1.20","prefix":24,"wired":true}],
+     "can":"plugged_in","turn_on":"Keep it plugged in: on battery it doesn't wake."}
+{"type":"wake_peers","id":"2","peers":[{"id":"<host id>","name":"Studio","fingerprint":"<64 hex>","routes":["192.168.1.20:7420"],"ticket":"<64 hex>"}]}
+  → {"type":"wake_peers","re":"2","can":["<host id>"]}
+{"type":"wake","id":"3","host_id":"<host id>"}
+  → {"type":"ack","re":"3"}
+{"type":"in_use","id":"4"}
+  → {"type":"ack","re":"4"}
+```
+
+- `in_use` goes to the computer that was woken, once, as it connects after somebody here chose to
+  wake it. It holds off that computer's own sleep; being connected doesn't. Don't send it for a
+  connection that came by itself.
+- A peer in `wake_peers` has `"asleep":true` when it said it was going to sleep and hasn't been heard
+  from since. The computer asked then doesn't dial it (a dial can wake a Mac halfway, on Wi-Fi and on a cable) and answers
+  from what it knew. Left out otherwise.
+- `wake_peers` names the other computers the sender is paired with (16 at most, 8 routes each), in
+  place of those it named before. `ticket` is SHA-256, in lowercase hex, of `trek-wake:` followed by
+  the lowercase hex SHA-256 of the sender's token for **that** computer. The answer, which can take
+  seconds, is the ids that could be woken from here now. Sent on connecting, and again whenever
+  another computer connects, so that each meets the others while they're awake.
+- `wake` answers `ack` once the packet went out. Whether the computer woke shows when it answers.
+  Errors: `not_found` (never introduced, or never met), `conflict` (not on its network now),
+  `rate_limited` (more than six a minute). The message is a clause: "Couldn't wake Studio: …".
+- `can` is `yes`, `plugged_in`, `no` or `unsure`; read any other as `unsure`. A computer whose `power`
+  says it `pauses` answers with no `adapters`: a packet doesn't bring it back, so don't offer to wake it.
+- `wake_card {device_id, ticket}` comes in place of `hello`, only over TLS, from the computer that
+  was asked. It's answered with `wake_card {host_id, adapters}` and the connection closes.
+
 #### Carrying a thread
 
 Feature `carry`, between two computers; how it works is in docs/MULTI-MACHINE.md, "Continuing a
@@ -1968,7 +2009,7 @@ pub trait RemoteHost: Send + Sync + 'static {
     fn set_prefs, thread_action, usage, basecamp, notes, note, create_note, save_note, delete_note,
        git_status, git_diff, git_commit, git_push, git_branches, git_switch, worktree_merge,
        worktree_remove, commands, settings, set_settings, turn_action, …, media, context_card,
-       turn_preview, turn_diff, tool_output, upload_part, side_chat,
+       turn_preview, turn_diff, tool_output, upload_part, side_chat, wake_info, wake_peers, wake,
        carry_ask, carry_take, carry_state, carry_back, carry_piece, carry_done, carry_stay, carry_apart, schedule
     // Defaults built on `transcript`:
     fn transcript_for(&self, thread_id, after_seq, limit)   // what `subscribe` calls

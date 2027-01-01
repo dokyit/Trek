@@ -156,7 +156,8 @@ fn sync(workspace: &Entity<Workspace>, applied: &mut Applied, cx: &mut App) {
     let until = (keep_awake && !turn)
         .then(|| ws.awake_for_commands())
         .flatten();
-    let awake = turn || until.is_some();
+    // And a device it woke for, whatever that setting says (`remote::wake`).
+    let awake = turn || until.is_some() || ws.stays_for_devices();
     let badge = if ws.settings.notifications.dock_badge {
         ws.needs_you_count()
     } else {

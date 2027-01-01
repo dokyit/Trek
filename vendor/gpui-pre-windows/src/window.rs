@@ -1034,11 +1034,21 @@ impl PlatformWindow for WindowsWindow {
     }
 
     fn draw(&self, scene: &Scene) {
-        self.state
+        let drawn = self
+            .state
             .renderer
             .borrow_mut()
-            .draw(scene, self.state.background_appearance.get())
-            .log_err();
+            .draw(scene, self.state.background_appearance.get());
+        // Trek: a graphics device that went away (sleep, a driver update) costs this frame only:
+        // the vsync thread makes a new one and redraws every window.
+        match drawn {
+            Err(error) if is_device_gone(&error) => {
+                log::warn!("a frame was lost with the graphics device: {error:#}")
+            }
+            drawn => {
+                drawn.log_err();
+            }
+        }
     }
 
     #[cfg(any(test, feature = "test-support"))]

@@ -674,6 +674,7 @@ impl TrekWindow {
                         ws.refresh_git(cx);
                         // A release that came out while Trek sat behind other windows.
                         ws.check_for_updates_on_activate(cx);
+                        ws.look_from_the_front();
                     });
                 }
             }),
@@ -1841,7 +1842,8 @@ pub fn init(workspace: Entity<Workspace>, cx: &mut App) {
                 match ws.main_window.filter(|m| m.window_id() == id) {
                     Some(main) => {
                         ws.main_window_closed(main, cx);
-                        true
+                        // Not where a quit under way is what closes it (`quit_now`).
+                        !ws.quitting
                     }
                     None => false,
                 }

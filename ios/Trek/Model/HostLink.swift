@@ -29,8 +29,9 @@ final class HostLink: Identifiable, Equatable {
     var connectionDetail: String?
     /// Those words send the user to iOS Settings (Local Network is off for Trek).
     var detailOpensSettings = false
-    /// When it said it was going to sleep, until it's known to be awake again (`Asleep`).
-    var sleptAt: Date?
+    /// When it said it was going to sleep (ms): one that pauses from then on, until it's known to be
+    /// awake again (`Asleep`); another once its connection went, until it's back (`Wake`).
+    var sleptAt: Int64?
     /// Counts its returns and drops: what was asked over an earlier connection no longer counts.
     @ObservationIgnored var returns = 0
     /// The optional requests this host serves (`MacFeature`).
@@ -79,6 +80,27 @@ final class HostLink: Identifiable, Equatable {
     var cloning: CloneRun?
     /// Its sheet is up, and says how it goes.
     @ObservationIgnored var cloneShown = false
+
+    // MARK: Waking (Wake.swift)
+
+    /// The ids of the computers it could wake now, as it last said on this connection.
+    var canWake: Set<String> = []
+    /// It's being woken: which tap of Wake.
+    var waking: Int?
+    /// Since when (`now`).
+    var wakingSince: TimeInterval?
+    /// Why the last Wake didn't bring it back, until it's heard from or looked for again.
+    var wakeFailed: String?
+    /// It was looked for and didn't answer, and hasn't since.
+    var lost = false
+    /// When its connection went (ms), as long as it's gone; nil when this phone wasn't there to see it.
+    var offlineSince: Int64?
+    /// Its list has come over the connection it has now.
+    @ObservationIgnored var listedNow = false
+    /// It said it's going to sleep, and is still connected.
+    @ObservationIgnored var sleepSaid: TimeInterval?
+    /// Bumped by each introduction: an answer to an earlier one no longer counts.
+    @ObservationIgnored var introduced = 0
 
     // MARK: Requests and replies (request ids are per connection)
 
@@ -232,6 +254,8 @@ final class HostLink: Identifiable, Equatable {
         case .answer(_, _, .secret): false
         // Nor a yes to a server: it's for the thing as it stood on the card.
         case .answer(_, _, .server): false
+        // Nor waking another computer: the next connection introduces them afresh.
+        case .wakePeers, .wake, .inUse: false
         default: true
         }
     }

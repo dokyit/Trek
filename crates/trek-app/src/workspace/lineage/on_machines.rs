@@ -490,6 +490,7 @@ impl Workspace {
         let m = self.find_machine(machine)?;
         let (host, name) = (m.id().to_string(), m.entry.name.clone());
         if self.machine_unavailable_why(&host).is_some() {
+            self.look_for_machine(&host);
             return Err(format!(
                 "{name} is offline, so nothing was started there. Try again once it's back: list_threads says which computers are online."
             ));
@@ -816,6 +817,9 @@ impl Workspace {
             .detach();
             return None;
         }
+        if let Some((host, _)) = split_id(id) {
+            self.look_for_machine(host);
+        }
         Some(self.machine_read_now(caller, id, full))
     }
 
@@ -911,6 +915,7 @@ impl Workspace {
         };
         let name = m.entry.name.clone();
         if self.machine_unavailable_why(&host).is_some() {
+            self.look_for_machine(&host);
             return Some(Err(format!(
                 "{name} is offline, so the message wasn't sent. Try again once it's back (list_threads says which computers are online)."
             )));

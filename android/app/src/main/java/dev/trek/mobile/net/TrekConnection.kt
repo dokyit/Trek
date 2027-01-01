@@ -225,6 +225,10 @@ class TrekConnection(
         scope.launch { rouse() }
     }
 
+    override fun redial() {
+        scope.launch { if (live == null) rouse() }
+    }
+
     private fun rouse() {
         if (stopped) return
         // Connections that ended soon until now, and this one if it goes, don't make the next wait.

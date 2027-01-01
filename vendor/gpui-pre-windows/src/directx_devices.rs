@@ -23,6 +23,24 @@ use windows::core::Interface;
 
 use crate::directx_renderer::can_draw;
 
+/// Trek: whether a call failed because the graphics device went away, which
+/// `handle_gpu_device_lost` recovers from (TREK-DESKTOP-K); any other failure is a fault.
+pub(crate) fn is_device_gone(error: &anyhow::Error) -> bool {
+    use windows::Win32::Graphics::Dxgi::{
+        DXGI_ERROR_DEVICE_HUNG, DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_RESET,
+    };
+    error
+        .downcast_ref::<windows::core::Error>()
+        .is_some_and(|error| {
+            [
+                DXGI_ERROR_DEVICE_REMOVED,
+                DXGI_ERROR_DEVICE_RESET,
+                DXGI_ERROR_DEVICE_HUNG,
+            ]
+            .contains(&error.code())
+        })
+}
+
 pub(crate) fn try_to_recover_from_device_lost<T>(mut f: impl FnMut() -> Result<T>) -> Result<T> {
     (0..5)
         .map(|i| {
@@ -224,6 +242,22 @@ fn get_device(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// TREK-DESKTOP-K: as `present` returns it, under its context.
+    #[test]
+    fn a_graphics_device_that_went_away_is_told_from_a_fault() {
+        use windows::Win32::Foundation::E_OUTOFMEMORY;
+        use windows::Win32::Graphics::Dxgi::{DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_INVALID_CALL};
+        let failed = |code: windows::core::HRESULT| {
+            code.ok()
+                .context("Presenting swap chain failed")
+                .unwrap_err()
+        };
+        assert!(is_device_gone(&failed(DXGI_ERROR_DEVICE_REMOVED)));
+        assert!(!is_device_gone(&failed(DXGI_ERROR_INVALID_CALL)));
+        assert!(!is_device_gone(&failed(E_OUTOFMEMORY)));
+        assert!(!is_device_gone(&anyhow::anyhow!("devices missing")));
+    }
 
     #[test]
     fn an_adapter_that_cant_draw_is_passed_over() {

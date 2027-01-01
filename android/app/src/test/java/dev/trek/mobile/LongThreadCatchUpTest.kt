@@ -184,6 +184,21 @@ class LongThreadCatchUpTest {
         assertTrue("$connections connections in 4 s", connections.get() in 3..7)
     }
 
+    @Test fun aComputerBeingWokenIsDialledAtOnceHoweverShortItsConnectionsWere() {
+        serve { socket, type, _, _ -> if (type == "hello") socket.close(1001, null) }
+        val conn = connection(Timings(redialAfterDropMs = 50, backoffMs = listOf(30_000)))
+        conn.start()
+        until("back once") { connections.get() == 2 }
+        Thread.sleep(500)
+        assertEquals("it waits now", 2, connections.get())
+        // What Wake does every few seconds (`Waking`).
+        conn.redial()
+        until("dialled") { connections.get() == 4 }
+        Thread.sleep(500)
+        assertEquals("and waits again", 4, connections.get())
+        conn.stop()
+    }
+
     @Test fun aConnectionThatWorkedIsMadeAgainAtOnce() {
         serve { socket, type, _, _ -> if (type == "hello") scopeClose(socket, 150) }
         val conn = connection(Timings(redialAfterDropMs = 50, backoffMs = listOf(5_000), worksAfterMs = 100))

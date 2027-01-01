@@ -2654,14 +2654,27 @@ impl App {
     /// Dispatch an action to the currently active window or global action handler
     /// See [`crate::Action`] for more information on how actions work
     pub fn dispatch_action(&mut self, action: &dyn Action) {
-        if let Some(active_window) = self.active_window() {
-            active_window
-                .update(self, |_, window, cx| {
-                    window.dispatch_action(action.boxed_clone(), cx)
-                })
-                .log_err();
-        } else {
-            self.dispatch_global_action(action);
+        // Trek: the platform can still name a window that has just closed (X11 lets go of it a
+        // turn later), and the active one can be in the middle of an update. Either way the
+        // update below fails ("window not found", TREK-DESKTOP-C) and the action is lost: a
+        // closed window's goes to the app's own handlers, and a busy one's waits for its update.
+        let active = self.active_window().and_then(|window| {
+            let slot = self.windows.get(window.window_id())?;
+            Some((window, slot.is_some()))
+        });
+        match active {
+            Some((active_window, true)) => {
+                active_window
+                    .update(self, |_, window, cx| {
+                        window.dispatch_action(action.boxed_clone(), cx)
+                    })
+                    .log_err();
+            }
+            Some((_, false)) => {
+                let action = action.boxed_clone();
+                self.defer(move |cx| cx.dispatch_action(&*action));
+            }
+            None => self.dispatch_global_action(action),
         }
     }
 

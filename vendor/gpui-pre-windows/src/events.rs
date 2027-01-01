@@ -284,7 +284,12 @@ impl WindowsWindowInner {
         if should_resize_renderer
             && let Err(e) = self.state.renderer.borrow_mut().resize(device_size)
         {
-            log::error!("Failed to resize renderer, invalidating devices: {}", e);
+            // Trek: a device that went away is no fault (`is_device_gone`): it's made again below.
+            if is_device_gone(&e) {
+                log::warn!("the graphics device went as the window resized: {e:#}");
+            } else {
+                log::error!("Failed to resize renderer, invalidating devices: {}", e);
+            }
             self.state
                 .invalidate_devices
                 .store(true, std::sync::atomic::Ordering::Release);

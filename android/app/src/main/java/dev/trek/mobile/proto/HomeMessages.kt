@@ -29,6 +29,8 @@ object Feature {
     const val NOTE_FILES = "note_files"
     const val MACHINES = "machines"
     const val SIDE_CHAT = "side_chat"
+    /** It can wake another of the user's computers on its network. */
+    const val WAKE = "wake"
     const val APPROVAL_ABOUT = "approval_about"
     const val USAGE_ACCOUNTS = "usage_accounts"
     const val STAY_REACHABLE = "stay_reachable"

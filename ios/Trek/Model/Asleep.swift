@@ -34,7 +34,8 @@ extension HostLink {
         switch connection {
         case .connecting, .offline:
             if let sleptAt {
-                return "Went to sleep at \(sleptAt.formatted(date: .omitted, time: .shortened)). \(pausesTrek) Press a key on it to go on."
+                let at = Date(timeIntervalSince1970: Double(sleptAt) / 1000).formatted(date: .omitted, time: .shortened)
+                return "Went to sleep at \(at). \(pausesTrek) Press a key on it to go on."
             }
             // Off, asleep and out of reach look the same from here.
             guard case .offline = connection else { return nil }
@@ -58,7 +59,7 @@ extension HostLink {
 
     func saysItSleeps() {
         guard pauses else { return }
-        sleptAt = Date(timeIntervalSinceReferenceDate: now())
+        sleptAt = Self.ms(now())
         askWhetherAwake(after: Self.stillHere)
     }
 

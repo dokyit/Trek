@@ -262,19 +262,235 @@ fn a_machine_that_only_went_quiet_isnt_said_to_be_asleep() {
     });
 }
 
-/// Older ones, Macs and ordinary PCs say nothing of their sleep.
+/// Older ones say nothing of their sleep. Macs and ordinary PCs say when, and that's all: Trek
+/// isn't paused there, so nothing is said of a key to press.
 #[test]
-fn a_machine_that_says_nothing_of_its_sleep_is_as_it_was() {
+fn a_machine_whose_sleep_doesnt_pause_trek_is_as_it_was() {
     run(async |cx| {
         let trek = open(cx);
         let (machine, _) = paired_with(&trek, cx, None).await;
-        says_it_sleeps(&trek, cx, &machine, None).await;
-        assert!(reachable(&trek, cx));
         drops(&trek, cx);
         let offline = note(&trek, cx).unwrap();
         assert!(offline.starts_with("Offline since "), "{offline}");
         assert!(!offline.contains("asleep"), "{offline}");
         connects(&trek, cx);
         assert!(reachable(&trek, cx));
+
+        says_it_sleeps(&trek, cx, &machine, None).await;
+        assert!(reachable(&trek, cx), "it answers until it's gone");
+        drops(&trek, cx);
+        let asleep = note(&trek, cx).unwrap();
+        assert!(asleep.starts_with("Went to sleep at "), "{asleep}");
+        assert!(!asleep.contains("Windows"), "{asleep}");
+        connects(&trek, cx);
+        assert!(reachable(&trek, cx), "back at once");
+        assert_eq!(note(&trek, cx), None);
+    });
+}
+
+/// It's passed over as the others are introduced while it isn't known to be awake: once it is, it
+/// hears of them again, so it can be asked to wake one.
+#[test]
+fn one_that_was_paused_can_wake_others_again() {
+    run(async |cx| {
+        let trek = open(cx);
+        let introduced = Arc::new(Mutex::new(0));
+        let count = introduced.clone();
+        let (link, machine) = scripted_saying(
+            "Studio",
+            &[tr::feature::MACHINES, tr::feature::WAKE],
+            move |req, _| {
+                if let tr::HostRequest::WakePeers { reply, .. } = req {
+                    *count.lock().unwrap() += 1;
+                    let _ = reply.send(Ok(vec!["desktop".into()]));
+                }
+            },
+            |s| s.power = on_battery(),
+        );
+        pair_scripted(&trek, cx, M, link).await;
+        let first = introduced.clone();
+        trek.wait(cx, "the others introduced", move |_| {
+            *first.lock().unwrap() > 0
+        })
+        .await;
+        sleeps(&trek, cx, &machine).await;
+        drops(&trek, cx);
+        connects(&trek, cx);
+        pass(cx, 1);
+        let before = *introduced.lock().unwrap();
+        pass(cx, 8);
+        pass(cx, 6);
+        assert!(reachable(&trek, cx));
+        let again = introduced.clone();
+        trek.wait(cx, "them introduced again", move |_| {
+            *again.lock().unwrap() > before
+        })
+        .await;
+    });
+}
+
+/// No packet brings back one that Windows pauses, whatever is known of its adapters.
+#[test]
+fn one_that_pauses_is_never_offered_wake() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (_machine, _) = paired_with(&trek, cx, on_battery()).await;
+        let offered = |trek: &Trek, cx: &mut TestAppContext, power: Option<tr::Power>| {
+            trek.update(cx, |ws, _| {
+                ws.machines.nets = trek_app::wake::here();
+                let m = (ws.machines.list.iter_mut()).find(|m| m.id() == M).unwrap();
+                m.entry.power = power;
+                m.entry.wake = Some(trek_app::wake::info());
+                ws.can_wake(M)
+            })
+        };
+        assert!(!offered(&trek, cx, None), "it answers");
+        drops(&trek, cx);
+        assert!(!offered(&trek, cx, on_battery()));
+        assert!(!offered(&trek, cx, plugged_in()));
+        assert!(offered(&trek, cx, None), "ordinary sleep");
+        // Nor told what to turn on for it, by what it said before its firmware paused it.
+        let advised = |trek: &Trek, cx: &mut TestAppContext, power: Option<tr::Power>| {
+            trek.update(cx, |ws, _| {
+                let m = (ws.machines.list.iter_mut()).find(|m| m.id() == M).unwrap();
+                m.entry.power = power;
+                m.entry.wake.as_mut().unwrap().turn_on = Some("Turn it on.".into());
+                m.wake_advice().is_some()
+            })
+        };
+        assert!(advised(&trek, cx, None));
+        assert!(!advised(&trek, cx, on_battery()));
+    });
+}
+
+/// The scripted machine M, which a packet can wake, paired here.
+async fn paired_wakes(trek: &Trek, cx: &mut TestAppContext) -> tr::RemoteHandle {
+    let (machine, way) = paired_wakes_through(trek, cx).await;
+    // Dropped, it would end the connection.
+    std::mem::forget(way);
+    machine
+}
+
+async fn paired_wakes_through(
+    trek: &Trek,
+    cx: &mut TestAppContext,
+) -> (tr::RemoteHandle, (String, Way)) {
+    let (mut link, machine) = scripted_with(
+        "Studio",
+        &[tr::feature::MACHINES, tr::feature::WAKE],
+        |req, _| match req {
+            tr::HostRequest::WakeInfo { reply } => {
+                let _ = reply.send(Ok(trek_app::wake::info()));
+            }
+            tr::HostRequest::WakePeers { reply, .. } => {
+                let _ = reply.send(Ok(vec![]));
+            }
+            _ => {}
+        },
+    );
+    let way = through_a_way(&mut link);
+    pair_scripted(trek, cx, M, link).await;
+    trek.wait(cx, "how to wake it", |ws| {
+        ws.machines.get(M).is_some_and(|m| m.entry.wake.is_some())
+    })
+    .await;
+    trek.update(cx, |ws, _| ws.machines.nets = trek_app::wake::here());
+    (machine, way)
+}
+
+/// A Mac goes on answering from half-wakes. It's asleep here all the same, from its word
+/// that it goes to sleep until its word that it's awake, or until somebody wants it.
+#[test]
+fn a_machine_that_answers_from_its_sleep_is_asleep_until_it_says_otherwise() {
+    run(async |cx| {
+        let trek = open(cx);
+        let machine = paired_wakes(&trek, cx).await;
+        let sleeps = tr::HostEvent::GoingToSleep { power: None };
+        machine.push(sleeps.clone());
+        trek.wait(cx, "Wake offered", |ws| ws.can_wake(M)).await;
+        let asleep = note(&trek, cx).unwrap();
+        assert!(asleep.starts_with("Went to sleep at "), "{asleep}");
+
+        // It says more in a half-wake, and this computer's network changes.
+        machine.push(tr::HostEvent::Snapshot(tr::Snapshot::default()));
+        machine.push(sleeps.clone());
+        trek.update(cx, |ws, cx| {
+            let here = ws.machines.here.clone();
+            ws.machines_network(here, true, cx);
+            // Nor does Trek coming to the front: it was heard from just now.
+            ws.look_from_the_front();
+        });
+        for _ in 0..10 {
+            std::thread::sleep(Duration::from_millis(100));
+            pass(cx, 5);
+            assert!(!reachable(&trek, cx));
+        }
+        assert_eq!(note(&trek, cx), Some(asleep));
+        assert!(trek.read(cx, |ws, _| ws.can_wake(M)));
+
+        machine.push(tr::HostEvent::Awake);
+        trek.wait(cx, "it back by its own word", |ws| {
+            ws.machines.get(M).unwrap().reachable()
+        })
+        .await;
+        assert_eq!(note(&trek, cx), None);
+
+        // Opening a thread of it is asking for it.
+        machine.push(sleeps);
+        trek.wait(cx, "it asleep again", |ws| ws.can_wake(M)).await;
+        trek.update(cx, |ws, cx| {
+            ws.navigate(Route::Thread(machines::local_id(M, "t1")), cx)
+        });
+        trek.wait(cx, "it back", |ws| ws.machines.get(M).unwrap().reachable())
+            .await;
+    });
+}
+
+/// It said it would sleep and then didn't, before it was left alone.
+#[test]
+fn a_machine_that_takes_its_sleep_back_stays_as_it_was() {
+    run(async |cx| {
+        let trek = open(cx);
+        let machine = paired_wakes(&trek, cx).await;
+        machine.push(tr::HostEvent::GoingToSleep { power: None });
+        machine.push(tr::HostEvent::Awake);
+        machine.push(tr::HostEvent::Snapshot(tr::Snapshot {
+            full_access: true,
+            ..Default::default()
+        }));
+        trek.wait(cx, "what it said after that", |ws| {
+            ws.machines.get(M).unwrap().full_access
+        })
+        .await;
+        pass(cx, 5);
+        std::thread::sleep(Duration::from_millis(200));
+        pass(cx, 1);
+        assert!(reachable(&trek, cx));
+        assert_eq!(note(&trek, cx), None);
+    });
+}
+
+/// Trek stays in the background, and an agent wants a computer that sleeps.
+#[test]
+fn an_agent_that_asks_for_a_sleeping_machine_has_it_looked_for() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (machine, way) = paired_wakes_through(&trek, cx).await;
+        let caller = trek.quiet_thread(cx);
+        machine.push(tr::HostEvent::GoingToSleep { power: None });
+        trek.wait(cx, "it asleep", |ws| ws.can_wake(M)).await;
+        looked_for_if_something_waits(&trek, cx, M, &way, true, async |cx| {
+            let asked = serde_json::json!({ "prompt": "mock:say hi", "machine": "Studio" });
+            let refused = agent_call(&trek, cx, &caller, "start_thread", asked).await;
+            let why = refused.unwrap_err();
+            assert!(why.contains("is offline"), "{why}");
+        })
+        .await;
+        // What other computers there are is no question to this one.
+        looked_for_if_something_waits(&trek, cx, M, &way, false, async |cx| {
+            let all = serde_json::json!({});
+            (agent_call(&trek, cx, &caller, "list_threads", all).await).unwrap();
+        })
+        .await;
     });
 }

@@ -1351,6 +1351,8 @@ struct ConnectionBanner: View {
     var detail: String? = nil
     var host: String?
     var retry: (() -> Void)? = nil
+    /// Offered beside Try now when another of the user's computers can wake it.
+    var wake: (() -> Void)? = nil
     /// Offered when the Mac refused this iPhone (revoked, or a code that didn't work).
     var pairAgain: (() -> Void)? = nil
     /// The words say to turn something on in iOS Settings (Local Network): Open Settings, as
@@ -1374,8 +1376,14 @@ struct ConnectionBanner: View {
 
     var body: some View {
         Group {
-            // At the largest sizes the button goes under the words, which then keep their width.
-            if typeSize.isAccessibilitySize {
+            if wake != nil, waiting, !opensSettings {
+                // Two buttons: under the words where the three don't fit on one line.
+                ViewThatFits(in: .horizontal) {
+                    beside
+                    over
+                }
+            } else if typeSize.isAccessibilitySize {
+                // At the largest sizes the button goes under the words, which then keep their width.
                 over
             } else {
                 beside
@@ -1393,7 +1401,7 @@ struct ConnectionBanner: View {
             mark
             words
             Spacer()
-            button
+            HStack(spacing: 8) { buttons }
         }
     }
 
@@ -1402,7 +1410,11 @@ struct ConnectionBanner: View {
             mark
             VStack(alignment: .leading, spacing: 10) {
                 words
-                button
+                // At the largest sizes one over the other.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { buttons }
+                    VStack(alignment: .leading, spacing: 8) { buttons }
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -1428,18 +1440,19 @@ struct ConnectionBanner: View {
         }
     }
 
-    @ViewBuilder private var button: some View {
+    @ViewBuilder private var buttons: some View {
         if refused, let pairAgain {
-            labelled("Pair again", pairAgain)
+            button("Pair again", pairAgain)
         } else if waiting, opensSettings, let url = URL(string: UIApplication.openSettingsURLString) {
-            labelled("Open Settings") { openURL(url) }
+            button("Open Settings") { openURL(url) }
         } else if waiting, let retry {
-            labelled("Try now", retry)
+            if let wake { button("Wake", wake) }
+            button("Try now", retry)
         }
     }
 
     /// Its label stays on one line, whole.
-    private func labelled(_ label: String, _ action: @escaping () -> Void) -> some View {
+    private func button(_ label: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) { Text(label).lineLimit(1).fixedSize() }
             .font(.ui(.subheadline).weight(.semibold))
             .buttonStyle(.content)
@@ -1545,10 +1558,10 @@ struct ThreadsHeader: View {
                     if case .identityChanged(let expected, let seen) = link.connection {
                         IdentityChangedCard(host: link.name, expected: expected, seen: seen) { model.pairAgain(link) }
                     } else {
-                        ConnectionBanner(state: link.connection, detail: link.connectionText,
+                        ConnectionBanner(state: link.bannerState, detail: link.bannerWords,
                                          host: link.name,
-                                         retry: { model.retryNow(link) }, pairAgain: { model.pairAgain(link) },
-                                         opensSettings: link.detailOpensSettings, notLetIn: link.notLetIn)
+                                         retry: { model.retryNow(link) }, wake: model.wakeAction(link), pairAgain: { model.pairAgain(link) },
+                                         opensSettings: link.bannerOpensSettings, notLetIn: link.notLetIn)
                     }
                 }
                 .padding(.horizontal, 16)

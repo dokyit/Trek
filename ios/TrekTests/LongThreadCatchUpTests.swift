@@ -192,7 +192,8 @@ struct LongThreadCatchUpTests {
         func cancel() {}
     }
 
-    private func welcomes(lasting: TimeInterval, over seconds: TimeInterval) -> [TimeInterval] {
+    /// `reconnecting`: when it's told to look again now, as Wake does.
+    private func welcomes(lasting: TimeInterval, over seconds: TimeInterval, reconnecting: TimeInterval? = nil) -> [TimeInterval] {
         let timeline = NeverHangsTests.ManualTimeline()
         let c = TrekClient(address: "10.0.0.2:7420", auth: .hello(deviceId: "d", token: "t"), transport: .plain, hostId: "desk", hostName: "W-Desk")
         c.timeline = timeline
@@ -202,6 +203,10 @@ struct LongThreadCatchUpTests {
         var at: [TimeInterval] = []
         c.onState = { if $0 == .connected { at.append(timeline.t) } }
         c.start()
+        if let reconnecting {
+            timeline.run(to: reconnecting)
+            c.reconnect()
+        }
         timeline.run(to: seconds)
         c.stop()
         return at
@@ -213,6 +218,17 @@ struct LongThreadCatchUpTests {
         #expect(at.count >= 5 && at.count <= 12, "\(at.count) in a minute")
         #expect(at[1] - at[0] < 1.5, "the first time it's made again at once")
         #expect(at[at.count - 1] - at[at.count - 2] > 8)
+    }
+
+    @Test func aComputerBeingWokenIsDialledAtOnceHoweverShortItsConnectionsWere() throws {
+        // A moment after the last of several short ones ended, with a long wait ahead.
+        let before = welcomes(lasting: 0.2, over: 60)
+        let woken = before[before.count - 2] + 1
+        #expect(before[before.count - 1] - woken > 5)
+        let after = welcomes(lasting: 0.2, over: woken + 20, reconnecting: woken).filter { $0 > woken }
+        #expect(try #require(after.first) - woken < 0.5)
+        // The waits grow again: it isn't a loop.
+        #expect(after.count >= 3 && after.count <= 7, "\(after.count) in 20 seconds")
     }
 
     @Test func aConnectionThatWorkedIsMadeAgainAtOnce() {

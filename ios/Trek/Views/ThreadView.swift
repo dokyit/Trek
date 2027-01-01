@@ -67,11 +67,12 @@ final class ComposerState {
                 return
             }
             onDraft?(unsent)
+            heldEdited()
         }
     }
     /// Words of answers that go ahead of it, in the order they were picked.
     var quotes: [Quote] = [] {
-        didSet { if quotes != oldValue { onDraft?(unsent) } }
+        didSet { if quotes != oldValue { onDraft?(unsent); heldEdited() } }
     }
     /// What would go, quotes and all: how the draft is kept, and how it comes back (`put`).
     var unsent: String { Quote.prepend(quotes, draft) }
@@ -88,9 +89,11 @@ final class ComposerState {
     @ObservationIgnored var later: (@escaping @MainActor () -> Void) -> Void = { work in DispatchQueue.main.async { work() } }
     /// Told the text whenever it changes, to keep it (`DraftStore`).
     @ObservationIgnored var onDraft: ((String) -> Void)?
-    var photos: [PickedPhoto] = []
+    var photos: [PickedPhoto] = [] { didSet { heldEdited() } }
     /// Videos and files to send with it (`uploads`).
-    var files: [PickedFile] = []
+    var files: [PickedFile] = [] { didSet { heldEdited() } }
+    /// Send was tapped and its computer didn't answer: what the notice over the box is about.
+    var held: HeldSend?
     /// Its files are going up: the message waits, as it is, until they're in.
     var uploading = false {
         didSet { if uploading { found = nil } }
@@ -341,10 +344,7 @@ private struct ThreadScreen: View {
     /// the banner would come and go with every reconnect).
     private var unreachable: HostLink? {
         guard let link = model.link(for: threadID) else { return nil }
-        switch link.connection {
-        case .offline, .unauthorized, .identityChanged: return link
-        case .idle, .connecting, .connected: return nil
-        }
+        return link.away ? link : nil
     }
 
     var body: some View {
@@ -367,11 +367,12 @@ private struct ThreadScreen: View {
                         // A bot's chat has the bot's name where a thread says how it stands, and
                         // first: the bot in the bar stands on it.
                         if let bot, named { BotNameplate(seat: bot) }
-                        // The machine's own banner, as the list has it: what's wrong, and Try now.
-                        if let link {
-                            ConnectionBanner(state: link.connection, detail: link.connectionText, host: link.name,
-                                             retry: { model.retryNow(link) }, pairAgain: { model.pairAgain(link) },
-                                             opensSettings: link.detailOpensSettings, notLetIn: link.notLetIn, floats: true)
+                        // The machine's own banner, as the list has it: what's wrong, and Try now. Not
+                        // while the composer says it, with what became of the message.
+                        if let link, composer.held == nil {
+                            ConnectionBanner(state: link.bannerState, detail: link.bannerWords, host: link.name,
+                                             retry: { model.retryNow(link) }, wake: model.wakeAction(link), pairAgain: { model.pairAgain(link) },
+                                             opensSettings: link.bannerOpensSettings, notLetIn: link.notLetIn, floats: true)
                         }
                         if bot == nil, let t { ThreadStatusStrip(thread: t, hasMenu: side == nil) }
                     }
@@ -1588,6 +1589,7 @@ private struct ComposerArea: View {
                          focusRequest: composer.focusRequest, echoDropped: composer.echoDropped,
                          notices: AnyView(notices(thread, working: working, asked: !pending.isEmpty, held: secret != nil || server != nil,
                                                   picking: !commands.isEmpty)),
+                         waits: notice != nil,
                          // One bar, there whatever the box shows: the sheets it opens (the model
                          // picker a notice's "Switch…" asks for, the consult sheet) are its own,
                          // and a card coming up must not close one.
@@ -1627,6 +1629,7 @@ private struct ComposerArea: View {
         .animation(.glass(motion), value: thread?.runsInBackground)
         .animation(.glass(motion), value: thread?.cutShort)
         .animation(.glass(motion), value: commands.isEmpty)
+        .animation(.glass(motion), value: composer.held?.stage)
         // The notices in the message box, each as it comes and goes.
         .animation(.glass(motion), value: [thread?.pause != nil, thread?.offlineWait != nil, thread?.checks?.bar == true,
                                            thread?.pendingSwitch != nil, thread?.museUntil != nil, composer.consult != nil])
@@ -1721,6 +1724,12 @@ private struct ComposerArea: View {
             }
             if let thread, let until = thread.museUntil {
                 MuseHourBar(thread: thread, until: until)
+                    .transition(.opacity)
+            }
+            // Sent, and its computer didn't answer: what can be done.
+            if let notice {
+                notice
+                    .notice()
                     .transition(.opacity)
             }
             // Words of an answer that go with the next message: nearest what's typed.
@@ -1833,14 +1842,28 @@ private struct ComposerArea: View {
         }
     }
 
+    /// Over the box once Send was tapped and the computer didn't answer.
+    private var notice: HeldNotice? {
+        guard let held = composer.held, let link = model.link(for: threadID) else { return nil }
+        return HeldNotice(held: held, link: link, now: model.now, room: max(140, room - 330), wake: model.wakeHeld(link), tryNow: { model.retryNow(link) },
+                          keep: { composer.held = nil })
+    }
+
     private func send() {
         let text = composer.draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !composer.uploading, !text.isEmpty || !composer.photos.isEmpty || !composer.files.isEmpty || !composer.quotes.isEmpty else { return }
         // A secret's card is up: what's typed here may be the secret, in the wrong place. It stays
         // in the composer, as on the Mac, whichever of this thread and its sub-agent asks.
         if let held = model.secretHold(over: threadID) { return model.show(held, error: true) }
-        // Nothing can go while the Mac is out of reach: what's typed stays in the composer.
+        // Nothing can go while the Mac is out of reach: what's typed stays in the composer, which says
+        // what can be done if it doesn't answer. (A side chat's question isn't this thread's to send.)
         guard let link = model.link(for: threadID), link.connection == .connected else {
+            let aside = offersSide && SideCommand.question(text) != nil
+            if !aside, model.canHold(threadID) {
+                // Asked now, not once the computer has woken and nobody may be looking.
+                guard model.mayShare(with: model.sharingRecipient(thread: threadID), on: model.link(for: threadID), then: { send() }) else { return }
+                return model.hold(threadID) { send() }
+            }
             model.show("\(AppModel.notConnected(model.link(for: threadID))) What you typed stays here.", error: true)
             return
         }

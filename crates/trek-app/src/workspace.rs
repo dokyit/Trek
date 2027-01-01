@@ -4805,6 +4805,9 @@ impl Workspace {
             && crate::machines::is_remote(id)
         {
             let id = id.clone();
+            if let Some((host, _)) = crate::machines::split_id(&id) {
+                self.ask_for_machine(host);
+            }
             self.follow_machine_thread(&id, cx);
             if self.split_follow(&route) {
                 self.save_split(cx);

@@ -693,6 +693,11 @@ pub fn ruling<'a>(req: &'a HostRequest, facts: Facts) -> Ruling<'a> {
             } = req;
             thread(Never, thread_id)
         }
+        // Hardware addresses, and packets sent to the person's other computers: between their
+        // computers only.
+        HostRequest::WakeInfo { reply: _ }
+        | HostRequest::WakePeers { req: _, reply: _ }
+        | HostRequest::Wake { req: _, reply: _ } => trek(Never),
         // Which computer works on a thread is the person's to say, and only their other computers
         // ask for its files.
         HostRequest::CarryAsk { req: _, reply: _ }
