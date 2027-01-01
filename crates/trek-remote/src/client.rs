@@ -90,6 +90,10 @@ pub struct ClientOptions {
     /// After [`Client::network_changed`], how long a connection that was up has to answer a ping
     /// before it's taken for gone (it may have left with the old network).
     pub probe: Duration,
+    /// How long a machine that rests is looked for by [`Client::look`], or when its old connection
+    /// ends; and how long after such a look another may come.
+    pub look: Duration,
+    pub look_again: Duration,
     /// Sent with `pair` and `hello`.
     pub app_version: Option<String>,
     /// What it says it runs on, with `pair` and `hello`: this computer's OS (`macos`,
@@ -110,6 +114,8 @@ impl Default for ClientOptions {
             connect_timeout: Duration::from_secs(10),
             stagger: Duration::from_millis(300),
             probe: Duration::from_secs(5),
+            look: Duration::from_secs(20),
+            look_again: Duration::from_secs(300),
             app_version: Some(env!("CARGO_PKG_VERSION").to_string()),
             platform: Some(std::env::consts::OS.to_string()),
             can: vec![],
@@ -344,6 +350,8 @@ enum Cmd {
     Rest,
     /// Look for the machine for this long, resting or not.
     Rouse(Duration),
+    /// Look for one that rests, if it can't say that it's awake.
+    Look,
     Close,
 }
 
@@ -431,6 +439,9 @@ impl Client {
             next_id: 0,
             resting: false,
             look_until: None,
+            looked_at: None,
+            heard_at: Instant::now(),
+            listening: false,
         };
         spawn(driver.run());
         Ok(Self {
@@ -520,6 +531,14 @@ impl Client {
     /// [`Client::network_changed`], and never rests for it.
     pub fn rouse(&self, long: Duration) {
         let _ = self.cmds.send(Cmd::Rouse(long));
+    }
+
+    /// Look for a machine that rests, once and not for long, if its word that it's awake may not
+    /// reach here: its old connection ended, or nothing came over it for a while (a sleeping Mac on
+    /// Wi-Fi is heard from now and then; one that went to another network never is). Nothing
+    /// happens soon after another look, as each half-wakes one that does sleep.
+    pub fn look(&self) {
+        let _ = self.cmds.send(Cmd::Look);
     }
 
     /// More `host:port`s that may reach the machine (its tailnet address, as this computer's
@@ -1186,6 +1205,11 @@ struct Driver {
     resting: bool,
     /// Roused from a rest: until when to look for the machine before resting again.
     look_until: Option<Instant>,
+    /// The last look nobody asked for ([`Client::look`]).
+    looked_at: Option<Instant>,
+    /// While it rests: when its old connection was last heard from, and whether that's still there.
+    heard_at: Instant,
+    listening: bool,
 }
 
 impl Driver {
@@ -1228,6 +1252,13 @@ impl Driver {
                 }
                 Heard::Now
             }
+            Some(Cmd::Look) => {
+                let quiet = self.heard_at.elapsed() >= self.options.look_again;
+                if self.resting && (!self.listening || quiet) {
+                    self.look_once();
+                }
+                Heard::Nothing
+            }
             Some(Cmd::Rest) => {
                 self.resting = true;
                 self.look_until = None;
@@ -1237,10 +1268,23 @@ impl Driver {
         }
     }
 
+    /// End the rest for a short look, unless the last one was just now.
+    fn look_once(&mut self) {
+        if (self.looked_at).is_some_and(|at| at.elapsed() < self.options.look_again) {
+            return;
+        }
+        tracing::info!("trek-remote client: looking once whether the machine is awake");
+        self.looked_at = Some(Instant::now());
+        self.look_until = Some(Instant::now() + self.options.look);
+        self.resting = false;
+    }
+
     /// Say nothing to the machine until it's wanted or says it's awake, on the connection it had
     /// (`ws`), if that's still there. True when the client is closed.
     async fn rest(&mut self, mut ws: Option<Ws>) -> bool {
         tracing::info!("trek-remote client: the machine sleeps; resting");
+        self.heard_at = Instant::now();
+        self.listening = ws.is_some();
         while self.resting {
             tokio::select! {
                 // Its own pings are answered as they're read: it sends them only while it's up.
@@ -1254,8 +1298,13 @@ impl Driver {
                         tracing::info!("trek-remote client: the machine is awake; dialling now");
                         self.resting = false;
                     }
-                    Some(Ok(Message::Close(_)) | Err(_)) | None => ws = None,
-                    Some(Ok(_)) => {}
+                    Some(Ok(Message::Close(_)) | Err(_)) | None => {
+                        ws = None;
+                        self.listening = false;
+                        // It may be up, and can't say so any more.
+                        self.look_once();
+                    }
+                    Some(Ok(_)) => self.heard_at = Instant::now(),
                 },
                 cmd = self.cmds.recv() => if let Heard::Close = self.heard(cmd) {
                     return true;
@@ -1596,6 +1645,7 @@ impl Driver {
                         }
                     }
                     Some(Cmd::AlsoTry(routes)) => self.also_try(routes),
+                    Some(Cmd::Look) => {}
                     // The connection may have left with the old network, and a dead one is
                     // otherwise only noticed after `silence`: it has `probe` to answer a ping.
                     Some(Cmd::Rest) => {

@@ -24,8 +24,9 @@ const STAY: Duration = Duration::from_secs(120);
 /// A Mac that woke halfway tells a device that's connected that it's asleep, unless it's used within
 /// this long: it may sleep again after ten seconds, and the device's pings alone would wake it anew.
 const HALF_AWAKE: Duration = Duration::from_secs(3);
-/// It said it's going to sleep, and hasn't after this long awake: it won't.
-const STAYED_UP: Duration = Duration::from_secs(30);
+/// It said it's going to sleep, and hasn't after this long awake: it won't. A busy Mac takes a minute
+/// to get there: its apps may hold it up for 30 seconds, twice.
+const STAYED_UP: Duration = Duration::from_secs(90);
 /// macOS wakes halfway, says nothing of it, and nothing of the sleep after it either.
 const WAKES_HALFWAY: bool = cfg!(any(target_os = "macos", test, feature = "test-support"));
 
@@ -61,7 +62,7 @@ pub struct WakeHost {
     /// When each was last used by somebody (`trek_remote::ClientMessage::is_use`), since this
     /// computer last slept.
     used: HashMap<String, Instant>,
-    /// It slept and woke, and hasn't gone unused for long since.
+    /// It slept and woke, and is still half awake or hasn't gone unused for long since.
     woke: Option<Instant>,
     staying: bool,
     /// It slept, and isn't known to be awake for somebody at it (`wake::wide_awake`).
@@ -199,8 +200,11 @@ impl WakeHost {
         let lately = |at: &Instant| now.duration_since(*at) < STAY;
         let going = self.used.values().any(lately) || (running && !self.used.is_empty());
         if !going && !self.woke.as_ref().is_some_and(lately) {
-            self.woke = None;
             self.used.clear();
+            // Half awake, it's about to sleep again however long that has lasted.
+            if !self.halfway {
+                self.woke = None;
+            }
         }
         let connected = self.used.keys().any(|id| self.here.contains(id));
         let staying = self.woke.is_some() && going && connected;
@@ -662,18 +666,41 @@ mod tests {
     }
 
     #[test]
+    fn used_late_in_a_long_half_wake_it_stays_up() {
+        let mut h = WakeHost::default();
+        let t = Instant::now();
+        let at = |s| t + Duration::from_secs(s);
+        h.device("a", true, at(0));
+        h.stay(true, false, at(0));
+        h.says(true, false, at(0));
+        // macOS can stay half awake for minutes.
+        assert!(!h.stay(false, false, at(160)) && !h.staying(), "unused");
+        h.uses("a", at(170));
+        assert!(h.stay(false, false, at(170)) && h.staying());
+        assert!(!h.stay(false, false, at(289)) && h.staying());
+        assert!(h.stay(false, false, at(290)) && !h.staying());
+        // What was used before doesn't count for a turn that starts later.
+        assert!(!h.stay(false, true, at(400)) && !h.staying());
+        // Somebody came to it: it's awake as any other.
+        h.says(false, true, at(410));
+        h.stay(false, false, at(411));
+        h.uses("a", at(420));
+        assert!(!h.stay(false, false, at(420)) && !h.staying());
+    }
+
+    #[test]
     fn a_sleep_that_doesnt_come_is_taken_back() {
         let mut h = WakeHost::default();
         let t = Instant::now();
         let at = |s| t + Duration::from_secs(s);
         h.going_to_sleep(at(0));
-        assert_eq!(h.says(false, false, at(10)), None);
-        assert_eq!(h.says(false, false, at(30)), Some(Says::Awake));
-        assert_eq!(h.says(false, false, at(70)), None);
-        // One that does come isn't.
-        h.going_to_sleep(at(100));
-        assert_eq!(h.says(true, false, at(101)), None);
-        assert_eq!(h.says(false, false, at(104)), Some(Says::Asleep));
-        assert_eq!(h.says(false, false, at(140)), None);
+        assert_eq!(h.says(false, false, at(60)), None, "a busy Mac");
+        assert_eq!(h.says(false, false, at(90)), Some(Says::Awake));
+        assert_eq!(h.says(false, false, at(130)), None);
+        // One that does come isn't, a minute later either.
+        h.going_to_sleep(at(200));
+        assert_eq!(h.says(true, false, at(260)), None);
+        assert_eq!(h.says(false, false, at(263)), Some(Says::Asleep));
+        assert_eq!(h.says(false, false, at(300)), None);
     }
 }

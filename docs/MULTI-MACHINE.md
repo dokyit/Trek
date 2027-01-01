@@ -256,9 +256,13 @@ sends it nothing: no pings and no dials, also when A's network changes. A keeps 
 only to listen on (`Client::rest`), shows B as asleep and offers Wake, whatever B says from a half-wake.
 That ends when B says it's `awake`, when somebody asks for B (Wake, or opening one of its threads:
 `Client::rouse` dials, and rests again if nothing answers), or when A itself wakes, which has it look
-for 20 seconds. C leaves B alone too when it's introduced as `asleep`. If the old connection died
-meanwhile, B's `awake` can't arrive, and A finds out only in the other two ways. A Trek without `wake`
-never says it's awake, so it's still dialled.
+for 20 seconds. C leaves B alone too when it's introduced as `asleep`. A Trek without `wake` never says it's awake, so
+it's still dialled.
+
+B's `awake` can't arrive once the old connection is gone. So A looks for B once, for 20 seconds, when
+that connection ends, and when Trek's window comes to the front with the connection ended or silent
+for five minutes (`Client::look`; one such look in five minutes at most). A B that's only half awake
+answers, says that it's going to sleep, and is left alone again.
 
 **Staying awake.** A computer the network woke goes back to sleep within seconds. When it's used
 after a sleep, however short, Trek holds that off for two minutes after the last use, and through a
@@ -267,7 +271,10 @@ thread opened, or `in_use`, which a device sends once when it connects to a comp
 there chose to wake (`ClientMessage::is_use` is the list). Being connected isn't use, nor are pings,
 introductions, or a computer following again the threads it had open, so a Mac that wakes for upkeep
 goes back to sleep as it would. The hold only stops the sleep a system chooses for being idle, not a
-closed lid or somebody choosing Sleep.
+closed lid or somebody choosing Sleep. A half-wake can last for minutes, and use late in one counts as well.
+
+A sleep that was announced can still be called off, so a B that's awake 90 seconds after
+`going_to_sleep` says `awake`. Not sooner: a busy Mac can take a minute to fall asleep.
 
 A system may not say that it woke halfway, so Trek notices by its clocks (`wake::Naps`): the
 system's own count of time asleep on macOS and Linux, which a change of the time of day doesn't move;

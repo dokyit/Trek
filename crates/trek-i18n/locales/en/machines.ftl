@@ -212,6 +212,7 @@ wake-cancel = Cancel
 wake-waking = Waking { $computer }…
 wake-slept-at = Went to sleep at { $time }
 # Over a message that waits to be sent to it.
+wake-asleep-and-send = { $computer } is asleep. Wake it and send?
 wake-and-send = { $computer } isn't answering. Wake it and send?
 wake-not-answering = { $computer } isn't answering.
 wake-no-answer = { $computer } didn't answer in 90 seconds. It may be off, not set to wake, or Trek may be closed there.

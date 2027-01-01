@@ -1686,7 +1686,11 @@ async fn one_that_doesnt_answer_while_its_looked_for_is_left_alone_again() {
     let m = machine().await;
     let (route, seen) = counted(m.handle.local_addr()).await;
     let auth = m.pair_auth("machine-a");
-    let client = Client::connect_with(vec![route], &m.identity.fingerprint, auth, quick()).unwrap();
+    let options = ClientOptions {
+        look: Duration::from_millis(200),
+        ..quick()
+    };
+    let client = Client::connect_with(vec![route], &m.identity.fingerprint, auth, options).unwrap();
     let mut events = client.events().unwrap();
     connected(&mut events).await;
     client.rest();
@@ -1694,9 +1698,14 @@ async fn one_that_doesnt_answer_while_its_looked_for_is_left_alone_again() {
         matches!(e, Event::Disconnected { .. }).then_some(())
     })
     .await;
+    // Its end is looked into once, for a moment; the front of the window so soon after, not.
     m.handle.shutdown();
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    tokio::time::sleep(Duration::from_millis(1000)).await;
     let before = seen.lock().unwrap().0;
+    assert!(before > 1, "looked for as the old connection ended");
+    client.look();
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(seen.lock().unwrap().0, before);
     client.rouse(Duration::from_millis(600));
     tokio::time::sleep(Duration::from_millis(1500)).await;
     let looked = seen.lock().unwrap().0;
@@ -1795,4 +1804,62 @@ async fn a_computer_introduced_as_asleep_isnt_dialled() {
     studio.asleep = false;
     assert_eq!(to_c.wake_peers(vec![studio]).await.unwrap(), ["studio-id"]);
     assert_eq!(seen.lock().unwrap().0, 1);
+}
+
+/// Its `awake` can't come over a connection that's gone, or that nothing comes over any more.
+#[tokio::test]
+async fn a_look_finds_a_machine_whose_word_cant_reach_here() {
+    for (ends, look_again) in [(true, 300_000), (false, 400)] {
+        let m = machine().await;
+        let (route, cut) = cuttable(m.handle.local_addr()).await;
+        let options = ClientOptions {
+            look_again: Duration::from_millis(look_again),
+            ..quick()
+        };
+        let auth = m.pair_auth("machine-a");
+        let client =
+            Client::connect_with(vec![route], &m.identity.fingerprint, auth, options).unwrap();
+        let mut events = client.events().unwrap();
+        connected(&mut events).await;
+        client.rest();
+        next(&mut events, |e| {
+            matches!(e, Event::Disconnected { .. }).then_some(())
+        })
+        .await;
+        if ends {
+            // The old connection is cut: that alone has it look.
+            cut.notify_waiters();
+        } else {
+            // It's there and was just heard of: no look. Silent for long: one.
+            client.look();
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            assert_eq!(*client.state().borrow(), State::Connecting);
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            client.look();
+        }
+        connected(&mut events).await;
+    }
+}
+
+/// A route to `to`, and what ends the connections made through it so far.
+async fn cuttable(to: SocketAddr) -> (String, Arc<tokio::sync::Notify>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let route = listener.local_addr().unwrap().to_string();
+    let cut = Arc::new(tokio::sync::Notify::new());
+    let ends = cut.clone();
+    tokio::spawn(async move {
+        while let Ok((mut inbound, _)) = listener.accept().await {
+            let ends = ends.clone();
+            tokio::spawn(async move {
+                let Ok(mut outbound) = tokio::net::TcpStream::connect(to).await else {
+                    return;
+                };
+                tokio::select! {
+                    _ = ends.notified() => {}
+                    _ = tokio::io::copy_bidirectional(&mut inbound, &mut outbound) => {}
+                }
+            });
+        }
+    });
+    (route, cut)
 }

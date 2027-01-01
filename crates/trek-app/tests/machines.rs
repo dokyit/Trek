@@ -5702,6 +5702,9 @@ fn a_computer_woken_halfway_gets_the_message_and_stays_up() {
         trek.press(cx, "enter");
         trek.render(cx);
         assert!(trek.visible(cx, "machine-wake"), "it waits");
+        let words = cx.read(|cx| trek.root.read(cx).composer.read(cx).machine_wake_words(cx));
+        let words = words.unwrap();
+        assert!(words.ends_with(" is asleep. Wake it and send?"), "{words}");
         trek.click(cx, "machine-wake-go");
         trek.wait(cx, "B up for whoever woke it", |ws| ws.stays_for_devices())
             .await;
@@ -5713,6 +5716,17 @@ fn a_computer_woken_halfway_gets_the_message_and_stays_up() {
         .await;
         trek.render(cx);
         assert_eq!(trek.composer_text(cx), "");
+
+        // It sleeps again: its thread says so, under the composer too.
+        trek.update(cx, |ws, cx| {
+            ws.system_sleeps();
+            cx.notify();
+        });
+        trek.wait(cx, "Wake offered again", |ws| ws.can_wake("machine-b"))
+            .await;
+        let on = cx.read(|cx| trek.root.read(cx).composer.read(cx).on_machine(cx));
+        let (_, reachable, doing) = on.unwrap();
+        assert_eq!((reachable, doing.as_deref()), (false, Some("asleep")));
     });
 }
 

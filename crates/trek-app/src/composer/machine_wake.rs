@@ -120,22 +120,31 @@ impl Composer {
         }
     }
 
-    /// The line over the draft.
-    pub(super) fn machine_wake_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// What the line over the draft says.
+    pub fn machine_wake_words(&self, cx: &App) -> Option<String> {
         let wake = self.machine_wake.as_ref()?;
         let ws = self.workspace.read(cx);
         let m = ws.machines.get(&wake.host)?;
         let name = &m.entry.name;
-        let can = ws.can_wake(&wake.host);
-        let words = if m.waking() || m.reachable() {
+        Some(if m.waking() || m.reachable() {
             t!("wake-waking", computer = name.as_str())
         } else if let Some(failed) = &m.wake.failed {
             failed.shown().into_owned()
-        } else if can {
-            t!("wake-and-send", computer = name.as_str())
+        } else if ws.can_wake(&wake.host) {
+            match m.sleeps() {
+                true => t!("wake-asleep-and-send", computer = name.as_str()),
+                false => t!("wake-and-send", computer = name.as_str()),
+            }
         } else {
             t!("wake-not-answering", computer = name.as_str())
-        };
+        })
+    }
+
+    /// The line over the draft.
+    pub(super) fn machine_wake_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let words = self.machine_wake_words(cx)?;
+        let host = &self.machine_wake.as_ref()?.host;
+        let can = self.workspace.read(cx).can_wake(host);
         Some(
             h_flex()
                 .id("machine-wake")

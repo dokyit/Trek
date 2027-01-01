@@ -665,6 +665,7 @@ impl TrekWindow {
                         ws.refresh_git(cx);
                         // A release that came out while Trek sat behind other windows.
                         ws.check_for_updates_on_activate(cx);
+                        ws.look_from_the_front();
                     });
                 }
             }),

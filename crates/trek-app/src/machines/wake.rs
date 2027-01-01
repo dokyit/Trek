@@ -103,7 +103,7 @@ impl Machine {
     }
 
     /// It said it sleeps, and is left alone since.
-    fn sleeps(&self) -> bool {
+    pub(crate) fn sleeps(&self) -> bool {
         self.reach == Reach::Connecting && self.wake.slept_at.is_some()
     }
 
@@ -264,6 +264,19 @@ impl Workspace {
         {
             if let Some(client) = &m.client {
                 client.rouse(LOOK);
+            }
+        }
+    }
+
+    /// Trek came to the front: a computer that sleeps, and whose word that it's awake may not reach
+    /// here, is looked for (`Client::look`: once, at most every few minutes).
+    pub fn look_from_the_front(&self) {
+        for m in &self.machines.list {
+            if m.sleeps()
+                && !m.waking()
+                && let Some(client) = &m.client
+            {
+                client.look();
             }
         }
     }
