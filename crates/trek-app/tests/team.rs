@@ -119,6 +119,8 @@ fn one_row_has_the_eye_and_who_needs_the_user_comes_first() {
         // Nobody needs the user: the words last said between two of them.
         assert!(trek.visible(cx, ("team-said", 2usize)));
         assert!(!trek.visible(cx, ("team-said", 1usize)));
+        // Neither keeps a to-do list: how long it has run.
+        assert!(trek.visible(cx, ("team-ran", 1usize)) && trek.visible(cx, ("team-ran", 2usize)));
         let asks = json!({ "title": "Asks", "prompt": "mock:permission" });
         let asks = call(&trek, cx, &lead, "start_thread", asks).await.unwrap();
         let asks = asks["id"].as_str().unwrap().to_string();

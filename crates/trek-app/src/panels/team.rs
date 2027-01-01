@@ -193,7 +193,13 @@ impl TeamPanel {
             Stands::Stopped => Some(t!("team-stopped")),
             Stands::Finished => m.answer.clone().or_else(|| Some(t!("team-finished"))),
         };
-        let elapsed = m.elapsed.map(trek_time::elapsed);
+        // How long it has been at it, or was.
+        let was = || {
+            let took = self.took.as_ref()?.turns.get(&m.id)?;
+            let ms: i64 = took.iter().map(|(from, to)| to - from).sum();
+            Some(Duration::from_millis(ms.max(0) as u64))
+        };
+        let elapsed = m.elapsed.or_else(was).map(trek_time::elapsed);
         // It may be cut short in its row.
         let tip = (now.iter().chain(&elapsed).cloned())
             .collect::<Vec<_>>()
@@ -228,12 +234,6 @@ impl TeamPanel {
                 .text_color(color)
                 .children(icon.map(|i| h_flex().flex_none().w(px(12.)).justify_center().child(i)))
                 .child(div().min_w_0().truncate().child(now))
-                // One that keeps no list says how long it has been at it.
-                .children(
-                    (elapsed
-                        .filter(|_| under && m.steps.is_none() && m.stands != Stands::NeedsYou))
-                    .map(|e| div().flex_none().child(format!("· {e}"))),
-                )
         });
         let name = div()
             .min_w_0()
@@ -246,9 +246,22 @@ impl TeamPanel {
                 false => el.text_color(muted),
             })
             .child(m.title.clone());
-        // One that's done says so, whatever its list was.
-        let far = (m.steps.filter(|_| m.stands != Stands::Finished))
-            .map(|s| squares(s, m.stands, (STEP, STEP_GAP), cx));
+        // One that's done says so, whatever its list was: it took so long, as one that keeps no list
+        // is at it for so long.
+        let far = match m.steps.filter(|_| m.stands != Stands::Finished) {
+            Some(s) => Some(squares(s, m.stands, (STEP, STEP_GAP), cx)),
+            None => elapsed.map(|e| {
+                div()
+                    .id(("team-ran", ix))
+                    .test_support()
+                    .flex_none()
+                    .line_height(px(20.))
+                    .text_size(to_rems(text::LABEL))
+                    .text_color(muted)
+                    .child(e)
+                    .into_any_element()
+            }),
+        };
         // As wide in every row, so what's beside them ends at one edge.
         let far = match room > 0. {
             true => Some(
