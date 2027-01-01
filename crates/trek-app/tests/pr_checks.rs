@@ -299,6 +299,29 @@ fn a_failure_sent_isnt_asked_about_again_while_the_agent_is_on_it() {
             ws.pr_checks_saw(&id, "", &card, cx);
         });
         assert!(!asks(&trek, &id, OTHER, cx));
+        // Nor once the pull request that was sent is over.
+        gh.says("MERGED", "a1", &[("clippy", "FAILURE")]);
+        look(&trek, &id, cx).await;
+        assert!(!asks(&trek, &id, OTHER, cx));
+        // Nor at a usage limit it goes on from by itself. One the user is to resume it from is over.
+        for resume in [true, false] {
+            leaves_running(&trek, &id, None, cx);
+            let at = trek.read(cx, |ws, _| ws.now());
+            trek.update(cx, |ws, cx| {
+                let pause: trek_core::limit::Pause = serde_json::from_value(serde_json::json!({
+                    "message": "", "since": at, "resets_at": at + 3_600_000, "resume": resume,
+                }))
+                .unwrap();
+                let pause = |t: &mut trek_core::store::Thread| t.paused = Some(pause);
+                ws.store.update_thread(&id, pause).unwrap();
+                ws.reload(cx);
+            });
+            assert_eq!(asks(&trek, &id, OTHER, cx), !resume);
+        }
+        trek.update(cx, |ws, cx| {
+            ws.store.update_thread(&id, |t| t.paused = None).unwrap();
+            ws.reload(cx);
+        });
         // A dev server it left running isn't work on it, and free again, it's asked about: no send
         // covered that one.
         leaves_running(&trek, &id, Some("npm run dev"), cx);
