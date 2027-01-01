@@ -2452,6 +2452,10 @@ impl Session {
         (self.make_way, self.read_now) = (false, false);
         for text in std::mem::take(&mut self.steer) {
             self.emit(AgentEvent::Read(text.clone())).await?;
+            // What its team posted needs no answer.
+            if trek_core::team::is_news(&text) {
+                continue;
+            }
             self.say(&format!(
                 "Noted — {}. I've taken that into account.",
                 text.trim().trim_end_matches('.')
@@ -2622,6 +2626,8 @@ impl Session {
     /// dispatch Run the slow tests | mock:long 10m
     /// start Run the load test | mock:long 10m
     /// follow Run the load test
+    /// post found | The cache key drops the locale. | src/cache.ts | Port the picker
+    /// team
     /// todo 1 | Read the cache | Fix the key | Run the tests
     /// wait 2.5s
     /// hold /tmp/scene/go
@@ -2632,8 +2638,10 @@ impl Session {
     /// `delegate` asks a mock sub-agent through Trek and waits for its answer, `dispatch` leaves
     /// one working, `start` starts a thread of the user's own (on another computer paired with
     /// Trek when there is one, as `mock:start-machine-thread` picks it) and `follow` waits for
-    /// the thread started last. `todo` is the agent's to-do list, with so many steps done. `hold`
-    /// waits until the file exists (a scene's cue) and `wait` some seconds, both with
+    /// the thread started last. `post` writes on the job's board: a kind, the words, and if they
+    /// matter the files it's about, whose title it's for and which step of its own its agent is
+    /// on ("2 of 5"); `team` reads the board. `todo` is the agent's to-do list, with so many steps
+    /// done. `hold` waits until the file exists (a scene's cue) and `wait` some seconds, both with
     /// a command running meanwhile if they name one (`hold /tmp/scene/go | pnpm test`), or
     /// another tool's call (`wait 5 | src/app.ts | Edit`), and `ask` asks one question and puts
     /// the answer in every later `{answer}`. Lines starting with `#` are notes.
@@ -2729,6 +2737,24 @@ impl Session {
                             .await?;
                     }
                 }
+                "post" => {
+                    let mut params = serde_json::json!({ "kind": part(0), "text": part(1) });
+                    if !part(2).is_empty() {
+                        params["files"] = part(2).split(", ").collect();
+                    }
+                    if !part(3).is_empty() {
+                        // By title, as the board lists them.
+                        let board = self.ipc("team_read", serde_json::json!({})).await?;
+                        let agents = board.ok().and_then(|b| b["agents"].as_array().cloned());
+                        params["to"] = (agents.iter().flatten())
+                            .find(|a| a["title"] == part(3))
+                            .map_or(serde_json::json!(part(3)), |a| a["id"].clone());
+                    }
+                    if !part(4).is_empty() {
+                        params["step"] = part(4).into();
+                    }
+                    _ = self.orchestrate_call("team_post", part(1), params).await?;
+                }
                 "todo" => {
                     let done = part(0).parse().unwrap_or(0);
                     let steps: Vec<(String, crate::Step)> = (parts.iter().skip(1).enumerate())
@@ -2743,6 +2769,10 @@ impl Session {
                         .collect();
                     let (detail, list) = crate::plan_row(&steps);
                     self.tool("Update plan", &detail, &list, 100).await?;
+                }
+                "team" => {
+                    let params = serde_json::json!({});
+                    _ = self.orchestrate_call("team_read", "", params).await?;
                 }
                 "wait" | "hold" => {
                     let running = (!part(1).is_empty()).then(|| self.id("tool"));

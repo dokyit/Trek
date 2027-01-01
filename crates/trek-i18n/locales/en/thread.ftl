@@ -159,6 +159,10 @@ wake-sub-agent = { $model } { $how ->
 wake-sub-agents = { $count } sub-agents reported back
 wake-a-sub-agent = A sub-agent
 wake-a-task = a task
+# News other agents on the same job posted to the board they share, handed to this one while it worked.
+# $post is the post itself: “Port the parser” found: the cache key drops the locale.
+team-news-one = { $post }
+team-news = { $count } posts from the team
 ## Where a thread came from, and where its work went
 
 lineage-started = Started thread
@@ -351,6 +355,8 @@ threads-task-status = Checked on a sub-agent
 threads-task-result = Read a sub-agent's answer
 threads-task-cancel = Stopped a sub-agent
 threads-list = Listed its threads
+team-tool-post = Posted to the team
+team-tool-read = Read the team's board
 threads-status = Checked on a thread
 threads-read = Read a thread's answer
 threads-send = Sent a thread a message

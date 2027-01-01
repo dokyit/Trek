@@ -1,6 +1,8 @@
 //! The job several agents work on: who is on it, how it shows, and stopping them all
 //! (`workspace::team`). The tools are called as `trek-mcp orchestrate` passes them on.
 
+#[path = "team/board.rs"]
+mod board;
 mod common;
 
 use common::{Trek, open, run};

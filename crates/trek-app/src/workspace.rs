@@ -3076,7 +3076,7 @@ pub struct Workspace {
     parked: HashMap<String, Vec<trek_core::orchestrate::Report>>,
     /// Parents about to be woken: reports that come in meanwhile go in the same message.
     gathering: HashMap<String, Task<()>>,
-    /// The jobs several agents work on (`team`).
+    /// The jobs several agents work on, and the boards they share (`team`).
     teams: team::Teams,
     /// Calls waiting on a thread an agent started to finish or need the user (`read_thread` with
     /// `wait`), by that thread's id.
@@ -15355,6 +15355,10 @@ pub(crate) fn agent_notes(
         });
     let video = (settings.tools.video && tool_server)
         .then(|| trek_core::media::AGENT_INSTRUCTIONS.to_string());
+    // The same words for the lead and its team, and for a thread that never has one: being told
+    // later would start its session anew.
+    let team = (settings.tools.orchestration && settings.tools.team_board && tool_server)
+        .then(|| trek_core::team::AGENT_NOTE.to_string());
     // Every session has its thread's transcript to search (`transcript_log`), and is told where
     // to look when asked to restyle Trek (`themes`).
     let transcript = format!(
@@ -15366,6 +15370,7 @@ pub(crate) fn agent_notes(
         std::iter::once(trek_core::visualization::AGENT_INSTRUCTIONS.to_string())
             .chain(artifacts)
             .chain(video)
+            .chain(team)
             .chain(std::iter::once(transcript))
             .chain(project)
             .chain(recap)

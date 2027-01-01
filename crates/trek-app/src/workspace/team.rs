@@ -1,18 +1,22 @@
 //! A job several agents work on, as one team: who is on it and how each stands, for the bar above
-//! its lead's composer and the Team tool (`panels::team`).
+//! its lead's composer and the Team tool (`panels::team`), and the board they share (`board`).
 //!
 //! A job is its lead, the thread the user wrote in, and every thread and sub-agent under it,
 //! however deep. It begins as the lead's first worker starts, and a new one begins once the user
 //! has written there again and nobody is at work any more.
 
+mod board;
+
 use super::{TaskState, ThreadState, Workspace};
 use crate::activity::ToolKind;
+use board::Board;
 use gpui_kit::Context;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use std::time::Duration;
 use trek_core::AgentId;
 use trek_core::store::{Item, Thread, ToolStatus};
-use trek_core::team::Steps;
+use trek_core::team::{self, Post, Steps};
 
 /// How far up from a worker its lead is looked for.
 const LEVELS: usize = 32;
@@ -45,6 +49,7 @@ struct Job {
     stopped: bool,
     /// What each was last told by the agent that started it (`send_to_thread`).
     told: HashMap<String, Words>,
+    board: Board,
 }
 
 /// How an agent on a job stands.
@@ -73,7 +78,7 @@ pub struct Member {
     pub agent: AgentId,
     pub stands: Stands,
     pub lead: bool,
-    /// The step it's on.
+    /// What it does: its own word for it, where it has one, else the step it's on.
     pub doing: Option<String>,
     /// What kind of step that is.
     pub kind: Option<ToolKind>,
@@ -85,16 +90,23 @@ pub struct Member {
     pub answer: Option<String>,
     /// An agent's own sub-agent: `id` is the thread it works in, and this its row there.
     pub row: Option<String>,
+    /// The files it said it changes.
+    pub changing: Vec<String>,
+    /// Those of them others at work change too, and the titles of those others.
+    pub shared: Vec<String>,
+    pub with: Vec<String>,
     /// How long it has been at it, while it is.
     pub elapsed: Option<Duration>,
 }
 
-/// What one on a job told another.
+/// What one on a job said to another: a question or news for it on the board, or a message.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Words {
     at: i64,
-    /// The thread of who said it.
+    /// The threads of who said it, and of who it's for (`None`: everyone).
     pub from: String,
+    pub to: Option<String>,
+    pub asks: bool,
     /// Its first line.
     pub text: String,
 }
@@ -105,6 +117,8 @@ pub struct Team {
     pub lead: String,
     /// The lead first, then those that need the user, those at work and those that are done.
     pub members: Vec<Member>,
+    /// Oldest first.
+    pub posts: Arc<Vec<Post>>,
     /// When the job began (unix ms), if Trek keeps one.
     pub since: Option<i64>,
 }
@@ -150,9 +164,10 @@ impl Team {
         let asks = workers().find(|(_, m)| m.stands == Stands::NeedsYou);
         let told = || {
             workers()
-                .filter_map(|(ix, m)| Some((ix, m.said.as_ref()?)))
-                .max_by_key(|(ix, w)| (w.at, usize::MAX - ix))
-                .map(|(ix, _)| ix)
+                .filter_map(|(ix, m)| Some((ix, m, m.said.as_ref()?)))
+                // What was said between two is with both: under the one it was for.
+                .max_by_key(|(ix, m, w)| (w.at, w.to.as_ref() == Some(&m.id), usize::MAX - ix))
+                .map(|(ix, ..)| ix)
         };
         asks.map(|(ix, _)| ix).or_else(told)
     }
@@ -180,8 +195,10 @@ impl Workspace {
             vec![]
         });
         for (lead, since) in jobs {
+            let posts = self.store.team_posts(&lead).unwrap_or_default();
             let job = Job {
                 since,
+                board: Board::kept(posts),
                 ..Default::default()
             };
             self.teams.jobs.insert(lead, job);
@@ -376,10 +393,12 @@ impl Workspace {
         })
     }
 
-    /// How far `id`'s agent is with what it was last asked: by the to-do list it keeps.
+    /// How far `id`'s agent is with what it was last asked: by the to-do list it keeps, else by
+    /// the step it said it's on.
     fn steps_of(&self, id: &str, stands: Stands) -> Option<Steps> {
         let of = self.live.get(id).and_then(|live| {
-            let asked = (live.items.iter()).rposition(|i| matches!(i, Item::User { .. }));
+            let asked = (live.items.iter())
+                .rposition(|i| matches!(i, Item::User { text, .. } if !team::is_news(text)));
             let calls = live.items.iter().skip(asked.map_or(0, |ix| ix + 1));
             Steps::of(calls.filter_map(|i| match i {
                 Item::Tool {
@@ -394,7 +413,7 @@ impl Workspace {
                 _ => None,
             }))
         });
-        let steps = of?;
+        let steps = of.or_else(|| self.said_steps(id))?;
         Some(match stands {
             Stands::Finished => steps.ended(),
             _ => steps,
@@ -423,6 +442,9 @@ impl Workspace {
                 said: None,
                 answer: None,
                 row: Some(a.row),
+                changing: vec![],
+                shared: vec![],
+                with: vec![],
                 elapsed: Some(a.elapsed),
             })
             .collect()
@@ -470,10 +492,16 @@ impl Workspace {
                         .then(|| self.answer_of(&t.id))
                         .flatten(),
                     row: None,
+                    changing: vec![],
+                    shared: vec![],
+                    with: vec![],
                     elapsed: stands.live().then(|| self.at_it_for(t)),
                 }
             })
             .collect();
+        if let Some(job) = job {
+            self.as_posted(&job.board, &mut members);
+        }
         let since = job.map(|j| j.since).filter(|_| all.len() > 1);
         members.extend(own);
         // Each in the order it started, past who needs the user and before who is done.
@@ -481,6 +509,7 @@ impl Workspace {
         Some(Team {
             lead: lead.id.clone(),
             members,
+            posts: job.map(|j| j.board.posts.clone()).unwrap_or_default(),
             since,
         })
     }
@@ -501,6 +530,8 @@ impl Workspace {
         let words = Words {
             at: self.now(),
             from: by.to_string(),
+            to: Some(to.to_string()),
+            asks: false,
             text: first_line(&text),
         };
         let lead = self.team_lead(to);
@@ -514,10 +545,17 @@ impl Workspace {
         let live = self.live.get(id)?;
         live.turn_started?;
         let step = (live.items.iter().rev())
-            .take_while(|i| !matches!(i, Item::User { .. }))
+            .take_while(|i| !matches!(i, Item::User { text, .. } if !team::is_news(text)))
             .find_map(|i| match i {
-                // Its own list isn't what it does.
-                Item::Tool { title, .. } if title == "Update plan" => None,
+                // What it told the board and its own list isn't what it does.
+                Item::Tool { title, .. }
+                    if title == "Update plan"
+                        || trek_ipc::team::TOOL_NAMES
+                            .iter()
+                            .any(|t| title.ends_with(t)) =>
+                {
+                    None
+                }
                 Item::Tool { title, detail, .. } => Some((title, detail)),
                 _ => None,
             })?;
@@ -572,6 +610,7 @@ impl Workspace {
     pub fn stop_team(&mut self, lead: &str, cx: &mut Context<Self>) {
         if let Some(job) = self.teams.jobs.get_mut(lead) {
             job.stopped = true;
+            job.board.hush();
         }
         let workers: Vec<(String, Option<String>)> = (self.workers(lead).into_iter())
             .filter(|(_, s)| s.live())
@@ -612,11 +651,12 @@ impl Workspace {
         (self.teams.jobs.get(&self.team_lead(id))).is_some_and(|j| j.stopped)
     }
 
-    /// Thread `id` is deleted.
+    /// Thread `id` is deleted, and what it posted with it.
     pub(super) fn team_forgets(&mut self, id: &str) {
         self.teams.jobs.remove(id);
         for job in self.teams.jobs.values_mut() {
             job.told.remove(id);
+            job.board.forgets(id);
         }
     }
 }

@@ -13,6 +13,7 @@ mod restart;
 mod search;
 mod sub_logs;
 mod team;
+mod team_posts;
 mod unread;
 mod usage;
 
@@ -697,6 +698,7 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(pr_checks::SCHEMA)?;
     conn.execute_batch(sub_logs::SCHEMA)?;
     conn.execute_batch(team::SCHEMA)?;
+    conn.execute_batch(team_posts::SCHEMA)?;
     migrate_items(conn)?;
     if stop_reasons_added {
         usage::backfill_stop_reasons(conn)?;
@@ -1305,6 +1307,18 @@ impl Store {
         )?;
         c.execute(
             "UPDATE OR IGNORE team_jobs SET thread_id = ?2 WHERE thread_id = ?1",
+            params![gone, into],
+        )?;
+        c.execute(
+            "UPDATE team_posts SET lead_id = ?2 WHERE lead_id = ?1",
+            params![gone, into],
+        )?;
+        c.execute(
+            "UPDATE team_posts SET thread_id = ?2 WHERE thread_id = ?1",
+            params![gone, into],
+        )?;
+        c.execute(
+            "UPDATE team_posts SET to_id = ?2 WHERE to_id = ?1",
             params![gone, into],
         )?;
         c.execute(

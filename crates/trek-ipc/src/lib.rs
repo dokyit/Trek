@@ -48,6 +48,7 @@ pub mod remote;
 pub mod server;
 pub mod simtest;
 pub mod staff;
+pub mod team;
 #[cfg(windows)]
 mod windows;
 
@@ -85,7 +86,8 @@ pub const ENV_TOKEN: &str = "TREK_IPC_TOKEN";
 pub const ENV_SESSION: &str = "TREK_IPC_SESSION";
 /// Which of the tools `trek-mcp orchestrate` offers: [`TRANSCRIPT_ONLY`] for the transcript
 /// tools alone (sub-agent tools are off in Trek's settings), [`staff::TOOLS`] for a lead bot's,
-/// anything else (or nothing) for all but the lead's.
+/// [`team::TOOLS`] for the usual ones and the team's board, anything else (or nothing) for the
+/// usual ones.
 pub const ENV_TOOLS: &str = "TREK_MCP_TOOLS";
 pub const TRANSCRIPT_ONLY: &str = "transcript";
 /// The tools every agent Trek runs gets, whatever its settings: its thread's transcript.

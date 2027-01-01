@@ -478,6 +478,10 @@ pub struct Tools {
     /// Give agents Trek's sub-agent tools (`delegate_task` and friends): they can hand work to
     /// other agents and models, which Trek runs as child threads.
     pub orchestration: bool,
+    /// Agents working on one job share a board (`team_post`, `team_read`), and hear at work what
+    /// the others found or are about to change (`crate::team`). Off until the user turns it on: it
+    /// changes what agents are told and what they spend. Needs `orchestration`.
+    pub team_board: bool,
     /// Hand Claude Code the built-in tools Trek does its own way or can't show
     /// (`trek_agents::claude::LEFT_OUT_TOOLS`: workflows, /loop's wake-ups, switching worktrees,
     /// the code-review findings card). Off by default: Trek leaves them out of every request,
@@ -520,6 +524,7 @@ impl Default for Tools {
             phone_follow: true,
             video: true,
             orchestration: true,
+            team_board: false,
             claude_extra_tools: false,
             mcp_servers: vec![],
             oauth_clients: vec![],

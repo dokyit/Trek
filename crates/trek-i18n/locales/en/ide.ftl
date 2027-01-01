@@ -32,8 +32,16 @@ team-steps = { $done } of { $all } steps
 team-done = { $done } of { $all } done
 # Beside what one of them asks the user: opens it where it's answered.
 team-answer = Answer
+# Two agents said they're changing the same files. $who: the other, or others, by title.
+team-shared = { $files }, also changed by { $who }
 # What the job has used, where no price is known: "1.2M tokens".
 team-used = { $tokens } tokens
+# What the agents told each other, newest first.
+team-board = Board
+# After an agent's name, above its question: to everyone, or to one of them.
+team-asks = asks
+team-asks-one = asks { $who }
+team-tells-one = to { $who }
 tools-open = Open a tool
 tools-all-tabs = All tabs
 tools-to-side = Back to the side

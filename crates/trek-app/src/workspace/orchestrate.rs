@@ -438,6 +438,11 @@ impl Workspace {
                     false => trek_ipc::TRANSCRIPT_ONLY,
                 };
                 env.push((trek_ipc::ENV_TOOLS.to_string(), tools.to_string()));
+            } else if self.settings.tools.team_board {
+                env.push((
+                    trek_ipc::ENV_TOOLS.to_string(),
+                    trek_ipc::team::TOOLS.to_string(),
+                ));
             }
             servers.push(McpServer {
                 tool_timeout_secs: Some(TOOL_TIMEOUT_SECS),
@@ -583,6 +588,8 @@ impl Workspace {
             // A session can hold a key for background computer use alone: the key doesn't
             // bring the sub-agent tools with it.
             Err("Sub-agent tools are off in Trek's settings (Tools).".to_string())
+        } else if trek_ipc::team::is_method(&call.method) {
+            return self.team_call(call, cx);
         } else {
             match call.method.as_str() {
                 // Background computer use saying what it's doing, for its picture-in-picture window.

@@ -32,7 +32,13 @@ team-folded = { $count ->
 team-steps = { $done } di { $all } passaggi
 team-done = { $done } di { $all } completati
 team-answer = Rispondi
+team-shared = { $files }, modificato anche da { $who }
 team-used = { $tokens } token
+# La bacheca del team, da non confondere con una lavagna di Designs.
+team-board = Bacheca
+team-asks = chiede
+team-asks-one = chiede a { $who }
+team-tells-one = a { $who }
 tools-open = Apri un tool
 tools-all-tabs = Tutte le schede
 tools-to-side = Riporta a lato

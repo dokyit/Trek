@@ -166,6 +166,11 @@ wake-sub-agent = { $model } { $how ->
 wake-sub-agents = { $count } subagenti hanno risposto
 wake-a-sub-agent = Un subagente
 wake-a-task = un’attività
+team-news-one = { $post }
+team-news = { $count ->
+    [one] 1 messaggio dal team
+   *[other] { $count } messaggi dal team
+}
 ## Where a thread came from, and where its work went
 
 lineage-started = Thread avviato
@@ -390,6 +395,8 @@ threads-task-status = Subagente controllato
 threads-task-result = Risposta di un subagente letta
 threads-task-cancel = Subagente interrotto
 threads-list = Thread elencati
+team-tool-post = Messaggio inviato al team
+team-tool-read = Bacheca del team letta
 threads-status = Thread controllato
 threads-read = Risposta di un thread letta
 threads-send = Messaggio inviato a un thread

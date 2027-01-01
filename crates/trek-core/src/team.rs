@@ -1,5 +1,8 @@
 //! The job several agents work on, as far as it's the same wherever it's read: how far each is,
-//! by the to-do list it keeps.
+//! by the to-do list it keeps, and the board they share (`board`).
+
+mod board;
+pub use board::*;
 
 /// How far an agent is with its own to-do list: a step is done, under way or still to come.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

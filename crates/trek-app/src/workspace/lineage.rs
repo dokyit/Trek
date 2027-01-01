@@ -1588,7 +1588,10 @@ impl LineageRow {
 /// another project, Supervised unless the starter has Full access: an agent whose own edits
 /// outside its project ask (Auto-accept edits, Auto) would otherwise get them made there unasked
 /// by a thread it started.
-fn started_level(parent: trek_core::HandHolding, elsewhere: bool) -> trek_core::HandHolding {
+pub(super) fn started_level(
+    parent: trek_core::HandHolding,
+    elsewhere: bool,
+) -> trek_core::HandHolding {
     use trek_core::HandHolding;
     if elsewhere && parent != HandHolding::FullAccess {
         HandHolding::Supervised

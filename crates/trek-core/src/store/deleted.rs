@@ -37,6 +37,7 @@ const OF_A_THREAD: &[&str] = &[
     "left_cut_off",
     "carried",
     "team_jobs",
+    "team_posts",
 ];
 
 /// Delete what's kept of thread `id`, its own row aside.
@@ -48,6 +49,7 @@ pub(super) fn clear(c: &Connection, id: &str) -> rusqlite::Result<()> {
         "DELETE FROM wakes WHERE child_id = ?1 OR parent_id = ?1",
         [id],
     )?;
+    super::team_posts::clear(c, id)?;
     // And what was put aside of its own, since it couldn't be read (`spare_key`).
     c.execute(
         &format!(

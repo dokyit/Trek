@@ -27,9 +27,11 @@ use std::collections::HashMap;
 use std::time::Duration;
 use trek_core::pricing::Spend;
 use trek_core::store::{Activity, UsageRow, now_ms};
-use trek_core::team::Steps;
+use trek_core::team::{Kind, Post, Steps};
 use trek_i18n::t;
 
+/// The most posts shown: what was found and asked last.
+const POSTS: usize = 60;
 /// An agent's logo, and the column the words beside it start at.
 const LOGO: f32 = 18.;
 /// From the left to the line the workers hang from, which is under the middle of the lead's logo,
@@ -180,11 +182,12 @@ impl TeamPanel {
         let asks = (m.stands == Stands::NeedsYou)
             .then(|| self.workspace.read(cx).asks(&m.id))
             .flatten();
+        let warns = shared(team, ix).filter(|_| m.stands == Stands::Working);
         let now = match m.stands {
             // In the eye, what it asks has a place of its own.
             Stands::NeedsYou if focus => Some(t!("team-needs-you")),
             Stands::NeedsYou => asks.clone().or_else(|| Some(t!("team-needs-you"))),
-            Stands::Working => m.doing.clone(),
+            Stands::Working => warns.clone().or_else(|| m.doing.clone()),
             Stands::Paused => Some(t!("team-paused")),
             Stands::Failed => Some(t!("team-failed")),
             Stands::Stopped => Some(t!("team-stopped")),
@@ -198,10 +201,12 @@ impl TeamPanel {
         let color = match m.stands {
             Stands::NeedsYou => palette::needs_you_text(cx),
             Stands::Failed => palette::failed(cx),
+            _ if warns.is_some() => theme.foreground.opacity(0.88),
             _ => muted,
         };
         let icon = match m.stands {
             Stands::NeedsYou => Some(mark(m.stands, CELL, cx).into_any_element()),
+            Stands::Working if warns.is_some() => Some(small(IconName::TriangleAlert)),
             Stands::Working => (m.kind.filter(|_| m.doing.is_some()))
                 .map(|k| kind_icon(k).size(px(12.)).into_any_element()),
             Stands::Finished => Some(small(IconName::Check)),
@@ -211,7 +216,10 @@ impl TeamPanel {
         let under = focus || (few && m.stands.live());
         let now = now.map(|now| {
             h_flex()
-                .id(("team-now", ix))
+                .id(match warns {
+                    Some(_) => ("team-shared", ix),
+                    None => ("team-now", ix),
+                })
                 .test_support()
                 .min_w_0()
                 .gap(px(space::S))
@@ -324,7 +332,7 @@ impl TeamPanel {
     }
 
     /// What the row in the eye has to say, on a tint of its own: what its agent asks the user and
-    /// where to answer, or what another on the job told it.
+    /// where to answer, or what another on the job told it, or it another.
     fn block(
         &self,
         team: &Team,
@@ -369,7 +377,7 @@ impl TeamPanel {
             );
         }
         let words = m.said.as_ref()?;
-        let who = speaker(words, team)?;
+        let who = speaker(words, m, team)?;
         let name = HighlightStyle {
             color: Some(theme.foreground),
             font_weight: Some(FontWeight::MEDIUM),
@@ -501,6 +509,69 @@ impl TeamPanel {
             )
             .into_any_element()
     }
+
+    /// What one told the others.
+    fn post(p: &Post, team: &Team, cx: &App) -> AnyElement {
+        let muted = cx.theme().muted_foreground;
+        let who = |id: &str| team.members.iter().find(|m| m.id == id);
+        let says = match (&p.to, p.kind) {
+            (Some(to), Kind::Needs) => who(to).map(|m| t!("team-asks-one", who = m.title.clone())),
+            (Some(to), _) => who(to).map(|m| t!("team-tells-one", who = m.title.clone())),
+            (None, Kind::Needs) => Some(t!("team-asks")),
+            (None, _) => None,
+        };
+        h_flex()
+            .items_start()
+            .gap(px(space::M))
+            .px(px(space::M))
+            .py(px(space::S))
+            .child(
+                h_flex()
+                    .flex_none()
+                    .w(px(LOGO))
+                    .h(px(18.))
+                    .children(who(&p.from).map(|m| ui::agent_mark(&m.agent, px(LOGO), cx))),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(space::HAIR))
+                    .child(
+                        h_flex()
+                            .gap(px(space::S))
+                            .line_height(px(18.))
+                            .text_size(to_rems(text::LABEL))
+                            .text_color(muted)
+                            .child(div().min_w_0().truncate().child(match who(&p.from) {
+                                Some(m) => m.title.clone(),
+                                None => p.name.clone(),
+                            }))
+                            .children(says.map(|s| {
+                                div().flex_none().max_w(relative(0.5)).truncate().child(s)
+                            }))
+                            .child(div().flex_1())
+                            .child(div().flex_none().child(trek_time::relative(p.at))),
+                    )
+                    .child(
+                        div()
+                            .line_height(px(19.))
+                            .text_size(to_rems(text::BODY))
+                            .child(p.text.clone()),
+                    )
+                    .when(!p.files.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .line_height(px(18.))
+                                .truncate()
+                                .text_size(to_rems(text::LABEL))
+                                .text_color(muted)
+                                .child(p.files.join(", ")),
+                        )
+                    }),
+            )
+            .into_any_element()
+    }
 }
 
 /// Where a worker's row is: for the thread in view, the last on the line, one of a few, the one in
@@ -518,11 +589,40 @@ fn small(icon: IconName) -> AnyElement {
     Icon::new(icon).size(px(12.)).into_any_element()
 }
 
-/// Who said `w`: the lead by its agent, another by its job. `None`: one who is no longer on it.
-fn speaker(w: &Words, team: &Team) -> Option<String> {
-    (team.members.iter().find(|m| m.id == w.from)).map(|m| match m.lead {
-        true => m.agent.display_name(),
-        false => m.title.clone(),
+/// The files the worker at `ix` changes along with another, in words: the one thing here that may
+/// need a look. Once, not under both.
+fn shared(team: &Team, ix: usize) -> Option<String> {
+    let m = &team.members[ix];
+    let told = (m.with.iter()).all(|title| {
+        (team.members[..ix].iter()).any(|o| o.title == *title && o.with.contains(&m.title))
+    });
+    (!m.shared.is_empty() && !told).then(|| {
+        let names = |f: &String| f.rsplit(['/', '\\']).next().unwrap_or(f).to_string();
+        let files: Vec<String> = m.shared.iter().map(names).collect();
+        t!(
+            "team-shared",
+            files = files.join(", "),
+            who = m.with.join(", ")
+        )
+    })
+}
+
+/// Who said `w`, under `m`'s name: the lead by its agent, another by its job, and `m` itself by who
+/// it speaks to. `None`: one who is no longer on the job.
+fn speaker(w: &Words, m: &Member, team: &Team) -> Option<String> {
+    let who = |id: &str| {
+        (team.members.iter().find(|m| m.id == id)).map(|m| match m.lead {
+            true => m.agent.display_name(),
+            false => m.title.clone(),
+        })
+    };
+    if w.from != m.id {
+        return who(&w.from);
+    }
+    Some(match (w.to.as_deref().and_then(who), w.asks) {
+        (Some(who), true) => t!("team-asks-one", who = who),
+        (Some(who), false) => t!("team-tells-one", who = who),
+        (None, _) => t!("team-asks"),
     })
 }
 
@@ -789,6 +889,26 @@ impl Render for TeamPanel {
                 .into_any_element();
         }
         let list = v_flex().gap(px(space::XS)).child(lead).child(list);
+        // What each does and changes is in its row.
+        let posts: Vec<AnyElement> = (team.posts.iter().rev())
+            .filter(|p| matches!(p.kind, Kind::Found | Kind::Needs))
+            .take(POSTS)
+            .map(|p| Self::post(p, &team, cx))
+            .collect();
+        let list = list.when(!posts.is_empty(), |el| {
+            el.child(div().mt(px(space::XL)).h(px(1.)).bg(cx.theme().border))
+                .child(
+                    div()
+                        .mt(px(space::L))
+                        .mb(px(space::XS))
+                        .px(px(space::M))
+                        .text_size(to_rems(text::LABEL))
+                        .font_medium()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(t!("team-board")),
+                )
+                .children(posts)
+        });
         div()
             .id("team-panel")
             .test_support()

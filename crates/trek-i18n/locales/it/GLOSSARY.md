@@ -25,4 +25,5 @@ borrowed technical nouns unchanged in the plural. Preserve names in `../NAMES.tx
 | API key | chiave API | |
 | needs you | richiede il tuo intervento | |
 | board, screen | la lavagna, la schermata | In Designs, whose name stays |
+| team board | la bacheca del team | Where agents on one job post. Never lavagna |
 | Settings | Impostazioni | |

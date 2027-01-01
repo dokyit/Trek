@@ -633,13 +633,25 @@ tests = ["crates/trek-app/tests/composer.rs", "crates/trek-predict/src/nearby.rs
 [[feature]]
 id = "team-on-one-job"
 area = "Threads"
-what = "Everyone on one job in the bar above the composer and in the side panel's Team tool, with their steps, stopped with one button"
+what = "Everyone on one job in the bar above the composer and in the side panel's Team tool, with their steps, stopped with one button, and a board their agents share (off unless turned on in Settings, Tools)"
 macos = "yes"
 windows = "yes"
 linux = "yes"
 live = ["route project:{project}", "pace 1", "send mock:start-thread mock:long 20s", "wait 2500", "count team-glance 1", "click team-glance", "wait 500", "count team-count 1", "click team-fold", "wait 500", "count team-view 0", "tools team", "wait 500", "count team-row#* 2", "count team-stop 1", "click team-stop", "wait 1500", "count team-stop 0", "tools off", "pace 0"]
-code = ["crates/trek-app/src/workspace/team.rs", "crates/trek-app/src/panels/team.rs", "crates/trek-app/src/working_bar.rs", "crates/trek-core/src/team.rs", "crates/trek-core/src/store/team.rs"]
-tests = ["crates/trek-app/tests/team.rs", "crates/trek-core/src/team.rs"]
+code = ["crates/trek-app/src/workspace/team.rs", "crates/trek-app/src/workspace/team/board.rs", "crates/trek-app/src/panels/team.rs", "crates/trek-app/src/working_bar.rs", "crates/trek-core/src/team.rs", "crates/trek-core/src/team/board.rs", "crates/trek-core/src/store/team.rs", "crates/trek-core/src/store/team_posts.rs", "crates/trek-ipc/src/team.rs"]
+tests = ["crates/trek-app/tests/team.rs", "crates/trek-app/tests/team/board.rs", "crates/trek-core/src/team.rs", "crates/trek-core/src/team/board.rs"]
+
+[[feature.promise]]
+what = "What an agent posts reaches those at work it matters to and nobody else, and starts nobody's turn"
+macos = "crates/trek-app/tests/team/board.rs::a_claim_reaches_who_changes_the_same_files_and_nobody_else"
+windows = "crates/trek-app/tests/team/board.rs::a_claim_reaches_who_changes_the_same_files_and_nobody_else"
+linux = "crates/trek-app/tests/team/board.rs::a_claim_reaches_who_changes_the_same_files_and_nobody_else"
+
+[[feature.promise]]
+what = "An agent with less access can't set one with more to work through the board"
+macos = "crates/trek-app/tests/team/board.rs::an_agent_with_less_access_interrupts_none_with_more"
+windows = "crates/trek-app/tests/team/board.rs::an_agent_with_less_access_interrupts_none_with_more"
+linux = "crates/trek-app/tests/team/board.rs::an_agent_with_less_access_interrupts_none_with_more"
 
 [[feature.promise]]
 what = "Stop all stops the lead and everyone under it, and wakes nobody"

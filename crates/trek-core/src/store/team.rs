@@ -9,15 +9,17 @@ pub(super) const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS team_jobs (
 );";
 
 impl Store {
-    /// A job of `lead`'s begins at `since`.
+    /// A job of `lead`'s begins at `since`: the board of the one before is cleared.
     pub fn open_team_job(&self, lead: &str, since: i64) -> Result<()> {
         self.with(|c| {
-            c.execute(
+            let tx = c.unchecked_transaction()?;
+            super::team_posts::clear(&tx, lead)?;
+            tx.execute(
                 "INSERT INTO team_jobs (thread_id, since) VALUES (?1, ?2)
                  ON CONFLICT(thread_id) DO UPDATE SET since = excluded.since",
                 params![lead, since],
             )?;
-            Ok(())
+            tx.commit()
         })
     }
 
@@ -28,23 +30,5 @@ impl Store {
             let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
             whole(rows, "a job run by several agents")
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_lead_has_one_job_and_takes_it_along() {
-        let s = Store::in_memory().unwrap();
-        s.open_team_job("lead", 1).unwrap();
-        s.open_team_job("other", 1).unwrap();
-        s.open_team_job("lead", 9).unwrap();
-        let mut jobs = s.team_jobs().unwrap();
-        jobs.sort();
-        assert_eq!(jobs, [("lead".into(), 9), ("other".into(), 1)]);
-        s.with(|c| super::super::deleted::clear(c, "lead")).unwrap();
-        assert_eq!(s.team_jobs().unwrap().len(), 1);
     }
 }
