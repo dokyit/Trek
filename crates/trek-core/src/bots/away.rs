@@ -132,17 +132,23 @@ impl Times {
         self.next().is_some_and(|n| n <= now)
     }
 
-    /// Whether a run came due in the last few minutes, however many were missed before. That's
-    /// less than the time between two looks for a computer that sleeps (`look_again` in
-    /// trek-remote's client): each run that's due has it looked for once at most.
+    /// Whether its time came round in the last few minutes, however often it did before without a
+    /// run. That's less than the time between two looks for a computer that sleeps (`look_again`
+    /// in trek-remote's client): each time has it looked for once at most.
     pub fn just_due(&self, now: i64) -> bool {
         const LATELY_MS: i64 = 290_000;
+        if let Schedule::Hours { .. } = self.schedule {
+            // Counted from its last run.
+            let every = self.next().map_or(0, |next| next - self.last);
+            let since = now - self.last;
+            return every > 0 && since >= every && since % every < LATELY_MS;
+        }
         let last = self.last.max(now - LATELY_MS);
-        let times = Self {
+        Self {
             last,
             ..self.clone()
-        };
-        times.due(now)
+        }
+        .due(now)
     }
 }
 

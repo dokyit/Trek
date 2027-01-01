@@ -1416,7 +1416,10 @@ fn a_sleeping_computer_is_looked_for_when_a_schedule_there_is_due() {
     use chrono::Timelike;
     for due in [true, false] {
         run(async |cx| {
-            let trek = paired(cx).await;
+            let trek = open(cx);
+            let mut link = serve_as_machine_b(&trek, cx);
+            let way = through_a_way(&mut link);
+            pair(&trek, cx, link).await;
             let id = daily(&trek, cx, "Quill");
             let ago = chrono::Duration::hours(if due { 0 } else { 12 });
             let time = chrono::Local::now() - ago;
@@ -1434,7 +1437,8 @@ fn a_sleeping_computer_is_looked_for_when_a_schedule_there_is_due() {
                 !b.reachable() && b.wake.slept_at.is_some()
             })
             .await;
-            looked_for_if_something_waits(&trek, cx, B, due, async |cx| tick(&trek, cx)).await;
+            looked_for_if_something_waits(&trek, cx, B, &way, due, async |cx| tick(&trek, cx))
+                .await;
         });
     }
 }

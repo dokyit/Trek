@@ -365,7 +365,17 @@ fn one_that_pauses_is_never_offered_wake() {
 
 /// The scripted machine M, which a packet can wake, paired here.
 async fn paired_wakes(trek: &Trek, cx: &mut TestAppContext) -> tr::RemoteHandle {
-    let (link, machine) = scripted_with(
+    let (machine, way) = paired_wakes_through(trek, cx).await;
+    // Dropped, it would end the connection.
+    std::mem::forget(way);
+    machine
+}
+
+async fn paired_wakes_through(
+    trek: &Trek,
+    cx: &mut TestAppContext,
+) -> (tr::RemoteHandle, (String, Way)) {
+    let (mut link, machine) = scripted_with(
         "Studio",
         &[tr::feature::MACHINES, tr::feature::WAKE],
         |req, _| match req {
@@ -378,13 +388,14 @@ async fn paired_wakes(trek: &Trek, cx: &mut TestAppContext) -> tr::RemoteHandle 
             _ => {}
         },
     );
+    let way = through_a_way(&mut link);
     pair_scripted(trek, cx, M, link).await;
     trek.wait(cx, "how to wake it", |ws| {
         ws.machines.get(M).is_some_and(|m| m.entry.wake.is_some())
     })
     .await;
     trek.update(cx, |ws, _| ws.machines.nets = trek_app::wake::here());
-    machine
+    (machine, way)
 }
 
 /// A Mac goes on answering from half-wakes. It's asleep here all the same, from its word
@@ -464,18 +475,19 @@ fn a_machine_that_takes_its_sleep_back_stays_as_it_was() {
 fn an_agent_that_asks_for_a_sleeping_machine_has_it_looked_for() {
     run(async |cx| {
         let trek = open(cx);
-        let machine = paired_wakes(&trek, cx).await;
+        let (machine, way) = paired_wakes_through(&trek, cx).await;
         let caller = trek.quiet_thread(cx);
         machine.push(tr::HostEvent::GoingToSleep { power: None });
         trek.wait(cx, "it asleep", |ws| ws.can_wake(M)).await;
-        looked_for_if_something_waits(&trek, cx, M, true, async |cx| {
+        looked_for_if_something_waits(&trek, cx, M, &way, true, async |cx| {
             let asked = serde_json::json!({ "prompt": "mock:say hi", "machine": "Studio" });
             let refused = agent_call(&trek, cx, &caller, "start_thread", asked).await;
-            assert!(refused.unwrap_err().contains("is offline"));
+            let why = refused.unwrap_err();
+            assert!(why.contains("is offline"), "{why}");
         })
         .await;
         // What other computers there are is no question to this one.
-        looked_for_if_something_waits(&trek, cx, M, false, async |cx| {
+        looked_for_if_something_waits(&trek, cx, M, &way, false, async |cx| {
             let all = serde_json::json!({});
             (agent_call(&trek, cx, &caller, "list_threads", all).await).unwrap();
         })

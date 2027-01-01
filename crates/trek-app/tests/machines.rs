@@ -5608,13 +5608,22 @@ fn way_to(target: String) -> Way {
     Way { route, up, dials }
 }
 
-/// Machine `host`, which sleeps, with a client that looks for it for a moment only, and again soon
-/// after. `asks` has it looked for, if `waits`: for a moment while it's gone, and it's reached once
-/// it's up. Otherwise it's left alone.
+/// `link` goes through a way of its own. Where it went before, and the way.
+fn through_a_way(link: &mut PairLink) -> (String, Way) {
+    let to = link.routes[0].clone();
+    let way = way_to(to.clone());
+    link.routes = vec![way.route.clone()];
+    (to, way)
+}
+
+/// Machine `host`, which sleeps, paired through `first` (`through_a_way`), with a client that looks
+/// for it for a moment only, and again soon after. `asks` has it looked for, if `waits`: for a
+/// moment while it's gone, and it's reached once it's up. Otherwise it's left alone.
 async fn looked_for_if_something_waits(
     trek: &Trek,
     cx: &mut TestAppContext,
     host: &str,
+    first: &(String, Way),
     waits: bool,
     mut asks: impl AsyncFnMut(&mut TestAppContext),
 ) {
@@ -5622,7 +5631,7 @@ async fn looked_for_if_something_waits(
     async fn later(cx: &mut TestAppContext, ms: u64) {
         cx.run_until_parked();
         trek_core::runtime()
-            .spawn(tokio::time::sleep(Duration::from_millis(ms)))
+            .spawn(async move { tokio::time::sleep(Duration::from_millis(ms)).await })
             .await
             .unwrap();
         cx.run_until_parked();
@@ -5630,7 +5639,10 @@ async fn looked_for_if_something_waits(
     let paired = trek.read(cx, |ws, _| {
         ws.machines.get(host).unwrap().entry.paired.clone()
     });
-    let way = way_to(paired.routes[0].clone());
+    // The client it has finds nobody any more.
+    first.1.up.send(false).unwrap();
+    later(cx, 200).await;
+    let way = way_to(first.0.clone());
     let options = ClientOptions {
         backoff_first: Duration::from_millis(50),
         backoff_max: Duration::from_millis(50),
@@ -5660,7 +5672,9 @@ async fn looked_for_if_something_waits(
     let client = Arc::new(client);
     trek.update(cx, |ws, _| {
         let m = (ws.machines.list.iter_mut()).find(|m| m.id() == host);
-        m.unwrap().client = Some(client.clone());
+        let was = m.unwrap().client.replace(client.clone());
+        // Ended, the machine would count as gone for good.
+        std::mem::forget(was);
     });
     // It's gone: that has it looked for too, and is over before anything asks.
     later(cx, 200).await;
@@ -5684,6 +5698,7 @@ async fn looked_for_if_something_waits(
         later(cx, 1000).await;
         assert!(!up(&client));
     }
+    client.close();
 }
 
 /// A and B are both this Trek, on the loopback, which in tests is the one network a computer is
