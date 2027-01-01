@@ -163,7 +163,7 @@ fun NotesScreen(model: AppModel, onOpen: (hostId: String, noteId: String) -> Uni
                 }
                 // Not the computer's word yet: still asking, or it can't be reached.
                 held.failed || !host.connected -> Unavailable(R.drawable.ic_wifi_exclamationmark, "Can't load your notes", "${host.name} isn't answering. Your notes are on it.") {
-                    SmallGlass("Try again") { model.connection(host.hostId)?.wake(); model.notes.load(host.hostId) }
+                    SmallGlass("Try again") { model.tryNow(host.hostId); model.notes.load(host.hostId) }
                 }
                 else -> Spinner(c.muted, Modifier.size(20.dp))
             }

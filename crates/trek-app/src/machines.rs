@@ -645,6 +645,8 @@ pub struct Machines {
     _network: Option<Task<()>>,
     /// The machines about to be introduced to each other (`wake`).
     introducing: Option<Task<()>>,
+    /// When they last were.
+    introduced: Option<std::time::Instant>,
 }
 
 /// Agents' calls about threads on machines that wait on a machine, and what's to tell them.
@@ -1056,8 +1058,16 @@ pub fn map_items(items: &[tr::Item], from: Source) -> Mapped {
                 aside,
                 image_paths,
                 videos,
+                from: writer,
             } => {
-                let mut message = parts::message(text, *images, image_paths, videos, sent);
+                // An agent's in another thread there: as one of this computer's reads, and nothing
+                // in it taken for a file sent along.
+                let theirs = writer.as_ref().map(|name| {
+                    let words = text.split_once("\n\n").map_or(&**text, |(_, words)| words);
+                    trek_core::queue::by_peer_there(name, words)
+                });
+                let named = theirs.as_ref().map_or(&**text, |_| "");
+                let mut message = parts::message(named, *images, image_paths, videos, sent);
                 let here: Vec<String> = message
                     .pictures
                     .iter()
@@ -1076,7 +1086,7 @@ pub fn map_items(items: &[tr::Item], from: Source) -> Mapped {
                     out.parts.messages.insert(it.id.clone(), message);
                 }
                 Item::User {
-                    text: files::shown_here(text, sent),
+                    text: theirs.unwrap_or_else(|| files::shown_here(text, sent)),
                     images: here,
                     at: it.at,
                     resume: None,
@@ -3612,6 +3622,7 @@ mod tests {
                 aside: false,
                 videos: vec![],
                 image_paths: vec![],
+                from: None,
             },
         };
         let answer = |ix: usize, text: &str| tr::Item {

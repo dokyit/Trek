@@ -68,7 +68,17 @@ data class Timings(
      * made again after a longer and longer wait ([backoffMs]).
      */
     val worksAfterMs: Long = 10_000,
-)
+    /**
+     * How long a computer that sleeps is looked for before it's left alone again, and how long after
+     * one such look the next may come by itself. As the computer app has them (`ClientOptions`).
+     */
+    val lookMs: Long = LOOK_MS,
+    val lookAgainMs: Long = 300_000,
+) {
+    companion object {
+        const val LOOK_MS = 20_000L
+    }
+}
 
 /** The decisions a round of dials comes to, as plain values (tested apart from sockets). */
 object Reach {
@@ -176,6 +186,19 @@ class TrekConnection(
     private var retry: Job? = null
     private var heartbeat: Job? = null
     private var generation = 0
+    /** The computer sleeps, and isn't dialled: on some networks that alone wakes it halfway. */
+    private var resting = false
+    /** The connection it had as it went to sleep, only listened to: it says there that it's awake. */
+    private var kept: Dial? = null
+    /** Roused from a rest: it's looked for, and rests again once the time for that is up. */
+    private enum class Look { UNDER, OVER }
+    private var looking: Look? = null
+    /** Raised to call off the end of a look. */
+    private var looks = 0
+    /** When [lookOnce] last looked. */
+    private var lookedAt: Long? = null
+    /** It said it's awake since it last said it's going to sleep: a rest asked for before that is off. */
+    private var stayedUp = false
     private val nextId = AtomicLong(1)
     private val waiting = mutableMapOf<String, CompletableDeferred<ServerMessage>>()
 
@@ -215,6 +238,8 @@ class TrekConnection(
     override fun stop() {
         scope.launch {
             stopped = true
+            endRest()
+            looking = null
             teardown()
             setState(ConnectionState.Stopped)
         }
@@ -222,14 +247,94 @@ class TrekConnection(
 
     /** Back in front, or the network changed: check a live connection at once, or look again now. */
     override fun wake() {
-        scope.launch { rouse() }
+        scope.launch {
+            // One that sleeps is looked for once, now and then, if it may not be able to say it's awake.
+            if (!resting && looking == null) checkNow()
+            else if (resting && (kept == null || System.currentTimeMillis() - lastHeard >= timings.lookAgainMs)) lookOnce()
+        }
     }
 
-    override fun redial() {
-        scope.launch { if (live == null) rouse() }
+    override fun rouse(forMs: Long) {
+        scope.launch {
+            if (stopped) return@launch
+            if (resting || looking != null) look(forMs) else if (live == null) checkNow()
+        }
     }
 
-    private fun rouse() {
+    // A computer that sleeps
+
+    override fun rest() {
+        scope.launch { if (!stayedUp) leaveAlone() }
+    }
+
+    /**
+     * Say nothing to it until it's wanted ([rouse]) or says it's awake, on the connection it has, if
+     * that's still there.
+     */
+    private fun leaveAlone() {
+        if (stopped || resting || auth is Auth.Pair) return
+        resting = true
+        looking = null
+        lastHeard = System.currentTimeMillis()
+        retry?.cancel()
+        // Dials under way report late: not to this round.
+        generation++
+        if (authenticated) {
+            kept = live
+            dials = mutableMapOf()
+        }
+        teardown()
+        lostRequests()
+        setState(noAnswer())
+    }
+
+    private fun CoroutineScope.look(forMs: Long) {
+        endRest()
+        looking = Look.UNDER
+        val n = ++looks
+        launch {
+            delay(forMs)
+            if (looks != n || looking == null) return@launch
+            looking = Look.OVER
+            lookedEnough()
+        }
+        // One that's being asked who this is isn't cut short.
+        if (live == null) checkNow()
+    }
+
+    private fun lookOnce() {
+        val now = System.currentTimeMillis()
+        if (lookedAt?.let { now - it < timings.lookAgainMs } == true) return
+        lookedAt = now
+        scope.look(timings.lookMs)
+    }
+
+    /**
+     * Back to rest once the time to look is up. One that opened in time may still say welcome: it's
+     * up, or woken already.
+     */
+    private fun lookedEnough(): Boolean {
+        if (looking != Look.OVER || live != null || stopped) return false
+        leaveAlone()
+        return true
+    }
+
+    private fun endRest() {
+        resting = false
+        val link = kept
+        kept = null
+        link?.socket?.cancel()
+    }
+
+    private fun keptSaid(text: String) {
+        lastHeard = System.currentTimeMillis()
+        // What else it sends in a half-wake doesn't count.
+        if (ServerMessage.decode(text) != ServerMessage.Awake) return
+        endRest()
+        checkNow()
+    }
+
+    private fun checkNow() {
         if (stopped) return
         // Connections that ended soon until now, and this one if it goes, don't make the next wait.
         soonOver = 0
@@ -284,7 +389,7 @@ class TrekConnection(
     // Looking
 
     private fun search() {
-        if (stopped) return
+        if (stopped || resting) return
         retry?.cancel()
         teardown()
         generation++
@@ -396,6 +501,7 @@ class TrekConnection(
     }
 
     private fun received(dial: Dial, text: String) {
+        if (dial === kept) return keptSaid(text)
         if (dial !== live) return
         lastHeard = System.currentTimeMillis()
         val message = ServerMessage.decode(text) ?: return
@@ -421,15 +527,19 @@ class TrekConnection(
                 setState(ConnectionState.Connected(dial.address))
                 return
             }
+            is ServerMessage.GoingToSleep -> stayedUp = false
+            ServerMessage.Awake -> stayedUp = true
             is ServerMessage.Error -> if (!authenticated) {
                 when (message.code) {
                     "unauthorized" -> halt(ConnectionState.Unauthorized("This phone isn't paired with ${name()} any more. Pair again."))
                     "pairing_failed" -> halt(ConnectionState.Unauthorized(message.message.ifEmpty { "That code didn't work. Codes last 10 minutes." }))
                     "unsupported_protocol" -> halt(ConnectionState.Unauthorized("Update Trek on your computer or this app: they speak different versions."))
-                    else -> when {
+                    else -> {
+                        // It's awake, then.
+                        looking = null
                         // A pairing the computer turned down is over: the code isn't sent again.
-                        auth is Auth.Pair -> halt(ConnectionState.Refused(message.message.ifEmpty { "${name()} couldn't pair with this phone." }))
-                        message.message.isNotEmpty() -> setState(ConnectionState.Refused(message.message))
+                        if (auth is Auth.Pair) halt(ConnectionState.Refused(message.message.ifEmpty { "${name()} couldn't pair with this phone." }))
+                        else if (message.message.isNotEmpty()) setState(ConnectionState.Refused(message.message))
                     }
                 }
                 return
@@ -449,12 +559,20 @@ class TrekConnection(
 
     private fun welcomed() {
         authenticated = true
+        looking = null
+        stayedUp = false
         attempt = 0
         welcomedAt = System.currentTimeMillis()
         startHeartbeat()
     }
 
     private fun ended(dial: Dial, gen: Int, why: LinkFailure) {
+        if (dial === kept) {
+            // It may be up, and can't say so any more.
+            kept = null
+            lookOnce()
+            return
+        }
         if (dial === live) {
             dropped()
             return
@@ -481,12 +599,15 @@ class TrekConnection(
             is Reach.Verdict.StopPairing -> halt(ConnectionState.Unauthorized(v.text))
             Reach.Verdict.Retry -> {
                 if (state !is ConnectionState.Refused) {
-                    setState(ConnectionState.Searching("${name()} isn't answering. Is it awake, with Trek open and on this network or Tailscale?", waiting = true))
+                    setState(noAnswer())
                 }
                 retryLater()
             }
         }
     }
+
+    private fun noAnswer() =
+        ConnectionState.Searching("${name()} isn't answering. Is it awake, with Trek open and on this network or Tailscale?", waiting = true)
 
     private fun retryLater() {
         val wait = timings.backoffMs[minOf(attempt, timings.backoffMs.size - 1)]
@@ -501,15 +622,10 @@ class TrekConnection(
     private fun dropped() {
         val wasAuthenticated = authenticated
         teardown()
-        // What was sent may have reached the computer before the link went: never say it didn't.
-        for (w in waiting.values) {
-            w.completeExceptionally(
-                RequestFailed("Lost the connection to ${name()} before it answered. Check that it went through before trying again.", RequestFailed.UNSURE),
-            )
-        }
-        waiting.clear()
+        lostRequests()
         if (stopped || state is ConnectionState.Unauthorized || state is ConnectionState.IdentityChanged) return
         if (!wasAuthenticated) {
+            if (lookedEnough()) return
             // Closed before welcome (the computer held or refused this phone): back off, and keep its reason on screen.
             if (state !is ConnectionState.Refused) setState(ConnectionState.Searching("Looking for ${name()}…"))
             retryLater()
@@ -525,6 +641,16 @@ class TrekConnection(
             delay(wait)
             search()
         }
+    }
+
+    /** What was sent may have reached the computer before the link went: never say it didn't. */
+    private fun lostRequests() {
+        for (w in waiting.values) {
+            w.completeExceptionally(
+                RequestFailed("Lost the connection to ${name()} before it answered. Check that it went through before trying again.", RequestFailed.UNSURE),
+            )
+        }
+        waiting.clear()
     }
 
     private fun startHeartbeat() {
@@ -558,6 +684,7 @@ class TrekConnection(
 
     private fun halt(s: ConnectionState) {
         stopped = true
+        looking = null
         teardown()
         setState(s)
     }

@@ -125,7 +125,8 @@ class HeldSends(
         _all.update { all -> all[key]?.let { all + (key to it.copy(stage = stage, box = holds)) } ?: all }
         scope.launch {
             delay(Waking.WAKE_FOR - (now() - since))
-            if (host(hostId(key))?.connected != true) _all.update { all ->
+            // Connected or not: one that's back and never sends its list leaves nothing to wait for.
+            _all.update { all ->
                 all[key]?.takeIf { it.stage == stage }?.let { all + (key to it.copy(stage = HeldSend.Stage.Failed())) } ?: all
             }
         }

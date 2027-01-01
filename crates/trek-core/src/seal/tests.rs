@@ -5,7 +5,7 @@ use crate::bots::access::{Access, Grant};
 use crate::bots::gateway::{Link, Person};
 use crate::bots::store::Bot;
 use crate::permission_rules::{PermissionRule, RuleAction, RuleKind};
-use crate::settings::Settings;
+use crate::settings::{OtherThreads, Settings};
 use crate::types::HandHolding;
 use std::collections::BTreeMap;
 
@@ -1074,9 +1074,10 @@ fn a_list_from_an_older_trek_still_matches() {
 #[test]
 fn settings_nobody_vouches_for_only_get_stricter() {
     let mut s = Settings::default();
+    let new = Permissions::of(&s);
     assert_eq!(
-        Permissions::of(&s),
-        Record::default().permissions,
+        Record::default().permissions.with_unlisted(),
+        new,
         "an empty list is a new Trek's settings"
     );
     s.permissions.full_access_unlocked = true;
@@ -1087,13 +1088,15 @@ fn settings_nobody_vouches_for_only_get_stricter() {
     s.mobile.phone_rules = true;
     s.general.hand_holding = HandHolding::FullAccess;
     s.general.resume_interrupted = true;
+    s.permissions.other_threads = OtherThreads::All;
     let theirs = Permissions::of(&s);
     let held = theirs.tightened();
     assert_eq!(held.rules.len(), 1, "only the one that denies");
     assert!(!held.full_access_unlocked && !held.phone_rules);
     assert_eq!(held.level, HandHolding::AutoAcceptEdits);
     let said = theirs.beside(&held);
-    assert_eq!(said.len(), 5, "{said:?}");
+    assert_eq!(said.len(), 6, "{said:?}");
+    assert_eq!(held.other_threads, Some(OtherThreads::Off));
     assert!(
         said[0].starts_with("Full access"),
         "what matters first: {said:?}"
@@ -1102,6 +1105,34 @@ fn settings_nobody_vouches_for_only_get_stricter() {
     let mut out = Settings::default();
     theirs.apply(&mut out);
     assert_eq!(Permissions::of(&out), theirs);
+}
+
+/// A list from before it held which other threads agents reach counts as Off, and a Trek of that
+/// time saving the list doesn't take it off ours.
+#[test]
+fn a_list_without_the_other_threads_has_them_off() {
+    let mut s = Settings::default();
+    s.permissions.other_threads = OtherThreads::Project;
+    let chosen = Permissions::of(&s);
+    let ours = Record {
+        permissions: chosen.clone(),
+        ..Default::default()
+    };
+    let mut json = serde_json::to_value(&ours).unwrap();
+    let kept = json["permissions"].as_object_mut().unwrap();
+    assert!(kept.remove("other_threads").is_some());
+    let old: Record = serde_json::from_value(json).unwrap();
+    assert_eq!(old.permissions.other_threads, None);
+    let off = old.permissions.clone().with_unlisted();
+    assert_eq!(off.other_threads, Some(OtherThreads::Off));
+    assert_eq!(chosen.beside(&off).len(), 1, "and that's all it changes");
+    assert_eq!(
+        chosen.clone().with_unlisted(),
+        chosen,
+        "a list that says so stands"
+    );
+    let both = ours.clone().over(&ours, &old);
+    assert_eq!(both.permissions, chosen);
 }
 
 #[test]

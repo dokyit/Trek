@@ -35,6 +35,19 @@ const WAKES_HALFWAY: bool = cfg!(any(target_os = "macos", test, feature = "test-
 enum Says {
     Asleep,
     Awake,
+    /// It said that it sleeps, and stays up for somebody after all.
+    StaysUp,
+}
+
+/// What's to be done for a device that asks for a packet.
+#[derive(Debug, PartialEq, Eq)]
+enum Asked {
+    /// Send it, to the computer of this name.
+    Send(String, Vec<tr::WakeAdapter>),
+    /// One goes out now: it's told how that went (`WakeHost::went`).
+    Waits,
+    /// One just went.
+    Went,
 }
 
 /// A computer met: how to wake it, for the device that introduced it.
@@ -54,6 +67,8 @@ pub struct WakeHost {
     cards: Vec<Card>,
     /// When a packet last went out for each computer.
     sent: HashMap<String, Instant>,
+    /// Those a packet is going out for now, and who asked for the same one meanwhile.
+    sending: HashMap<String, Vec<tr::Reply<()>>>,
     /// When each device last asked.
     asked: HashMap<String, Vec<Instant>>,
     /// The last introduction each device made: one that took longer to meet doesn't undo it.
@@ -71,6 +86,8 @@ pub struct WakeHost {
     halfway: bool,
     /// Halfway awake: when to tell the devices that it's asleep, unless it's used by then.
     tell_at: Option<Instant>,
+    /// It told them that it sleeps, since it last did.
+    said_asleep: bool,
     /// When it said it's going to sleep, until it has, or stayed up.
     said_at: Option<Instant>,
     #[cfg(target_os = "macos")]
@@ -176,12 +193,8 @@ impl WakeHost {
         }
     }
 
-    /// The adapters to send to for `req`, or `None` when its packet just went. Counts the asking.
-    fn asked(
-        &mut self,
-        req: &tr::WakeRequest,
-        now: Instant,
-    ) -> tr::HostResult<Option<(String, Vec<tr::WakeAdapter>)>> {
+    /// What to do for `req`. Counts the asking.
+    fn asked(&mut self, req: &tr::WakeRequest, now: Instant) -> tr::HostResult<Asked> {
         let asks = self.asked.entry(req.from.clone()).or_default();
         asks.retain(|at| now.duration_since(*at) < Duration::from_secs(60));
         if asks.len() >= A_MINUTE {
@@ -197,21 +210,36 @@ impl WakeHost {
             .ok_or_else(|| tr::HostError::not_found("they haven't met on the same network"))?;
         let just = (self.sent.get(&card.id)).is_some_and(|at| now.duration_since(*at) < JUST_SENT);
         if just {
-            return Ok(None);
+            return Ok(Asked::Went);
         }
-        self.sent.insert(card.id.clone(), now);
-        Ok(Some((card.name, card.adapters)))
+        if self.sending.contains_key(&card.id) {
+            return Ok(Asked::Waits);
+        }
+        self.sending.insert(card.id, vec![]);
+        Ok(Asked::Send(card.name, card.adapters))
+    }
+
+    /// The packet for `host` went out, or didn't: everybody who asked for it meanwhile hears.
+    fn went(&mut self, host: &str, sent: &tr::HostResult<()>, now: Instant) {
+        if sent.is_ok() {
+            self.sent.insert(host.to_string(), now);
+        }
+        for reply in self.sending.remove(host).into_iter().flatten() {
+            let _ = reply.send(sent.clone());
+        }
     }
 
     /// Whether to stay up now: it slept, and since then somebody used it from a device that's
-    /// connected, a moment ago or with a turn that still runs. True when the answer changed.
+    /// connected, a moment ago, or a turn still runs. A turn goes on when the device leaves, as a
+    /// phone does once it's locked. True when the answer changed.
     fn stay(&mut self, slept: bool, running: bool, now: Instant) -> bool {
         if slept {
             self.woke = Some(now);
             self.used.clear();
         }
         let lately = |at: &Instant| now.duration_since(*at) < STAY;
-        let going = self.used.values().any(lately) || (running && !self.used.is_empty());
+        let works = running && !self.used.is_empty();
+        let going = self.used.values().any(lately) || works;
         if !going && !self.woke.as_ref().is_some_and(lately) {
             self.used.clear();
             // Half awake, it's about to sleep again however long that has lasted.
@@ -220,7 +248,7 @@ impl WakeHost {
             }
         }
         let connected = self.used.keys().any(|id| self.here.contains(id));
-        let staying = self.woke.is_some() && going && connected;
+        let staying = self.woke.is_some() && going && (connected || works);
         std::mem::replace(&mut self.staying, staying) != staying
     }
 
@@ -249,6 +277,7 @@ impl WakeHost {
     fn says(&mut self, slept: bool, awake: bool, now: Instant) -> Option<Says> {
         if slept {
             self.said_at = None;
+            self.said_asleep = false;
             if WAKES_HALFWAY {
                 self.halfway = true;
                 self.tell_at = Some(now + HALF_AWAKE);
@@ -257,6 +286,7 @@ impl WakeHost {
         if self.halfway && awake {
             self.halfway = false;
             self.tell_at = None;
+            self.said_asleep = false;
             return Some(Says::Awake);
         }
         if (self.said_at).is_some_and(|at| now.duration_since(at) >= STAYED_UP) {
@@ -269,9 +299,12 @@ impl WakeHost {
         // Said as soon as it lets go: it sleeps within seconds of that.
         if self.staying {
             self.tell_at = Some(now);
-            return None;
+            // Else who uses it would leave it alone in a moment.
+            return std::mem::take(&mut self.said_asleep).then_some(Says::StaysUp);
         }
-        (self.tell_at.take_if(|at| *at <= now)).map(|_| Says::Asleep)
+        self.tell_at.take_if(|at| *at <= now)?;
+        self.said_asleep = true;
+        Some(Says::Asleep)
     }
 
     /// Somebody used this computer from device `id`: it's connected, whenever it did that.
@@ -357,8 +390,14 @@ impl Workspace {
             return;
         };
         let (name, adapters) = match remote.wake.asked(&req, Instant::now()) {
-            Ok(Some(found)) => found,
-            Ok(None) => {
+            Ok(Asked::Send(name, adapters)) => (name, adapters),
+            Ok(Asked::Waits) => {
+                if let Some(waits) = remote.wake.sending.get_mut(&req.host_id) {
+                    waits.push(reply);
+                }
+                return;
+            }
+            Ok(Asked::Went) => {
                 let _ = reply.send(Ok(()));
                 return;
             }
@@ -389,13 +428,11 @@ impl Workspace {
                 sent = sent.is_ok(),
                 "wake: asked to wake a computer"
             );
-            if sent.is_err() {
-                let _ = this.update(cx, |ws, _| {
-                    if let Some(remote) = ws.remote.as_mut() {
-                        remote.wake.sent.remove(&req.host_id);
-                    }
-                });
-            }
+            let _ = this.update(cx, |ws, _| {
+                if let Some(remote) = ws.remote.as_mut() {
+                    remote.wake.went(&req.host_id, &sent, Instant::now());
+                }
+            });
             let _ = reply.send(sent);
         })
         .detach();
@@ -430,7 +467,7 @@ impl Workspace {
         tracing::info!(?says, "wake: told the devices connected");
         match says {
             Says::Asleep => self.say_it_sleeps(),
-            Says::Awake => {
+            Says::Awake | Says::StaysUp => {
                 if let Some(remote) = &self.remote {
                     remote.handle.push(tr::HostEvent::Awake);
                 }
@@ -570,7 +607,8 @@ mod tests {
         let again = vec![(peer("studio"), Met::Away)];
         assert_eq!(h.met("a", again, &here), ["studio"]);
         let now = Instant::now();
-        assert!(h.asked(&ask("studio", "a"), now).unwrap().is_some());
+        let asked = h.asked(&ask("studio", "a"), now).unwrap();
+        assert!(matches!(asked, Asked::Send(..)));
         assert_eq!(
             h.asked(&ask("studio", "b"), now).unwrap_err().code,
             tr::ErrorCode::NotFound,
@@ -602,19 +640,44 @@ mod tests {
         h.met("a", vec![(peer("studio"), on([192, 168, 1, 20]))], &[]);
         let t = Instant::now();
         let at = |s| t + Duration::from_secs(s);
-        assert!(h.asked(&ask("studio", "a"), at(0)).unwrap().is_some());
-        assert!(
-            h.asked(&ask("studio", "a"), at(3)).unwrap().is_none(),
-            "just went"
-        );
+        let sends = |h: &mut WakeHost, s| {
+            let asked = h.asked(&ask("studio", "a"), at(s)).unwrap();
+            h.went("studio", &Ok(()), at(s));
+            matches!(asked, Asked::Send(..))
+        };
+        assert!(sends(&mut h, 0));
+        let again = h.asked(&ask("studio", "a"), at(3)).unwrap();
+        assert_eq!(again, Asked::Went);
         for s in [11, 22, 33, 44] {
-            assert!(h.asked(&ask("studio", "a"), at(s)).unwrap().is_some());
+            assert!(sends(&mut h, s));
         }
         assert_eq!(
             h.asked(&ask("studio", "a"), at(55)).unwrap_err().code,
             tr::ErrorCode::RateLimited
         );
-        assert!(h.asked(&ask("studio", "a"), at(64)).unwrap().is_some());
+        assert!(sends(&mut h, 64));
+    }
+
+    #[test]
+    fn who_asks_while_a_packet_goes_out_hears_how_that_went() {
+        let mut h = WakeHost::default();
+        for from in ["a", "b"] {
+            h.met(from, vec![(peer("studio"), on([192, 168, 1, 20]))], &[]);
+        }
+        let now = Instant::now();
+        let first = h.asked(&ask("studio", "a"), now).unwrap();
+        assert!(matches!(first, Asked::Send(..)));
+        assert_eq!(h.asked(&ask("studio", "b"), now).unwrap(), Asked::Waits);
+        let (reply, mut heard) = tokio::sync::oneshot::channel();
+        h.sending.get_mut("studio").unwrap().push(reply);
+        assert!(heard.try_recv().is_err(), "nothing went yet");
+        h.went("studio", &Err(tr::HostError::conflict("no")), now);
+        assert!(heard.try_recv().unwrap().is_err());
+        // None went: the next one is sent.
+        let next = h.asked(&ask("studio", "b"), now).unwrap();
+        assert!(matches!(next, Asked::Send(..)));
+        h.went("studio", &Ok(()), now);
+        assert_eq!(h.asked(&ask("studio", "a"), now).unwrap(), Asked::Went);
     }
 
     #[test]
@@ -641,9 +704,29 @@ mod tests {
         h.uses("a", at(601));
         assert!(h.stay(false, false, at(601)) && h.staying());
         h.device("a", false, t);
-        assert!(h.stay(false, true, at(602)) && !h.staying(), "it left");
+        assert!(h.stay(false, false, at(602)) && !h.staying(), "it left");
         h.device("a", true, t);
-        assert!(h.stay(false, true, at(603)) && h.staying(), "for a moment");
+        assert!(h.stay(false, false, at(603)) && h.staying(), "for a moment");
+    }
+
+    #[test]
+    fn a_turn_it_was_woken_for_goes_on_when_the_device_leaves() {
+        let mut h = WakeHost::default();
+        let t = Instant::now();
+        let at = |s| t + Duration::from_secs(s);
+        h.stay(true, false, at(0));
+        h.says(true, false, at(0));
+        h.uses("a", at(1));
+        assert!(h.stay(false, true, at(1)) && h.staying());
+        h.device("a", false, at(5));
+        for s in [5, 60, 600] {
+            assert!(!h.stay(false, true, at(s)) && h.staying(), "{s}");
+            assert_eq!(h.says(false, false, at(s)), None, "{s}");
+        }
+        assert!(h.stay(false, false, at(601)) && !h.staying(), "it's done");
+        assert_eq!(h.says(false, false, at(601)), Some(Says::Asleep));
+        // Another turn here isn't the device's.
+        assert!(!h.stay(false, true, at(700)) && !h.staying());
     }
 
     #[test]
@@ -703,6 +786,23 @@ mod tests {
         }
         assert!(h.stay(false, false, at(121)) && !h.staying());
         assert_eq!(h.says(false, false, at(121)), Some(Says::Asleep));
+    }
+
+    #[test]
+    fn used_just_as_it_said_it_sleeps_it_takes_that_back() {
+        let mut h = WakeHost::default();
+        let t = Instant::now();
+        let at = |s| t + Duration::from_secs(s);
+        h.device("a", true, at(0));
+        h.stay(true, false, at(0));
+        h.says(true, false, at(0));
+        assert_eq!(h.says(false, false, at(3)), Some(Says::Asleep));
+        h.uses("a", at(4));
+        assert!(h.stay(false, false, at(4)) && h.staying());
+        assert_eq!(h.says(false, false, at(4)), Some(Says::StaysUp));
+        assert_eq!(h.says(false, false, at(5)), None, "once");
+        assert!(h.stay(false, false, at(124)) && !h.staying());
+        assert_eq!(h.says(false, false, at(124)), Some(Says::Asleep));
     }
 
     #[test]

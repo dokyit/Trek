@@ -543,6 +543,11 @@ seal-phone-sessions = Il telefono può consentire per un’intera sessione: { $o
     [yes] sì
    *[no] no
 }
+seal-other-threads = Gli altri thread che gli agenti possono elencare e leggere, e a cui possono scrivere: { $to ->
+    [off] nessuno
+    [project] quelli dello stesso progetto
+   *[all] quelli di tutti i progetti
+}
 seal-new-threads = I nuovi thread iniziano con il livello «{ $level }»
 seal-new-threads-in = I nuovi thread in { $project } iniziano con il livello «{ $level }»
 seal-chats-go-on = Le chat interrotte dalla chiusura di Trek riprendono da sole, con «{ $message }»

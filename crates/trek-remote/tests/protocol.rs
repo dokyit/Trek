@@ -542,6 +542,7 @@ fn every_item_state_round_trips() {
         aside: false,
         videos: vec![],
         image_paths: vec![],
+        from: None,
     });
     bodies.push(ItemBody::Assistant {
         text: "a".into(),
@@ -1697,6 +1698,10 @@ fn parity_fields_ride_on_rows_and_older_ones_still_read() {
         matches!(old.body, ItemBody::User { aside: false, .. }),
         "an older Mac's message is a prompt"
     );
+    let theirs = item_round_trip(
+        r#"{"id":"i4","seq":5,"at":null,"kind":"user","text":"From Parser:\n\nRename it","images":0,"from":"Parser"}"#,
+    );
+    assert!(matches!(theirs.body, ItemBody::User { from: Some(name), .. } if name == "Parser"));
     let welcome: ServerEnvelope = serde_json::from_str(
         r#"{"type":"welcome","protocol":1,"host":{"id":"h","name":"Mac","version":"0.3"}}"#,
     )

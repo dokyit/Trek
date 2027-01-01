@@ -2315,6 +2315,10 @@ pub enum ItemBody {
         /// shows its own copy of each one it sent.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         image_paths: Vec<String>,
+        /// An agent in another thread wrote it, not the user: that thread's title. `text` has a
+        /// line saying so, and an empty one, ahead of the words.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<String>,
     },
     Assistant {
         text: String,

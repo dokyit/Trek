@@ -836,6 +836,7 @@ fn a_machines_items_become_the_thread_views_and_requests_its_cards() {
                 aside: false,
                 videos: vec![],
                 image_paths: vec![],
+                from: None,
             },
         ),
         item(
@@ -933,6 +934,53 @@ fn a_machines_items_become_the_thread_views_and_requests_its_cards() {
         [("req-1", false), ("req-2", true)],
         "only what's still waiting, an approval and a plan"
     );
+}
+
+/// A message an agent in another thread there wrote is shown as that thread's, not as the user's,
+/// and a file it names isn't one sent along.
+#[test]
+fn another_threads_message_on_a_machine_says_whose_it_is() {
+    let item = |from: Option<&str>| tr::Item {
+        id: "i0".into(),
+        seq: 1,
+        at: Some(10),
+        body: tr::ItemBody::User {
+            text: "From Parser:\n\nRename @/tmp/clip.mov\n\nThen stop".into(),
+            images: 0,
+            aside: false,
+            videos: vec![],
+            image_paths: vec![],
+            from: from.map(str::to_string),
+        },
+    };
+    // One this computer sent there, so the user's own message shows it.
+    let here = common::new_project("sent").join("clip.mov");
+    std::fs::write(&here, "a clip").unwrap();
+    let sent = [machines::files::SentCopy {
+        there: "/tmp/clip.mov".into(),
+        here: here.display().to_string(),
+    }];
+    let text = |from: Option<&str>| {
+        let source = machines::Source {
+            sent: &sent,
+            ..Default::default()
+        };
+        let mapped = machines::map_items(&[item(from)], source);
+        let shows = (mapped.parts.messages.get("i0")).is_some_and(|m| !m.files.is_empty());
+        assert_eq!(shows, from.is_none(), "{from:?}");
+        match &mapped.rows[0].1 {
+            Item::User { text, .. } => text.clone(),
+            other => panic!("{other:?}"),
+        }
+    };
+    let theirs = text(Some("Parser"));
+    let peer = trek_core::queue::said_by_peer(&theirs).expect("another thread's");
+    assert_eq!(
+        (peer.thread, peer.words),
+        ("Parser", "Rename @/tmp/clip.mov\n\nThen stop")
+    );
+    // A Trek from before this doesn't say: its text stays as it is.
+    assert!(trek_core::queue::said_by_peer(&text(None)).is_none());
 }
 
 #[test]
@@ -1362,6 +1410,7 @@ fn typed(ix: usize, text: &str) -> tr::Item {
             aside: false,
             videos: vec![],
             image_paths: vec![],
+            from: None,
         },
     }
 }
@@ -5946,7 +5995,7 @@ fn a_computer_that_goes_again_before_the_message_went_isnt_sent_it_later() {
         trek.update(cx, |ws, cx| {
             let here = ws.machines.here.clone();
             ws.machines_network(here, true, cx);
-            ws.look_from_the_front();
+            ws.look_from_the_front(cx);
         });
         trek.wait(cx, "B back", |ws| {
             let m = ws.machines.get("machine-b").unwrap();
@@ -5988,6 +6037,81 @@ fn a_computer_that_stayed_up_and_is_unplugged_isnt_asleep() {
             trek.render(cx);
             assert!(!trek.read(cx, |ws, _| slept(ws)));
         }
+    });
+}
+
+/// C came to B's network after they were introduced, and its connection here never dropped.
+#[test]
+fn one_that_came_to_its_network_later_can_wake_it() {
+    run(async |cx| {
+        let trek = open(cx);
+        let link = serve_as_machine_b(&trek, cx);
+        pair(&trek, cx, link).await;
+        let near = Arc::new(Mutex::new((false, 0)));
+        let says = near.clone();
+        let features = [tr::feature::MACHINES, tr::feature::WAKE];
+        let (c, _server) = scripted_with("Machine C", &features, move |req, _| {
+            if let tr::HostRequest::WakePeers { req, reply } = req {
+                let mut says = says.lock().unwrap();
+                says.1 += 1;
+                let can = (req.peers.iter().filter(|_| says.0)).map(|p| p.id.clone());
+                let _ = reply.send(Ok(can.collect()));
+            }
+        });
+        pair_scripted(&trek, cx, "machine-c", c).await;
+        let met = near.clone();
+        trek.wait(cx, "B introduced to C", move |_| met.lock().unwrap().1 > 0)
+            .await;
+        near.lock().unwrap().0 = true;
+        trek.update(cx, |ws, cx| ws.look_from_the_front(cx));
+        let met = near.clone();
+        trek.wait(cx, "them introduced again", move |_| {
+            met.lock().unwrap().1 > 1
+        })
+        .await;
+        trek.update(cx, |ws, _| ws.system_sleeps());
+        trek.wait(cx, "Wake offered", |ws| ws.can_wake("machine-b"))
+            .await;
+    });
+}
+
+/// C sent the packet and was gone before it could say so: B is looked for as if it had.
+#[test]
+fn a_packet_whose_sender_was_lost_wakes_it_all_the_same() {
+    run(async |cx| {
+        let trek = open(cx);
+        let mut link = serve_as_machine_b(&trek, cx);
+        let way = way_to(link.routes[0].clone());
+        link.routes = vec![way.route.clone()];
+        pair(&trek, cx, link).await;
+        let lost: Arc<Mutex<Option<Way>>> = Default::default();
+        let (gone, up) = (lost.clone(), way.up.clone());
+        let features = [tr::feature::MACHINES, tr::feature::WAKE];
+        let (mut c, _server) = scripted_with("Machine C", &features, move |req, _| match req {
+            tr::HostRequest::WakePeers { req, reply } => {
+                let _ = reply.send(Ok(req.peers.iter().map(|p| p.id.clone()).collect()));
+            }
+            tr::HostRequest::Wake { reply, .. } => {
+                let _ = gone.lock().unwrap().as_ref().unwrap().up.send(false);
+                let _ = up.send(true);
+                // Never answered.
+                std::mem::forget(reply);
+            }
+            _ => {}
+        });
+        *lost.lock().unwrap() = Some(through_a_way(&mut c).1);
+        pair_scripted(&trek, cx, "machine-c", c).await;
+        trek.update(cx, |ws, _| ws.system_sleeps());
+        way.up.send(false).unwrap();
+        trek.wait(cx, "Wake offered", |ws| ws.can_wake("machine-b"))
+            .await;
+        trek.update(cx, |ws, cx| ws.wake_machine("machine-b", cx));
+        trek.wait(cx, "B back", |ws| {
+            let m = ws.machines.get("machine-b").unwrap();
+            assert_eq!(m.wake.failed, None);
+            m.reachable()
+        })
+        .await;
     });
 }
 

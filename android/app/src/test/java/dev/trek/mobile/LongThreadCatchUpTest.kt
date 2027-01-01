@@ -192,7 +192,7 @@ class LongThreadCatchUpTest {
         Thread.sleep(500)
         assertEquals("it waits now", 2, connections.get())
         // What Wake does every few seconds (`Waking`).
-        conn.redial()
+        conn.rouse(90_000)
         until("dialled") { connections.get() == 4 }
         Thread.sleep(500)
         assertEquals("and waits again", 4, connections.get())

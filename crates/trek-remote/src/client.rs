@@ -448,6 +448,7 @@ impl Client {
             listening: false,
             welcomed: None,
             soon_over: 0,
+            stayed_up: false,
         };
         spawn(driver.run());
         Ok(Self {
@@ -1134,6 +1135,14 @@ fn says_awake(text: &str) -> bool {
     )
 }
 
+/// Waits until `at`; for ever with none.
+async fn until(at: Option<Instant>) {
+    match at {
+        Some(at) => tokio::time::sleep_until(at).await,
+        None => std::future::pending().await,
+    }
+}
+
 async fn write(ws: &mut Ws, message: Message) -> Result<(), String> {
     match tokio::time::timeout(WRITE_TIMEOUT, ws.send(message)).await {
         Ok(Ok(())) => Ok(()),
@@ -1220,6 +1229,9 @@ struct Driver {
     welcomed: Option<Instant>,
     /// Connections in a row that ended soon after the machine's welcome.
     soon_over: u32,
+    /// The machine said it was going to sleep, then that it's awake after all: a [`Client::rest`]
+    /// asked for the first and heard only now is out of date.
+    stayed_up: bool,
 }
 
 impl Driver {
@@ -1269,6 +1281,7 @@ impl Driver {
                 }
                 Heard::Nothing
             }
+            Some(Cmd::Rest) if self.stayed_up => Heard::Nothing,
             Some(Cmd::Rest) => {
                 self.resting = true;
                 self.look_until = None;
@@ -1287,6 +1300,11 @@ impl Driver {
         self.looked_at = Some(Instant::now());
         self.look_until = Some(Instant::now() + self.options.look);
         self.resting = false;
+    }
+
+    /// The time to look for the machine is up.
+    fn looked_enough(&self) -> bool {
+        self.look_until.is_some_and(|until| Instant::now() >= until)
     }
 
     /// Say nothing to the machine until it's wanted or says it's awake, on the connection it had
@@ -1359,7 +1377,7 @@ impl Driver {
         // The connection to a machine that sleeps.
         let mut kept: Option<Ws> = None;
         loop {
-            if failures > 0 && self.look_until.is_some_and(|until| Instant::now() >= until) {
+            if self.looked_enough() {
                 self.look_until = None;
                 self.resting = true;
             }
@@ -1378,9 +1396,12 @@ impl Driver {
                     .min(self.options.backoff_max);
                 let sleep = tokio::time::sleep(delay);
                 tokio::pin!(sleep);
+                let enough = until(self.look_until);
+                tokio::pin!(enough);
                 loop {
                     tokio::select! {
                         _ = &mut sleep => break,
+                        _ = &mut enough => break,
                         cmd = self.cmds.recv() => match self.heard(cmd) {
                             Heard::Nothing => {}
                             Heard::Now => {
@@ -1394,7 +1415,7 @@ impl Driver {
                     }
                 }
             }
-            if self.resting {
+            if self.resting || self.looked_enough() {
                 continue;
             }
             self.state.send_replace(State::Connecting);
@@ -1407,9 +1428,13 @@ impl Driver {
                     self.options.stagger,
                 );
                 tokio::pin!(attempt);
+                // One that answers in time is let say who it is: it's awake, or woken already.
+                let enough = until(self.look_until);
+                tokio::pin!(enough);
                 let done = loop {
                     tokio::select! {
                         done = &mut attempt => break Some(done),
+                        _ = &mut enough => break None,
                         cmd = self.cmds.recv() => match self.heard(cmd) {
                             Heard::Nothing => {}
                             // What it was dialling may have gone with the old network.
@@ -1421,7 +1446,7 @@ impl Driver {
                 match done {
                     Some(done) => done,
                     None => {
-                        if !self.resting {
+                        if !self.resting && !self.looked_enough() {
                             tracing::info!(
                                 "trek-remote client: the network changed; dialling again"
                             );
@@ -1542,6 +1567,7 @@ impl Driver {
             };
             tracing::info!(route, "trek-remote client connected");
             self.look_until = None;
+            self.stayed_up = false;
             self.emit(Event::Connected {
                 route,
                 paired,
@@ -1674,6 +1700,7 @@ impl Driver {
                     }
                     Some(Cmd::AlsoTry(routes)) => self.also_try(routes),
                     Some(Cmd::Look) => {}
+                    Some(Cmd::Rest) if self.stayed_up => {}
                     Some(Cmd::Rest) => {
                         self.resting = true;
                         return Ended::Rest;
@@ -1816,6 +1843,8 @@ impl Driver {
             ServerMessage::ThreadRemoved { thread_id } => {
                 self.open.remove(thread_id);
             }
+            ServerMessage::GoingToSleep { .. } => self.stayed_up = false,
+            ServerMessage::Awake => self.stayed_up = true,
             _ => {}
         }
         self.emit(Event::Message(msg));

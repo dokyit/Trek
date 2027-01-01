@@ -57,7 +57,7 @@ class HeldSendTest {
         val waking = Waking(
             test.backgroundScope, { ui.hosts }, ::change, { emptyList() },
             { _, m, _ -> CompletableDeferred<ServerMessage>().also { if (m is ClientMessage.Wake) wakes.add(it) }.await() },
-            {}, { held.waking(it) }, { id, why -> held.failed(id, why) }, { watched }, { now },
+            { _, _ -> }, {}, { held.waking(it) }, { id, why -> held.failed(id, why) }, { watched }, { now },
         )
         val studio get() = ui.hosts.first { it.hostId == "studio" }
         val stage get() = held.all.value[key]?.stage
@@ -135,6 +135,21 @@ class HeldSendTest {
         w.gone()
         w.hold()
         assertEquals(HeldSend.Words("Studio isn't answering", "Your message hasn't been sent. It's still in the box."), w.words)
+    }
+
+    /** It's back, and its list never comes. */
+    @Test fun theNinetySecondsEndAlsoOnceItsConnected() = runTest {
+        val w = World(this)
+        w.hold()
+        w.wake()
+        w.run(20)
+        w.connect(lists = false)
+        w.run(69)
+        assertTrue(w.stage is Stage.Waking)
+        w.run(2)
+        assertEquals(Stage.Failed(), w.stage)
+        w.held.listed("studio")
+        assertEquals(0, w.sent)
     }
 
     @Test fun editedItStays() = runTest {

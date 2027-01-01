@@ -457,7 +457,10 @@ on." where it would say it can't reach the computer, without "on battery" for on
 
 `{"type":"awake"}` (feature `wake`) goes to those same connections once the system is fully awake, or
 has stayed up after all. It isn't sent from the short spells in which a sleeping Mac answers the
-network. A phone needn't act on it: it dials while it's in front.
+network, unless somebody uses it there just after it said that it's going to sleep. A phone that
+hears `going_to_sleep` from a computer with `wake` (and without `power.pauses`) leaves it alone: no
+pings and no dials, only the open connection listened to for this message, which ends that
+([MULTI-MACHINE.md](MULTI-MACHINE.md), "Waking a computer").
 
 #### The Mac's look
 
@@ -1332,9 +1335,10 @@ what was typed (`@"C:\Users\…\uploads\Mac 2026-11-20 at 10.00.00 clip.mov"`) r
 in `files`. A picture sent as an `image` and named in `files` goes with the message as an image the
 model sees (the composer's photos' way), not as a mention, when its bytes are a PNG, JPEG, GIF or
 WebP (else it's mentioned). User items carry `image_paths`, the paths of the images they attach on
-the Mac, so a Trek that sent them shows its own copies. A sender doesn't send files to a Trek that
-doesn't list `machine_files` (it says which Trek is needed); pictures alone go to one inline in
-`images`, as before.
+the Mac, so a Trek that sent them shows its own copies. One an agent in another thread wrote has
+that thread's title as `from`; its `text` has a line saying so, then an empty one, ahead of the
+words. A sender doesn't send files to a Trek that doesn't list `machine_files` (it says which Trek
+is needed); pictures alone go to one inline in `images`, as before.
 
 ```json
 {"type":"upload_part","id":"30","upload_id":"9b1c…","name":"724640981761510973.mov","total":2600000,"offset":0,"data":"AAAAFGZ0…","from":"Sam's MacBook Pro"}
