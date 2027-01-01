@@ -287,6 +287,8 @@ composer-awaiting-approval = Needs your yes
 composer-awaiting-approval-note = Waiting for your approval
 # $waiting is one of the notes above.
 composer-awaiting-tip = { $waiting } · ⌘. stops the turn
+composer-stop-which = Stop which?
+composer-stop-all = Stop all { $count }
 # $hint is what sending does: a message of the last group.
 composer-stop-tip = Stop ⌘. · { $hint }
 composer-agent-updating = Updating { $name }. Messages go when it's done.

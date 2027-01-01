@@ -14,7 +14,8 @@ use crate::ui::KeyboardReachable as _;
 use crate::ui::Tip as _;
 use crate::ui::{self, Pill};
 use crate::workspace::permission_requests::ReplyNote;
-use crate::workspace::{Route, Scope, Workspace, WorkspaceEvent};
+use crate::workspace::{Helper, Route, Scope, Workspace, WorkspaceEvent};
+use gpui_kit::base::actions::Confirm;
 use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::input::{
     Enter, Escape, IndentInline, InputEvent, InputHistory, MoveDown, MoveToNextWord, MoveUp,
@@ -126,6 +127,14 @@ pub struct Composer {
     /// Keep the consultants after sending (else they clear).
     consult_pinned: bool,
     consult_open: bool,
+    /// Stop asks which of the sub-agents out to stop (`stop_menu`).
+    stop_open: bool,
+    /// The thread it was opened on: the menu goes when the composer moves to another.
+    stop_for: Option<String>,
+    /// The press now down on Stop shut its menu, so letting go doesn't open it again.
+    stop_shut: bool,
+    /// The menu was shut by the event being handled.
+    stop_shutting: bool,
     /// The agent whose models the consult menu lists.
     consult_rail: Option<AgentId>,
     /// The consultant whose effort the consult menu's side panel is picking.
@@ -438,7 +447,26 @@ impl Composer {
                     }
                 },
             ),
+            cx.subscribe(&workspace, |this, ws, event: &WorkspaceEvent, cx| {
+                // The same thread can be in a window of its own and in the main one: only where
+                // Stop was pressed asks.
+                if let WorkspaceEvent::ChooseStop { id, own_window } = event
+                    && matches!(this.scope, Scope::Thread(_)) == *own_window
+                    && ws.read(cx).thread_id_in(&this.scope) == Some(id.as_str())
+                {
+                    this.open_stop(true, cx);
+                }
+            }),
             cx.observe_in(&workspace, window, |this, ws, window, cx| {
+                // Nothing left to ask about: they ended, or the user is on another thread. Nor is a
+                // menu in the main window on screen once that shows the editor.
+                if this.stop_open
+                    && (this.stoppable_helpers(cx).len() < 2
+                        || ws.read(cx).thread_id_in(&this.scope) != this.stop_for.as_deref()
+                        || this.scope.in_main_window() && ws.read(cx).ide())
+                {
+                    this.open_stop(false, cx);
+                }
                 let cmd_enter = ws.read(cx).settings.general.send_with_cmd_enter;
                 if cmd_enter != this.cmd_enter {
                     this.cmd_enter = cmd_enter;
@@ -570,6 +598,10 @@ impl Composer {
             },
             consult_pinned: false,
             consult_open: false,
+            stop_open: false,
+            stop_for: None,
+            stop_shut: false,
+            stop_shutting: false,
             consult_rail: None,
             consult_effort: None,
             consult_judge: false,
@@ -2384,7 +2416,10 @@ impl Composer {
         if !self.scope.in_main_window() && self.scope != Scope::Design {
             return;
         }
-        let open = self.pickers.model_open || self.pickers.access_open || self.consult_open;
+        let open = self.pickers.model_open
+            || self.pickers.access_open
+            || self.consult_open
+            || self.stop_open;
         self.workspace.update(cx, |ws, cx| {
             if ws.overlay_open != open {
                 ws.overlay_open = open;
@@ -2540,6 +2575,11 @@ impl Composer {
     }
 
     pub fn focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Stop's menu has the keys: it's drawn a frame after it opens over a draft, and what the
+        // window finds unfocused meanwhile would come here. Closing, it gives them back.
+        if self.stop_open {
+            return;
+        }
         let handle = self.input.read(cx).focus_handle(cx);
         handle.focus(window, cx);
     }
@@ -4816,6 +4856,123 @@ impl Composer {
             .into_any_element()
     }
 
+    // ---------- stop ----------
+
+    /// The sub-agents Stop asks about: with no turn running, and more than one of them out.
+    fn stoppable_helpers(&self, cx: &App) -> Vec<(Helper, String)> {
+        let ws = self.workspace.read(cx);
+        ws.thread_id_in(&self.scope)
+            .filter(|id| ws.live.get(*id).is_some_and(|l| l.turn_started.is_none()))
+            .map(|id| ws.helpers_out(id))
+            .unwrap_or_default()
+    }
+
+    fn open_stop(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.stop_open = open;
+        self.stop_for = (open.then(|| self.workspace.read(cx).thread_id_in(&self.scope)))
+            .flatten()
+            .map(str::to_string);
+        self.sync_overlay(cx);
+        cx.notify();
+    }
+
+    /// The Stop button (or what stands in its place, when ⌘. was pressed), with the menu it opens
+    /// over it when several sub-agents are out.
+    fn with_stop_menu(&self, stop: AnyElement, cx: &mut Context<Self>) -> AnyElement {
+        let entity = cx.entity();
+        Popover::new("stop-menu")
+            .anchor(Anchor::BottomRight)
+            .appearance(false)
+            .open(self.stop_open)
+            // Only its click opens it (`Workspace::stop_pressed`): most stops ask nothing.
+            .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+                if !*open && this.stop_open {
+                    this.open_stop(false, cx);
+                    this.stop_shutting = true;
+                    let composer = cx.weak_entity();
+                    cx.defer(move |cx| {
+                        let _ = composer.update(cx, |this, _| this.stop_shutting = false);
+                    });
+                }
+            }))
+            .trigger(crate::background_strip::Trigger {
+                open: self.stop_open,
+                el: stop,
+            })
+            .content(move |_, _, cx| entity.update(cx, |c, cx| c.stop_menu(cx)))
+            .into_any_element()
+    }
+
+    /// A row of the menu: `helper` stops, or all of them.
+    fn stop_picked(&mut self, helper: Option<&Helper>, cx: &mut Context<Self>) {
+        let thread = self.workspace.read(cx).thread_id_in(&self.scope);
+        if let Some(id) = thread.map(str::to_string) {
+            self.workspace.update(cx, |ws, cx| match helper {
+                Some(helper) => ws.stop_helper(&id, helper, cx),
+                None => ws.interrupt(&id, cx),
+            });
+        }
+        self.open_stop(false, cx);
+    }
+
+    /// The sub-agents out, a row each that stops that one, and a row for all of them.
+    fn stop_menu(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let out = self.stoppable_helpers(cx);
+        let muted = cx.theme().muted_foreground;
+        let ring = ui::focus_ring(cx);
+        let glyph = || {
+            Icon::new(crate::assets::Lucide::Square)
+                .size(px(12.))
+                .text_color(muted)
+        };
+        let all = out.len();
+        ui::menu_surface(cx)
+            .id("stop-menu-card")
+            .test_support()
+            .w(px(300.))
+            .p(px(4.))
+            .child(
+                div()
+                    .px(px(8.))
+                    .py(px(4.))
+                    .text_size(to_rems(text::META))
+                    .text_color(muted)
+                    .child(t!("composer-stop-which")),
+            )
+            .children(out.into_iter().enumerate().map(|(ix, (helper, name))| {
+                let by_key = helper.clone();
+                ui::menu_row(("stop-one", ix), false, cx)
+                    .reachable_with(ring.clone())
+                    .arrow_walk()
+                    .role(Role::MenuItem)
+                    .aria_label(name.clone())
+                    .test_support()
+                    .child(glyph())
+                    .child(div().flex_1().min_w_0().truncate().child(name))
+                    // The popover takes Return and Space for itself, or they'd only close it.
+                    .on_action(cx.listener(move |this, _: &Confirm, _, cx| {
+                        this.stop_picked(Some(&by_key), cx)
+                    }))
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.stop_picked(Some(&helper), cx)),
+                    )
+            }))
+            .child(div().mx(px(8.)).my(px(4.)).h(px(1.)).bg(cx.theme().border))
+            .child(
+                ui::menu_row("stop-all", false, cx)
+                    .reachable_with(ring)
+                    .arrow_walk()
+                    .role(Role::MenuItem)
+                    .aria_label(t!("composer-stop-all", count = all))
+                    .test_support()
+                    .child(glyph())
+                    .child(t!("composer-stop-all", count = all))
+                    .on_action(cx.listener(|this, _: &Confirm, _, cx| this.stop_picked(None, cx)))
+                    .on_click(cx.listener(|this, _, _, cx| this.stop_picked(None, cx))),
+            )
+            .into_any_element()
+    }
+
     // ---------- project + clone ----------
 
     fn project_label(&self, cx: &App) -> String {
@@ -6193,6 +6350,7 @@ impl Render for Composer {
                 .into_any_element()
         } else if stops {
             // Neutral: ember is for what needs the user and the main action, red for what failed.
+            let by_key = thread_id.clone();
             square("stop")
                 .test_support()
                 .cursor_pointer()
@@ -6201,9 +6359,28 @@ impl Render for Composer {
                 .hover(|s| s.opacity(0.85))
                 // scale: ok, the stop glyph
                 .child(div().size(px(9.)).rounded(px(2.)).bg(theme.background))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, _| this.stop_shut = this.stop_shutting),
+                )
+                // Return and Space, which the menu's popover takes.
+                .on_action(cx.listener(move |this, _: &Confirm, _, cx| {
+                    if this.stop_open {
+                        this.open_stop(false, cx);
+                    } else if let Some(id) = by_key.clone() {
+                        let scope = this.scope.clone();
+                        this.workspace
+                            .update(cx, |ws, cx| ws.stop_pressed(&id, &scope, cx));
+                    }
+                }))
                 .on_click(cx.listener(move |this, _, _, cx| {
+                    if std::mem::take(&mut this.stop_shut) {
+                        return;
+                    }
                     if let Some(id) = thread_id.clone() {
-                        this.workspace.update(cx, |ws, cx| ws.interrupt(&id, cx));
+                        let scope = this.scope.clone();
+                        this.workspace
+                            .update(cx, |ws, cx| ws.stop_pressed(&id, &scope, cx));
                     }
                 }))
                 .into_any_element()
@@ -6246,6 +6423,13 @@ impl Render for Composer {
                     this.submit(input, window, cx);
                 }))
                 .into_any_element()
+        };
+
+        // With a draft typed, ⌘. asks over Send, so the menu hangs from whatever is drawn.
+        let send = if stops || self.stop_open {
+            self.with_stop_menu(send, cx)
+        } else {
+            send
         };
 
         // The mic opens voice mode where Trek can dictate (see dictate::available): a Mac bundle
@@ -7213,6 +7397,12 @@ impl Composer {
                 // A prediction is put away first (none is up while a picker or menu is).
                 if this.dismiss_prediction(window, cx) {
                     cx.stop_propagation();
+                    return;
+                }
+                // Stop's menu, opened over a draft that kept the keyboard.
+                if this.stop_open {
+                    cx.stop_propagation();
+                    this.open_stop(false, cx);
                     return;
                 }
                 if this.on_board.is_some()

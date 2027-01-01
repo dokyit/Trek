@@ -1511,6 +1511,8 @@ pub(super) enum Status {
     Works(SharedString, Option<SharedString>),
     /// It waits for the person: an answer, or a look. And how long it took, if that's known.
     Waits(SharedString, Option<SharedString>),
+    /// It's there and nobody has seen it yet. And how long it took, if that's known.
+    New(Option<SharedString>),
     /// It goes on by itself, later.
     Rests(SharedString),
     /// Nobody is at what was asked for, and it isn't done.
@@ -1525,6 +1527,7 @@ impl Status {
             | Status::Waits(words, _)
             | Status::Rests(words)
             | Status::Left(words) => words.clone(),
+            Status::New(_) => t!("designs-new").into(),
         }
     }
 }
@@ -1624,7 +1627,14 @@ impl DesignsView {
         if f.fresh && !self.jobs.iter().any(drawn) {
             let took = self.chat.drawn_in(&f.id);
             let took = took.map(|s| t!("designs-drawn-in", time = lasted(s.into())).into());
-            return Some(Status::Waits(t!("designs-ready").into(), took));
+            let first = (self.left_on(&f.id))
+                .and_then(|(_, l)| l.wrong.as_ref())
+                .is_some_and(|w| w.fault == Fault::First);
+            return Some(match f.takes.iter().any(|t| t.fresh) {
+                true => Status::Waits(t!("designs-pick-one").into(), took),
+                false if first => Status::Waits(t!("designs-first-waits").into(), None),
+                false => Status::New(took),
+            });
         }
         let left = self.left_on(&f.id)?.1;
         match left.wrong.as_ref().map(|w| w.fault) {
@@ -2051,7 +2061,7 @@ impl DesignsView {
         let agent = self.workspace.update(cx, |ws, cx| {
             let agent = ws.thread(&from.thread)?.agent.display_name();
             if let Some(told) = &from.told {
-                ws.send_to(&from.thread, told.clone(), with, cx);
+                ws.send_own(&from.thread, told.clone(), with, None, cx);
             }
             Some(agent)
         });

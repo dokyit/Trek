@@ -279,6 +279,15 @@ fn rules_hook() -> Value {
     } })
 }
 
+/// What a session is started with: the hooks, and that its sub-agents each have a Stop of their
+/// own in Trek. Claude Code then ends only the turn when one is interrupted; without it, it stops
+/// every sub-agent out in the background too. (An older one doesn't know it, and stops them.)
+fn session_start() -> Value {
+    let mut start = rules_hook();
+    start["perTaskStopAffordance"] = json!(true);
+    start
+}
+
 /// The id of the hook on config changes.
 const CONFIG_HOOK: &str = "trek_config";
 
@@ -1488,7 +1497,7 @@ impl Cli {
 
     /// Send the `initialize` control request; its id, to know the response.
     async fn initialize(&mut self, ctl: &mut Control) -> Result<String> {
-        let init = ctl.request("initialize", rules_hook());
+        let init = ctl.request("initialize", session_start());
         write_line(&mut self.stdin, &init).await?;
         Ok(init["request_id"].as_str().unwrap_or_default().to_string())
     }
@@ -3809,8 +3818,13 @@ mod tests {
     }
 
     #[test]
+    fn a_stop_is_the_turns_alone() {
+        assert_eq!(session_start()["perTaskStopAffordance"], true);
+    }
+
+    #[test]
     fn every_session_asks_for_the_rules_hook() {
-        let hooks = rules_hook();
+        let hooks = session_start();
         assert_eq!(
             hooks["hooks"]["PreToolUse"][0]["hookCallbackIds"][0],
             RULES_HOOK

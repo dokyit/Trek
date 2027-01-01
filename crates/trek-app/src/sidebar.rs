@@ -3979,7 +3979,8 @@ impl Render for Sidebar {
                         m.listed().into_iter().cloned().collect::<Vec<_>>(),
                     )
                 })
-                .filter(|(.., threads)| !threads.is_empty())
+                // One with no threads is still a computer that's paired, as a phone is.
+                .filter(|(.., threads)| !searching || !threads.is_empty())
                 .collect()
         };
         // The iPhone app's pairings (a machine paired the other way round is a machine, not a

@@ -164,6 +164,7 @@ impl Composer {
             || self.queue_edit.is_some()
             || self.pickers.trigger.is_some()
             || self.pickers.model_open
+            || self.stop_open
         {
             return None;
         }

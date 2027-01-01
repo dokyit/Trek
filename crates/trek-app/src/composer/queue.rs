@@ -193,7 +193,10 @@ impl Composer {
         let Some(e) = self.queue_edit.take() else {
             return false;
         };
-        let message = Queued::new(text, images.to_vec());
+        let message = Queued {
+            said: Some(trek_core::queue::stamp()),
+            ..Queued::new(text, images.to_vec())
+        };
         self.workspace
             .update(cx, |ws, cx| ws.queue_put(&e.thread, e.ix, message, cx));
         (self.consult, self.restate) = e.asks;

@@ -1,20 +1,21 @@
 //! What's round the board: the strip at the bottom, its menus, the shortcuts sheet, an empty
-//! board's words, and the title bar's zoom and `Shortcuts ?`.
+//! board's words, and the title bar's counts, zoom and `?`.
 
 use super::moment::Do;
+use super::work::Status;
 use super::{
     Asking, CopyPage, DesignsView, ExportScreens, MenuOf, NextScreen, PreviousScreen, bring, draw,
 };
+use crate::assets::Lucide;
 use crate::composer::look;
 use crate::fluent;
 use crate::scale::{height, radius, space, text, to_rems};
 use crate::settings_view::level_name;
+use crate::ui::{KeyboardReachable as _, Tip as _};
 use crate::workspace::Scope;
 use gpui_kit::accesskit::{Live, Role};
 use gpui_kit::component::input::{Enter, Escape, Input, MoveDown, MoveUp};
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use trek_core::HandHolding;
@@ -24,7 +25,7 @@ use trek_i18n::t;
 
 /// The strip's own height, and how far it floats over the pane's edge.
 const STRIP: f32 = 40.;
-pub(super) const FLOATS: f32 = 20.;
+pub(super) const FLOATS: f32 = 18.;
 /// A box in the strip's place (`say_box`), in points.
 const BOX: f32 = 78.;
 const MENU_WIDE: f32 = 260.;
@@ -97,7 +98,7 @@ impl DesignsView {
         const TOAST: f32 = 72.;
         let over = px(space::XXL + FLOATS + self.floor(cx));
         let pane = self.pane();
-        let middle = pane.center().x;
+        let middle = pane.left() + px(self.middle().0);
         let Some(hung) = self.hung else {
             return (over, middle);
         };
@@ -113,12 +114,21 @@ impl DesignsView {
 
     /// How tall what's at the board's foot is.
     pub(super) fn floor(&self, cx: &App) -> f32 {
-        match self.asking.is_some() {
+        match self.asks_below() {
             true => STRIP,
             false if self.building.is_some() => BOX,
             false if self.from_browser || self.picked.len() > 1 => STRIP,
             false if self.chat_open => 0.,
             false => self.foot_tall(cx),
+        }
+    }
+
+    /// What it asks for is written at the board's foot. What to find is, where the list of pages
+    /// isn't out: that has a field of its own.
+    fn asks_below(&self) -> bool {
+        match self.asking {
+            Some(Asking::Find) => !self.pages_out(),
+            what => what.is_some(),
         }
     }
 
@@ -550,6 +560,14 @@ impl DesignsView {
                     cx,
                 ))
                 .child(self.quiet(
+                    "designs-to-group",
+                    &t!("designs-to-group"),
+                    "⌘G", // keys::shared in `quiet`
+                    false,
+                    |this, window, cx| this.ask(Asking::NameGroup, window, cx),
+                    cx,
+                ))
+                .child(self.quiet(
                     "designs-archive",
                     &t!("thread-archive-confirm"),
                     "⌫", // keys::shared in `quiet`
@@ -572,11 +590,11 @@ impl DesignsView {
             self.tell_box(window, cx);
         }
         match self.asking {
-            Some(what) => self.asking_strip(what, cx),
-            None if self.building.is_some() => self.build_box(window, cx),
-            None if self.from_browser || self.picked.len() > 1 => self.strip(cx),
-            None if self.chat_open => div().into_any_element(),
-            None => self.slim_box(window, cx),
+            Some(what) if self.asks_below() => self.asking_strip(what, cx),
+            _ if self.building.is_some() => self.build_box(window, cx),
+            _ if self.from_browser || self.picked.len() > 1 => self.strip(cx),
+            _ if self.chat_open => div().into_any_element(),
+            _ => self.slim_box(window, cx),
         }
     }
 
@@ -771,12 +789,18 @@ impl DesignsView {
             ),
             (t!("designs-keys-open"), "↩".into()),
             (t!("designs-keys-leave"), "Esc".into()),
+            (t!("designs-keys-list"), "L".into()),
             (t!("designs-find"), "⌘F".into()),
             (t!("designs-keys-name"), "F2".into()),
             (t!("keys-zoom"), "Z".into()),
             (t!("palette-zoom-reset"), "0".into()),
             (t!("designs-whole-board"), "1".into()),
             (t!("designs-selection"), "2".into()),
+            (
+                t!("designs-hand"),
+                format!("H  {}", t!("designs-press-hold", key = t!("designs-space"))),
+            ),
+            (t!("designs-select"), "V".into()),
         ];
         let right = vec![
             (t!("designs-keys-change"), "/".into()),
@@ -794,6 +818,7 @@ impl DesignsView {
             (t!("designs-keys-export"), "⌘E".into()),
             (t!("designs-keys-copy"), "⌘C  ⇧⌘C".into()),
             (t!("designs-keys-paste"), "⌘V".into()),
+            (t!("designs-to-group"), "⌘G".into()),
             (t!("designs-keys-boards"), "G".into()),
             (t!("thread-archive-confirm"), "⌫".into()),
             (t!("designs-keys-undo"), "⌘Z  ⇧⌘Z".into()),
@@ -843,15 +868,50 @@ impl DesignsView {
             .into_any_element()
     }
 
+    /// The pages an agent is at, those that need the person, and those they haven't seen, each in
+    /// the order they're read.
+    fn standing(&self) -> [Vec<String>; 3] {
+        let mut all = [vec![], vec![], vec![]];
+        for id in designs::walk::reading(self.frames()) {
+            let status = self.frame(&id).and_then(|f| self.status(f));
+            let n = match status {
+                Some(Status::Works(..)) => 0,
+                Some(Status::Waits(..) | Status::Left(_)) => 1,
+                Some(Status::New(_)) => 2,
+                Some(Status::Rests(_)) | None => continue,
+            };
+            all[n].push(id);
+        }
+        all
+    }
+
+    /// The next of `ids` after the page that's picked, round from the last.
+    fn to_next_of(&mut self, n: usize, cx: &mut Context<Self>) {
+        let ids = &self.standing()[n];
+        let at = (self.at()).and_then(|f| ids.iter().position(|id| *id == f.id));
+        let next = at.map_or(0, |at| (at + 1) % ids.len());
+        if let Some(id) = ids.get(next).cloned() {
+            self.go_to_page(&id, cx);
+        }
+    }
+
     /// What the title bar says of the board, to be drawn again only when that changes.
-    pub fn title_words(&self) -> (SharedString, SharedString, bool, bool, Vec<SharedString>) {
+    pub fn title_words(&self) -> TitleWords {
         (
             self.board_name(),
             format!("{}%", (self.cam.z * 100.).round()).into(),
             self.menu.is_some(),
             self.sheet,
             self.title_part(),
+            self.counts(),
         )
+    }
+
+    fn counts(&self) -> [usize; 3] {
+        match self.choosing.is_some() || self.open.is_some() {
+            true => [0; 3],
+            false => self.standing().map(|ids| ids.len()),
+        }
     }
 
     /// What the title bar's path goes on to from the board.
@@ -868,7 +928,72 @@ impl DesignsView {
         }
     }
 
-    /// The title bar's right end on this page: how close the view is, and the keys.
+    /// How many pages stand so, which leads to the next of them.
+    fn count(&self, n: usize, count: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if count == 0 {
+            return None;
+        }
+        let (id, words, ink) = match n {
+            0 => (
+                "designs-n-working",
+                t!("designs-n-working", count = count),
+                crate::palette::working(cx),
+            ),
+            1 => (
+                "designs-n-need-you",
+                t!("designs-n-need-you", count = count),
+                crate::palette::needs_you_text(cx),
+            ),
+            _ => (
+                "designs-n-new",
+                t!("designs-n-new", count = count),
+                crate::palette::emerald(cx),
+            ),
+        };
+        let mark = match n {
+            0 => crate::pr_card::ring_spinner(10., ink, cx),
+            _ => div()
+                .flex_none()
+                .size(px(6.))
+                .rounded_full()
+                .bg(if n == 1 {
+                    crate::palette::needs_you(cx)
+                } else {
+                    ink
+                })
+                .into_any_element(),
+        };
+        let over = look::chip_fill(cx);
+        Some(
+            h_flex()
+                .id(id)
+                .role(Role::Button)
+                .aria_label(words.clone())
+                .keyboard_reachable(cx)
+                .test_support()
+                .flex_none()
+                .h(px(height::SMALL))
+                .px(px(space::S))
+                .gap(px(space::S))
+                .rounded(px(fluent::control(radius::BUTTON)))
+                .text_size(to_rems(text::LABEL))
+                .text_color(ink)
+                .cursor_pointer()
+                .hover(move |s| s.bg(over))
+                .child(mark)
+                .child(words)
+                .tip(t!("designs-to-next"))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.done_asking(window, cx);
+                    this.focus.focus(window, cx);
+                    this.to_next_of(n, cx)
+                }))
+                .into_any_element(),
+        )
+    }
+
+    /// The title bar's right end on this page: how the pages stand, how close the view is, and the
+    /// keys.
     pub fn title_controls(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let zoom = format!("{}%", (self.cam.z * 100.).round());
         let muted = cx.theme().muted_foreground;
@@ -876,38 +1001,57 @@ impl DesignsView {
             self.menu.is_some_and(|(of, _)| of == MenuOf::Zoom),
             self.sheet,
         );
+        let counts = self.counts();
+        let counts: Vec<_> = (counts.into_iter().enumerate())
+            .filter_map(|(n, count)| self.count(n, count, cx))
+            .collect();
+        let shape = |id: &'static str, on: bool, cx: &App| {
+            let over = look::chip_fill(cx);
+            h_flex()
+                .id(id)
+                .role(Role::Button)
+                .flex_none()
+                .h(px(height::SMALL))
+                .rounded(px(fluent::control(radius::BUTTON)))
+                .text_size(to_rems(text::LABEL))
+                .text_color(muted)
+                .cursor_pointer()
+                .when(on, |el| el.bg(look::pressed(cx)))
+                .hover(move |s| s.bg(over))
+        };
+        let shortcuts = t!("designs-shortcuts");
         h_flex()
             .gap(px(space::HAIR))
-            .child({
-                self.quiet(
-                    "designs-zoom",
-                    &zoom,
-                    "",
-                    menu,
-                    |this, window, cx| {
+            .children(counts)
+            .child(
+                shape("designs-zoom", menu, cx)
+                    .aria_label(t!("designs-zoom-at", zoom = &zoom))
+                    .aria_expanded(menu)
+                    .keyboard_reachable(cx)
+                    .test_support()
+                    .px(px(space::S))
+                    .child(zoom)
+                    .tip(t!("keys-zoom"))
+                    .on_click(cx.listener(|this, _, window, cx| {
                         this.focus.focus(window, cx);
                         this.toggle_menu(MenuOf::Zoom, cx)
-                    },
-                    cx,
-                )
-                .aria_label(t!("designs-zoom-at", zoom = &zoom))
-                .text_color(muted)
-                .child(Icon::new(IconName::ChevronDown).size(px(text::META)))
-            })
+                    })),
+            )
             .child(
-                self.quiet(
-                    "designs-keys",
-                    &t!("designs-shortcuts"),
-                    "?",
-                    sheet,
-                    |this, window, cx| {
+                shape("designs-keys", sheet, cx)
+                    .aria_label(shortcuts.clone())
+                    .aria_expanded(sheet)
+                    .keyboard_reachable(cx)
+                    .test_support()
+                    .w(px(height::SMALL))
+                    .justify_center()
+                    .child(Icon::new(Lucide::CircleQuestionMark).size(px(15.)))
+                    .tip(format!("{shortcuts}  ?"))
+                    .on_click(cx.listener(|this, _, window, cx| {
                         this.focus.focus(window, cx);
                         this.sheet = !this.sheet;
                         cx.notify();
-                    },
-                    cx,
-                )
-                .text_color(muted),
+                    })),
             )
             .into_any_element()
     }
@@ -918,6 +1062,17 @@ impl DesignsView {
         self.toggle_menu(MenuOf::Boards, cx);
     }
 }
+
+/// The board's name, the zoom, whether a menu and the shortcuts are open, what the path goes on to,
+/// and how many pages are worked on, need the person and are new.
+pub type TitleWords = (
+    SharedString,
+    SharedString,
+    bool,
+    bool,
+    Vec<SharedString>,
+    [usize; 3],
+);
 
 impl Render for DesignsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -961,6 +1116,10 @@ impl Render for DesignsView {
         )
         .absolute()
         .size_full();
+        // Under the board's name in the title bar.
+        let at_name = (self.name_at.get() - self.corner.x)
+            .min(px(self.room.0 - MENU_WIDE - space::M))
+            .max(px(space::M));
         let (over, middle) = self.toasts_over(window, cx);
         crate::root::place_toasts(over, Some(middle), window, cx);
         let here = self.here(window, cx);
@@ -971,6 +1130,11 @@ impl Render for DesignsView {
         let at_label = self.at_label(window, cx);
         let hangs = self.hangs(cx);
         let sheets = self.sheets(cx);
+        let parts = self.parts_at_work(cx);
+        let pages = self.page_list(cx);
+        let tools = self.tools(cx);
+        // The middle of what the list of pages leaves.
+        let beside = px(self.covered().0);
         let floor = FLOATS + self.floor(cx) + space::M;
         let menu = (self.menu).map(|(of, at)| {
             let at_frame = self.menu_at_frame(of).then(|| {
@@ -997,20 +1161,26 @@ impl Render for DesignsView {
             .relative()
             .size_full()
             .overflow_hidden()
-            // The pane's own corners, inside its line.
-            .rounded(px(fluent::surface(radius::CARD) - 1.)) // scale: ok, inside the pane's line
             .bg(draw::ground(cx))
+            .when(self.has_hand(), |el| {
+                el.cursor(match self.drag.is_some() {
+                    true => CursorStyle::ClosedHand,
+                    false => CursorStyle::OpenHand,
+                })
+            })
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 // The strip's own field has its keys to itself.
                 if this.focus.is_focused(window) && this.key(ev, window, cx) {
                     cx.stop_propagation();
                 }
             }))
-            .on_key_up(cx.listener(|this, ev: &KeyUpEvent, _, cx| {
-                if ev.keystroke.key == "o" {
-                    this.hold(false, cx);
-                }
-            }))
+            .on_key_up(cx.listener(
+                |this, ev: &KeyUpEvent, _, cx| match ev.keystroke.key.as_str() {
+                    "o" => this.hold(false, cx),
+                    "space" if std::mem::take(&mut this.held_hand) => cx.notify(),
+                    _ => {}
+                },
+            ))
             .on_action(
                 cx.listener(|this, _: &NextScreen, window, cx| this.tabbed(false, window, cx)),
             )
@@ -1060,13 +1230,17 @@ impl Render for DesignsView {
                 )
             })
             .children(sheets)
+            .children(parts)
             .children(hangs)
             .children(at_label)
+            .children(pages)
+            .children(tools)
             .child(
                 h_flex()
                     .absolute()
                     .bottom(px(FLOATS))
-                    .w_full()
+                    .left(beside)
+                    .right_0()
                     .justify_center()
                     .child(foot),
             )
@@ -1080,21 +1254,26 @@ impl Render for DesignsView {
                     }
                     // The board's own, from its name.
                     MenuOf::Export if self.export_all => {
-                        place.top(px(space::M)).left(px(space::M)).child(menu)
+                        place.top(px(space::XS)).left(at_name).child(menu)
                     }
+                    // From the button in the list of pages, beside it.
+                    MenuOf::New if self.pages_out() => (place.top(px(super::float::TOP)))
+                        .left(px(super::float::BESIDE_PAGES + space::M))
+                        .child(menu),
                     MenuOf::Export
                     | MenuOf::New
                     | MenuOf::Project
                     | MenuOf::Where
                     | MenuOf::Access => place
                         .bottom(px(floor))
-                        .w_full()
+                        .left(beside)
+                        .right_0()
                         .flex()
                         .justify_center()
                         .child(menu),
-                    MenuOf::Zoom => place.top(px(space::M)).right(px(space::M)).child(menu),
+                    MenuOf::Zoom => place.top(px(space::XS)).right(px(space::M)).child(menu),
                     MenuOf::Boards | MenuOf::Archived => {
-                        place.top(px(space::M)).left(px(space::M)).child(menu)
+                        place.top(px(space::XS)).left(at_name).child(menu)
                     }
                 })
             })

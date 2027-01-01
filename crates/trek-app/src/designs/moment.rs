@@ -34,6 +34,8 @@ pub(super) enum Do {
     Build,
     /// Take it off the board, as a file or on the clipboard.
     Export,
+    /// Say what it belongs to, with others.
+    Group,
     /// Go to where its agent works, or to what it asks.
     Thread,
     Answer,
@@ -79,6 +81,7 @@ impl Do {
             Do::Point => "P",
             Do::Build => "B",
             Do::Export => "⌘E",
+            Do::Group => "⌘G",
             Do::Thread | Do::Answer => "F",
             Do::Stop | Do::LetGo | Do::Remove | Do::Enough => "X",
             Do::Rest => "Y",
@@ -217,7 +220,7 @@ impl DesignsView {
             };
         }
         let whole = |rows: Vec<Do>| {
-            let all = rows.into_iter().chain([Do::Build, Do::Export]);
+            let all = rows.into_iter().chain([Do::Build, Do::Export, Do::Group]);
             all.collect::<Vec<_>>()
         };
         if let Some(work) = at_work {
@@ -428,6 +431,7 @@ impl DesignsView {
             Do::Point => self.point(cx),
             Do::Build => self.ask_build(window, cx),
             Do::Export => self.ask_export(false, cx),
+            Do::Group => self.ask(super::Asking::NameGroup, window, cx),
             Do::Thread | Do::Answer => self.follow_agent(cx),
             Do::Stop => self.stop_picked(cx),
             Do::Look => self.look(cx),
@@ -563,6 +567,7 @@ impl DesignsView {
             let folder = self.workspace.read(cx).thread(&thread);
             let folder = folder.and_then(|t| t.cwd.clone());
             let workspace = self.workspace.clone();
+            let said = trek_core::queue::stamp();
             // What's attached goes in its folder, as with what was asked first.
             let lent = cx.background_spawn(async move {
                 match folder {
@@ -573,7 +578,7 @@ impl DesignsView {
             cx.spawn(async move |_, cx| {
                 let words = lent.await;
                 workspace.update(cx, |ws, cx| {
-                    ws.send_as(&thread, words, with, Some(FollowUp::Steer), cx)
+                    ws.send_said(&thread, words, with, Some(FollowUp::Steer), said, cx)
                 })
             })
             .detach();
