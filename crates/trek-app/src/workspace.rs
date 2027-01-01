@@ -20,6 +20,7 @@ pub mod custom_endpoints;
 pub mod design;
 pub mod desk;
 mod diff_notes;
+mod finished;
 mod follow_ups;
 pub mod ground;
 mod kept_log;
@@ -2353,6 +2354,8 @@ pub enum WorkspaceEvent {
 pub enum UndoAction {
     Unsettle(String),
     Unarchive(String),
+    /// Bring back every thread "Archive finished" took (`finished`).
+    UnarchiveAll(Vec<String>),
     /// Put a thread's snooze and its settling back as they were before it was snoozed.
     Unsnooze {
         thread: String,
@@ -12525,6 +12528,11 @@ impl Workspace {
                 message,
             } => self.queue_put(&thread, ix, message, cx),
             UndoAction::Unarchive(id) => self.unarchive(&id, cx),
+            UndoAction::UnarchiveAll(ids) => {
+                for id in &ids {
+                    self.unarchive(id, cx);
+                }
+            }
             // Not under a running turn: the agent's edits since would be lost under it.
             UndoAction::Unrestore { thread, .. } if self.turn_running(&thread) => {
                 cx.emit(WorkspaceEvent::Toast {
@@ -14708,7 +14716,7 @@ fn chat_at_work(l: &LiveThread) -> bool {
 }
 
 /// Until when a thread is snoozed: its time, and its day unless that's today.
-fn snoozed_until(at: i64) -> String {
+pub(crate) fn snoozed_until(at: i64) -> String {
     use chrono::{Datelike as _, Timelike as _};
     let Some(at) = chrono::DateTime::from_timestamp_millis(at) else {
         return String::new();

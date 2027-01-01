@@ -16,16 +16,6 @@ use trek_i18n::{Said, said, t};
 
 /// A thread's worktree branch: small and neutral, in the full ink once its folder is gone.
 pub fn branch_chip(id: impl Into<ElementId>, wt: &Worktree, cx: &App) -> AnyElement {
-    branch_chip_up_to(id, wt, 160., cx)
-}
-
-/// [`branch_chip`], at most `max_width` wide.
-pub fn branch_chip_up_to(
-    id: impl Into<ElementId>,
-    wt: &Worktree,
-    max_width: f32,
-    cx: &App,
-) -> AnyElement {
     let theme = cx.theme();
     let missing = wt.is_missing();
     let label = if missing {
@@ -41,10 +31,10 @@ pub fn branch_chip_up_to(
     h_flex()
         .id(id)
         .test_support()
-        // Gives way before the names beside it (the project's, on a sidebar card) do.
+        // Gives way before the names beside it do.
         .flex_shrink(100.)
         .min_w(px(48.))
-        .max_w(px(max_width))
+        .max_w(px(160.))
         .h(px(20.))
         .px(px(6.))
         .gap(px(4.))

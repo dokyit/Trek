@@ -154,6 +154,15 @@ sidebar-auto-settle = Conclusione automatica
 sidebar-auto-settle-default = Segui l’impostazione di Trek
 sidebar-auto-settle-never = Non concludere mai questo thread
 
+# On hover, a line each under the row's own icon.
+row-working-for = Al lavoro da { $time }
+row-unsent = Messaggio non inviato
+row-pull-request = Pull request
+row-pull-request-number = Pull request { $number }
+# After the branch's name.
+row-branch-from = worktree da { $base }
+row-on-computer = Su { $machine }
+
 ## What a waiting thread's row says
 
 waiting-for = In attesa: { $what }
@@ -209,6 +218,10 @@ ci-still-failing = CI ancora non riuscita
 
 sidebar-only-this-project = Mostra solo questo progetto
 sidebar-copy-path = Copia percorso
+sidebar-archive-finished = { $count ->
+    [one] Archivia 1 thread concluso
+   *[other] Archivia { $count } thread conclusi
+}
 sidebar-remove-project-ask = Rimuovi progetto…
 sidebar-remove-project-title = Rimuovere «{ $name }» da Trek?
 sidebar-remove-project-note = Il progetto esce dalla sidebar e i suoi thread vengono archiviati. Puoi ripristinarli dall’elenco Archiviati. I file su disco e la cronologia degli agenti restano intatti.

@@ -84,10 +84,10 @@ fn a_new_thread_can_run_in_a_worktree_of_its_own() {
             Some(wt.clone())
         );
 
-        // The branch shows on its line, in the title bar and in its own window; the composer
-        // says where it runs.
+        // The branch shows in the title bar and in its own window; the composer says where it
+        // runs. In the sidebar its row has the worktree's icon, and its card the name.
         trek.render(cx);
-        assert!(trek.visible(cx, format!("live-line-branch-{id}")));
+        assert!(trek.visible(cx, format!("live-line-worktree-{id}")));
         assert!(trek.visible(cx, "title-branch"));
         assert!(trek.visible(cx, "env-worktree"));
         let own = trek.open_thread_window(cx, &id);

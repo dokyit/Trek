@@ -1,17 +1,20 @@
-//! The small card beside a thread's row while it has work out: which of its sub-agents need the
-//! user, which are working and for how long, and what its agent left running in the background, in
-//! words. It opens when the pointer rests on the row, or with the right arrow key from it; an
-//! entry goes to that sub-agent.
+//! The small card beside a thread's row: its title whole, then a line for each thing its row only
+//! has an icon for, under the same icon (how it stands, its pull request, its branch, the computer
+//! it's on, a message not sent), then which of its sub-agents need the user, which are working and
+//! for how long, and what its agent left running in the background, in words. It opens when the
+//! pointer rests on the row, or with the right arrow key from it; an entry goes to that sub-agent.
 //!
 //! `Card` is what it says (tested below, state by state); `render` draws it. `Sidebar` opens and
 //! closes it (`Peek`).
 
+use super::look::Mark;
 use super::{Sidebar, look};
 use crate::fluent;
 use crate::palette;
 use crate::scale::{radius, text};
 use crate::ui::{self, KeyboardReachable as _};
 use crate::workspace::attention::{Why, is_sentence};
+use crate::workspace::resume::ResumeState;
 use crate::workspace::sub_agents::AtWork;
 use gpui_kit::base::{Align, POPUP_PRIORITY, Placement, Positioner};
 use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, h_flex, v_flex};
@@ -22,8 +25,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 use trek_agents::BackgroundKind;
-use trek_core::AgentId;
 use trek_core::store::Thread;
+use trek_core::{AgentId, RunState};
 use trek_i18n::t;
 
 /// Entries the card shows: what a glance takes in. The rest are counted.
@@ -134,11 +137,45 @@ pub struct Group {
     pub more: Option<String>,
 }
 
+/// The icon a line of the card starts with: the one the thread's row has for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sign {
+    Stands(Mark),
+    PullRequest,
+    Branch,
+    Computer,
+    Unsent,
+}
+
+/// One thing about the thread, on a line of its own: "Pull request #128", then "Ready to merge".
+#[derive(Debug, Clone, PartialEq)]
+pub struct Fact {
+    pub sign: Sign,
+    pub words: String,
+    pub note: Option<String>,
+}
+
+impl Fact {
+    pub fn new(sign: Sign, words: impl Into<String>) -> Self {
+        Self {
+            sign,
+            words: words.into(),
+            note: None,
+        }
+    }
+
+    pub fn note(mut self, note: impl Into<String>) -> Self {
+        self.note = Some(note.into());
+        self
+    }
+}
+
 /// What the card says, top to bottom.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Default, PartialEq)]
 pub struct Card {
-    /// Why the thread itself needs the user, whole (its row may have cut it short).
-    pub why: Option<String>,
+    /// The thread's title, whole: its row may have cut it short.
+    pub title: String,
+    pub facts: Vec<Fact>,
     pub groups: Vec<Group>,
     /// Those of this turn that are over: "1 failed" and "2 finished".
     pub failed: Option<String>,
@@ -147,16 +184,15 @@ pub struct Card {
     pub background: Option<String>,
     /// How long it has, for just one.
     pub background_for: Option<Duration>,
+    /// When the thread last changed ("2h ago"), unless it's at work: its row has room for that only
+    /// while it's quiet.
+    pub when: Option<String>,
     /// Who runs the thread: "Claude Code · Opus 5.5".
     pub runs: String,
 }
 
 impl Card {
-    /// `None` with nothing at work: the row has a plain tooltip then, or none.
-    pub fn new(why: Option<String>, runs: String, work: Work) -> Option<Self> {
-        if work.is_empty() {
-            return None;
-        }
+    pub fn new(title: String, facts: Vec<Fact>, runs: String, work: Work) -> Self {
         let (mut needs, mut working): (Vec<Worker>, Vec<Worker>) =
             work.workers.into_iter().partition(|w| w.needs_you);
         // The longest at it first: those hold their places as others come and go.
@@ -191,8 +227,9 @@ impl Card {
             .into_iter()
             .flatten()
             .collect();
-        Some(Self {
-            why,
+        Self {
+            title,
+            facts,
             groups,
             failed: None,
             finished: None,
@@ -201,8 +238,9 @@ impl Card {
                 _ => None,
             },
             background: background_words(&work.jobs),
+            when: None,
             runs,
-        })
+        }
     }
 
     /// With how many of its sub-agents are over this turn. Nothing once they all are: the thread
@@ -216,10 +254,14 @@ impl Card {
         self
     }
 
-    /// The card in one breath, for a screen reader on the thread's row.
+    /// The card in one breath, for a screen reader on the thread's row (which has said its title).
     pub fn spoken(&self) -> String {
-        let mut out: Vec<String> = vec![];
-        out.extend(self.why.clone());
+        let mut out: Vec<String> = (self.facts.iter())
+            .map(|f| match &f.note {
+                Some(note) => format!("{}, {note}", f.words),
+                None => f.words.clone(),
+            })
+            .collect();
         for g in &self.groups {
             let names: Vec<&str> = g.workers.iter().map(|w| w.name.as_str()).collect();
             let mut line = g.label.clone();
@@ -237,6 +279,7 @@ impl Card {
                 .map(|b| t!("workers-spoken-background", b = b)),
         );
         out.push(self.runs.clone());
+        out.extend(self.when.clone());
         out.join(". ")
     }
 
@@ -744,17 +787,130 @@ impl Peek {
 }
 
 impl Sidebar {
-    /// What `t`'s card says, or `None` with nothing at work.
-    pub(super) fn workers_card(&self, t: &Thread, work: Work, cx: &App) -> Option<Card> {
+    /// What `t`'s card says. `no_folder`: [`look::no_folder`], as its row has it.
+    pub(super) fn thread_card(&self, t: &Thread, work: Work, no_folder: bool, cx: &App) -> Card {
+        let facts = self.facts(t, &work, no_folder, cx);
+        let title = if look::is_study(t, &self.study_dir) {
+            look::study_title(&t.title).0.to_string()
+        } else {
+            t.title.clone()
+        };
+        let at_work = t.run_state == RunState::Working || !work.workers.is_empty();
+        Card {
+            when: (!at_work).then(|| crate::time::in_a_sentence(t.updated_at)),
+            ..Card::new(title, facts, self.runs(t, cx), work)
+        }
+    }
+
+    /// A line for each thing `t`'s row has an icon for, in words, with the names the row leaves out
+    /// (its branch, its computer). Its worktree has one of its own beside its pull request's, which
+    /// has the icon's place on the row. How it stands comes first.
+    fn facts(&self, t: &Thread, work: &Work, no_folder: bool, cx: &App) -> Vec<Fact> {
+        let ws = self.workspace.read(cx);
+        let mut out = vec![];
+        let stands = |mark: Mark, words: String| Fact::new(Sign::Stands(mark), words);
         // With the sub-agent that asks on the card, "Sub-agent needs you" adds nothing. One
         // further down (a sub-agent's own) isn't on it.
         let listed = work.workers.iter().any(|w| w.needs_you);
         let why = self
             .why
             .get(&t.id)
-            .filter(|w| !(listed && matches!(w, Why::SubAgent)))
-            .map(Why::shown);
-        Card::new(why, self.runs(t, cx), work)
+            .filter(|w| !(listed && matches!(w, Why::SubAgent)));
+        let resting = t.run_state == RunState::Idle;
+        let waiting = resting && self.graph.waiting.contains(&t.id);
+        // Cut off by a quit: in the words its row in the Inbox has.
+        let cut_off =
+            (ws.interrupted_offer(&t.id)).and_then(|o| match (&o.state, o.turn.waiting) {
+                (ResumeState::Offered, false) => Some((Mark::NeedsYou, t!("sidebar-interrupted"))),
+                (ResumeState::Offered, true) => {
+                    Some((Mark::NeedsYou, t!("sidebar-waiting-for-you")))
+                }
+                (ResumeState::Resuming, _) => Some((Mark::Working, t!("sidebar-resuming"))),
+                (ResumeState::Failed(_), _) => Some((Mark::Failed, t!("sidebar-not-resumed"))),
+                (ResumeState::Going, _) => None,
+            });
+        // Read by nobody yet, and nothing above says so: a machine's thread, say.
+        let unread = resting
+            && t.is_unseen()
+            && t.settled_at.is_none()
+            && !waiting
+            && why.is_none()
+            && cut_off.is_none();
+        if let Some((mark, words)) = cut_off {
+            out.push(stands(mark, words));
+        } else if let Some(why) = why {
+            out.push(stands(Self::why_mark(why), why.shown()));
+        } else if t.run_state == RunState::Working {
+            out.push(match self.at_it_for(t, cx) {
+                Some(d) => stands(
+                    Mark::Working,
+                    t!("row-working-for", time = crate::time::running(d)),
+                ),
+                None => stands(Mark::Working, t!("mark-working")),
+            });
+        } else if t.run_state == RunState::NeedsYou {
+            // A machine out of reach: its thread as it last was, with nothing to say what for.
+            out.push(stands(Mark::NeedsYou, t!("mark-needs-you")));
+        } else if t.run_state == RunState::Failed {
+            out.push(stands(Mark::Failed, t!("mark-failed")));
+        } else if waiting && work.workers.is_empty() {
+            out.push(stands(Mark::Working, t!("sidebar-waiting-on-sub-agents")));
+        } else if let Some(p) = t.paused.as_ref().filter(|_| resting) {
+            out.push(match p.resets_at {
+                _ if p.offline => stands(Mark::Offline, trek_core::recover::OFFLINE_TITLE.into()),
+                Some(at) => {
+                    let time = crate::time::reset_clock(at, ws.now());
+                    stands(
+                        Mark::Paused,
+                        t!("basecamp-paused-until", time = time.shown()),
+                    )
+                }
+                None => stands(Mark::Paused, t!("sidebar-paused")),
+            });
+        }
+        if unread {
+            out.push(stands(Mark::Unread, t!("mark-unread")));
+        }
+        if ws.left_unsent(&t.id) {
+            out.push(Fact::new(Sign::Unsent, t!("row-unsent")));
+        }
+        if let Some((number, state)) = ws.pr_checks.open_pr(&t.id) {
+            let words = match number {
+                Some(n) => t!("row-pull-request-number", number = format!("#{n}")),
+                None => t!("row-pull-request"),
+            };
+            out.push(Fact::new(Sign::PullRequest, words).note(state.shown()));
+        }
+        if let Some(wt) = &t.worktree {
+            let name = wt
+                .branch
+                .trim_start_matches(trek_core::worktree::BRANCH_PREFIX);
+            out.push(if no_folder {
+                stands(Mark::NoFolder, t!("composer-worktree-missing")).note(name)
+            } else {
+                Fact::new(Sign::Branch, name).note(t!("row-branch-from", base = &wt.base))
+            });
+        }
+        let computer = match crate::machines::split_id(&t.id) {
+            Some((host, _)) => ws.machines.get(host).map(|m| m.entry.name.as_str()),
+            None => ws.carried_to(&t.id),
+        };
+        if let Some(name) = computer {
+            out.push(Fact::new(
+                Sign::Computer,
+                t!("row-on-computer", machine = name),
+            ));
+        }
+        if t.pinned_at.is_some() {
+            out.push(stands(Mark::Pinned, t!("mark-pinned")));
+        }
+        if let Some(at) = t.snoozed_until.filter(|at| *at > ws.now()) {
+            out.push(stands(Mark::Snoozed, crate::workspace::snoozed_until(at)));
+        }
+        if look::is_study(t, &self.study_dir) {
+            out.push(stands(Mark::Study, t!("mark-study")));
+        }
+        out
     }
 
     /// Give `row` (thread `id`'s) its card: opened by the pointer resting on it, or by the right
@@ -865,7 +1021,7 @@ impl Sidebar {
         self.peek.open = Some(id.to_string());
         // With no entry to stand on (background work alone) the card itself has the keys.
         let first = self.thread_of_card(cx).and_then(|t| {
-            let card = self.workers_card(&t, self.at_work(&t, cx), cx)?;
+            let card = self.thread_card(&t, self.at_work(&t, cx), look::no_folder(&t), cx);
             card.workers().next().map(|w| w.key().to_string())
         });
         match first {
@@ -939,8 +1095,8 @@ impl Sidebar {
         }
     }
 
-    /// The open card, beside its row. It goes when its thread has nothing at work any more, when
-    /// its row is off the list, or when the keys have moved on.
+    /// The open card, beside its row. It goes when its row is off the list, or when the keys have
+    /// moved on.
     pub(super) fn open_card(
         &mut self,
         window: &mut Window,
@@ -952,16 +1108,13 @@ impl Sidebar {
         let keys_gone = self.peek.keys.is_some()
             && !self.peek.focus.is_focused(window)
             && !self.peek.entries.values().any(|h| h.is_focused(window));
-        let card = self
-            .thread_of_card(cx)
-            .filter(|_| !keys_gone)
-            .and_then(|t| {
-                let (finished, failed) = self.workspace.read(cx).sub_agents_ended(&t.id);
-                let card = self.workers_card(&t, self.at_work(&t, cx), cx)?;
-                Some(card.with_ended(finished, failed))
-            });
+        let card = self.thread_of_card(cx).filter(|_| !keys_gone).map(|t| {
+            let (finished, failed) = self.workspace.read(cx).sub_agents_ended(&t.id);
+            let card = self.thread_card(&t, self.at_work(&t, cx), look::no_folder(&t), cx);
+            card.with_ended(finished, failed)
+        });
         let (Some(card), Some(row)) = (card, at.get(&id).copied()) else {
-            // Its work is over with the keys still in it: back to the row.
+            // Its row has gone with the keys still in it: back to where they came from.
             match keys_gone {
                 true => self.close_card(cx),
                 false => self.leave_card(window, cx),
@@ -1018,6 +1171,67 @@ impl Sidebar {
     pub fn card_open(&self) -> Option<&str> {
         self.peek.open.as_deref()
     }
+
+    /// What `t`'s card says, as a screen reader hears it with the row.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn card_says(&self, t: &Thread, cx: &App) -> String {
+        self.thread_card(t, self.at_work(t, cx), look::no_folder(t), cx)
+            .spoken()
+            .to_string()
+    }
+}
+
+/// A line of the card: the row's own icon, what it says, and what goes with it, quieter.
+fn fact(ix: usize, fact: &Fact, cx: &App) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    let small = |icon: crate::assets::Lucide| {
+        Some(
+            Icon::new(icon)
+                .size(px(13.))
+                .text_color(muted)
+                .into_any_element(),
+        )
+    };
+    let sign = match fact.sign {
+        Sign::Stands(mark) => look::glyph(mark, cx),
+        Sign::PullRequest => small(crate::assets::Lucide::GitPullRequest),
+        Sign::Branch => small(crate::assets::Lucide::GitBranch),
+        Sign::Computer => small(crate::assets::Lucide::Laptop),
+        Sign::Unsent => small(crate::assets::Lucide::Pencil),
+    };
+    h_flex()
+        .id(("card-fact", ix))
+        .test_support()
+        .items_start()
+        .gap(px(8.))
+        .px(px(8.))
+        .py(px(2.))
+        .line_height(px(20.))
+        .child(
+            h_flex()
+                .flex_none()
+                .w(px(14.))
+                .h(px(20.))
+                .justify_center()
+                .children(sign),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .line_clamp(4)
+                .text_ellipsis()
+                .child(fact.words.clone()),
+        )
+        .children(fact.note.as_ref().map(|note| {
+            div()
+                .flex_none()
+                .max_w(relative(0.5))
+                .truncate()
+                .text_size(px(text::LABEL))
+                .text_color(muted)
+                .child(note.clone())
+        }))
+        .into_any_element()
 }
 
 fn render(
@@ -1146,15 +1360,20 @@ fn render(
         .p(px(6.))
         .text_size(px(look::TITLE_SIZE))
         .text_color(theme.popover_foreground)
-        .children(card.why.as_ref().map(|why| {
+        .child(
             div()
+                .id("card-title")
+                .test_support()
                 .px(px(8.))
                 .py(px(4.))
                 .line_height(px(18.))
-                .line_clamp(4)
+                .line_clamp(3)
                 .text_ellipsis()
-                .child(why.clone())
-        }))
+                .font_medium()
+                .child(card.title.clone()),
+        )
+        .children(card.facts.iter().enumerate().map(|(i, f)| fact(i, f, cx)))
+        .when(!card.groups.is_empty(), |el| el.child(rule()))
         .children(groups)
         .when(card.failed.is_some() || card.finished.is_some(), |el| {
             el.child(
@@ -1175,7 +1394,7 @@ fn render(
         })
         .children(card.background.as_ref().map(|words| {
             v_flex()
-                .when(!card.groups.is_empty(), |el| el.child(rule()))
+                .child(rule())
                 .child(heading().text_color(muted).child(t!("workers-background")))
                 .child(
                     h_flex()
@@ -1206,20 +1425,35 @@ fn render(
         }))
         .child(rule())
         .child(
-            div()
+            h_flex()
                 .px(px(8.))
                 .py(px(4.))
-                .truncate()
+                .gap(px(8.))
                 .text_size(px(text::LABEL))
                 .text_color(muted)
-                .child(t!("workers-runs-on", what = &card.runs)),
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .child(t!("workers-runs-on", what = &card.runs)),
+                )
+                .children(card.when.as_ref().map(|when| {
+                    div()
+                        .id("card-when")
+                        .test_support()
+                        .flex_none()
+                        .child(when.clone())
+                })),
         )
 }
 
 #[cfg(test)]
 mod tests {
     // By name: GPUI's prelude has a `test` attribute of its own.
-    use super::{AtWork, Card, Job, Lasts, Work, Worker, background_words, briefly, lasts};
+    use super::{
+        AtWork, Card, Fact, Job, Lasts, Mark, Sign, Work, Worker, background_words, briefly, lasts,
+    };
     use std::time::Duration;
     use trek_agents::BackgroundKind;
     use trek_core::AgentId;
@@ -1349,11 +1583,11 @@ mod tests {
 
     fn card(workers: Vec<Worker>, jobs: Vec<Job>) -> Card {
         Card::new(
-            None,
+            "Fix the login".into(),
+            vec![],
             "Claude Code · Opus 5.5".into(),
             Work { workers, jobs },
         )
-        .expect("a card")
     }
 
     /// Each group as it reads: its label, its names with their times, and what's left out.
@@ -1378,10 +1612,17 @@ mod tests {
     }
 
     #[test]
-    fn nothing_at_work_has_no_card() {
-        assert_eq!(Card::new(None, "Codex".into(), Work::default()), None);
-        let why = Some("Failed: no network".to_string());
-        assert_eq!(Card::new(why, "Codex".into(), Work::default()), None);
+    fn a_quiet_thread_says_its_branch_and_who_runs_it() {
+        let branch = Fact::new(Sign::Branch, "login-fix").note("from main");
+        let card = Card::new(
+            "Fix the login".into(),
+            vec![branch],
+            "Codex".into(),
+            Work::default(),
+        );
+        assert_eq!(card.groups, []);
+        assert_eq!(card.background, None);
+        assert_eq!(card.spoken(), "login-fix, from main. Codex");
     }
 
     #[test]
@@ -1480,14 +1721,10 @@ mod tests {
             workers: vec![worker("Review the cache", 4)],
             jobs: vec![],
         };
-        let card = Card::new(
-            Some("Waiting: run cargo test?".into()),
-            "Codex".into(),
-            work,
-        );
+        let why = Fact::new(Sign::Stands(Mark::NeedsYou), "Waiting: run cargo test?");
+        let card = Card::new("Fix the login".into(), vec![why], "Codex".into(), work);
         assert!(
-            card.unwrap()
-                .spoken()
+            card.spoken()
                 .starts_with("Waiting: run cargo test?. 1 sub-agent working")
         );
     }
