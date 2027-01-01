@@ -271,7 +271,7 @@ answers, says that it's going to sleep, and is left alone again.
 woken halfway by that and lets the phone in, so the phone shows it connected and Wake isn't offered. Wake shows
 where a dial finds nothing.
 
-**Tried on real computers:** the desktop app waking a Mac mini on a cable from full sleep (its kernel log named
+**Tried on real computers:** the desktop app waking a Mac on a cable from full sleep (its kernel log named
 the packet), the hold after it, and the look. Not yet: a phone's Wake, waking through a third computer, Windows
 and Linux.
 
