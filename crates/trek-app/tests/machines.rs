@@ -953,9 +953,21 @@ fn another_threads_message_on_a_machine_says_whose_it_is() {
             from: from.map(str::to_string),
         },
     };
+    // One this computer sent there, so the user's own message shows it.
+    let here = common::new_project("sent").join("clip.mov");
+    std::fs::write(&here, "a clip").unwrap();
+    let sent = [machines::files::SentCopy {
+        there: "/tmp/clip.mov".into(),
+        here: here.display().to_string(),
+    }];
     let text = |from: Option<&str>| {
-        let mapped = machines::map_items(&[item(from)], machines::Source::default());
-        assert!(from.is_none() || !mapped.parts.messages.contains_key("i0"));
+        let source = machines::Source {
+            sent: &sent,
+            ..Default::default()
+        };
+        let mapped = machines::map_items(&[item(from)], source);
+        let shows = (mapped.parts.messages.get("i0")).is_some_and(|m| !m.files.is_empty());
+        assert_eq!(shows, from.is_none(), "{from:?}");
         match &mapped.rows[0].1 {
             Item::User { text, .. } => text.clone(),
             other => panic!("{other:?}"),

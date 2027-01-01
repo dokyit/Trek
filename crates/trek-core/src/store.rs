@@ -1306,7 +1306,8 @@ impl Store {
             params![gone, into],
         )?;
         // Where both had one: an answer either waits for is waited for still, and the latest news
-        // not heard yet is kept.
+        // not heard yet is kept, with when it came.
+        let newer = "excluded.report IS NOT NULL AND (report IS NULL OR excluded.at > at)";
         for (column, both) in [
             ("thread_id", "?2, by_thread"),
             ("by_thread", "thread_id, ?2"),
@@ -1317,9 +1318,8 @@ impl Store {
                      SELECT {both}, awaited, report, at FROM awaited_replies WHERE {column} = ?1
                      ON CONFLICT(thread_id, by_thread) DO UPDATE SET
                        awaited = MAX(awaited, excluded.awaited),
-                       report = CASE WHEN report IS NULL OR excluded.at > at
-                         THEN COALESCE(excluded.report, report) ELSE report END,
-                       at = MAX(COALESCE(at, excluded.at), COALESCE(excluded.at, at))"
+                       report = CASE WHEN {newer} THEN excluded.report ELSE report END,
+                       at = CASE WHEN {newer} THEN excluded.at ELSE at END"
                 ),
                 params![gone, into],
             )?;
@@ -3611,6 +3611,51 @@ mod tests {
             );
             let held = s.held_reports().unwrap();
             assert_eq!(held, [(by, told.clone(), Some(report(&told)))], "{case}");
+        }
+    }
+
+    /// The news kept is the latest, by when it came itself: not by when older news, heard since,
+    /// did.
+    #[test]
+    fn the_news_kept_of_two_copies_keeps_its_own_time() {
+        // Each copy's row: its news, and when that (or what it had before) came.
+        for (gone_has, kept_has, want) in [
+            ((Some("old"), 10), (None, 30), ("old", 10)),
+            ((None, 30), (Some("old"), 10), ("old", 10)),
+            ((Some("old"), 10), (Some("new"), 20), ("new", 20)),
+            ((Some("new"), 20), (Some("old"), 10), ("new", 20)),
+        ] {
+            let s = Store::in_memory().unwrap();
+            let new = || {
+                let (agent, level) = (AgentId::ClaudeCode, HandHolding::Auto);
+                s.create_thread(None, agent, None, Effort::High, level)
+                    .unwrap()
+            };
+            let (mut gone, mut kept, peer) = (new(), new(), new());
+            gone.native_id = Some("sess".into());
+            s.save_thread(&gone).unwrap();
+            for (id, (report, at)) in [(&gone.id, gone_has), (&kept.id, kept_has)] {
+                s.with(|c| {
+                    c.execute(
+                        "INSERT INTO awaited_replies (thread_id, by_thread, awaited, report, at) VALUES (?1, ?2, 1, ?3, ?4)",
+                        params![id, peer.id, report, at],
+                    )?;
+                    Ok(())
+                })
+                .unwrap();
+            }
+            kept.native_id = Some("sess".into());
+            s.save_thread(&kept).unwrap();
+            let row: (String, i64) = s
+                .with(|c| {
+                    Ok(
+                        c.query_row("SELECT report, at FROM awaited_replies", [], |r| {
+                            Ok((r.get(0)?, r.get(1)?))
+                        })?,
+                    )
+                })
+                .unwrap();
+            assert_eq!((row.0.as_str(), row.1), want);
         }
     }
 

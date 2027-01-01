@@ -248,13 +248,14 @@ static KEY_EDGE: LazyLock<regex::Regex> = LazyLock::new(|| {
     regex::Regex::new(r"-----(BEGIN|END) [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----").unwrap()
 });
 
-/// `line` without what a tool puts after it (a quote, a comma, `cat -A`'s `$`, a written-out `\n`),
-/// cut where its last run of base64 begins.
+/// `line` without what a tool puts after it (a quote, a comma, `cat -A`'s `$` or `^M$`, a
+/// written-out `\n`), cut where its last run of base64 begins.
 fn last_run(line: &str) -> (&str, &str) {
     let mut line = line.trim_end();
     loop {
         let less = line.trim_end_matches(['"', '\'', ',', '$', '\\']);
         let less = less.strip_suffix("\\n").unwrap_or(less);
+        let less = less.strip_suffix("^M").unwrap_or(less);
         if less.len() == line.len() {
             break;
         }
@@ -264,9 +265,16 @@ fn last_run(line: &str) -> (&str, &str) {
     line.split_at(line.trim_end_matches(base64).len())
 }
 
+/// What's ahead of a key on its line, without what differs from line to line: line numbers, and
+/// `rg` has `:` after a line it found and `-` after one beside it.
+fn bare(ahead: &str) -> String {
+    let same = |c: &char| !c.is_whitespace() && !c.is_ascii_digit() && !"|>:→-+".contains(*c);
+    ahead.chars().filter(same).collect()
+}
+
 /// Whether `line` can be one of a private key's between its BEGIN and END: base64, a field
 /// (`Proc-Type: …`) or nothing, after what's `ahead` of the key's other edge on its line too
-/// (`12:`, a diff's `-`, a file's name). A long run of base64 is, whatever is ahead of it.
+/// (`12:`, a diff's `-`, a file's name), as `bare` has it. A long run of base64 is, whatever is ahead of it.
 fn in_a_key(line: &str, ahead: &str) -> bool {
     const FIELDS: [&str; 6] = [
         "Version:",
@@ -276,14 +284,9 @@ fn in_a_key(line: &str, ahead: &str) -> bool {
         "Proc-Type:",
         "DEK-Info:",
     ];
-    // Line numbers differ, and `rg` has `:` after a line it found and `-` after one beside it.
-    let bare = |s: &str| -> String {
-        let same = |c: &char| !c.is_whitespace() && !c.is_ascii_digit() && !"|>:→-+".contains(*c);
-        s.chars().filter(same).collect()
-    };
     let (before, run) = last_run(line);
     let before = bare(before);
-    (run.len() >= 40 || before.is_empty() || before == bare(ahead))
+    (run.len() >= 40 || before.is_empty() || before == ahead)
         || FIELDS.iter().any(|f| line.contains(f))
 }
 
@@ -293,17 +296,23 @@ fn in_a_key(line: &str, ahead: &str) -> bool {
 pub fn redact_lines(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut at = 0;
+    // Looked for once: a text may have many a BEGIN and no END.
+    let last_end = (KEY_EDGE.captures_iter(text))
+        .filter(|e| &e[1] == "END")
+        .last()
+        .map_or(0, |e| e.get(0).unwrap().start());
     while let Some(edge) = KEY_EDGE.captures_at(text, at) {
         let (whole, begins) = (edge.get(0).unwrap(), &edge[1] == "BEGIN");
         let line = text[..whole.start()]
             .rfind('\n')
             .map_or(0, |n| n + 1)
             .max(at);
-        let ahead = &text[line..whole.start()];
+        let ahead = &bare(&text[line..whole.start()]);
         let (start, end) = match begins {
             true => {
-                let close = (KEY_EDGE.captures_iter(&text[whole.end()..]))
-                    .find(|e| &e[1] == "END")
+                let close = (whole.end() <= last_end)
+                    .then(|| KEY_EDGE.captures_iter(&text[whole.end()..]))
+                    .and_then(|mut edges| edges.find(|e| &e[1] == "END"))
                     .and_then(|e| e.get(0));
                 let end = match close {
                     Some(close) => whole.end() + close.end(),
@@ -1151,6 +1160,7 @@ mod tests {
             ("-", "-", ""),
             ("    \"", "    \"", "\","),
             ("", "", "$"),
+            ("", "", "^M$"),
             ("   12\t", "   13\t", ""),
         ] {
             let lines: String = (body.lines())
@@ -1167,6 +1177,12 @@ mod tests {
                 assert_eq!(out.lines().count(), text.lines().count());
             }
         }
+        // Many a BEGIN and no END: each is taken out without reading all the rest again.
+        let begins = format!("{begin}\nand no key\n").repeat(20_000);
+        let before = std::time::Instant::now();
+        let out = redact_lines(&begins);
+        assert_eq!(out, format!("{hidden}\nand no key\n").repeat(20_000));
+        assert!(before.elapsed().as_secs() < 10, "{:?}", before.elapsed());
         let token = format!("ghp_{}", "a1B2".repeat(9));
         assert_eq!(
             redact_lines(&format!("a\nb {token}\nc")),

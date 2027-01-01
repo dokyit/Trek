@@ -2122,6 +2122,30 @@ fn an_agent_writes_to_other_threads_only_so_often_before_the_user_does() {
         trek.update(cx, |ws, cx| ws.send_own(&id, go_on, vec![], None, cx));
         trek.wait_done(cx, &id, RunState::Idle).await;
         write_to(&trek, cx, (&id, &other), "more", None).expect("the user has written again");
+
+        // What they wrote while it was paused meets the limit too, and goes again: asked once.
+        let paused = |tries: u32| {
+            let id = id.clone();
+            move |ws: &trek_app::workspace::Workspace| {
+                ws.pause(&id).is_some_and(|p| p.tries >= tries) && !ws.turn_running(&id)
+            }
+        };
+        trek.update(cx, |ws, cx| {
+            ws.send_to(&id, "mock:limit 3600".into(), vec![], cx)
+        });
+        trek.wait(cx, "the limit", paused(0)).await;
+        trek.update(cx, |ws, cx| {
+            ws.send_own(&id, "mock:limit 3600".into(), vec![], None, cx)
+        });
+        let tries = trek.read(cx, |ws, _| ws.pause(&id).unwrap().tries);
+        trek.update(cx, |ws, cx| ws.end_pause(&id, true, cx));
+        trek.wait(cx, "the limit again", paused(tries + 1)).await;
+        write_to(&trek, cx, (&id, &other), "more", Some("after_turn")).expect("they wrote");
+        while write_to(&trek, cx, (&id, &other), "more", Some("after_turn")).is_ok() {}
+        trek.update(cx, |ws, cx| ws.end_pause(&id, true, cx));
+        trek.wait(cx, "the limit once more", paused(tries + 2))
+            .await;
+        write_to(&trek, cx, (&id, &other), "more", None).expect_err("they wrote nothing more");
     });
 }
 
