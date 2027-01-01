@@ -972,6 +972,8 @@ nonisolated enum ServerMessage {
     /// The computer is about to sleep: its connection goes quiet because of that.
     /// `power` as in the snapshot, as it is now.
     case goingToSleep(HostPower?)
+    /// It's awake again, or didn't go to sleep after all.
+    case awake
     /// The side chat beside a thread (`side_chat`): the one found or just started, or none.
     case sideChat(re: String?, SideChatReply)
     /// What one of the agent's own sub-agents has done (`sub_agent`, `sub_agent_action`).
@@ -1098,6 +1100,7 @@ nonisolated enum ServerMessage {
         case "note_file_chunk": return .noteFileChunk(re: r.re, try decoder.decode(NoteFileChunk.self, from: data))
         case "phone_update": return .phoneUpdate(try decoder.decode(PhoneUpdate.self, from: data))
         case "going_to_sleep": return .goingToSleep(r.power)
+        case "awake": return .awake
         case "media": return .media(re: r.re, try decoder.decode(MediaChunk.self, from: data))
         case "context_card": return .contextCard(re: r.re, try decoder.decode(ContextCard.self, from: data))
         case "turn_preview": return .turnPreview(re: r.re, try decoder.decode(TurnPreview.self, from: data))

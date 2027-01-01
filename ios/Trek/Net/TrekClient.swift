@@ -251,6 +251,19 @@ final class TrekClient: Backend {
     private var beat = 0
     /// Bumped by each `start`, to call off an earlier start's pairing deadline.
     private var starts = 0
+    /// The Mac sleeps, and isn't dialled: on some networks that alone wakes it halfway.
+    private(set) var resting = false
+    /// The connection it had as it went to sleep, only listened to: it says there that it's awake.
+    private var kept: MacLink?
+    /// When something last came over that.
+    private var heardAt: TimeInterval = 0
+    /// Roused from a rest: it's looked for, and rests again once the time for that is up.
+    private enum Look { case under, over }
+    private var looking: Look?
+    /// Bumped to call off the end of a look.
+    private var looks = 0
+    /// When `look` last looked.
+    private var lookedAt: TimeInterval?
     private(set) var state: ConnectionState = .idle
     private(set) var detail: String?
     /// It answered, and won't let this phone in for now (`detail` is why).
@@ -283,6 +296,10 @@ final class TrekClient: Backend {
     /// A connection that lasted this long worked. One that ended sooner, after another that did,
     /// is made again after a longer and longer wait.
     static let worksAfter: TimeInterval = 10
+    /// How long a Mac that sleeps is looked for before it's left alone again, and how long after one
+    /// such look the next may come by itself. As the computer app has them (`ClientOptions`).
+    static let lookFor: TimeInterval = 20
+    static let lookAgain: TimeInterval = 300
     /// The longest a pairing may take, all told (dials, Bonjour, the Mac's answer): after it the
     /// pairing ends as "Couldn't reach that Mac", with Try again, however the round is going.
     static let pairDeadline: TimeInterval = 20
@@ -339,7 +356,8 @@ final class TrekClient: Backend {
         if case .pair = auth {
             let s = starts
             timeline.after(Self.pairDeadline) { [weak self] in
-                guard let self, self.starts == s, !self.stopped, !self.authenticated else { return }
+                // Paired since, it's no pairing any more: it may have dropped, or sleep.
+                guard let self, self.starts == s, !self.stopped, !self.authenticated, case .pair = self.auth else { return }
                 let tailnet = self.candidates().allSatisfy { $0.kind == .tailnet }
                 self.stop()
                 self.setState(.offline(tailnet ? Self.tailnetUnreachable : Self.unreachable))
@@ -357,6 +375,8 @@ final class TrekClient: Backend {
         live?.close()
         live = nil
         authenticated = false
+        endRest()
+        looking = nil
         finder?.cancel()
         finder = nil
         paths.cancel()
@@ -367,6 +387,11 @@ final class TrekClient: Backend {
     /// next retry.
     func wake() {
         guard !stopped else { return }
+        // One that sleeps is looked for once, now and then, if it may not be able to say it's awake.
+        if resting || looking != nil {
+            if resting, kept == nil || timeline.now() - heardAt >= Self.lookAgain { lookOnce() }
+            return
+        }
         startOver()
         if authenticated { probe() } else { beginSearch() }
     }
@@ -390,6 +415,83 @@ final class TrekClient: Backend {
         beginSearch()
     }
 
+    // MARK: A Mac that sleeps
+
+    /// It said it's going to sleep: say nothing to it until it's wanted (`rouse`) or says it's awake,
+    /// on the connection it has, if that's still there.
+    func rest() {
+        guard !stopped, !resting, case .hello = auth else { return }
+        resting = true
+        looking = nil
+        heardAt = timeline.now()
+        beat += 1
+        heartbeat = nil
+        if authenticated { kept = live } else { live?.close() }
+        live = nil
+        authenticated = false
+        refusal = nil
+        abandonRound()
+        finder?.cancel()
+        finder = nil
+        let text = ReachStatus.notAnswering(macName)
+        setDetail(text)
+        setState(.offline(text))
+    }
+
+    /// Somebody here wants the Mac: dial it now, and if it sleeps, leave it alone again when it
+    /// hasn't answered after `long`.
+    func rouse(for long: TimeInterval) {
+        guard !stopped else { return }
+        guard resting || looking != nil else { return reconnect() }
+        look(for: long)
+    }
+
+    private func look(for long: TimeInterval) {
+        endRest()
+        looking = .under
+        looks += 1
+        let n = looks
+        timeline.after(long) { [weak self] in
+            guard let self, self.looks == n, self.looking != nil else { return }
+            self.looking = .over
+            self.lookedEnough()
+        }
+        // One that's being asked who this is isn't cut short.
+        guard live == nil else { return }
+        startOver()
+        beginSearch()
+    }
+
+    private func lookOnce() {
+        if let lookedAt, timeline.now() - lookedAt < Self.lookAgain { return }
+        lookedAt = timeline.now()
+        look(for: Self.lookFor)
+    }
+
+    /// Back to rest once the time to look is up. One that opened in time may still say welcome: it's
+    /// up, or woken already.
+    @discardableResult
+    private func lookedEnough() -> Bool {
+        guard looking == .over, live == nil, !authenticated, !stopped else { return false }
+        rest()
+        return true
+    }
+
+    private func endRest() {
+        resting = false
+        kept?.close()
+        kept = nil
+    }
+
+    private func keptSaid(_ message: ServerMessage) {
+        heardAt = timeline.now()
+        // What else it sends in a half-wake doesn't count.
+        guard case .awake = message else { return }
+        endRest()
+        startOver()
+        beginSearch()
+    }
+
     private func pathChanged(_ p: NetworkPath) {
         let was = path
         path = p
@@ -399,6 +501,7 @@ final class TrekClient: Backend {
         // Another network: what Bonjour found was on the old one.
         found = []
         foundVia = [:]
+        guard !resting else { return }
         startOver()
         if authenticated {
             if p.up { probe() }
@@ -535,8 +638,8 @@ final class TrekClient: Backend {
             self.opened(link)
         }
         link.onMessage = { [weak self, weak link] message in
-            guard let self, let link, link === self.live else { return }
-            self.received(message)
+            guard let self, let link else { return }
+            if link === self.live { self.received(message) } else if link === self.kept { self.keptSaid(message) }
         }
         link.onClose = { [weak self, weak link] why in
             guard let self, let link else { return }
@@ -575,6 +678,12 @@ final class TrekClient: Backend {
 
     private func closed(_ link: MacLink, _ why: LinkFailure) {
         guard !stopped else { return }
+        if link === kept {
+            // It may be up, and can't say so any more.
+            kept = nil
+            lookOnce()
+            return
+        }
         if link === live {
             live = nil
             if authenticated {
@@ -583,6 +692,7 @@ final class TrekClient: Backend {
             }
             // Opened, then went before the Mac said welcome.
             noteFailure(link.address, why)
+            if lookedEnough() { return }
             if round != nil {
                 round?.failed(link.address, why)
                 roundProgress()
@@ -669,7 +779,7 @@ final class TrekClient: Backend {
     }
 
     private func startFinder() {
-        guard let hostId, !stopped else { return }
+        guard let hostId, !stopped, !resting else { return }
         // A browse that failed (the mDNS responder restarted, the network went) has stopped
         // itself: it starts again here, each round. One still up is left as it is.
         if let finder {
@@ -683,7 +793,7 @@ final class TrekClient: Backend {
     }
 
     private func finderEvent(_ event: FinderEvent) {
-        guard !stopped, !authenticated else { return }
+        guard !stopped, !authenticated, !resting else { return }
         switch event {
         case .browsing:
             guard denied else { return }
@@ -774,6 +884,8 @@ final class TrekClient: Backend {
                 // Not now, though it may later ("Open Trek there and choose Review to let it in"):
                 // the connection's own words, so it isn't also a message that comes with every retry.
                 refusal = (text, epoch)
+                // It's awake, then.
+                looking = nil
                 updateStatus()
                 return
             }
@@ -789,6 +901,7 @@ final class TrekClient: Backend {
         guard let link = live else { return }
         authenticated = true
         welcomedAt = timeline.now()
+        looking = nil
         refusal = nil
         round = nil
         epoch += 1
@@ -918,7 +1031,7 @@ final class TrekClient: Backend {
     }
 
     private func updateStatus() {
-        guard !stopped, !authenticated else { return }
+        guard !stopped, !authenticated, !resting else { return }
         // It answered, and said why not: that stays up whole while the phone goes on asking,
         // rather than giving way to "Connecting…" and "Looking for…" at each retry.
         if let refusal {

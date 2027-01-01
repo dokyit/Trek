@@ -1728,6 +1728,66 @@ async fn one_that_doesnt_answer_while_its_looked_for_is_left_alone_again() {
     assert_eq!(seen.lock().unwrap().0, looked, "then no more");
 }
 
+/// A dial half-wakes some: the time it's looked for holds for the waits between the dials, and for
+/// a dial under way.
+#[tokio::test]
+async fn nothing_is_dialled_once_the_time_to_look_is_up() {
+    let m = machine().await;
+    let gone = Arc::<std::sync::atomic::AtomicBool>::default();
+    let (route, seen) = counted_until(m.handle.local_addr(), gone.clone()).await;
+    let options = ClientOptions {
+        backoff_first: Duration::from_millis(600),
+        backoff_max: Duration::from_secs(5),
+        look: Duration::ZERO,
+        ..ClientOptions::default()
+    };
+    let auth = m.pair_auth("machine-a");
+    let client = Client::connect_with(vec![route], &m.identity.fingerprint, auth, options).unwrap();
+    let mut events = client.events().unwrap();
+    connected(&mut events).await;
+    client.rest();
+    next(&mut events, |e| {
+        matches!(e, Event::Disconnected { .. }).then_some(())
+    })
+    .await;
+    gone.store(true, std::sync::atomic::Ordering::SeqCst);
+    // Dialled at 0 and 0.6 s, and the next time would be 1.8 s.
+    client.rouse(Duration::from_millis(1_000));
+    tokio::time::sleep(Duration::from_millis(1_000)).await;
+    let looked = seen.lock().unwrap().0;
+    assert!(looked > 1, "looked for");
+    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    assert_eq!(seen.lock().unwrap().0, looked, "dialled after its time");
+}
+
+/// The wait to leave it alone and its word that it's awake can cross.
+#[tokio::test]
+async fn one_that_stayed_up_after_all_isnt_left_alone_for_a_sleep_it_took_back() {
+    let m = machine().await;
+    let (client, mut events, _) = paired_client(&m, "machine-a").await;
+    m.handle.push(HostEvent::GoingToSleep { power: None });
+    m.handle.push(HostEvent::Awake);
+    next(&mut events, |e| {
+        matches!(e, Event::Message(ServerMessage::Awake)).then_some(())
+    })
+    .await;
+    client.rest();
+    let info = tokio::time::timeout(Duration::from_secs(5), client.machine_info()).await;
+    assert_eq!(info.expect("it rests").unwrap().name, "Studio");
+    assert_eq!(*client.state().borrow(), State::Connected);
+    // The next sleep it says is meant.
+    m.handle.push(HostEvent::GoingToSleep { power: None });
+    next(&mut events, |e| {
+        matches!(e, Event::Message(ServerMessage::GoingToSleep { .. })).then_some(())
+    })
+    .await;
+    client.rest();
+    next(&mut events, |e| {
+        matches!(e, Event::Disconnected { .. }).then_some(())
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn a_computer_hears_of_use_and_not_of_a_connection() {
     let m = machine().await;

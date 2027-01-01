@@ -645,6 +645,8 @@ pub struct Machines {
     _network: Option<Task<()>>,
     /// The machines about to be introduced to each other (`wake`).
     introducing: Option<Task<()>>,
+    /// When they last were.
+    introduced: Option<std::time::Instant>,
 }
 
 /// Agents' calls about threads on machines that wait on a machine, and what's to tell them.

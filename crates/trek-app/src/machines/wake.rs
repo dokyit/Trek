@@ -8,11 +8,12 @@ use super::{Machine, Reach};
 use crate::workspace::Workspace;
 use gpui_kit::{Context, Task};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 use trek_core::store::now_ms;
 use trek_i18n::{Said, said, t};
 use trek_remote as tr;
-use trek_remote::client::Client;
+use trek_remote::client::{Client, ClientError};
 
 /// How long a computer has to answer once it was asked to wake, and how often it's dialled.
 const WAIT: Duration = Duration::from_secs(90);
@@ -51,6 +52,14 @@ const INTRODUCE: Duration = Duration::from_millis(if cfg!(any(test, feature = "t
 } else {
     1000
 });
+
+/// One that nobody here can wake is introduced again as Trek comes to the front, this long after the
+/// last time: another computer may have come to its network since.
+const AGAIN: Duration = if cfg!(any(test, feature = "test-support")) {
+    Duration::ZERO
+} else {
+    Duration::from_secs(300)
+};
 
 /// What's known of waking a machine, while Trek runs (what it said of its adapters is kept with
 /// its entry).
@@ -197,20 +206,23 @@ impl Workspace {
         m.wake.waking = Some(cx.spawn(async move |this, cx| {
             let started = Instant::now();
             let mut asks = tokio::task::JoinSet::new();
+            let unsure = Arc::new(AtomicBool::new(false));
             let rt = trek_core::runtime().handle();
             if let Some(adapters) = here {
                 asks.spawn_on(crate::wake::send(adapters), rt);
             }
             for waker in wakers {
-                let id = host_id.clone();
+                let (id, unsure) = (host_id.clone(), unsure.clone());
                 asks.spawn_on(
                     async move {
                         match tokio::time::timeout(ASK, waker.wake(&id)).await {
-                            Ok(asked) => asked.map_err(|e| match e {
-                                tr::client::ClientError::Server { message, .. } => message.into(),
-                                e => e.said(),
-                            }),
-                            Err(_) => Err(said!("wake-why-no-word")),
+                            Ok(Err(ClientError::Server { message, .. })) => Err(message.into()),
+                            // It may have sent it all the same: its word is what's missing.
+                            Ok(Err(ClientError::Disconnected)) | Err(_) => {
+                                unsure.store(true, Relaxed);
+                                Err(said!("wake-why-no-word"))
+                            }
+                            Ok(asked) => asked.map_err(|e| e.said()),
                         }
                     },
                     rt,
@@ -231,7 +243,7 @@ impl Workspace {
             }
             // The rest go out too.
             asks.detach_all();
-            let failed = if sent {
+            let failed = if sent || unsure.load(Relaxed) {
                 while started.elapsed() < WAIT {
                     let left = WAIT.saturating_sub(started.elapsed());
                     client.rouse(left);
@@ -277,10 +289,20 @@ impl Workspace {
     }
 
     /// Trek came to the front: a computer that sleeps, and whose word that it's awake may not reach
-    /// here, is looked for.
-    pub fn look_from_the_front(&self) {
+    /// here, is looked for. One that nobody here can wake is introduced again now and then.
+    pub fn look_from_the_front(&mut self, cx: &mut Context<Self>) {
         for m in &self.machines.list {
             self.look_for_machine(m.id());
+        }
+        let lately = (self.machines.introduced).is_some_and(|at| at.elapsed() < AGAIN);
+        let nobody = |m: &Machine| {
+            !m.pauses()
+                && self.wakes_from_here(m.id()).is_none()
+                && self.wakers(m.id()).is_empty()
+                && (self.machines.list.iter()).any(|o| o.id() != m.id() && o.reachable())
+        };
+        if !lately && self.machines.list.iter().any(nobody) {
+            self.introduce_machines(cx);
         }
     }
 
@@ -423,14 +445,17 @@ impl Workspace {
             m.wake.asked = false;
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(LEAVE).await;
-                let _ =
-                    this.update(cx, |ws, _| {
-                        if ws.machines.get(&host).is_some_and(|m| {
-                            m.wake.slept_at.is_some() && !m.waking() && !m.wake.asked
-                        }) {
-                            client.rest();
-                        }
-                    });
+                let _ = this.update(cx, |ws, _| {
+                    let Some(m) = (ws.machines.get(&host)).filter(|m| m.wake.slept_at.is_some())
+                    else {
+                        return;
+                    };
+                    client.rest();
+                    // Asked for since, it's looked for, but not for ever. (Waking it dials by itself.)
+                    if m.wake.asked && !m.waking() {
+                        client.rouse(LOOK);
+                    }
+                });
             })
             .detach();
             return;
@@ -482,6 +507,7 @@ impl Workspace {
     }
 
     fn introduce_now(&mut self, cx: &mut Context<Self>) {
+        self.machines.introduced = Some(Instant::now());
         let peers: Vec<tr::WakePeer> = (self.machines.list.iter())
             .map(|m| tr::WakePeer {
                 id: m.id().to_string(),

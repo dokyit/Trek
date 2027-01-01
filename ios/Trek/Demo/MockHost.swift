@@ -1545,12 +1545,13 @@ final class MockHost: Backend {
 
 extension MockHost {
     /// What this Mac serves besides the first phones' requests: everything.
-    /// Every feature, less a sign-in's page (the demo has none to open) and those
+    /// Every feature, less a sign-in's page (the demo has none to open), waking (it knows no other
+    /// computer and answers none of that) and those
     /// `-TrekDemoWithout bots,connections,study` names: an older Mac's list, for screenshots of
     /// what the phone says then.
     static let features: [String] = {
         let without = Set((UserDefaults.standard.string(forKey: "TrekDemoWithout") ?? "").split(separator: ",").map(String.init))
-            .union([MacFeature.phoneSignIn.rawValue])
+            .union([MacFeature.phoneSignIn.rawValue, MacFeature.wake.rawValue])
         return MacFeature.allCases.map(\.rawValue).filter { !without.contains($0) }
     }()
 

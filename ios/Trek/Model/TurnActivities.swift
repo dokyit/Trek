@@ -551,7 +551,7 @@ extension AppModel {
             activities.answering("That Mac isn't paired any more.")
             return
         }
-        if link.connection != .connected { link.backend.wake() }
+        if link.sleeps { ask(for: link) } else if link.connection != .connected { link.backend.wake() }
         let deadline = Date.now.addingTimeInterval(20)
         while link.connection != .connected, Date.now < deadline {
             try? await Task.sleep(for: .milliseconds(250))

@@ -445,7 +445,8 @@ async fn a_machine_woken_from_its_rest_is_dialled_at_once_however_short_its_conn
     // The wait is 3.2 s by now.
     ended(&mut events, 5).await;
     client.rest();
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // Past the dial it waited for.
+    tokio::time::sleep(Duration::from_millis(4_000)).await;
     assert_eq!(m.connections.load(Ordering::SeqCst), 5, "left alone");
 
     let woken = std::time::Instant::now();
