@@ -90,6 +90,20 @@ Keys live in the iOS Keychain (`PhoneKeys.swift`), one item per account, this de
 never go to a computer, to CloudKit, to Trek or into logs. On Android they're in a file sealed with
 an Android Keystore key.
 
+### Ready before Send
+
+Two letters into a message, whatever will answer it gets ready (`PhoneProvider.getReady`), at most once every 20
+seconds for an agent, and only for one the user has allowed the phone to send to:
+
+- A hosted provider: the connection is opened with a `HEAD` that has no key, no body and no words. The message goes
+  on it.
+- Apple Intelligence: `prewarm()` on a session with the thread's instructions, as Apple asks for when someone begins
+  typing. The message uses that session if its instructions are the same.
+- A server the user added, and a model that runs on the phone: nothing. Whatever reaches a server may start a
+  machine its owner pays for.
+
+For a computer's thread the phone sends `typing` (docs/MOBILE.md), which has the thread's id and nothing else.
+
 ### Consent
 
 `SharingRecipient.onPhone` keeps a separate yes per provider. The question comes before the first

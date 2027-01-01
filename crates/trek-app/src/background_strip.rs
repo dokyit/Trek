@@ -739,11 +739,11 @@ fn kind_label(kind: BackgroundKind) -> String {
     }
 }
 
-/// A row as a popover's trigger (which must say whether it's open).
+/// An element as a popover's trigger (which must say whether it's open).
 #[derive(IntoElement)]
-struct Trigger {
-    open: bool,
-    el: AnyElement,
+pub(crate) struct Trigger {
+    pub(crate) open: bool,
+    pub(crate) el: AnyElement,
 }
 
 impl Selectable for Trigger {

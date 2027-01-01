@@ -667,7 +667,7 @@ impl Workspace {
         self.ide_chat.show(&id);
         self.chats_moved();
         self.thread_came_on_screen(&id, cx);
-        self.send_as(&id, text, vec![], Some(FollowUp::Queue), cx);
+        self.send_own(&id, text, vec![], Some(FollowUp::Queue), cx);
         cx.notify();
     }
 

@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{open, run};
+use common::{Trek, open, run};
 use trek_app::workspace::Route;
 use trek_core::{HandHolding, RunState};
 use trek_remote as tr;
@@ -3600,6 +3600,41 @@ fn a_phone_opens_a_sub_agent_answers_it_and_stops_it() {
     });
 }
 
+/// A phone says a message is being typed: the thread's agent, ended for being idle, starts again
+/// here before the message comes, and no turn begins.
+#[test]
+fn typing_on_a_phone_starts_the_threads_agent_and_no_turn() {
+    run(async |cx| {
+        let trek = open(cx);
+        let id = trek.send(cx, "hello");
+        trek.wait_done(cx, &id, RunState::Idle).await;
+        let alive = |trek: &Trek, cx: &gpui_kit::TestAppContext| {
+            trek.read(cx, |ws, _| ws.live[&id].commands.is_some())
+        };
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(95));
+        trek.update(cx, |ws, cx| {
+            ws.reap_idle_sessions(cx.background_executor().now())
+        });
+        assert!(!alive(&trek, cx), "ended for being idle");
+        let turns = |trek: &Trek, cx: &mut gpui_kit::TestAppContext| {
+            let items = trek.items(cx, &id);
+            let users = items
+                .iter()
+                .filter(|i| matches!(i, trek_core::store::Item::User { .. }));
+            users.count()
+        };
+        ask(&trek, cx, |reply| tr::HostRequest::Typing {
+            thread_id: id.clone(),
+            reply,
+        })
+        .unwrap();
+        assert!(alive(&trek, cx), "started as the phone types");
+        assert!(trek.read(cx, |ws, _| ws.live[&id].turn_started.is_none()));
+        assert_eq!(turns(&trek, cx), 1);
+    });
+}
+
 #[test]
 fn a_phone_snoozes_wakes_marks_unread_retitles_and_deletes_as_the_menu_does() {
     run(async |cx| {
@@ -6838,7 +6873,7 @@ fn a_phone_opens_a_sub_agent_from_its_row_and_steers_it() {
         .unwrap();
         trek.wait_done(cx, &id, RunState::Idle).await;
         let v = view(&trek, cx);
-        assert_eq!(v.link.state, tr::SubAgentState::Failed);
+        assert_eq!(v.link.state, tr::SubAgentState::Stopped);
         assert!(!v.can_stop && !v.can_message);
         // Trek's own open as threads; a row that isn't one is no sub-agent.
         let req = tr::SubAgentRequest {

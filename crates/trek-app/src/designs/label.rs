@@ -18,8 +18,10 @@ use gpui_kit::*;
 use trek_core::designs::Frame;
 use trek_i18n::t;
 
-/// The actions end this far past the frame's right edge: the icon in the last stands on it.
-pub(super) const PAST: f32 = 4.;
+/// The bar they're in: from its edge to them with its line, and how high it is over the frame.
+const EDGE: f32 = 4.;
+pub(super) const BAR: f32 = height::SMALL + 2. * EDGE;
+const OVER: f32 = 8.;
 /// From the pane's edges.
 const CLEAR: f32 = 12.;
 pub(super) const ICON: f32 = 13.;
@@ -41,13 +43,11 @@ pub(super) enum Fold {
 /// How the line over a picked frame is shared out, in the window's points.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Line {
-    /// The middle of the line.
-    pub mid: Pixels,
+    /// The top of the bar.
+    pub top: Pixels,
     /// How wide the name may be, and where the rest of the label's words must end.
     pub name: Pixels,
     pub end: Pixels,
-    /// There's room for the size after the name.
-    pub size: bool,
     /// Where the actions end.
     pub right: Pixels,
     pub fold: Fold,
@@ -69,7 +69,7 @@ struct Rooms {
 
 /// (the name's room, whether what's after it fits, the actions' right end, how they're folded).
 fn share(r: Rooms) -> (f32, bool, f32, Fold) {
-    const MENU: f32 = height::SMALL;
+    const MENU: f32 = BAR;
     let free = r.frame - r.name - r.after;
     if free >= r.words + AFTER {
         return (r.name, true, r.frame, Fold::Words);
@@ -106,9 +106,13 @@ pub(super) fn said(what: Do) -> (&'static str, Lucide, SharedString) {
             Lucide::Archive,
             t!("thread-archive-confirm"),
         ),
-        Do::Five => ("designs-takes", Lucide::Layers2, t!("designs-five")),
+        Do::Five => ("designs-takes", Lucide::CopyPlus, t!("designs-five")),
         Do::Versions => ("designs-takes", Lucide::Layers2, t!("designs-its-versions")),
-        Do::Improve => ("designs-improve", Lucide::CopyPlus, t!("designs-improve")),
+        Do::Improve => (
+            "designs-improve",
+            Lucide::WandSparkles,
+            t!("designs-improve"),
+        ),
         Do::Point => (
             "designs-point",
             Lucide::MousePointerClick,
@@ -142,6 +146,7 @@ pub(super) fn said(what: Do) -> (&'static str, Lucide, SharedString) {
         Do::Remove => ("designs-let-go", Lucide::X, t!("designs-remove-page")),
         Do::AsItIs => ("designs-as-it-is", Lucide::Eye, t!("designs-as-it-is")),
         Do::Export => ("designs-export", Lucide::Download, t!("designs-export")),
+        Do::Group => ("designs-to-group", Lucide::Layers, t!("designs-to-group")),
         Do::Rest => ("designs-rest", Lucide::Check, t!("designs-do-rest")),
         Do::Enough => ("designs-let-go", Lucide::X, t!("designs-do-enough")),
         Do::Add => ("designs-add", Lucide::ImagePlus, t!("designs-do-add")),
@@ -150,9 +155,13 @@ pub(super) fn said(what: Do) -> (&'static str, Lucide, SharedString) {
     (id, icon, words.into())
 }
 
-/// How wide `words` are, at the label's size.
+/// How wide `words` are in the label over a frame.
 pub(super) fn wide(words: &SharedString, font: &Font, window: &Window) -> Pixels {
-    let size = to_rems(text::LABEL).to_pixels(window.rem_size());
+    wide_at(draw::LABEL_TEXT, words, font, window)
+}
+
+fn wide_at(letters: f32, words: &SharedString, font: &Font, window: &Window) -> Pixels {
+    let size = to_rems(letters).to_pixels(window.rem_size());
     let run = TextRun {
         len: words.len(),
         font: font.clone(),
@@ -196,7 +205,7 @@ impl DesignsView {
         let after = match self.status(f) {
             // The dot or the ring, and the word if there's room for it.
             Some(status) => draw::status_wide(&status, font, window),
-            None => wide(&draw::size_words(f, self), font, window),
+            None => px(-draw::AFTER_NAME),
         };
         let groups: Vec<Vec<Do>> = (self.offers(cx).label.into_iter())
             .filter(|g| !g.is_empty())
@@ -207,18 +216,16 @@ impl DesignsView {
                 let said = said(*what).2;
                 match words && !bare(*what) {
                     true => {
-                        2. * space::M + ICON + space::S + wide(&said, font, window).as_f32() + APART
+                        let said = wide_at(text::LABEL, &said, font, window).as_f32();
+                        2. * space::M + ICON + space::S + said + APART
                     }
                     false => height::SMALL + APART,
                 }
             });
-            each.sum::<f32>() + rules + height::SMALL
+            each.sum::<f32>() + rules + BAR
         };
-        let (name, size, right, fold) = share(Rooms {
-            frame: (at.right() + px(PAST))
-                .min(bounds.right() - px(CLEAR))
-                .as_f32()
-                - left.as_f32(),
+        let (name, _, right, fold) = share(Rooms {
+            frame: (at.right()).min(bounds.right() - px(CLEAR)).as_f32() - left.as_f32(),
             clear: (clear - left).as_f32(),
             name: wide(&f.name.clone().into(), &medium, window).as_f32(),
             after: draw::AFTER_NAME + after.as_f32(),
@@ -229,14 +236,13 @@ impl DesignsView {
         let takes = match fold {
             Fold::Words => of(true),
             Fold::Icons => of(false),
-            Fold::Menu => height::SMALL,
+            Fold::Menu => BAR,
         };
         Line {
-            mid: at.top() - px(self.label_gap() + draw::LABEL_LINE / 2.),
+            top: at.top() - px(OVER + BAR),
             // A hair more than measured: what's just as wide as its room isn't cut.
             name: px(name + 1.),
             end: left + px(right - takes - space::M),
-            size,
             right: left + px(right),
             fold,
         }
@@ -263,8 +269,7 @@ impl DesignsView {
         let f = self.one()?.clone();
         let pane = self.pane();
         let line = self.line(&f, pane, &Self::label_font(cx), window, cx);
-        let half = px(height::SMALL / 2.);
-        if line.mid + half < pane.top() || line.mid - half > pane.bottom() {
+        if line.top + px(BAR) < pane.top() || line.top > pane.bottom() {
             return None;
         }
         let groups: Vec<Vec<Do>> = match line.fold {
@@ -310,13 +315,15 @@ impl DesignsView {
                 this.toggle_menu(MenuOf::Frame, cx)
             }));
         Some(
-            div()
+            self.floating(cx)
                 .id("designs-at-label")
                 .role(Role::Toolbar)
                 .aria_label(f.name.clone())
                 .absolute()
-                .top(line.mid - half - pane.top())
+                .top(line.top - pane.top())
                 .right(pane.right() - line.right)
+                .h(px(BAR))
+                .p(px(EDGE - 1.)) // scale: ok, with its line it's 4
                 .child(row.child(more))
                 .into_any_element(),
         )
@@ -342,9 +349,7 @@ impl DesignsView {
     fn action(&self, what: Do, words: bool, cx: &mut Context<Self>) -> AnyElement {
         let (id, icon, says) = said(what);
         let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        // Between the size's grey and the text: a word that can be pressed.
-        let ink = muted.blend(theme.foreground.opacity(0.5));
+        let (muted, ink) = (theme.muted_foreground, theme.foreground);
         let on = match what {
             Do::Point => self.pointing.is_some(),
             Do::AsItIs => self.choosing.as_ref().is_some_and(|c| c.holding),
@@ -410,10 +415,10 @@ impl DesignsView {
         let line = self.line(f, pane, &Self::label_font(cx), window, cx);
         let most = |room: f32, takes: f32| px((room - takes - space::M).max(space::M));
         point(
-            (line.right - px(height::SMALL) - pane.left())
+            (line.right - px(MENU) - pane.left())
                 .min(most(self.room.0, MENU))
                 .max(px(space::M)),
-            (line.mid + px(height::SMALL / 2. + space::XS) - pane.top())
+            (line.top + px(BAR + space::XS) - pane.top())
                 .min(most(self.room.1, tall))
                 .max(px(space::M)),
         )
@@ -467,15 +472,15 @@ mod tests {
             name: 300.,
             ..ROOMS
         };
-        assert_eq!(share(long), (300., false, 332., Fold::Menu));
+        assert_eq!(share(long), (300., false, 340., Fold::Menu));
         let (name, _, right, _) = share(Rooms {
             clear: 160.,
             ..long
         });
-        assert_eq!((name, right), (128., 160.));
+        assert_eq!((name, right), (120., 160.));
         // The next one is nearer than its own edge: it never ends before that.
         let (name, _, right, _) = share(Rooms { clear: 60., ..long });
-        assert_eq!((name, right), (93., 125.));
+        assert_eq!((name, right), (85., 125.));
     }
 
     #[test]
@@ -494,11 +499,11 @@ mod tests {
                     let takes = match fold {
                         Fold::Words => r.words,
                         Fold::Icons => r.icons,
-                        Fold::Menu => 24.,
+                        Fold::Menu => super::BAR,
                     };
                     let says = name + if size { r.after } else { 0. };
                     assert!(
-                        says + takes <= right.max(24.) + 0.01,
+                        says + takes <= right.max(super::BAR) + 0.01,
                         "{r:?}: {name} {right}"
                     );
                     assert!(right <= frame.max(clear) + 0.01, "{r:?}: {right}");

@@ -457,6 +457,7 @@ async fn bench(
         observer: Some(observer),
         context_window: args.context_window,
         message_threads: None,
+        connect_early: Some(false),
         bot: None,
     };
 

@@ -133,6 +133,13 @@ const LAUNCH_WAKE: Duration = Duration::from_secs(if cfg!(any(test, feature = "t
 /// reports start (Claude Code takes it within a second) before it's taken to be done without it.
 const SELF_TURN_GRACE: Duration = Duration::from_secs(15);
 
+/// A sub-agent as Stop names it: Trek's own by its thread, an agent's own by the agent's id for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Helper {
+    Trek(String),
+    Own(String),
+}
+
 /// Something a thread waits on: a sub-agent at work for it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Waited {
@@ -561,9 +568,9 @@ impl Workspace {
         if trek_ipc::TRANSCRIPT_TOOLS.contains(&call.method.as_str()) {
             return self.transcript_call(call, cx);
         }
-        let bot = (call.method != trek_ipc::COMPUTER_ACTIVITY)
-            .then(|| self.thread_bot(&call.thread))
-            .flatten();
+        let computer = [trek_ipc::COMPUTER_ACTIVITY, trek_ipc::COMPUTER_STOPPED]
+            .contains(&call.method.as_str());
+        let bot = (!computer).then(|| self.thread_bot(&call.thread)).flatten();
         let result = if self.thread(&call.thread).is_none() {
             Err("This thread isn't in Trek any more.".to_string())
         } else if let Some(bot) = bot {
@@ -572,7 +579,7 @@ impl Workspace {
                 "{} can't start sub-agents or other threads: a bot works within its own access.",
                 bot.name
             ))
-        } else if call.method != trek_ipc::COMPUTER_ACTIVITY && !self.settings.tools.orchestration {
+        } else if !computer && !self.settings.tools.orchestration {
             // A session can hold a key for background computer use alone: the key doesn't
             // bring the sub-agent tools with it.
             Err("Sub-agent tools are off in Trek's settings (Tools).".to_string())
@@ -585,6 +592,10 @@ impl Workspace {
                     self.background_use
                         .update(cx, |b, cx| b.record(&thread, &call.params, picture, cx));
                     Ok(json!({}))
+                }
+                trek_ipc::COMPUTER_STOPPED => {
+                    let stopped = self.background_use.read(cx).stopped(&call.thread);
+                    Ok(json!({ "stopped": stopped }))
                 }
                 "list_models" => self.list_models(&call.thread, &call.params),
                 "delegate_task" => match self.delegate(&call.thread, &call.params, cx) {
@@ -2225,6 +2236,40 @@ impl Workspace {
         out
     }
 
+    /// The sub-agents at work under `id` that can be stopped one by one (`stop_helper`), Trek's and
+    /// its agent's own out in the background: what stops each, and its name.
+    pub fn helpers_out(&self, id: &str) -> Vec<(Helper, String)> {
+        let mut out: Vec<(Helper, String)> = self
+            .running_children(id)
+            .into_iter()
+            .map(|c| {
+                let name = format!("{}: {}", self.model_label(c), c.title);
+                (Helper::Trek(c.id.clone()), name)
+            })
+            .collect();
+        out.extend(self.live.get(id).into_iter().flat_map(|l| {
+            l.background_agents()
+                .filter(|b| b.task.stoppable && !b.stopping)
+                .map(|b| (Helper::Own(b.task.id.clone()), b.task.title.clone()))
+        }));
+        out
+    }
+
+    /// Stop one sub-agent of `id`'s, and nothing else.
+    pub fn stop_helper(&mut self, id: &str, helper: &Helper, cx: &mut Context<Self>) {
+        match helper {
+            Helper::Trek(child) => {
+                if let Err(why) = self.stop_sub_agent(id, &orch::task_row(child), cx) {
+                    cx.emit(super::WorkspaceEvent::Toast {
+                        message: why.shown().into_owned(),
+                        undo: None,
+                    });
+                }
+            }
+            Helper::Own(task) => self.stop_background(id, task, cx),
+        }
+    }
+
     /// Whether `id` waits on sub-agents with no turn of its own running: it counts as working
     /// (the Working group, the working header), not as a thread that's done. Reports on their
     /// way to it count too.
@@ -2461,6 +2506,24 @@ impl Workspace {
             return Err(said!("sub-agent-no-stop", agent = agent.display_name()));
         }
         let _ = tx.try_send(Command::StopTask { id: row.into() });
+        if let Some(t) =
+            (self.live.get_mut(thread)).and_then(|l| l.tasks.iter_mut().find(|t| t.id == row))
+        {
+            t.stopped = true;
+        }
+        // Still out `STOP_WAIT` later, the agent wouldn't stop it, so how it ends is its own doing.
+        let (id, row) = (thread.to_string(), row.to_string());
+        let kept_on = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(super::STOP_WAIT).await;
+            let _ = this.update(cx, |ws, _| {
+                if let Some(t) = (ws.live.get_mut(&id))
+                    .and_then(|l| l.tasks.iter_mut().find(|t| t.id == row && t.done.is_none()))
+                {
+                    t.stopped = false;
+                }
+            });
+        });
+        self.keep(kept_on);
         Ok(())
     }
 

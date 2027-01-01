@@ -183,6 +183,8 @@ final class AppModel {
 
     /// What was typed and not sent, by thread, kept across launches (AppModel+Drafts.swift).
     @ObservationIgnored let drafts: DraftStore
+    /// Which threads' hosts were told of typing, and when.
+    @ObservationIgnored private var typingTold = TypingPace()
     /// Each thread's composer (its text, and the photos and files picked for it), by qualified
     /// id: the model's, so it outlives the thread's screen. Leaving a thread and coming back finds
     /// it as it was, and a message the Mac refuses after the screen has gone still has somewhere
@@ -891,7 +893,7 @@ final class AppModel {
         switch m {
         case .subscribe(let tid, _, _), .transcriptBefore(let tid, _, _), .unsubscribe(let tid),
              .send(let tid, _, _, _, _), .threadAction(let tid, _), .answer(let tid, _, _),
-             .interrupt(let tid), .markSeen(let tid), .worktreeMerge(let tid),
+             .interrupt(let tid), .markSeen(let tid), .typing(let tid), .worktreeMerge(let tid),
              .commands(let tid), .turnAction(let tid, _, _, _, _), .queueAction(let tid, _, _, _, _), .queueSend(let tid, _, _, _),
              .attachment(let tid, _, _, _, _), .backgroundOutput(let tid, _), .stopBackground(let tid, _),
              .cardAction(let tid, _, _), .media(let tid, _, _, _, _, _), .contextCard(let tid), .turnPreview(let tid, _, _),
@@ -941,6 +943,7 @@ final class AppModel {
         case .answer(let tid, let rid, let r): return .answer(threadId: b(tid), requestId: rid, response: r)
         case .interrupt(let tid): return .interrupt(threadId: b(tid))
         case .markSeen(let tid): return .markSeen(threadId: b(tid))
+        case .typing(let tid): return .typing(threadId: b(tid))
         case .gitStatus(let g): return .gitStatus(bareTarget(g, on: link))
         case .gitDiff(let g, let path): return .gitDiff(bareTarget(g, on: link), path: path)
         case .gitCommit(let g, let msg): return .gitCommit(bareTarget(g, on: link), message: msg)
@@ -1261,6 +1264,14 @@ final class AppModel {
                 break
             }
         }
+    }
+
+    /// A message for `tid` is being typed: its agent gets ready, on this phone or its computer.
+    func typing(_ tid: String, _ words: String) {
+        guard TypingPace.counts(words) else { return }
+        guard serves(.typing, on: tid), let link = link(for: tid),
+              threads.first(where: { $0.id == tid })?.runState != .working, typingTold.due(tid) else { return }
+        link.backend.send(.typing(threadId: link.bare(tid)), id: nil)
     }
 
     func markSeen(_ tid: String) {

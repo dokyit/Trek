@@ -284,6 +284,7 @@ background-use-you-use = stai usando { $app }
 background-use-working-in = Al lavoro in
 background-use-next = Mostra il prossimo thread che usa il computer
 background-use-fold = Riduci
+background-use-stop-tip = Interrompi l’uso del computer. Il thread continua.
 background-use-threads = { $thread } · { $count } thread
 background-use-open = Apri il thread in Trek
 ## Links and files opened from elsewhere

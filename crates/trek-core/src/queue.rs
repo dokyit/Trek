@@ -29,6 +29,9 @@ pub struct Queued {
     /// is, and `from` is the first's.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mixed: bool,
+    /// The user's own words: when they said them (`stamp`). Not set on what Trek writes for them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<i64>,
     /// It was sent into a running turn, and goes in the transcript once it's read: as what row.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub row: Option<Box<Row>>,
@@ -86,6 +89,15 @@ pub fn list_unread(store: &Store, thread: &str, messages: &[Queued]) -> anyhow::
         store.save_transcript(thread, &mut items)?;
     }
     Ok(())
+}
+
+/// The time now in ms, but never the same twice in a run nor earlier than the last: two things the
+/// user did are told apart by it.
+pub fn stamp() -> i64 {
+    static LAST: AtomicI64 = AtomicI64::new(0);
+    let now = crate::store::now_ms();
+    let after = |last: i64| now.max(last + 1);
+    after(LAST.update(Relaxed, Relaxed, after))
 }
 
 impl Queued {
@@ -217,10 +229,7 @@ fn is_zero(n: &i64) -> bool {
 impl Unheard {
     /// `said`, which goes to the agent now, as `sent`.
     pub fn new(said: Vec<Queued>, sent: Queued) -> Self {
-        static LAST: AtomicI64 = AtomicI64::new(0);
-        let now = crate::store::now_ms();
-        let after = |last: i64| now.max(last + 1);
-        let order = after(LAST.update(Relaxed, Relaxed, after));
+        let order = stamp();
         Unheard { said, sent, order }
     }
 

@@ -329,6 +329,7 @@ final class MockHost: Backend {
             turnAction(tid, itemID, action, model: model, restoreFiles: restore, id: id)
         case .unsubscribe(let tid):
             subscribed.remove(tid)
+        case .typing: break
         case .markSeen(let tid):
             update(tid, push: false) { $0.unseen = false }
         case .ping:

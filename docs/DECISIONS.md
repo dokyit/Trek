@@ -362,6 +362,10 @@ so far, which keeps every round's brief explicit.
   more. Stop on the parent interrupts its sub-agents (and theirs) and ends any session that hasn't stopped
   five seconds later; a sub-agent's session also ends with its task, so none idle on (150–250 MB each). A
   sub-agent Trek quit on shows as failed ("Trek quit before it finished") when its parent is next opened.
+- The agent's own background sub-agents (Claude Code's, Codex's) are another matter. Stop in a turn ends
+  the turn alone, and they work on. Claude Code's interrupt ends them all unless the session said at its
+  start that each can be stopped by itself (`perTaskStopAffordance`), so every session does. Between
+  turns there is no turn to end: the composer's Stop asks which one to stop, or all of them.
 
 **With usage limits, live activity and Basecamp.** A sub-agent that hits a usage limit pauses like any
 thread and fails to its parent with the reset ("It hit its 5-hour limit, which resets 3:27 PM"), so the

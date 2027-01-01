@@ -1991,6 +1991,36 @@ fn listen(trek: &Trek, cx: &mut TestAppContext) -> (Arc<Mutex<Heard>>, gpui_kit:
     (heard, sub)
 }
 
+/// A machine hears that a message is being typed only while it can be reached: told later, as it
+/// comes back, it would start an agent for a message nobody is writing.
+#[test]
+fn typing_isnt_kept_for_a_machine_out_of_reach() {
+    run(async |cx| {
+        let trek = open(cx);
+        let link = serve_as_machine_b(&trek, cx);
+        pair(&trek, cx, link).await;
+        let (id, _) = start_on_b(&trek, cx, "hello").await;
+        trek.wait(cx, "the turn to end here", |ws| {
+            (ws.live.get(&id)).is_some_and(|l| l.loaded && l.turn_started.is_none())
+        })
+        .await;
+        let typed = |cx: &mut TestAppContext| {
+            trek.update(cx, |ws, cx| {
+                ws.live.get_mut(&id).unwrap().told_typing = None;
+                ws.warm_up_in(&Scope::Thread(id.clone()), cx);
+                ws.live[&id].told_typing.is_some()
+            })
+        };
+        assert!(typed(cx), "told while it's there");
+        trek.read(cx, |ws, _| ws.remote.as_ref().unwrap().handle.shutdown());
+        trek.wait(cx, "B out of reach", |ws| {
+            ws.machines.get("machine-b").is_some_and(|m| !m.reachable())
+        })
+        .await;
+        assert!(!typed(cx));
+    });
+}
+
 #[test]
 fn nothing_is_asked_of_a_machine_out_of_reach_it_is_refused_and_given_back() {
     run(async |cx| {
@@ -2541,6 +2571,25 @@ fn a_machines_thread_at_work_stays_on_its_machine_with_its_clock_and_sub_agents(
         assert!(!trek.visible(cx, format!("live-line-kids-{id}")));
         assert!(trek.read(cx, |ws, _| ws.machines.working_for(&id).is_none()));
         assert!(!trek.read(cx, |ws, _| ws.machines.any_at_work()));
+    });
+}
+
+#[test]
+fn a_paired_machine_with_no_threads_is_in_devices_too() {
+    run(async |cx| {
+        let trek = open(cx);
+        pair_c(&trek, cx).await;
+        trek.render(cx);
+        assert!(trek.read(cx, |ws, _| ws.machines.list[0].listed().is_empty()));
+        assert!(trek.visible(cx, "machine-head-machine-c"));
+        assert!(!trek.visible(cx, "machine-count-machine-c"));
+        // A search is for threads, and it has none.
+        trek.update(cx, |ws, cx| {
+            ws.search = "tide".into();
+            cx.notify();
+        });
+        trek.render(cx);
+        assert!(!trek.visible(cx, "machine-head-machine-c"));
     });
 }
 

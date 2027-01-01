@@ -443,6 +443,57 @@ session. These runs did not reach those times, live or reopened; the ratio, 1.6 
 their 2.1. The size of the
 difference depends on how long the Claude Code process takes to start on the machine, which a busy one stretches.
 
+## Ready before Send
+
+What stands between Return and an answer's first word, measured on 31 Dec 2026 for each kind of agent (an M5 with 24 GB,
+busy with other builds), and what's done about it while the message is still being typed:
+
+```sh
+python3 script/perf/stand_in.py &      # a hosted provider's stand-in: 70 ms to connect, 20 ms there and back, 300 ms to think
+cargo run --release -p trek-agents --example first_word -- http://127.0.0.1:9911/v1 --model stand-in
+cargo run --release -p trek-agents --example first_word -- claude --rounds 2      # real turns, on your own plan
+```
+
+In the app (`perf firstword`), `shown` is the first frame with the message in it, `turn` the turn's start and `ms` the frame
+with the answer's first word; the stand-in prints when each request reached it, by the same clock.
+
+| Return to the first word | Before | Now |
+|---|---|---|
+| Claude Code, a chat in no project (Haiku 4.5, 2 runs) | 2,425 ms (2,254–2,595) | 1,071 ms (991–1,151) |
+| Codex, the same (2 runs) | 4,269 ms (3,610–4,927) | 3,809 ms (3,507–4,110) |
+| GitHub Copilot over ACP, the same (1 run) | 7,764 ms | 3,274 ms |
+| A hosted provider, first message (stand-in; before 3 runs, now 5) | 433 ms (428–681) | 328 ms (326–331) |
+| Ollama, model not in memory (qwen2.5-coder 1.5B, 3 runs) | 3,013 ms (2,921–3,106) | 65 ms (49–611) |
+| Apple Intelligence, unused for 100 s (its framework on the Mac, 3 runs) | 1,702 ms (1,630–1,959) | 610 ms (465–676) |
+
+The first three are one session started with the message against one started 3 s before it: what a chat in no project, a
+thread on another computer and one typed in on a phone now get. With Apple's model still in memory its `prewarm` gains
+nothing that shows: 756 to 2,285 ms without and 1,156 to 1,249 ms with it, in the iPhone simulator.
+
+In the app, with the stand-in (two runs of five, median of each):
+
+| | Message on screen | Request sent |
+|---|---|---|
+| A new chat | 37 and 46 → 5 and 8 ms | 102 and 126 → 38 and 72 ms |
+| The next message in a thread | 6 and 7 → 4 and 6 ms | 69 and 78 → 37 and 64 ms |
+| A new thread in a project | 14 and 16 → 5 and 7 ms | 116 and 124 → 108 and 110 ms |
+| A new thread in a worktree (10,868 files) | 62 and 66 → 32 and 56 ms | 2,713 and 2,821 → 1,052 and 1,467 ms |
+
+Trek held 130 and 141 MB after them, against 124 and 127, and used 3.9 and 5.0 s of processor time, against 5.8 and 6.8.
+
+- **An agent with a process** (Claude Code, Codex, ACP) is started once two letters are typed, as before for a thread or a
+  project's draft; now for a chat in no project too (its folder is made then, and taken away if the message never goes),
+  and for a thread on another computer or typed in on a phone (`typing`, docs/MOBILE.md).
+- **A hosted provider** has its session (key, project notes, branch) and its connection ready
+  (`crates/trek-agents/src/direct/head_start.rs`): a `HEAD` with no key and no words. Endpoints the user added hear
+  nothing before Send: reaching one can start a machine they pay for.
+- **Ollama** has the model in memory and Trek's system prompt and tools read. It uses the memory the message would, up to
+  five minutes sooner than it would have, and is let go of by Ollama as ever.
+- **A new worktree** is checked out by up to eight processes at once (`checkout.workers`), where git uses one.
+- **Not made sooner:** a worktree itself (it runs the project's hooks and adds a branch: an effect before Send), an agent
+  in a worktree that isn't there yet (it would miss the project's files), LM Studio and llama.cpp (what's behind their
+  address isn't known), and the 100 ms a turn in a repository may wait for its checkpoint (what Undo goes back to).
+
 ## What didn't need changing
 
 - **Idle timers.** A hidden Trek has nothing that ticks for nothing: in 20 seconds of `sample` its threads spent nearly all their

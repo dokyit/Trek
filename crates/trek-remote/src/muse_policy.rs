@@ -195,6 +195,10 @@ pub fn ruling<'a>(req: &'a HostRequest, facts: Facts) -> Ruling<'a> {
         | HostRequest::MarkSeen {
             thread_id,
             reply: _,
+        }
+        | HostRequest::Typing {
+            thread_id,
+            reply: _,
         } => thread(Tap, thread_id),
         HostRequest::Attachment { req, reply: _ } => {
             let AttachmentRequest {
