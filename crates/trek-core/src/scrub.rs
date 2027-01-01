@@ -243,6 +243,114 @@ pub fn redact_private_keys(text: &str) -> String {
         .into_owned()
 }
 
+/// Where a private key begins or ends.
+static KEY_EDGE: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r"-----(BEGIN|END) [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----").unwrap()
+});
+
+/// `line` without what a tool puts after it (a quote, a comma, `cat -A`'s `$` or `^M$`, a
+/// written-out `\n`), cut where its last run of base64 begins.
+fn last_run(line: &str) -> (&str, &str) {
+    let mut line = line.trim_end();
+    loop {
+        let less = line.trim_end_matches(['"', '\'', ',', '$', '\\']);
+        let less = less.strip_suffix("\\n").unwrap_or(less);
+        let less = less.strip_suffix("^M").unwrap_or(less);
+        if less.len() == line.len() {
+            break;
+        }
+        line = less;
+    }
+    let base64 = |c: char| c.is_ascii_alphanumeric() || "+/=".contains(c);
+    line.split_at(line.trim_end_matches(base64).len())
+}
+
+/// What's ahead of a key on its line, without what differs from line to line: line numbers, and
+/// `rg` has `:` after a line it found and `-` after one beside it.
+fn bare(ahead: &str) -> String {
+    let same = |c: &char| !c.is_whitespace() && !c.is_ascii_digit() && !"|>:→-+".contains(*c);
+    ahead.chars().filter(same).collect()
+}
+
+/// Whether `line` can be one of a private key's between its BEGIN and END: base64, a field
+/// (`Proc-Type: …`) or nothing, after what's `ahead` of the key's other edge on its line too
+/// (`12:`, a diff's `-`, a file's name), as `bare` has it. A long run of base64 is, whatever is ahead of it.
+fn in_a_key(line: &str, ahead: &str) -> bool {
+    const FIELDS: [&str; 6] = [
+        "Version:",
+        "Comment:",
+        "Hash:",
+        "Charset:",
+        "Proc-Type:",
+        "DEK-Info:",
+    ];
+    let (before, run) = last_run(line);
+    let before = bare(before);
+    (run.len() >= 40 || before.is_empty() || before == ahead)
+        || FIELDS.iter().any(|f| line.contains(f))
+}
+
+/// `redact_secrets` for a text read by its line numbers: the lines stay where they are. One of
+/// a private key's edges may be missing: then what's taken out with the other is as much as reads
+/// like a key, not all the rest.
+pub fn redact_lines(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    // Looked for once: a text may have many a BEGIN and no END.
+    let last_end = (KEY_EDGE.captures_iter(text))
+        .filter(|e| &e[1] == "END")
+        .last()
+        .map_or(0, |e| e.get(0).unwrap().start());
+    while let Some(edge) = KEY_EDGE.captures_at(text, at) {
+        let (whole, begins) = (edge.get(0).unwrap(), &edge[1] == "BEGIN");
+        let line = text[..whole.start()]
+            .rfind('\n')
+            .map_or(0, |n| n + 1)
+            .max(at);
+        let ahead = &bare(&text[line..whole.start()]);
+        let (start, end) = match begins {
+            true => {
+                let close = (whole.end() <= last_end)
+                    .then(|| KEY_EDGE.captures_iter(&text[whole.end()..]))
+                    .and_then(|mut edges| edges.find(|e| &e[1] == "END"))
+                    .and_then(|e| e.get(0));
+                let end = match close {
+                    Some(close) => whole.end() + close.end(),
+                    // The rest of its own line too: a key written with "\n" in it.
+                    None => {
+                        let rest = &text[whole.end()..];
+                        let own = rest.find('\n').map_or(rest.len(), |n| n + 1);
+                        let more: usize = (rest[own..].split_inclusive('\n'))
+                            .take_while(|l| in_a_key(l, ahead))
+                            .map(str::len)
+                            .sum();
+                        whole.end() + own + more
+                    }
+                };
+                (whole.start(), end)
+            }
+            false => {
+                let above: usize = (text[at..line].split_inclusive('\n').rev())
+                    .take_while(|l| in_a_key(l, ahead))
+                    .map(str::len)
+                    .sum();
+                // What's ahead of it on its own line goes if it's the key's.
+                let start = match above {
+                    0 => whole.start(),
+                    above => line - above,
+                };
+                (start, whole.end())
+            }
+        };
+        out.push_str(&text[at..start]);
+        out.push_str("[redacted private key]");
+        out.extend(text[start..end].matches('\n'));
+        at = end;
+    }
+    out.push_str(&text[at..]);
+    redact_secrets(&out)
+}
+
 /// Tokens recognisable by their shape: Anthropic, OpenAI, GitHub, Slack, AWS, Google, GitLab,
 /// npm, Stripe, Hugging Face, age, DigitalOcean, Shopify and Square keys, and JSON web tokens.
 static TOKEN: LazyLock<regex::Regex> = LazyLock::new(|| {
@@ -1010,6 +1118,76 @@ mod tests {
         ] {
             assert_eq!(redact_private_keys(plain), plain);
         }
+    }
+
+    /// A text read by its line numbers keeps them, and a key with one edge missing takes only what
+    /// reads like a key along.
+    #[test]
+    fn a_keys_lines_are_hidden_where_they_are() {
+        let edge = |what: &str| format!("-----{what} RSA {} KEY-----", "PRIVATE");
+        let (begin, end) = (edge("BEGIN"), edge("END"));
+        let body = format!("{}\n{}", "MIIEvQ".repeat(10), "c2hvcnQ=");
+        let hidden = "[redacted private key]";
+        for (text, shown) in [
+            (
+                format!("one\n{begin}\n{body}\n{end}\nsix"),
+                format!("one\n{hidden}\n\n\n\nsix"),
+            ),
+            (
+                format!("its words\n{body}\n{end}\nfive"),
+                format!("its words\n{hidden}\n\n\nfive"),
+            ),
+            (
+                format!("one\n{begin}\nDEK-Info: AES\n\n{body}\nand the rest stays\nhere"),
+                format!("one\n{hidden}\n\n\n\n\nand the rest stays\nhere"),
+            ),
+            (
+                format!("it looks for {begin}\nin each file, and stops.\n"),
+                format!("it looks for {hidden}\nin each file, and stops.\n"),
+            ),
+            (
+                format!("key = \"{begin}\\nMIIEvQ\\n\nnext line here"),
+                format!("key = \"{hidden}\nnext line here"),
+            ),
+        ] {
+            let out = redact_lines(&text);
+            assert_eq!(out, shown);
+            assert_eq!(out.lines().count(), text.lines().count());
+        }
+        // As tools print them, the other edge not among the lines.
+        for (first, other, after) in [
+            ("key.pem:1:", "key.pem-2-", ""),
+            ("-", "-", ""),
+            ("    \"", "    \"", "\","),
+            ("", "", "$"),
+            ("", "", "^M$"),
+            ("   12\t", "   13\t", ""),
+        ] {
+            let lines: String = (body.lines())
+                .map(|l| format!("{other}{l}{after}\n"))
+                .collect();
+            let blank = format!("{other}{after}\n");
+            for text in [
+                format!("{first}{begin}{after}\n{blank}{lines}the words after it\n"),
+                format!("the words before it\n{lines}{first}{end}{after}\n"),
+            ] {
+                let out = redact_lines(&text);
+                assert!(out.contains(" it\n") && out.contains(hidden), "{out}");
+                assert!(!out.contains("MIIEvQ") && !out.contains("c2hvcnQ"), "{out}");
+                assert_eq!(out.lines().count(), text.lines().count());
+            }
+        }
+        // Many a BEGIN and no END: each is taken out without reading all the rest again.
+        let begins = format!("{begin}\nand no key\n").repeat(20_000);
+        let before = std::time::Instant::now();
+        let out = redact_lines(&begins);
+        assert_eq!(out, format!("{hidden}\nand no key\n").repeat(20_000));
+        assert!(before.elapsed().as_secs() < 10, "{:?}", before.elapsed());
+        let token = format!("ghp_{}", "a1B2".repeat(9));
+        assert_eq!(
+            redact_lines(&format!("a\nb {token}\nc")),
+            "a\nb [redacted]\nc"
+        );
     }
 
     #[test]

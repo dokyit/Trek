@@ -1,10 +1,10 @@
 //! Settings › Get Set Up: the setup checklist (`setup::checklist`). Each item opens its
-//! onboarding step alone, with Done back here; what's done or was looked at is ticked off.
-//! Nothing on it is needed to start a thread.
+//! onboarding step alone, with Done back here; what's set up, or was settled with Done, is ticked
+//! off. Nothing on it is needed to start a thread.
 //!
-//! The page is listed while something's left on it, or until the user presses Finish setup; the
-//! card under a new thread comes and goes with it (`Workspace::setup_left`). After that it's
-//! opened from General › System.
+//! The page is listed while something's left on it, or until the user presses Finish setup
+//! (`Workspace::setup_left`). The card under a new thread counts the same list and goes with it,
+//! or sooner, once every step left was opened. After that it's opened from General › System.
 
 use super::SettingsView;
 use crate::scale::text;

@@ -229,6 +229,15 @@ sidebar-plugin-pages = Pages
 ## Usage card
 
 usage-title = Usage
+# The line under the title. $name is the agent, or a model with a limit of its own; $time is
+# "49m", "3h 12m" or "2d 4h". An estimate: keep the "about".
+usage-runs-out = At this pace, { $name } runs out in about { $time }.
+usage-lasts = At this pace, { $name } lasts until it resets.
+usage-out = { $name } is out.
+usage-out-until = { $name } is out. It opens again in { $time }.
+usage-most-room = { $name } has the most room: { $left }% left.
+# An agent and which of its accounts: "Claude Code (Work)".
+usage-name-account = { $name } ({ $account })
 usage-tip = Usage · { $agent }: { $limit } { $left }% left
 usage-left = { $left }% left
 usage-left-until = { $left }% left · { $until }

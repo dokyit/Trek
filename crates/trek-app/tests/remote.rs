@@ -5666,6 +5666,18 @@ fn a_thread_s_files_go_to_the_phone_and_no_others() {
                 resume: None,
                 aside: false,
             });
+            // Another thread's agent names it too: only the user attaches one that way.
+            let sender = trek_core::queue::Sender {
+                thread: "t-9".into(),
+                name: "Parser".into(),
+            };
+            live.items.push(Item::User {
+                text: trek_core::queue::Queued::from_peer(sender, "Rename @clip.mov").text,
+                images: vec![],
+                at: None,
+                resume: None,
+                aside: false,
+            });
             live.items.push(Item::Tool {
                 id: "watch-1".into(),
                 title: "mcp__trek-video__watch_video".into(),
@@ -5690,6 +5702,19 @@ fn a_thread_s_files_go_to_the_phone_and_no_others() {
                 _ => None,
             })
             .expect("the message's video");
+        let theirs = t.items.iter().find_map(|i| match &i.body {
+            tr::ItemBody::User {
+                from: Some(name),
+                text,
+                videos,
+                ..
+            } => Some((name.as_str(), text.as_str(), videos.len())),
+            _ => None,
+        });
+        assert_eq!(
+            theirs,
+            Some(("Parser", "From Parser:\n\nRename @clip.mov", 0))
+        );
         assert!(
             videos.len() == 1
                 && std::path::Path::new(&videos[0])

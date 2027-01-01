@@ -836,6 +836,7 @@ fn a_machines_items_become_the_thread_views_and_requests_its_cards() {
                 aside: false,
                 videos: vec![],
                 image_paths: vec![],
+                from: None,
             },
         ),
         item(
@@ -933,6 +934,53 @@ fn a_machines_items_become_the_thread_views_and_requests_its_cards() {
         [("req-1", false), ("req-2", true)],
         "only what's still waiting, an approval and a plan"
     );
+}
+
+/// A message an agent in another thread there wrote is shown as that thread's, not as the user's,
+/// and a file it names isn't one sent along.
+#[test]
+fn another_threads_message_on_a_machine_says_whose_it_is() {
+    let item = |from: Option<&str>| tr::Item {
+        id: "i0".into(),
+        seq: 1,
+        at: Some(10),
+        body: tr::ItemBody::User {
+            text: "From Parser:\n\nRename @/tmp/clip.mov\n\nThen stop".into(),
+            images: 0,
+            aside: false,
+            videos: vec![],
+            image_paths: vec![],
+            from: from.map(str::to_string),
+        },
+    };
+    // One this computer sent there, so the user's own message shows it.
+    let here = common::new_project("sent").join("clip.mov");
+    std::fs::write(&here, "a clip").unwrap();
+    let sent = [machines::files::SentCopy {
+        there: "/tmp/clip.mov".into(),
+        here: here.display().to_string(),
+    }];
+    let text = |from: Option<&str>| {
+        let source = machines::Source {
+            sent: &sent,
+            ..Default::default()
+        };
+        let mapped = machines::map_items(&[item(from)], source);
+        let shows = (mapped.parts.messages.get("i0")).is_some_and(|m| !m.files.is_empty());
+        assert_eq!(shows, from.is_none(), "{from:?}");
+        match &mapped.rows[0].1 {
+            Item::User { text, .. } => text.clone(),
+            other => panic!("{other:?}"),
+        }
+    };
+    let theirs = text(Some("Parser"));
+    let peer = trek_core::queue::said_by_peer(&theirs).expect("another thread's");
+    assert_eq!(
+        (peer.thread, peer.words),
+        ("Parser", "Rename @/tmp/clip.mov\n\nThen stop")
+    );
+    // A Trek from before this doesn't say: its text stays as it is.
+    assert!(trek_core::queue::said_by_peer(&text(None)).is_none());
 }
 
 #[test]
@@ -1362,6 +1410,7 @@ fn typed(ix: usize, text: &str) -> tr::Item {
             aside: false,
             videos: vec![],
             image_paths: vec![],
+            from: None,
         },
     }
 }

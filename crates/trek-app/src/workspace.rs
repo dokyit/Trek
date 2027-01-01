@@ -4885,11 +4885,7 @@ impl Workspace {
         self.route = route;
         self.look_at_setup_on_screen(true, cx);
         self.settings_section = None;
-        // Everything on the setup list is done: it's over, for good.
-        let setup = &self.settings.onboarding;
-        if setup.completed && !setup.setup_over && !self.setup_left() {
-            self.finish_setup(cx);
-        }
+        self.follow_setup(cx);
         self.refresh_git(cx);
         cx.emit(WorkspaceEvent::FocusComposer);
         if let Route::Thread(id) = self.route.clone() {
@@ -7222,6 +7218,7 @@ impl Workspace {
             awaited_by,
             planned,
             by_hand,
+            went: again,
             held: _,
             said: said_at,
             row: _,
@@ -7301,6 +7298,7 @@ impl Workspace {
                 awaited_by,
                 planned,
                 by_hand,
+                went: false,
                 held: false,
                 said: said_at,
                 row: None,
@@ -7395,6 +7393,7 @@ impl Workspace {
             awaited_by,
             planned,
             by_hand,
+            went: false,
             held: false,
             said: said_at,
             row: None,
@@ -7432,7 +7431,12 @@ impl Workspace {
         let by_user = sender.is_none()
             && !trek_core::orchestrate::is_wake(&text)
             && trek_core::bots::muse_control::said_by_muse(&text).is_none();
-        let asked_anew = by_user && quiet.is_none() && !self.goes_on_with(&text);
+        // (Trek's word to go on isn't theirs; the same words are when the user wrote them. What
+        // goes again after a limit was asked the first time.)
+        let asked_anew = by_user
+            && quiet.is_none()
+            && !again
+            && (said_at.is_some() || !self.goes_on_with(&text));
         // The user carries on with the agent, which may use the computer again: from now, not
         // while what they wrote waited for the turn before to end.
         if let Some(at) = said_at.filter(|_| by_user) {

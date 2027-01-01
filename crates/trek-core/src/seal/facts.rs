@@ -11,7 +11,7 @@ use crate::bots::gateway::Person;
 use crate::bots::group::Group;
 use crate::bots::store::{Bot, TrekBot};
 use crate::permission_rules::{PermissionRule, RuleAction};
-use crate::settings::Settings;
+use crate::settings::{OtherThreads, Settings};
 use crate::types::HandHolding;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -90,11 +90,15 @@ impl Record {
                 threads.set(id, now.0, now.1);
             }
         }
+        let mut permissions =
+            (theirs.permissions).with_changes(&base.permissions, &self.permissions);
+        // An older Trek on this folder writes the list without it.
+        permissions.other_threads = (permissions.other_threads).or(self.permissions.other_threads);
         Record {
             phones: each(self.phones, &base.phones, &theirs.phones, |p| &p.id),
             bots: each(self.bots, &base.bots, &theirs.bots, |b| &b.id),
             groups: each(self.groups, &base.groups, &theirs.groups, |g| &g.id),
-            permissions: (theirs.permissions).with_changes(&base.permissions, &self.permissions),
+            permissions,
             threads,
         }
     }
@@ -125,6 +129,9 @@ pub struct Permissions {
     pub projects: BTreeMap<String, HandHolding>,
     /// Chats cut off by a quit go on by themselves, with this message.
     pub resume: Option<String>,
+    /// The threads agents reach besides their own. `None` in a list from a Trek that didn't keep
+    /// it there, which had no such setting: it counts as Off ([`Permissions::with_unlisted`]).
+    pub other_threads: Option<OtherThreads>,
 }
 
 /// The threads that run commands unasked, and those held back because Muse started them.
@@ -583,6 +590,7 @@ impl Permissions {
                 .filter_map(|(p, prefs)| Some((p.clone(), prefs.hand_holding?)))
                 .collect(),
             resume: (s.general.resume_interrupted).then(|| s.general.resume_message.clone()),
+            other_threads: Some(s.permissions.other_threads),
         }
     }
 
@@ -597,6 +605,9 @@ impl Permissions {
         if let Some(message) = &self.resume {
             s.general.resume_message.clone_from(message);
         }
+        if let Some(others) = self.other_threads {
+            s.permissions.other_threads = others;
+        }
         for (p, prefs) in &mut s.projects {
             prefs.hand_holding = self.projects.get(p).copied();
         }
@@ -610,6 +621,13 @@ impl Permissions {
         let more = (file.rules.iter()).filter(|r| r.action != RuleAction::Allow);
         let more: Vec<PermissionRule> = more.filter(|r| !self.rules.contains(r)).cloned().collect();
         self.rules.extend(more);
+        self
+    }
+
+    /// `self`, and as a new Trek has it what a list from an older one says nothing of: the owner
+    /// can't have chosen anything else there.
+    pub fn with_unlisted(mut self) -> Permissions {
+        self.other_threads = self.other_threads.or(Some(OtherThreads::Off));
         self
     }
 
@@ -637,6 +655,7 @@ impl Permissions {
                 .map(|(p, l)| (p.clone(), level(*l)))
                 .collect(),
             resume: None,
+            other_threads: Some(OtherThreads::Off),
         }
     }
 
@@ -677,6 +696,11 @@ impl Permissions {
             level: pick(&self.level, &before.level, &now.level),
             projects,
             resume: pick(&self.resume, &before.resume, &now.resume),
+            other_threads: pick(
+                &self.other_threads,
+                &before.other_threads,
+                &now.other_threads,
+            ),
         }
     }
 
@@ -699,6 +723,16 @@ impl Permissions {
                 "seal-phone-sessions",
                 on = on(self.session_approvals)
             ));
+        }
+        if let Some(others) = self.other_threads
+            && self.other_threads != than.other_threads
+        {
+            let to = match others {
+                OtherThreads::Off => "off",
+                OtherThreads::Project => "project",
+                OtherThreads::All => "all",
+            };
+            out.push(said!("seal-other-threads", to = to));
         }
         if self.level != than.level {
             out.push(said!(

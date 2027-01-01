@@ -21,7 +21,7 @@ use trek_core::bots::{Platform, group};
 use trek_core::keychain::Lookup;
 use trek_core::permission_rules::{PermissionRule, RuleAction, RuleKind};
 use trek_core::seal::{Doubt, Seals, Standing, Vault, facts};
-use trek_core::settings::{McpServerConfig, Settings};
+use trek_core::settings::{McpServerConfig, OtherThreads, Settings};
 use trek_core::staff::bus::Member;
 use trek_core::store::{Store, now_ms};
 use trek_core::{AgentId, Effort, HandHolding};
@@ -655,6 +655,7 @@ fn rules_and_levels_put_in_the_settings_arent_in_force() {
         ));
         theirs.mobile.session_approvals = true;
         theirs.general.hand_holding = HandHolding::FullAccess;
+        theirs.permissions.other_threads = OtherThreads::All;
         theirs.save().unwrap();
         let ws = start(cx, &db);
         ws.read_with(cx, |ws, _| {
@@ -666,7 +667,11 @@ fn rules_and_levels_put_in_the_settings_arent_in_force() {
         let [Waits::Permissions(lines)] = &asked[..] else {
             panic!("{asked:?}");
         };
-        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert_eq!(lines.len(), 4, "{lines:?}");
+        assert!(
+            lines.iter().any(|l| l.ends_with("those of all projects")),
+            "{lines:?}"
+        );
         // Another setting saved meanwhile leaves the file's as they were.
         ws.update(cx, |ws, cx| {
             ws.settings.general.ask_recap = !ws.settings.general.ask_recap;
@@ -677,6 +682,71 @@ fn rules_and_levels_put_in_the_settings_arent_in_force() {
         quit(ws, cx);
         assert_eq!(Settings::load().permissions, mine.permissions);
         assert!(waits(&start(cx, &db), cx).is_empty());
+    });
+}
+
+/// The list is from a Trek that had no setting for the threads agents reach besides their own, so it
+/// counts as Off: Off in the file asks nothing and is on the list from then on, and more than that
+/// isn't in force until the owner says, however often Trek starts.
+#[test]
+fn other_threads_a_list_says_nothing_of_are_off_until_the_owner_says() {
+    run(async |cx| {
+        let db = Store::in_memory().unwrap();
+        for (file, keep) in [
+            (OtherThreads::Off, None),
+            (OtherThreads::Project, Some(false)),
+            (OtherThreads::All, Some(false)),
+            (OtherThreads::Project, Some(true)),
+            (OtherThreads::All, Some(true)),
+        ] {
+            set_up(cx, &db);
+            let ws = start(cx, &db);
+            let seals = ws.read_with(cx, |ws, _| ws.seals().unwrap());
+            quit(ws, cx);
+            let mut old = seals.record();
+            old.permissions.other_threads = None;
+            seals.settle(old);
+            seals.flush(std::time::Duration::from_secs(5));
+            let mut s = Settings::load();
+            s.permissions.other_threads = file;
+            s.save().unwrap();
+            let reach = |ws: &Entity<Workspace>, cx: &TestAppContext| {
+                ws.read_with(cx, |ws, _| {
+                    let listed = ws.seals().unwrap().record().permissions.other_threads;
+                    (ws.settings.permissions.other_threads, listed)
+                })
+            };
+            let off = (OtherThreads::Off, Some(OtherThreads::Off));
+            if let Some(keep) = keep {
+                for launch in ["the first", "the next"] {
+                    let ws = start(cx, &db);
+                    let asked = waits(&ws, cx);
+                    let [Waits::Permissions(lines)] = &asked[..] else {
+                        panic!("{launch}: {asked:?}");
+                    };
+                    assert_eq!(lines.len(), 1, "{launch}: {lines:?}");
+                    assert_eq!(reach(&ws, cx), off, "{launch}");
+                    if launch == "the next" {
+                        ws.update(cx, |ws, cx| match keep {
+                            true => ws.seal_keep(&asked[0], cx),
+                            false => ws.seal_drop(&asked[0], cx),
+                        });
+                    }
+                    quit(ws, cx);
+                }
+            }
+            let now = match keep {
+                Some(true) => (file, Some(file)),
+                _ => off,
+            };
+            for _ in 0..2 {
+                let ws = start(cx, &db);
+                assert!(waits(&ws, cx).is_empty(), "{file:?}: {:?}", waits(&ws, cx));
+                assert_eq!(reach(&ws, cx), now, "{file:?} {keep:?}");
+                quit(ws, cx);
+                assert_eq!(Settings::load().permissions.other_threads, now.0);
+            }
+        }
     });
 }
 

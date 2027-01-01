@@ -1753,6 +1753,18 @@ impl Appearance {
     }
 }
 
+impl Appearance {
+    /// The user chose something about how Trek looks: anything but what it starts with.
+    pub fn is_chosen(&self) -> bool {
+        let start = Self {
+            // Trek's own note, not a choice.
+            windows_opaque_applied: self.windows_opaque_applied,
+            ..Self::default()
+        };
+        *self != start
+    }
+}
+
 impl Default for Appearance {
     fn default() -> Self {
         Self {
@@ -1923,8 +1935,14 @@ pub struct Onboarding {
     /// The step an unfinished onboarding was left on (its key), so the next launch picks up
     /// there. `None` once it's finished.
     pub step: Option<String>,
-    /// The setup steps opened at least once (their keys): Get Set Up ticks them off.
-    pub seen: Vec<String>,
+    /// The setup steps settled with Done or Continue (their keys), whatever was chosen on them:
+    /// Get Set Up ticks them off. (Kept under the name it had when opening a step was enough, so
+    /// what was ticked then stays ticked.)
+    #[serde(rename = "seen")]
+    pub kept: Vec<String>,
+    /// The setup steps opened at least once (their keys): the card under a new thread doesn't
+    /// suggest them again.
+    pub looked: Vec<String>,
     /// Setup is behind the user: everything on its list was done once, or they put it away. Its
     /// page in Settings and its card under a new thread go together, and don't come back by
     /// themselves. (Kept under the name it had when only the card could be put away.)
@@ -1933,6 +1951,15 @@ pub struct Onboarding {
     /// The features Trek has asked for macOS permissions for in context (`asked_for`): each asks
     /// by itself once; after that only the feature's own button or Settings asks again.
     pub asked: Vec<String>,
+}
+
+/// `key` into `list`, if it isn't there yet.
+fn once(list: &mut Vec<String>, key: &str) -> bool {
+    let new = !list.iter().any(|k| k == key);
+    if new {
+        list.push(key.to_string());
+    }
+    new
 }
 
 /// The onboarding this build shows. Bump it when onboarding changes enough that everyone should
@@ -1952,27 +1979,28 @@ impl Onboarding {
         self.step = None;
     }
 
-    /// Setup step `key` was opened: kept once, for the checklist.
-    pub fn saw(&mut self, key: &str) -> bool {
-        if self.seen.iter().any(|k| k == key) {
-            return false;
-        }
-        self.seen.push(key.to_string());
-        true
+    /// Setup step `key` was settled as it is: Done or Continue on it. False when it already was.
+    pub fn keep(&mut self, key: &str) -> bool {
+        once(&mut self.kept, key)
     }
 
-    pub fn has_seen(&self, key: &str) -> bool {
-        self.seen.iter().any(|k| k == key)
+    pub fn has_kept(&self, key: &str) -> bool {
+        self.kept.iter().any(|k| k == key)
+    }
+
+    /// Setup step `key` was opened. False when it already had been.
+    pub fn look_at(&mut self, key: &str) -> bool {
+        once(&mut self.looked, key)
+    }
+
+    pub fn has_looked_at(&self, key: &str) -> bool {
+        self.looked.iter().any(|k| k == key)
     }
 
     /// Feature `key` asked for its permissions by itself: never again on its own. False when it
     /// already had.
     pub fn ask_once(&mut self, key: &str) -> bool {
-        if self.asked.iter().any(|k| k == key) {
-            return false;
-        }
-        self.asked.push(key.to_string());
-        true
+        once(&mut self.asked, key)
     }
 
     /// Settings that exist but couldn't be read: whoever wrote them was set up, so onboarding
@@ -3672,9 +3700,11 @@ keep_in_tray = false
         // Finishing (or skipping) it keeps it away until the next version, and forgets the step.
         let mut s = old;
         s.onboarding.step = Some("agents".into());
-        // The checklist's ticks and the in-context asks are kept once each.
-        assert!(s.onboarding.saw("agents") && !s.onboarding.saw("agents"));
-        assert!(s.onboarding.has_seen("agents") && !s.onboarding.has_seen("phone"));
+        // The checklist's ticks, what was looked at and the in-context asks are kept once each.
+        assert!(s.onboarding.keep("agents") && !s.onboarding.keep("agents"));
+        assert!(s.onboarding.has_kept("agents") && !s.onboarding.has_kept("phone"));
+        assert!(s.onboarding.look_at("phone") && !s.onboarding.look_at("phone"));
+        assert!(s.onboarding.has_looked_at("phone") && !s.onboarding.has_kept("phone"));
         assert!(s.onboarding.ask_once("dictation") && !s.onboarding.ask_once("dictation"));
         s.onboarding.finish();
         assert!(!s.onboarding.due() && s.onboarding.step.is_none());
@@ -3691,6 +3721,19 @@ keep_in_tray = false
         assert!(!s.onboarding.due());
         s.onboarding.finish();
         assert_eq!(s.onboarding.version, ONBOARDING_VERSION + 3);
+    }
+
+    /// A step counted once it was opened: those ticks are in people's files, and stay.
+    #[test]
+    fn what_setup_ticked_before_stays_ticked() {
+        let (s, problem) = Settings::parse(
+            "[onboarding]\ncompleted = true\nversion = 2\nseen = [\"appearance\"]\ncard_dismissed = true\n",
+        );
+        assert!(problem.is_none());
+        assert!(s.onboarding.has_kept("appearance") && s.onboarding.looked.is_empty());
+        assert!(s.onboarding.setup_over, "put away stays put away");
+        let back: Settings = toml::from_str(&s.to_toml().unwrap()).unwrap();
+        assert_eq!(back.onboarding, s.onboarding);
     }
 
     #[test]

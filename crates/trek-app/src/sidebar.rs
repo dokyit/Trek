@@ -2634,6 +2634,10 @@ impl Sidebar {
             })
             .collect();
         let labels: Vec<Option<String>> = rows.iter().map(|r| ws.usage_row_label(r)).collect();
+        let summary = (!picking)
+            .then(|| ws.usage_summary())
+            .flatten()
+            .map(|said| crate::limit_bar::summary(said, now, cx));
         // The card keeps to the window, with every account's windows to show.
         let many = rows.iter().any(|r| r.account.is_some());
         // Both the fill and the even-pace mark show what remains, like the label.
@@ -2670,43 +2674,50 @@ impl Sidebar {
             .gap(px(12.))
             .when(many, |el| el.max_h(px(560.)).overflow_y_scroll())
             .child(
-                h_flex()
-                    .gap_1()
+                v_flex()
+                    .gap(px(2.))
                     .child(
-                        div()
-                            .flex_1()
-                            .text_size(to_rems(text::LABEL))
-                            .font_semibold()
-                            .child(if picking {
-                                t!("usage-show")
-                            } else {
-                                t!("usage-title")
-                            }),
+                        h_flex()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .text_size(to_rems(text::LABEL))
+                                    .font_semibold()
+                                    .child(if picking {
+                                        t!("usage-show")
+                                    } else {
+                                        t!("usage-title")
+                                    }),
+                            )
+                            .when(loading && !picking, |el| {
+                                el.child(Spinner::new().xsmall().color(theme.muted_foreground))
+                            })
+                            .child(
+                                ui::icon_button(
+                                    "usage-choose",
+                                    if picking {
+                                        IconName::Check
+                                    } else {
+                                        IconName::Ellipsis
+                                    },
+                                    if picking {
+                                        t!("usage-picked")
+                                    } else {
+                                        t!("usage-choose")
+                                    },
+                                )
+                                .selected(picking)
+                                .on_click(cx.listener(
+                                    |this, _, _, cx| {
+                                        this.usage_picking = !this.usage_picking;
+                                        this.usage_refused = false;
+                                        cx.notify();
+                                    },
+                                )),
+                            ),
                     )
-                    .when(loading && !picking, |el| {
-                        el.child(Spinner::new().xsmall().color(theme.muted_foreground))
-                    })
-                    .child(
-                        ui::icon_button(
-                            "usage-choose",
-                            if picking {
-                                IconName::Check
-                            } else {
-                                IconName::Ellipsis
-                            },
-                            if picking {
-                                t!("usage-picked")
-                            } else {
-                                t!("usage-choose")
-                            },
-                        )
-                        .selected(picking)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.usage_picking = !this.usage_picking;
-                            this.usage_refused = false;
-                            cx.notify();
-                        })),
-                    ),
+                    .children(summary),
             )
             .children(picker)
             .when(!picking && rows.is_empty() && !loading, |el| {

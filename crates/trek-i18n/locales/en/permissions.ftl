@@ -24,8 +24,10 @@ setup-local-models = Ollama, LM Studio, llama.cpp or MLX on this computer.
 setup-phone = Follow and steer threads from your phone or another computer.
 setup-mac-permissions = Mac permissions
 setup-mac-permissions-note = Optional: each is asked for when a feature first needs it.
-setup-card = Set up the rest when you like · { $done } of { $total } done · next: { $next }
-setup-card-open = Get set up
+setup-mac-permissions-gives = What computer use, dictation and banners need from macOS
+# The card under a new thread: the step it suggests, then what that step gives.
+setup-card-next = Next: { $step }
+setup-card-list = See every step
 
 ## A project's own Claude Code setup: asked about once per project
 
