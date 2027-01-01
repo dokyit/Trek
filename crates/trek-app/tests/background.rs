@@ -13,7 +13,7 @@ use serde_json::json;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
-use trek_app::workspace::{Route, Scope, TaskState, WorkspaceEvent};
+use trek_app::workspace::{Mode, Route, Scope, TaskState, WorkspaceEvent};
 use trek_core::orchestrate::{Outcome, Report};
 use trek_core::store::{Item, Section, Store, ToolStatus};
 use trek_core::{Effort, HandHolding, RunState};
@@ -1464,6 +1464,36 @@ fn the_stop_menu_is_one_windows_and_one_threads() {
         assert!(asks(&trek, cx).0);
         trek.update(cx, |ws, cx| ws.navigate(Route::Thread(other), cx));
         assert!(!asks(&trek, cx).0, "it asks about the thread left");
+    });
+}
+
+/// Stop's menu goes with the main window's switch to the editor: left open out of sight, it would
+/// keep the editor's previews hidden as anything over the window does.
+#[test]
+fn the_stop_menu_goes_when_the_window_turns_to_the_editor() {
+    run(async |cx| {
+        let trek = open(cx);
+        let id = trek.send(cx, "send subagents 60s");
+        let p = id.clone();
+        trek.wait(cx, "the answer with agents out", move |ws| {
+            ws.live[&p].turn_started.is_none() && ws.live[&p].background.len() == 2
+        })
+        .await;
+        trek.update(cx, |ws, cx| ws.stop_pressed(&id, &Scope::Main, cx));
+        cx.run_until_parked();
+        trek.render(cx);
+        assert!(trek.visible(cx, "stop-all"));
+        assert!(trek.read(cx, |ws, _| ws.overlay_open));
+        trek.update(cx, |ws, cx| ws.set_mode(Mode::Editor, cx));
+        cx.run_until_parked();
+        assert!(!trek.read(cx, |ws, _| ws.overlay_open));
+        trek.update(cx, |ws, cx| ws.set_mode(Mode::Agents, cx));
+        cx.run_until_parked();
+        trek.render(cx);
+        assert!(
+            !trek.visible(cx, "stop-all"),
+            "it came back with the thread"
+        );
     });
 }
 

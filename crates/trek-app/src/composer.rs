@@ -454,10 +454,12 @@ impl Composer {
                 }
             }),
             cx.observe_in(&workspace, window, |this, ws, window, cx| {
-                // Nothing left to ask about: they ended, or the user is on another thread.
+                // Nothing left to ask about: they ended, or the user is on another thread. Nor is a
+                // menu in the main window on screen once that shows the editor.
                 if this.stop_open
                     && (this.stoppable_helpers(cx).len() < 2
-                        || ws.read(cx).thread_id_in(&this.scope) != this.stop_for.as_deref())
+                        || ws.read(cx).thread_id_in(&this.scope) != this.stop_for.as_deref()
+                        || this.scope.in_main_window() && ws.read(cx).ide())
                 {
                     this.open_stop(false, cx);
                 }
