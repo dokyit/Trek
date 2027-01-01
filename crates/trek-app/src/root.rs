@@ -1841,7 +1841,8 @@ pub fn init(workspace: Entity<Workspace>, cx: &mut App) {
                 match ws.main_window.filter(|m| m.window_id() == id) {
                     Some(main) => {
                         ws.main_window_closed(main, cx);
-                        true
+                        // Not where a quit under way is what closes it (`quit_now`).
+                        !ws.quitting
                     }
                     None => false,
                 }

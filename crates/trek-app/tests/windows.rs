@@ -446,3 +446,52 @@ fn a_note_typed_just_before_the_main_window_closes_is_kept() {
         assert_eq!(note_on_disk(), "eggs");
     });
 }
+
+gpui_kit::actions!(windows_test, [Heard]);
+
+/// Counts `Heard` in the app's own handlers, as Quit's is one.
+fn hear(cx: &mut TestAppContext) -> std::rc::Rc<std::cell::Cell<usize>> {
+    let heard = std::rc::Rc::new(std::cell::Cell::new(0));
+    let count = heard.clone();
+    cx.update(|cx| {
+        cx.on_action(move |_: &Heard, _| count.set(count.get() + 1));
+    });
+    heard
+}
+
+/// TREK-DESKTOP-C: on Linux the platform still names the window that has just closed as the active
+/// one, and the Quit that closing it sends was lost, leaving Trek up with no window.
+#[test]
+fn an_action_sent_as_the_active_window_closes_still_reaches_the_app() {
+    run(async |cx| {
+        let trek = open(cx);
+        let heard = hear(cx);
+        trek.window(cx, |window, _| window.activate_window());
+        cx.run_until_parked();
+        let main = trek.window;
+        cx.update(|cx| {
+            assert_eq!(cx.active_window(), Some(main), "the window is active");
+            cx.on_window_closed(|cx, _| {
+                assert!(cx.active_window().is_some(), "the platform still names it");
+                cx.dispatch_action(&Heard);
+            })
+            .detach();
+        });
+        trek.window(cx, |window, _| window.remove_window());
+        cx.run_until_parked();
+        assert_eq!(heard.get(), 1);
+    });
+}
+
+#[test]
+fn an_action_sent_inside_the_active_windows_own_update_waits_for_it() {
+    run(async |cx| {
+        let trek = open(cx);
+        let heard = hear(cx);
+        trek.window(cx, |window, _| window.activate_window());
+        cx.run_until_parked();
+        trek.window(cx, |_, cx| cx.dispatch_action(&Heard));
+        cx.run_until_parked();
+        assert_eq!(heard.get(), 1);
+    });
+}
