@@ -28,15 +28,17 @@ use std::time::Duration;
 use trek_core::pricing::Spend;
 use trek_core::store::{Activity, UsageRow, now_ms};
 use trek_core::team::{Kind, Post, Steps};
+use trek_core::types::AgentId;
 use trek_i18n::t;
 
 /// The most posts shown: what was found and asked last.
 const POSTS: usize = 60;
-/// An agent's logo, and the column the words beside it start at.
-const LOGO: f32 = 18.;
+/// The holder an agent's logo stands in, one size for all, and the logo in it.
+const HOLDER: f32 = 28.;
+const LOGO: f32 = 16.;
 /// From the left to the line the workers hang from, which is under the middle of the lead's logo,
-/// and to their logos.
-const LINE: f32 = space::M + LOGO / 2.;
+/// and to their holders.
+const LINE: f32 = space::M + HOLDER / 2.;
 const HANG: f32 = LINE + 16.;
 /// How often what the job took is read again while it shows.
 const READ_EVERY: Duration = Duration::from_secs(5);
@@ -290,19 +292,21 @@ impl TeamPanel {
         let block = focus.then(|| self.block(team, ix, asks, cx)).flatten();
         let pad = match (few, focus) {
             (true, _) | (_, true) => space::M,
-            _ => space::XS,
+            _ => space::HAIR,
         };
         // The row in the eye is a card among them.
         let corner = match focus {
             true => fluent::surface(radius::CARD),
             false => fluent::control(radius::CONTROL),
         };
+        // One at work that does nothing yet has its name alone.
+        let (top, words) = beside(now.is_some());
         let to = m.clone();
         div()
             .relative()
             .pl(px(HANG - space::S))
             .when(few || focus, |el| el.pb(px(space::XS)))
-            .child(hang(pad + 10., last, cx))
+            .child(hang(pad + top + HOLDER / 2., last, cx))
             .child(
                 h_flex()
                     .id(("team-row", ix))
@@ -324,15 +328,10 @@ impl TeamPanel {
                             .active(|s| s.bg(theme.foreground.opacity(0.09)))
                     })
                     .when(!under && !tip.is_empty(), |el| el.tip(tip))
-                    .child(
-                        h_flex()
-                            .flex_none()
-                            .h(px(20.))
-                            .when(!m.stands.live(), |el| el.opacity(0.6))
-                            .child(ui::agent_mark(&m.agent, px(LOGO), cx)),
-                    )
+                    .child(logo(&m.agent, top, cx).when(!m.stands.live(), |el| el.opacity(0.6)))
                     .child(
                         v_flex()
+                            .pt(px(words))
                             .flex_1()
                             .min_w_0()
                             .child(line.children(far))
@@ -430,6 +429,7 @@ impl TeamPanel {
             .into_iter()
             .chain(took.and_then(|t| cost(&t.spend)))
             .collect();
+        let (top, words) = beside(!under.is_empty());
         let to = m.clone();
         let theme = cx.theme().clone();
         h_flex()
@@ -452,13 +452,10 @@ impl TeamPanel {
                     .cursor_pointer()
                     .hover(|s| s.bg(theme.foreground.opacity(0.05)))
                     .active(|s| s.bg(theme.foreground.opacity(0.09)))
-                    .child(h_flex().flex_none().h(px(20.)).child(ui::agent_mark(
-                        &m.agent,
-                        px(LOGO),
-                        cx,
-                    )))
+                    .child(logo(&m.agent, top, cx))
                     .child(
                         v_flex()
+                            .pt(px(words))
                             .flex_1()
                             .min_w_0()
                             .child(
@@ -541,9 +538,8 @@ impl TeamPanel {
             .child(
                 h_flex()
                     .flex_none()
-                    .w(px(LOGO))
-                    .h(px(18.))
-                    .children(who(&p.from).map(|m| ui::agent_mark(&m.agent, px(LOGO), cx))),
+                    .w(px(HOLDER))
+                    .children(who(&p.from).map(|m| logo(&m.agent, beside(true).0, cx))),
             )
             .child(
                 v_flex()
@@ -637,6 +633,35 @@ fn speaker(w: &Words, m: &Member, team: &Team) -> Option<String> {
         (Some(who), false) => t!("team-tells-one", who = who),
         (None, _) => t!("team-asks"),
     })
+}
+
+/// How far down a row its holder starts, and its words: the holder is shorter than `two` lines and
+/// taller than one, and each stands at the middle of the other.
+fn beside(two: bool) -> (f32, f32) {
+    match two {
+        true => ((38. - HOLDER) / 2., 0.),
+        false => (0., (HOLDER - 20.) / 2.),
+    }
+}
+
+/// An agent's logo in its holder, which is the same for every agent, `top` down its row.
+fn logo(agent: &AgentId, top: f32, cx: &App) -> Div {
+    // These two leave a quarter of their own box empty.
+    let size = match ui::logo_key(agent) {
+        Some("opencode" | "groq") => LOGO * 1.25,
+        _ => LOGO,
+    };
+    let ink = cx.theme().foreground;
+    h_flex()
+        .flex_none()
+        .mt(px(top))
+        .size(px(HOLDER))
+        .justify_center()
+        .rounded(px(radius::FULL))
+        .border_1()
+        .border_color(ink.opacity(0.12))
+        .bg(ink.opacity(0.03))
+        .child(ui::agent_mark(agent, px(size), cx))
 }
 
 /// The line a worker hangs from, and its bend at the middle of its logo, `y` down its row.
@@ -865,7 +890,7 @@ impl Render for TeamPanel {
                             .text_color(muted)
                             .child(
                                 h_flex()
-                                    .w(px(LOGO))
+                                    .w(px(HOLDER))
                                     .h(px(20.))
                                     .justify_center()
                                     .child(Icon::new(IconName::Check).size(px(12.))),
