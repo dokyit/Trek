@@ -1,6 +1,6 @@
 //! What a job took: what its agents used, and how long each was at it.
 
-use super::Team;
+use super::{Stands, Team};
 use crate::workspace::Workspace;
 use std::collections::HashMap;
 use trek_core::pricing::Spend;
@@ -18,6 +18,8 @@ pub struct Took {
     pub turns: HashMap<String, Vec<(i64, i64)>>,
     /// When each last moved as its turns were read: read again once it has since.
     pub(crate) moved: HashMap<String, i64>,
+    /// How many were at work as it was read.
+    pub(crate) at_work: usize,
 }
 
 /// What to read of a job.
@@ -27,6 +29,7 @@ pub struct Ask {
     worked: Vec<(String, Option<i64>)>,
     elsewhere: bool,
     pub(crate) moved: HashMap<String, i64>,
+    at_work: usize,
 }
 
 impl Ask {
@@ -43,6 +46,7 @@ impl Ask {
             worked: team.worked.clone(),
             elsewhere: team.elsewhere,
             moved: moved.collect(),
+            at_work: team.count(Stands::live),
         })
     }
 
@@ -86,11 +90,18 @@ impl Ask {
             elsewhere: self.elsewhere,
             turns,
             moved: self.moved,
+            at_work: self.at_work,
         }
     }
 }
 
 impl Took {
+    /// When the job ended, as far as it's known: nobody is at work, nor was as this was read.
+    pub fn ended(&self, team: &Team) -> Option<i64> {
+        (self.at_work == 0 && team.count(Stands::live) == 0)
+            .then(|| self.turns.values().flatten().map(|(_, to)| *to).max())?
+    }
+
     /// What it used, in words: of this computer alone where others worked on it elsewhere.
     pub fn cost(&self) -> Option<String> {
         let s = &self.spend;

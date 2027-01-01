@@ -4,7 +4,7 @@ use super::common::{Trek, mock, open, run};
 use super::{call, team_of};
 use gpui_kit::TestAppContext;
 use serde_json::json;
-use trek_app::workspace::team::{Ask, Took};
+use trek_app::workspace::team::{Ask, Stands, Took};
 use trek_core::store::now_ms;
 use trek_core::types::TokenUsage;
 
@@ -64,6 +64,29 @@ fn a_job_takes_what_its_threads_took_once_each() {
         );
         let cost = took(&trek, cx, &lead).cost().unwrap();
         assert!(!cost.contains("this computer"), "{cost}");
+    });
+}
+
+/// What was read while somebody was still at work doesn't say when the job ended.
+#[test]
+fn a_job_ended_once_everyone_is_done_and_read_again() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (lead, _) = team_of(&trek, cx, &["Parser", "Writer"]).await;
+        let team = |cx: &TestAppContext| trek.read(cx, |ws, _| ws.team_of(&lead).unwrap());
+        let before = took(&trek, cx, &lead);
+        assert_eq!(before.ended(&team(cx)), None);
+        trek.update(cx, |ws, cx| ws.stop_team(&lead, cx));
+        let at = lead.clone();
+        trek.wait(cx, "everyone stopped", move |ws| {
+            ws.team_of(&at).unwrap().count(Stands::live) == 0
+        })
+        .await;
+        assert_eq!(before.ended(&team(cx)), None, "the lead's own turn's end");
+        let after = took(&trek, cx, &lead);
+        let last = after.turns.values().flatten().map(|(_, to)| *to).max();
+        assert!(last.is_some());
+        assert_eq!(after.ended(&team(cx)), last);
     });
 }
 

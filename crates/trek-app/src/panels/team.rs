@@ -65,6 +65,9 @@ pub struct TeamPanel {
     /// What the job took, and the read under way.
     took: Option<Took>,
     _read: Option<Task<()>>,
+    /// How many were at work as that read began, and whether the job moved since.
+    at_work: usize,
+    moved: bool,
     _sub: Subscription,
 }
 
@@ -80,6 +83,8 @@ impl TeamPanel {
             _tick: None,
             took: None,
             _read: None,
+            at_work: 0,
+            moved: false,
             _sub,
         }
     }
@@ -100,12 +105,15 @@ impl TeamPanel {
         }));
     }
 
-    /// Read what `team` took, off the main thread, now and then.
+    /// Read what `team` took, off the main thread: now and then, and as soon as one is done.
     fn read(&mut self, team: &Team, cx: &mut Context<Self>) {
         let same = self.took.as_ref().is_some_and(|t| t.lead == team.lead);
-        if same && self._read.is_some() {
+        let at_work = team.count(Stands::live);
+        if same && self._read.is_some() && at_work == self.at_work {
+            self.moved = true;
             return;
         }
+        (self.at_work, self.moved) = (at_work, false);
         let Some(ask) = Ask::of(self.workspace.read(cx), team) else {
             self.took = None;
             return;
@@ -130,7 +138,13 @@ impl TeamPanel {
                 cx.notify();
             });
             cx.background_executor().timer(READ_EVERY).await;
-            let _ = this.update(cx, |this, _| this._read = None);
+            let _ = this.update(cx, |this, cx| {
+                this._read = None;
+                // What an agent used comes after its turn's end.
+                if this.moved {
+                    cx.notify();
+                }
+            });
         }));
     }
 
@@ -407,11 +421,9 @@ impl TeamPanel {
         let m = &team.members[0];
         let muted = cx.theme().muted_foreground;
         let took = self.took.as_ref().filter(|t| t.lead == team.lead);
-        let until = match team.count(Stands::live) {
-            0 => took.and_then(|t| t.turns.values().flatten().map(|(_, to)| *to).max()),
-            _ => Some(now_ms()),
-        };
-        let time = (team.since.zip(until))
+        let until = took.and_then(|t| t.ended(team)).unwrap_or_else(now_ms);
+        let time = (team.since)
+            .map(|from| (from, until))
             .map(|(from, to)| Duration::from_millis((to - from).max(0) as u64))
             .map(trek_time::elapsed);
         let under: Vec<String> = time.into_iter().chain(took.and_then(Took::cost)).collect();
