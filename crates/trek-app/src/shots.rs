@@ -7221,6 +7221,9 @@ fn usage_demo_in_use(ws: &Entity<Workspace>, state: &str, cx: &mut App) -> anyho
         };
         set(&AgentId::ClaudeCode, &[(percent, left), (41., 76 * 60)]);
         set(&AgentId::Codex, &[(12., 202), (18., 120 * 60)]);
+        for agent in [AgentId::ClaudeCode, AgentId::Codex] {
+            ws.limits_read(&agent, None, now, cx);
+        }
         ws.draft_prefs.agent = AgentId::ClaudeCode;
         ws.draft_prefs.model = Some("claude-opus-5-6".into());
         cx.notify();

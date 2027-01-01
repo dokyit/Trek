@@ -3043,6 +3043,8 @@ pub struct Workspace {
     limit_checks: HashSet<String>,
     /// When each login's usage last read was asked for (unix ms; `limits::login_key`).
     limits_read_at: HashMap<String, i64>,
+    /// When a running turn last said how full a window is, by login and the window's label.
+    windows_said_at: HashMap<(String, String), i64>,
     /// Looks for the connection coming back while a thread waits for it (`watch_network`).
     network_watch: Option<Task<()>>,
     /// The waiting threads whose last look found no connection.
@@ -3621,6 +3623,7 @@ impl Workspace {
             resumes_from: 0,
             limit_checks: HashSet::new(),
             limits_read_at: HashMap::new(),
+            windows_said_at: HashMap::new(),
             network_watch: None,
             network_down: HashSet::new(),
             usage_probe: None,
