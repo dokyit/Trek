@@ -918,7 +918,9 @@ impl Workspace {
     /// How `id` stands, in words: one the user stopped isn't finished, nor did it fail.
     pub fn thread_stands(&self, id: &str) -> Said {
         match self.thread_state(id) {
-            ThreadState::Finished | ThreadState::Failed if self.stopped_by_user(id) => {
+            ThreadState::Finished | ThreadState::Failed
+                if self.stopped_by_user(id) || self.halted(id) =>
+            {
                 said!("notice-stopped")
             }
             state => state.label(),

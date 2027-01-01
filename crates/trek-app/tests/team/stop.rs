@@ -240,6 +240,9 @@ fn a_restart_keeps_who_is_on_the_job() {
         let team = trek.read(cx, |ws, _| ws.team_of(&lead).unwrap());
         let on: Vec<&String> = team.members.iter().map(|m| &m.id).collect();
         assert_eq!(on, [&lead, &ids[0]]);
+        // And that it was stopped, before its transcript is read.
+        assert_eq!(team.members[1].stands, Stands::Stopped);
+        assert_eq!(trek.read(cx, |ws, _| ws.thread_stands(&ids[0])), "Stopped");
         assert_eq!(trek.read(cx, |ws, _| ws.team_lead(&ids[1])), ids[1]);
     });
 }

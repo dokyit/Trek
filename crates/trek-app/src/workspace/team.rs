@@ -507,7 +507,7 @@ impl Workspace {
         self.keep_member(id);
     }
 
-    fn halted(&self, id: &str) -> bool {
+    pub(super) fn halted(&self, id: &str) -> bool {
         self.on_job(id).is_some_and(|on| on.halted)
     }
 
