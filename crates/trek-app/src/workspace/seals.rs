@@ -230,7 +230,9 @@ impl Workspace {
         }
         let mine = match looked.standing {
             Standing::Doubted(_) => done(file.tightened(), &steps),
-            Standing::Kept => done(record.permissions.clone(), &steps).and_stricter(&file),
+            Standing::Kept => done(record.permissions.clone(), &steps)
+                .with_unlisted()
+                .and_stricter(&file),
             _ => file.clone(),
         };
         let changed =

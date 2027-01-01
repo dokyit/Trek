@@ -1305,10 +1305,27 @@ impl Store {
             "DELETE FROM awaited_replies WHERE thread_id IN (?1, ?2) AND by_thread IN (?1, ?2)",
             params![gone, into],
         )?;
-        for column in ["thread_id", "by_thread"] {
+        // Where both had one: an answer either waits for is waited for still, and the latest news
+        // not heard yet is kept.
+        for (column, both) in [
+            ("thread_id", "?2, by_thread"),
+            ("by_thread", "thread_id, ?2"),
+        ] {
             c.execute(
-                &format!("UPDATE OR REPLACE awaited_replies SET {column} = ?2 WHERE {column} = ?1"),
+                &format!(
+                    "INSERT INTO awaited_replies (thread_id, by_thread, awaited, report, at)
+                     SELECT {both}, awaited, report, at FROM awaited_replies WHERE {column} = ?1
+                     ON CONFLICT(thread_id, by_thread) DO UPDATE SET
+                       awaited = MAX(awaited, excluded.awaited),
+                       report = CASE WHEN report IS NULL OR excluded.at > at
+                         THEN COALESCE(excluded.report, report) ELSE report END,
+                       at = MAX(COALESCE(at, excluded.at), COALESCE(excluded.at, at))"
+                ),
                 params![gone, into],
+            )?;
+            c.execute(
+                &format!("DELETE FROM awaited_replies WHERE {column} = ?1"),
+                [gone],
             )?;
         }
         c.execute(
@@ -3543,6 +3560,58 @@ mod tests {
         s.update_thread(&t.id, |t| t.title = "Still here".into())
             .unwrap();
         assert_eq!(s.thread(&t.id).unwrap().unwrap().title, "Still here");
+    }
+
+    /// Both copies of a thread had written to another, or been written to by it: what either waited
+    /// for, and the news neither has heard, is the one thread's.
+    #[test]
+    fn two_copies_of_a_thread_wait_for_what_either_did() {
+        for (waits_in_gone, side) in [(true, 0), (true, 1), (false, 0), (false, 1)] {
+            let s = Store::in_memory().unwrap();
+            let new = || {
+                let (agent, level) = (AgentId::ClaudeCode, HandHolding::Auto);
+                s.create_thread(None, agent, None, Effort::High, level)
+                    .unwrap()
+            };
+            let (mut gone, mut kept, peer) = (new(), new(), new());
+            gone.native_id = Some("sess".into());
+            s.save_thread(&gone).unwrap();
+            let report = |id: &str| crate::orchestrate::Report {
+                id: id.into(),
+                title: "Plan".into(),
+                model: "Sol".into(),
+                outcome: crate::orchestrate::Outcome::Done("Yes".into()),
+                thread: Some("finished".into()),
+            };
+            let (waits, heard) = match waits_in_gone {
+                true => (&gone.id, &kept.id),
+                false => (&kept.id, &gone.id),
+            };
+            // `side`: whether the copies were written to, or wrote.
+            let (told, by) = match side {
+                0 => {
+                    s.await_reply(waits, &peer.id).unwrap();
+                    s.hold_reply(&peer.id, &report(heard)).unwrap();
+                    (kept.id.clone(), peer.id.clone())
+                }
+                _ => {
+                    s.await_reply(&peer.id, waits).unwrap();
+                    s.hold_reply(heard, &report(&peer.id)).unwrap();
+                    (peer.id.clone(), kept.id.clone())
+                }
+            };
+            kept.native_id = Some("sess".into());
+            s.save_thread(&kept).unwrap();
+            assert!(s.thread(&gone.id).unwrap().is_none());
+            let case = format!("{waits_in_gone} {side}");
+            assert_eq!(
+                s.awaited_replies().unwrap(),
+                [(told.clone(), by.clone())],
+                "{case}"
+            );
+            let held = s.held_reports().unwrap();
+            assert_eq!(held, [(by, told.clone(), Some(report(&told)))], "{case}");
+        }
     }
 
     #[test]

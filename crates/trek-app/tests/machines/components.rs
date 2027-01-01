@@ -38,6 +38,7 @@ fn message(id: &str, text: &str, images: u32) -> tr::Item {
             aside: false,
             videos: vec![],
             image_paths: vec![],
+            from: None,
         },
     )
 }

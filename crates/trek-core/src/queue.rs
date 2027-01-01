@@ -33,6 +33,10 @@ pub struct Queued {
     /// (`from_peer`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub awaited_by: Vec<String>,
+    /// It went to the agent, and its senders (`awaited_by`) are kept as waiting for the answer. One
+    /// that only ever waited in line has nobody kept for it yet.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub went: bool,
     /// Its sender was planning as it wrote it (`from_peer`): it's for a thread that plans too.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub planned: bool,
@@ -137,11 +141,7 @@ impl Queued {
     /// taken for the user's nor for a command, and that its sender hears the answer.
     pub fn from_peer(from: Sender, text: &str) -> Queued {
         Queued {
-            text: format!(
-                "{PEER}{} (thread {}). Your last answer in this turn goes back to it by itself.]\n{text}",
-                named(Some(&from)),
-                from.thread
-            ),
+            text: by_peer(&from.name, &from.thread, text),
             awaited_by: vec![from.thread.clone()],
             from: Some(from),
             ..Queued::default()
@@ -176,6 +176,24 @@ const PEER: &str = "[Trek: a message from ";
 
 /// What any other agent's part of a message from several begins with (`signed`).
 const SIGNED: &str = "[Trek: from ";
+
+/// `words` under the line that says an agent in the thread `name` wrote them. `thread`: its id.
+fn by_peer(name: &str, thread: &str, words: &str) -> String {
+    let from = Sender {
+        thread: thread.to_string(),
+        name: name.to_string(),
+    };
+    format!(
+        "{PEER}{} (thread {thread}). Your last answer in this turn goes back to it by itself.]\n{words}",
+        named(Some(&from)),
+    )
+}
+
+/// A message in a chat on another computer, which an agent in the thread `name` there wrote, as a
+/// chat here has one of its own (`said_by_peer`).
+pub fn by_peer_there(name: &str, words: &str) -> String {
+    by_peer(name, "on that computer", words)
+}
 
 /// Whether `text` is a message from an agent in another thread that didn't start this one: like a
 /// wake-up, it isn't the user's word.
@@ -260,6 +278,7 @@ pub fn together(queued: Vec<Queued>) -> Vec<Queued> {
                 };
                 first.planned |= q.planned;
                 first.by_hand &= q.by_hand;
+                first.went |= q.went;
                 for by in q.awaited_by {
                     if !first.awaited_by.contains(&by) {
                         first.awaited_by.push(by);

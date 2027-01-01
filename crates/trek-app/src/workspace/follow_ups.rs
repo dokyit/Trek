@@ -472,6 +472,9 @@ impl Workspace {
         let (go, held) = Unheard::leave_out(unsent, |q| self.is_held(id, q));
         if !held.is_empty() {
             let goes: Vec<Queued> = go.iter().flat_map(|u| u.said.clone()).collect();
+            let held = (held.into_iter())
+                .map(|q| Queued { went: true, ..q })
+                .collect();
             self.hold(id, held, &goes);
             self.keep_agents_queue();
         }
@@ -479,18 +482,23 @@ impl Workspace {
     }
 
     /// `held` stays in `id`, as rows. Until the user sends them nobody waits for their answer, but
-    /// for the senders of what `goes`.
+    /// for the senders of what `goes`. Nor does one that never went end its sender's wait for the
+    /// answer to an earlier message.
     fn hold(&mut self, id: &str, held: Vec<Queued>, goes: &[Queued]) {
         if held.is_empty() {
             return;
         }
-        for by in held.iter().flat_map(|q| &q.awaited_by) {
+        for by in held.iter().filter(|q| q.went).flat_map(|q| &q.awaited_by) {
             if !goes.iter().any(|q| q.awaited_by.contains(by)) {
                 self.stop_awaiting_for(id, by);
             }
         }
         let live = self.live.entry(id.to_string()).or_default();
-        let held = held.into_iter().map(|q| Queued { held: true, ..q });
+        let held = held.into_iter().map(|q| Queued {
+            held: true,
+            went: false,
+            ..q
+        });
         live.queued.splice(0..0, held);
         live.revision += 1;
     }

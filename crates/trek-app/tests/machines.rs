@@ -836,6 +836,7 @@ fn a_machines_items_become_the_thread_views_and_requests_its_cards() {
                 aside: false,
                 videos: vec![],
                 image_paths: vec![],
+                from: None,
             },
         ),
         item(
@@ -933,6 +934,41 @@ fn a_machines_items_become_the_thread_views_and_requests_its_cards() {
         [("req-1", false), ("req-2", true)],
         "only what's still waiting, an approval and a plan"
     );
+}
+
+/// A message an agent in another thread there wrote is shown as that thread's, not as the user's,
+/// and a file it names isn't one sent along.
+#[test]
+fn another_threads_message_on_a_machine_says_whose_it_is() {
+    let item = |from: Option<&str>| tr::Item {
+        id: "i0".into(),
+        seq: 1,
+        at: Some(10),
+        body: tr::ItemBody::User {
+            text: "From Parser:\n\nRename @/tmp/clip.mov\n\nThen stop".into(),
+            images: 0,
+            aside: false,
+            videos: vec![],
+            image_paths: vec![],
+            from: from.map(str::to_string),
+        },
+    };
+    let text = |from: Option<&str>| {
+        let mapped = machines::map_items(&[item(from)], machines::Source::default());
+        assert!(from.is_none() || !mapped.parts.messages.contains_key("i0"));
+        match &mapped.rows[0].1 {
+            Item::User { text, .. } => text.clone(),
+            other => panic!("{other:?}"),
+        }
+    };
+    let theirs = text(Some("Parser"));
+    let peer = trek_core::queue::said_by_peer(&theirs).expect("another thread's");
+    assert_eq!(
+        (peer.thread, peer.words),
+        ("Parser", "Rename @/tmp/clip.mov\n\nThen stop")
+    );
+    // A Trek from before this doesn't say: its text stays as it is.
+    assert!(trek_core::queue::said_by_peer(&text(None)).is_none());
 }
 
 #[test]
@@ -1362,6 +1398,7 @@ fn typed(ix: usize, text: &str) -> tr::Item {
             aside: false,
             videos: vec![],
             image_paths: vec![],
+            from: None,
         },
     }
 }

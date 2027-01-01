@@ -1689,6 +1689,58 @@ fn a_thread_read_by_another_keeps_its_secrets() {
     });
 }
 
+/// So does one whose status it asks for, and the news of one that's done.
+#[test]
+fn a_threads_status_and_news_keep_its_secrets() {
+    run(async |cx| {
+        let trek = open(cx);
+        allow(&trek, cx, OtherThreads::Project);
+        let id = trek.quiet_thread(cx);
+        let other = trek.quiet_thread(cx);
+        let token = format!("ghp_{}", "a1B2".repeat(9));
+        let status = |cx: &TestAppContext| {
+            trek.read(cx, |ws, _| ws.thread_status(&id, &other))
+                .unwrap()
+        };
+        // At work: the step is cut for its length in the middle of the token.
+        write_to(&trek, cx, (&id, &other), "mock:long 600s", None).unwrap();
+        wait_state(&trek, cx, &other, ThreadState::Working).await;
+        trek.update(cx, |ws, _| {
+            let live = ws.live.get_mut(&other).unwrap();
+            live.items.push(Item::Tool {
+                id: "push-1".into(),
+                title: "Run command".into(),
+                detail: format!("{} git push https://{token}@example.com", "a ".repeat(40)),
+                output: String::new(),
+                status: trek_core::store::ToolStatus::Running,
+            });
+            live.revision += 1;
+        });
+        let step = status(cx);
+        let step = step["latest_step"].as_str().unwrap();
+        assert!(
+            step.contains("git push") && !step.contains("ghp_"),
+            "{step}"
+        );
+        // And done: its answer, in the status and in the news.
+        let other = trek.quiet_thread(cx);
+        let said = format!("mock:say The build used {token}.");
+        write_to(&trek, cx, (&id, &other), &said, None).unwrap();
+        let waits = id.clone();
+        trek.wait(cx, "the wake-up", move |ws| wakes_in(ws, &waits) == 1)
+            .await;
+        let news = wakes(&trek, cx, &id);
+        assert!(
+            news[0].contains("The build used [redacted].") && !news[0].contains(&token),
+            "{news:?}"
+        );
+        let done = trek
+            .read(cx, |ws, _| ws.thread_status(&id, &other))
+            .unwrap();
+        assert_eq!(done["preview"], "The build used [redacted].", "{done}");
+    });
+}
+
 /// In another project, a thread takes messages only from an agent that could start one like it
 /// there: one that asks first, unless the sender has Full access.
 #[test]
@@ -1965,6 +2017,46 @@ fn an_agent_hears_the_turn_its_message_went_to_not_the_users_next() {
     });
 }
 
+/// The user may put a thread out of an agent's reach while its call waits there: it isn't answered
+/// with what the thread said then, nor woken with it if it had written there.
+#[test]
+fn a_call_that_waits_is_answered_only_while_the_thread_is_in_reach() {
+    run(async |cx| {
+        let trek = open(cx);
+        for (off, wrote) in [(false, false), (true, false), (true, true)] {
+            allow(&trek, cx, OtherThreads::Project);
+            let id = trek.quiet_thread(cx);
+            let other = trek.quiet_thread(cx);
+            if wrote {
+                write_to(&trek, cx, (&id, &other), "mock:long 2s", None).unwrap();
+            } else {
+                trek.update(cx, |ws, cx| {
+                    ws.send_to(&other, "mock:long 2s".into(), vec![], cx)
+                });
+            }
+            wait_state(&trek, cx, &other, ThreadState::Working).await;
+            let answer = waiting_call(&trek, cx, &id, &other);
+            if off {
+                allow(&trek, cx, OtherThreads::Off);
+            }
+            let read = loop {
+                if let trek_app::ipc::Reply::Done(read) = answer.recv().await.unwrap() {
+                    break read;
+                }
+            };
+            match off {
+                false => assert_eq!(read.unwrap()["status"], "finished"),
+                true => assert!(read.is_err(), "{read:?}"),
+            }
+            settle(cx).await;
+            let (woken, awaited) = trek.read(cx, |ws, _| {
+                (wakes_in(ws, &id), ws.store.awaited_replies().unwrap())
+            });
+            assert!(woken == 0 && awaited.is_empty(), "{woken} {awaited:?}");
+        }
+    });
+}
+
 /// The thread's starter, another agent that wrote there and one whose call waits on it: a call's
 /// answer is news to its own caller only.
 #[test]
@@ -2020,6 +2112,16 @@ fn an_agent_writes_to_other_threads_only_so_often_before_the_user_does() {
         });
         trek.wait_done(cx, &id, RunState::Idle).await;
         write_to(&trek, cx, (&id, &other), "more", None).expect("the user has written since");
+
+        // The words Trek goes on with are the user's when they write them, and not when Trek does.
+        let go_on = trek.read(cx, |ws, _| ws.resume_message());
+        while write_to(&trek, cx, (&id, &other), "more", Some("after_turn")).is_ok() {}
+        trek.update(cx, |ws, cx| ws.send_to(&id, go_on.clone(), vec![], cx));
+        trek.wait_done(cx, &id, RunState::Idle).await;
+        write_to(&trek, cx, (&id, &other), "more", None).unwrap_err();
+        trek.update(cx, |ws, cx| ws.send_own(&id, go_on, vec![], None, cx));
+        trek.wait_done(cx, &id, RunState::Idle).await;
+        write_to(&trek, cx, (&id, &other), "more", None).expect("the user has written again");
     });
 }
 
