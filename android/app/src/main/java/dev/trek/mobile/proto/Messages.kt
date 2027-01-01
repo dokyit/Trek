@@ -464,6 +464,8 @@ sealed interface ServerMessage {
     ) : ServerMessage
     /** The computer is about to sleep: its connection goes quiet because of that. [power] as in the snapshot, as it is now. */
     data class GoingToSleep(val power: dev.trek.mobile.model.HostPower? = null) : ServerMessage
+    /** It's awake again, or didn't go to sleep after all. */
+    data object Awake : ServerMessage
     /** How an update the computer runs is going. */
     data class PhoneUpdated(val update: dev.trek.mobile.model.PhoneUpdate) : ServerMessage
     data class Thread(val thread: ThreadSummary) : ServerMessage
@@ -531,6 +533,7 @@ sealed interface ServerMessage {
                     "snapshot" -> Snapshot(o.each("threads"), o.each("projects"), o.each("agents"), o.each("unlisted"), o.bool("full_access") ?: false, o.look(), o.decode("release"),
                         o.power())
                     "going_to_sleep" -> GoingToSleep(o.power())
+                    "awake" -> Awake
                     "phone_update" -> PhoneUpdated(dev.trek.mobile.model.PhoneUpdate(dev.trek.mobile.model.PhoneUpdate.State.of(o.str("state")), o.str("version"), o.str("message")))
                     "thread" -> Thread(o.decode("thread")!!)
                     "unlisted" -> Unlisted(o.decode("thread")!!)

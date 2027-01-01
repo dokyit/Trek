@@ -15,12 +15,18 @@ struct WakeTests {
         var onState: ((ConnectionState) -> Void)?
         private(set) var sent: [(message: ClientMessage, id: String?)] = []
         private(set) var dials = 0
+        /// How often it was left alone, and looked for as the app came to the front.
+        private(set) var rests = 0
+        private(set) var looks = 0
+        var there = true
 
         func start() {}
-        func wake() {}
+        func wake() { looks += 1 }
         func stop() {}
         func reconnect() { dials += 1; onState?(.connecting) }
+        func rest() { rests += 1; onState?(.offline("")) }
         func send(_ message: ClientMessage, id: String?) -> Bool {
+            guard there else { return false }
             sent.append((message, id))
             return true
         }
@@ -86,6 +92,22 @@ struct WakeTests {
         return (studio, laptop)
     }
 
+    /// Studio said it's going to sleep and is left alone.
+    private func goesToSleep(_ studio: (link: HostLink, computer: Computer)) {
+        studio.computer.onMessage?(.goingToSleep(nil))
+        run(2.5)
+    }
+
+    /// As `asleep`, by Studio's own word.
+    private func sleeping() -> (studio: (link: HostLink, computer: Computer), laptop: (link: HostLink, computer: Computer)) {
+        let (studio, laptop) = asleep()
+        connect(studio.link, studio.computer)
+        run(1.5)
+        laptop.computer.says(can: ["studio"])
+        goesToSleep(studio)
+        return (studio, laptop)
+    }
+
     // MARK: The wire
 
     @Test func theTicketIsTheOneTheComputerWorksOut() {
@@ -115,6 +137,10 @@ struct WakeTests {
             Issue.record("not wake_peers"); return
         }
         #expect(can == ["studio-id"])
+        guard case .awake = try ServerMessage.decode(Data(#"{"type":"awake"}"#.utf8)) else {
+            Issue.record("awake isn't read")
+            return
+        }
         guard case .goingToSleep = try ServerMessage.decode(Data(#"{"type":"going_to_sleep"}"#.utf8)) else {
             Issue.record("not going_to_sleep"); return
         }
@@ -331,14 +357,20 @@ struct WakeTests {
         let at = When.at(ms(clock.t))
         studio.computer.onMessage?(.goingToSleep(nil))
         // On its way out it may still answer a ping.
-        run(3)
+        run(1)
         studio.computer.onMessage?(.pong(re: nil))
-        #expect(studio.link.sleptAt == nil, "it's still there")
+        #expect(studio.link.sleptAt == nil && studio.computer.rests == 0, "it's still there")
+        run(1.5)
+        #expect(studio.computer.rests == 1, "it's left alone")
+        #expect(studio.link.bannerWords == "Went to sleep \(at)" && studio.link.bannerState == .offline(""))
+        #expect(model.wakeAction(studio.link) != nil)
+        // Looked for now and then, it's no less asleep.
         studio.computer.onState?(.connecting)
-        #expect(studio.link.bannerWords == "Went to sleep \(at)")
+        #expect(studio.link.bannerWords == "Went to sleep \(at)" && studio.link.bannerState == .offline("") && studio.link.away)
+        #expect(model.wakeAction(studio.link) != nil)
         studio.computer.onState?(.offline("Studio isn't answering."))
         #expect(studio.link.bannerWords == "Went to sleep \(at)")
-        #expect(model.wakeAction(studio.link) != nil)
+        #expect(studio.computer.rests == 1 && studio.computer.dials == 0)
         // Whoever is asked to wake it is told, and doesn't dial it meanwhile.
         #expect(studio.link.introduction?.asleep == true)
         #expect(studio.computer.uses == 0, "connecting by itself isn't use")
@@ -351,9 +383,158 @@ struct WakeTests {
         #expect(studio.link.bannerWords == "Studio isn't answering.")
     }
 
-    @Test func aSleepThatWasCalledOffIsNotSaid() {
+    @Test func oneThatTakesItBackIsntLeftAlone() {
         let (studio, _) = asleep()
         connect(studio.link, studio.computer)
+        studio.computer.onMessage?(.goingToSleep(nil))
+        run(1)
+        studio.computer.onMessage?(.awake)
+        run(5)
+        #expect(studio.computer.rests == 0 && studio.link.connection == .connected)
+        studio.computer.onState?(.offline("Studio isn't answering."))
+        #expect(studio.link.sleptAt == nil)
+    }
+
+    /// Nor does one that pauses, which no connection wakes, or an older one, which never says it's awake.
+    @Test(arguments: [true, false])
+    func oneThatCantSayItsAwakeIsntLeftAlone(pauses: Bool) {
+        let (studio, _) = asleep()
+        connect(studio.link, studio.computer, wakes: pauses)
+        studio.computer.onMessage?(.goingToSleep(pauses ? HostPower(pauses: true, onBattery: true) : nil))
+        run(10)
+        studio.computer.onState?(.connecting)
+        #expect(studio.computer.rests == 0 && studio.link.sleptAt != nil)
+        model.retryNow(studio.link)
+        #expect(studio.computer.dials == 1 && studio.link.bannerState == .connecting)
+    }
+
+    /// Its connection may go before it's left alone: then it's being looked for again.
+    @Test func oneThatWentFirstIsLeftAloneToo() {
+        let (studio, _) = asleep()
+        connect(studio.link, studio.computer)
+        studio.computer.onMessage?(.goingToSleep(nil))
+        run(1)
+        studio.computer.onState?(.connecting)
+        run(1.5)
+        #expect(studio.computer.rests == 1 && studio.computer.dials == 0)
+        // Asked for meanwhile, it's looked for, which ends by itself only in one that was left alone.
+        connect(studio.link, studio.computer)
+        studio.computer.onMessage?(.goingToSleep(nil))
+        run(1)
+        studio.computer.onState?(.connecting)
+        model.retryNow(studio.link)
+        #expect(studio.computer.rests == 1 && studio.computer.dials == 1)
+        run(1.5)
+        #expect(studio.computer.rests == 2 && studio.computer.dials == 2)
+    }
+
+    /// The phone slept in between, and its timers with it: once its connection proves gone, the
+    /// computer is looked for a last time and left alone.
+    @Test func heardJustBeforeThisPhoneSleptItIsLeftAloneToo() {
+        let (studio, _) = asleep()
+        connect(studio.link, studio.computer)
+        studio.computer.onMessage?(.goingToSleep(nil))
+        clock.t += 600
+        run(1)
+        #expect(studio.computer.rests == 0, "it may be there still")
+        studio.computer.onState?(.connecting)
+        run(1)
+        #expect(studio.computer.rests == 1 && studio.computer.dials == 1)
+        #expect(studio.link.bannerWords.hasPrefix("Went to sleep"))
+        // Or its connection ends first.
+        connect(studio.link, studio.computer)
+        studio.computer.onMessage?(.goingToSleep(nil))
+        clock.t += 600
+        studio.computer.onState?(.connecting)
+        run(5)
+        #expect(studio.computer.rests == 2 && studio.computer.dials == 2, "once")
+    }
+
+    /// Opening a thread of it is asking for it; it's told that it's in use, so it stays up.
+    @Test func openingAThreadLooksForIt() {
+        let (studio, _) = sleeping()
+        model.subscribe("studio:t")
+        #expect(studio.computer.dials == 1)
+        connect(studio.link, studio.computer)
+        #expect(studio.computer.uses == 1)
+        // Back by itself much later, nobody here is using it.
+        model.unsubscribe("studio:t")
+        goesToSleep(studio)
+        model.subscribe("studio:t")
+        run(40)
+        connect(studio.link, studio.computer)
+        #expect(studio.computer.uses == 1)
+    }
+
+    @Test func tryNowIsSeenToTry() {
+        let (studio, _) = sleeping()
+        model.retryNow(studio.link)
+        #expect(studio.computer.dials == 1 && studio.link.bannerState == .connecting)
+        studio.computer.onState?(.offline("Studio isn't answering."))
+        #expect(studio.link.bannerState == .offline("") && studio.link.bannerWords.hasPrefix("Went to sleep"))
+        studio.computer.onState?(.connecting)
+        #expect(studio.link.bannerState == .offline(""), "the next look is its own")
+    }
+
+    /// Only the computer app's short look (`TrekClient.wake`).
+    @Test func neitherTheFrontNorPullToRefreshDialsIt() async {
+        let (studio, _) = sleeping()
+        let looks = studio.computer.looks
+        model.foregrounded()
+        #expect(studio.computer.looks == looks + 1)
+        run(20)
+        studio.computer.there = false
+        for link in model.links where link.id != "studio" { model.detach(link) }
+        await model.refresh()
+        #expect(studio.computer.looks == looks + 2 && studio.computer.dials == 0)
+    }
+
+    /// The packet wakes it, not a dial, which may do it halfway.
+    @Test func wokenItIsDialledOnceThePacketIsOnItsWay() {
+        let (studio, laptop) = sleeping()
+        model.wake(studio.link)
+        run(5)
+        #expect(studio.computer.dials == 0 && studio.link.bannerWords == "Waking Studio…")
+        laptop.computer.refuses("not on its network now")
+        run(30)
+        #expect(studio.computer.dials == 0 && studio.link.bannerWords.hasPrefix("Couldn't wake Studio"))
+        model.wake(studio.link)
+        laptop.computer.acks()
+        #expect(studio.computer.dials == 1)
+        run(8.5)
+        #expect(studio.computer.dials == 2)
+        connect(studio.link, studio.computer)
+        #expect(studio.computer.uses == 1)
+        // One whose word is lost may have sent it.
+        goesToSleep(studio)
+        model.wake(studio.link)
+        laptop.computer.onState?(.offline(""))
+        #expect(studio.computer.dials == 3)
+    }
+
+    /// Laptop came to its network since, and its connection here never dropped.
+    @Test func oneThatNobodyCanWakeIsIntroducedAgainFromTheFront() {
+        let (studio, laptop) = asleep()
+        let first = laptop.computer.introductions.count
+        laptop.link.canWake = []
+        model.foregrounded()
+        run(1.5)
+        #expect(laptop.computer.introductions.count == first, "not every time")
+        run(300)
+        model.foregrounded()
+        run(1.5)
+        #expect(laptop.computer.introductions.count == first + 1)
+        laptop.computer.says(can: ["studio"])
+        #expect(model.wakeAction(studio.link) != nil)
+        run(300)
+        model.foregrounded()
+        run(1.5)
+        #expect(laptop.computer.introductions.count == first + 1, "somebody can")
+    }
+
+    @Test func aSleepThatWasCalledOffIsNotSaid() {
+        let (studio, _) = asleep()
+        connect(studio.link, studio.computer, wakes: false)
         studio.computer.onMessage?(.goingToSleep(nil))
         run(60)
         studio.computer.onMessage?(.pong(re: nil))
@@ -506,6 +687,23 @@ struct WakeTests {
         connect(studio.link, studio.computer)
         lists(studio.computer)
         #expect(sends.count == 0 && box.draft == "Run the tests again")
+        // So are the words of an answer that go ahead of it.
+        studio.computer.onState?(.offline(""))
+        sends = hold(box)
+        model.wake(studio.link)
+        box.quotes = [Quote(text: "All 12 tests pass.")]
+        #expect(box.held == nil)
+        sends = hold(box)
+        box.draft = ""
+        #expect(box.held == nil)
+        sends = hold(box)
+        #expect(box.held?.stage.isWaking == true, "they can go alone")
+        box.quotes = []
+        #expect(box.held == nil)
+        box.draft = "Run the tests again"
+        connect(studio.link, studio.computer)
+        lists(studio.computer)
+        #expect(sends.count == 0)
         // A photo added is a change too.
         studio.computer.onState?(.offline(""))
         sends = hold(box)
@@ -575,6 +773,25 @@ struct WakeTests {
         connect(studio.link, studio.computer)
         lists(studio.computer)
         #expect(again.count == 1)
+    }
+
+    /// It's back, and its list never comes.
+    @Test func theNinetySecondsEndAlsoOnceItsConnected() {
+        let (studio, _, box) = typed()
+        let sends = hold(box)
+        model.wake(studio.link)
+        run(20)
+        connect(studio.link, studio.computer)
+        run(69)
+        #expect(box.held?.stage.isWaking == true)
+        run(2)
+        #expect(box.held?.stage == .failed(why: nil))
+        lists(studio.computer)
+        #expect(sends.count == 0 && box.draft == "Run the tests again")
+    }
+
+    @Test func theDemoServesNoWaking() {
+        #expect(!MockHost.features.contains(MacFeature.wake.rawValue))
     }
 
     @Test func withNoComputerToWakeItItOnlySaysSo() {

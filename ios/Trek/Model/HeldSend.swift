@@ -37,7 +37,8 @@ struct HeldSend {
         text == Self.words(composer) && photos == composer.photos.map(\.id) && files == composer.files.map(\.id)
     }
 
-    private static func words(_ composer: ComposerState) -> String { composer.draft.trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// With the words of answers that go ahead of it.
+    static func words(_ composer: ComposerState) -> String { composer.unsent.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     // MARK: Words
 
@@ -87,7 +88,7 @@ extension ComposerState {
     /// was to go any more: it goes when it's sent again.
     func heldEdited() {
         guard let h = held else { return }
-        let empty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && photos.isEmpty && files.isEmpty
+        let empty = HeldSend.words(self).isEmpty && photos.isEmpty && files.isEmpty
         if empty || (h.stage.isWaking && !h.isStill(self)) { held = nil }
     }
 }
@@ -114,7 +115,7 @@ extension AppModel {
         let box = composer(tid)
         box.held = HeldSend(.asked, box, go: go)
         // It's being woken already: this one waits for it too.
-        if let since = link.wakingSince { arm(tid, box, since) }
+        if let since = link.wakingSince { arm(box, since) }
     }
 
     /// Wake on a held message's notice, as on the banner; offered while a computer can do it.
@@ -126,14 +127,15 @@ extension AppModel {
     /// `link` is being woken, from here or its banner: what's held for it goes once it's back.
     func armHeld(for link: HostLink) {
         guard let since = link.wakingSince else { return }
-        for (id, box, _) in composers(on: link) { arm(id, box, since) }
+        for (_, box, _) in composers(on: link) { arm(box, since) }
     }
 
-    private func arm(_ tid: String, _ box: ComposerState, _ since: TimeInterval) {
+    private func arm(_ box: ComposerState, _ since: TimeInterval) {
         guard let go = box.held?.go else { return }
         box.held = HeldSend(.waking(since: since), box, go: go)
-        after(Self.wakeFor - (now() - since)) { [weak self, weak box] in
-            guard let self, let box, box.held?.stage == .waking(since: since), self.link(for: tid)?.connection != .connected else { return }
+        // Connected or not: one that's back and never sends its list leaves nothing to wait for.
+        after(Self.wakeFor - (now() - since)) { [weak box] in
+            guard let box, box.held?.stage == .waking(since: since) else { return }
             box.held?.stage = .failed(why: nil)
         }
     }

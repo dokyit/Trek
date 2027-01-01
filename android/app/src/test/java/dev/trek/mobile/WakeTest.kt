@@ -81,13 +81,20 @@ class WakeTest {
         var ui = UiState(hosts = pairings.map { HostUi(it.hostId, it.name, ConnectionState.Stopped, it.transport, it.address) })
         val asked = mutableListOf<Triple<String, ClientMessage, CompletableDeferred<ServerMessage>>>()
         val dials = mutableListOf<String>()
+        val failures = mutableListOf<String>()
+        /** Those left alone. */
+        val rests = mutableListOf<String>()
+        /** How long this phone slept itself: its clock goes on, its timers don't. */
+        var away = 0L
         val waking = Waking(
             test.backgroundScope, { ui.hosts },
             { id, change -> ui = ui.copy(hosts = ui.hosts.map { if (it.hostId == id) change(it) else it }) },
             { pairings.toList() },
             { id, message, _ -> CompletableDeferred<ServerMessage>().also { asked.add(Triple(id, message, it)) }.await() },
-            { dials.add(it) },
-            now = { START + test.testScheduler.currentTime },
+            { id, _ -> dials.add(id) },
+            { rests.add(it); state(it, waiting) },
+            notWoken = { id, _ -> failures.add(id) },
+            now = { START + test.testScheduler.currentTime + away },
         )
 
         fun host(id: String) = ui.hosts.first { it.hostId == id }
@@ -133,6 +140,21 @@ class WakeTest {
         more.forEach { says(it, "studio") }
     }
 
+    /** As `asleep`, by Studio's own word: it's left alone. */
+    private fun TestScope.sleeping() = asleep().apply {
+        connect("studio")
+        run(1.5)
+        says("laptop", "studio")
+        sleeps("studio")
+    }
+
+    private fun World.sleeps(id: String) {
+        waking.heard(id, ServerMessage.GoingToSleep())
+        run(2.5)
+    }
+
+    private val World.uses get() = asked.count { it.second == ClientMessage.InUse }
+
     // The wire
 
     @Test fun theTicketIsTheOneTheComputerWorksOut() {
@@ -154,6 +176,7 @@ class WakeTest {
         assertFalse("the ticket is never logged", "cd" in ClientMessage.WakePeers(listOf(peer)).toString())
         assertEquals(ServerMessage.WakePeers("1", listOf("studio-id")), ServerMessage.decode("""{"type":"wake_peers","re":"1","can":["studio-id"]}"""))
         assertEquals(ServerMessage.GoingToSleep(), ServerMessage.decode("""{"type":"going_to_sleep"}"""))
+        assertEquals(ServerMessage.Awake, ServerMessage.decode("""{"type":"awake"}"""))
         assertTrue(ServerMessage.decode("""{"type":"wake_info","re":"2","can":"plugged_in"}""") is ServerMessage.Unknown)
     }
 
@@ -339,16 +362,23 @@ class WakeTest {
         val at = Clock.at(START + testScheduler.currentTime)
         w.waking.heard("studio", ServerMessage.GoingToSleep())
         // On its way out it may still answer a ping.
-        w.run(3.0)
+        w.run(1.0)
         w.waking.heard("studio", ServerMessage.Pong(null))
         assertNull("it's still there", w.host("studio").sleptAt)
-        w.state("studio", ConnectionState.Searching("Reconnecting to Studio…"))
-        assertEquals("Went to sleep $at", w.words("studio"))
-        w.state("studio", waiting)
-        assertEquals("Went to sleep $at", w.words("studio"))
+        assertTrue(w.rests.isEmpty())
         w.run(1.5)
         w.says("laptop", "studio")
+        assertEquals("it's left alone", listOf("studio"), w.rests)
+        assertEquals("Went to sleep $at", w.words("studio"))
         assertTrue(w.offers("studio"))
+        // Looked for now and then, it's no less asleep.
+        w.state("studio", ConnectionState.Searching("Looking for Studio…"))
+        assertEquals("Went to sleep $at", w.words("studio"))
+        assertTrue(w.host("studio").unreachable && w.offers("studio"))
+        w.state("studio", waiting)
+        assertEquals("Went to sleep $at", w.words("studio"))
+        assertEquals(1, w.rests.size)
+        assertTrue(w.dials.isEmpty())
         // Whoever is asked to wake it is told, and doesn't dial it meanwhile.
         w.connect("laptop")
         w.run(1.5)
@@ -363,9 +393,177 @@ class WakeTest {
         assertEquals("Studio isn't answering.", w.words("studio"))
     }
 
-    @Test fun aSleepThatWasCalledOffIsNotSaid() = runTest {
+    @Test fun oneThatTakesItBackIsntLeftAlone() = runTest {
         val w = asleep()
         w.connect("studio")
+        w.waking.heard("studio", ServerMessage.GoingToSleep())
+        w.run(1.0)
+        w.waking.heard("studio", ServerMessage.Awake)
+        w.run(5.0)
+        assertTrue(w.rests.isEmpty() && w.host("studio").connected)
+        w.state("studio", waiting)
+        assertNull(w.host("studio").sleptAt)
+    }
+
+    /** Nor does one that pauses, which no connection wakes, or an older one, which never says it's awake. */
+    @Test fun oneThatCantSayItsAwakeIsntLeftAlone() = runTest {
+        for (pauses in listOf(true, false)) {
+            val w = asleep()
+            w.connect("studio", wakes = pauses)
+            if (pauses) w.set("studio") { it.hears(HostPower(pauses = true, on_battery = true)).saysItSleeps(START) }
+            w.sleeps("studio")
+            w.state("studio", ConnectionState.Searching("Reconnecting to Studio…"))
+            assertTrue(w.rests.isEmpty())
+            assertTrue(w.host("studio").sleptAt != null)
+            assertFalse("it's looked for as ever", w.host("studio").unreachable)
+            w.waking.ask("studio")
+            assertTrue(w.dials.isEmpty())
+        }
+    }
+
+    /** Its connection may go before it's left alone: then it's being looked for again. */
+    @Test fun oneThatWentFirstIsLeftAloneToo() = runTest {
+        val w = asleep()
+        w.connect("studio")
+        w.waking.heard("studio", ServerMessage.GoingToSleep())
+        w.run(1.0)
+        w.state("studio", ConnectionState.Searching("Reconnecting to Studio…"))
+        w.run(1.5)
+        assertEquals(listOf("studio"), w.rests)
+        assertTrue(w.dials.isEmpty())
+        // Asked for meanwhile, it's looked for, which ends by itself only in one that was left alone.
+        w.connect("studio")
+        w.waking.heard("studio", ServerMessage.GoingToSleep())
+        w.run(1.0)
+        w.state("studio", ConnectionState.Searching("Reconnecting to Studio…"))
+        w.waking.ask("studio", trying = true)
+        assertEquals(1, w.rests.size)
+        assertEquals(1, w.dials.size)
+        w.run(1.5)
+        assertEquals(2, w.rests.size)
+        assertEquals(2, w.dials.size)
+    }
+
+    /**
+     * The phone slept in between, and its timers with it: once its connection proves gone, the
+     * computer is looked for a last time and left alone.
+     */
+    @Test fun heardJustBeforeThisPhoneSleptItIsLeftAloneToo() = runTest {
+        val w = asleep()
+        w.connect("studio")
+        w.waking.heard("studio", ServerMessage.GoingToSleep())
+        w.away = 600_000
+        w.run(3.0)
+        assertTrue("it may be there still", w.rests.isEmpty())
+        w.state("studio", ConnectionState.Searching("Reconnecting to Studio…"))
+        w.run(1.0)
+        assertEquals(1, w.rests.size)
+        assertEquals(1, w.dials.size)
+        assertTrue(w.words("studio").startsWith("Went to sleep"))
+        // Or its connection ends first.
+        w.connect("studio")
+        w.waking.heard("studio", ServerMessage.GoingToSleep())
+        w.away += 600_000
+        w.state("studio", ConnectionState.Searching("Reconnecting to Studio…"))
+        w.run(5.0)
+        assertEquals("once", 2, w.rests.size)
+        assertEquals(2, w.dials.size)
+    }
+
+    /** Opening a thread of it is asking for it; it's told that it's in use, so it stays up. */
+    @Test fun openingAThreadLooksForIt() = runTest {
+        val w = sleeping()
+        w.waking.ask("studio")
+        assertEquals(listOf("studio"), w.dials)
+        w.connect("studio")
+        runCurrent()
+        assertEquals(1, w.uses)
+        // Back by itself much later, nobody here is using it.
+        w.sleeps("studio")
+        w.waking.ask("studio")
+        w.run(40.0)
+        w.connect("studio")
+        runCurrent()
+        assertEquals(1, w.uses)
+    }
+
+    @Test fun tryNowIsSeenToTry() = runTest {
+        val w = sleeping()
+        w.waking.ask("studio", trying = true)
+        w.state("studio", ConnectionState.Searching("Looking for Studio…"))
+        assertEquals(LinkState.CONNECTING, w.host("studio").link)
+        w.state("studio", waiting)
+        assertEquals(LinkState.OFFLINE, w.host("studio").link)
+        assertTrue(w.words("studio").startsWith("Went to sleep"))
+        w.state("studio", ConnectionState.Searching("Looking for Studio…"))
+        assertEquals("the next look is its own", LinkState.OFFLINE, w.host("studio").link)
+    }
+
+    /** The packet wakes it, not a dial, which may do it halfway. */
+    @Test fun wokenItIsDialledOnceThePacketIsOnItsWay() = runTest {
+        val w = sleeping()
+        w.waking.wake("studio")
+        w.run(5.0)
+        assertTrue(w.dials.isEmpty())
+        assertEquals("Waking Studio…", w.words("studio"))
+        w.refuses("laptop", "not on its network now")
+        w.run(30.0)
+        assertTrue(w.dials.isEmpty())
+        assertTrue(w.words("studio").startsWith("Couldn't wake Studio"))
+        w.waking.wake("studio")
+        runCurrent()
+        w.acks("laptop")
+        assertEquals(1, w.dials.size)
+        w.run(8.5)
+        assertEquals(2, w.dials.size)
+        w.connect("studio")
+        runCurrent()
+        assertEquals(1, w.uses)
+        // One whose word is lost may have sent it.
+        w.sleeps("studio")
+        w.waking.wake("studio")
+        runCurrent()
+        w.refuses("laptop", "Lost the connection.", RequestFailed.UNSURE)
+        assertEquals(3, w.dials.size)
+    }
+
+    /** Laptop came to its network since, and its connection here never dropped. */
+    @Test fun oneThatNobodyCanWakeIsIntroducedAgainFromTheFront() = runTest {
+        val w = asleep()
+        w.set("laptop") { it.copy(canWake = emptySet()) }
+        w.waking.introduceAgain()
+        w.run(1.5)
+        assertEquals("not every time", 1, w.introductions("laptop").size)
+        w.run(300.0)
+        w.waking.introduceAgain()
+        w.run(1.5)
+        assertEquals(2, w.introductions("laptop").size)
+        w.says("laptop", "studio")
+        assertTrue(w.offers("studio"))
+        w.run(300.0)
+        w.waking.introduceAgain()
+        w.run(1.5)
+        assertEquals("somebody can", 2, w.introductions("laptop").size)
+    }
+
+    /** Its connection is up, and what's said of that comes a moment later: a refusal in between is too late. */
+    @Test fun aRefusalAsItConnectsTakesNothingBack() = runTest {
+        val w = sleeping()
+        w.state("studio", waiting)
+        w.waking.wake("studio")
+        runCurrent()
+        w.set("studio") { it.copy(state = ConnectionState.Connected("192.168.1.20:7420")) }
+        w.refuses("laptop", "not on its network now")
+        assertNull(w.host("studio").wakeFailed)
+        assertTrue(w.failures.isEmpty())
+        w.waking.moved("studio", waiting, w.host("studio").state)
+        runCurrent()
+        assertEquals("it stays up for whoever woke it", 1, w.uses)
+    }
+
+    @Test fun aSleepThatWasCalledOffIsNotSaid() = runTest {
+        val w = asleep()
+        w.connect("studio", wakes = false)
         w.waking.heard("studio", ServerMessage.GoingToSleep())
         w.run(60.0)
         w.waking.heard("studio", ServerMessage.Pong(null))

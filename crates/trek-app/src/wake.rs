@@ -63,12 +63,9 @@ pub fn info() -> tr::WakeInfo {
         }
     }
     mine.retain(|a| a.physical && a.mac.is_some());
-    // A cable first: it's what the setup is said of.
+    // A cable first.
     mine.sort_by_key(|a| !a.wired);
-    let (can, turn_on) = match mine.first() {
-        Some(first) => setup(first),
-        None => (WakeCan::Unsure, None),
-    };
+    let (can, turn_on) = best(mine.iter().map(setup));
     tr::WakeInfo {
         adapters: mine
             .iter()
@@ -405,6 +402,17 @@ fn asked(program: &str, args: &[&str]) -> Option<String> {
 /// Each line is asked of the person on that computer, said by another as "On Studio, …": it goes
 /// over the wire, so in English.
 type Setup = (WakeCan, Option<&'static str>);
+
+/// What's said of a computer whose adapters are set up as `each`: one that wakes it is enough, or
+/// that may and leaves nothing to turn on. Otherwise the first is what it's said of.
+fn best(each: impl Iterator<Item = Setup>) -> Setup {
+    each.min_by_key(|(can, turn_on)| match can {
+        WakeCan::Yes | WakeCan::PluggedIn => 0,
+        _ if turn_on.is_none() => 1,
+        _ => 2,
+    })
+    .unwrap_or((WakeCan::Unsure, None))
+}
 
 const USE_A_CABLE: &str = "Use a network cable: on Wi-Fi it may not wake.";
 
@@ -747,6 +755,24 @@ impl Drop for Serving {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_adapter_that_wakes_it_is_enough() {
+        let armed = "Intel(R) Ethernet Connection I219-V\r\n";
+        let of = |nic| windows_setup(Some(armed), nic, true);
+        let (off, on) = (of("Realtek PCIe GbE"), of(armed.trim()));
+        assert_eq!(off.0, WakeCan::No);
+        for each in [[off, on], [on, off]] {
+            assert_eq!(best(each.into_iter()), (WakeCan::Yes, None));
+        }
+        assert_eq!(best([off, off].into_iter()), off);
+        assert_eq!(best([].into_iter()).0, WakeCan::Unsure);
+        // On a cable already, it isn't told to use one.
+        let wifi = windows_setup(Some("Wi-Fi 6 AX201"), "Wi-Fi 6 AX201", false);
+        assert_eq!(best([off, wifi].into_iter()), off);
+        let linux = linux_setup(Some("enabled"), true);
+        assert_eq!(best([off, linux].into_iter()), linux);
+    }
 
     #[test]
     fn a_macs_setting_for_mains_and_battery() {

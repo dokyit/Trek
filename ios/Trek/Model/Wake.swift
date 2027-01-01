@@ -69,12 +69,21 @@ extension HostLink {
     /// later than this means it didn't.
     static let sleepsWithin: TimeInterval = 30
 
+    /// How long it's wanted for, after somebody opened a thread of it or looked for it.
+    static let wantedFor: TimeInterval = 30
+
+    /// It said it sleeps, and is left alone since. Not one that pauses, which no connection wakes.
+    var sleeps: Bool { sleptAt != nil && !pauses && serves(.wake) && connection != .connected }
+
     /// Something came from it: it isn't asleep.
     func heard(_ message: ServerMessage) {
         // One that pauses may say something from the middle of its sleep (`Asleep`).
         if sleptAt != nil, !pauses { sleptAt = nil }
         if case .goingToSleep = message {
             sleepSaid = now()
+            wanted = nil
+        } else if case .awake = message {
+            sleepSaid = nil
         } else if let said = sleepSaid, now() - said > Self.sleepsWithin {
             sleepSaid = nil
         }
@@ -86,11 +95,12 @@ extension HostLink {
         switch connection {
         case .connected, .unauthorized, .identityChanged:
             // It was woken for somebody here: it stays up for them. A connection alone doesn't say so.
-            if connection == .connected, waking != nil, serves(.wake) { request(.inUse) }
+            let asked = waking != nil || wanted.map { now() - $0 < Self.wantedFor } == true
+            if connection == .connected, asked, serves(.wake) { request(.inUse) }
             answered()
         case .idle, .connecting, .offline:
             // It answered, though it won't let this phone in yet.
-            if notLetIn { answered() } else if case .offline = connection { lost = true }
+            if notLetIn { answered() } else if case .offline = connection { (lost, trying) = (true, false) }
             guard was == .connected else { return }
             // Found gone as the app came back to the front, it may have gone long before.
             if watched, wokeAt.map({ now() - $0 > Self.holdFor }) ?? true { offlineSince = Self.ms(now()) }
@@ -105,7 +115,8 @@ extension HostLink {
     private func answered() {
         waking = nil
         wakingSince = nil
-        lost = false
+        wanted = nil
+        (lost, trying) = (false, false)
         offlineSince = nil
         wakeFailed = nil
         if !pauses { sleptAt = nil }
@@ -115,10 +126,12 @@ extension HostLink {
     static func ms(_ at: TimeInterval) -> Int64 { Int64((at + Date.timeIntervalBetween1970AndReferenceDate) * 1000) }
 
     /// Its connection as its banner shows it: being woken it's being looked for, however the search
-    /// stands; and once waking it has failed it can't be reached.
+    /// stands; and once waking it has failed, or while it sleeps, it can't be reached (that it's
+    /// looked for now and then doesn't show).
     var bannerState: ConnectionState {
         switch connection {
-        case .connecting, .offline: waking != nil ? .connecting : wakeFailed != nil ? .offline("") : connection
+        case .connecting, .offline:
+            waking != nil ? .connecting : wakeFailed != nil || (sleeps && !trying) ? .offline("") : connection
         case .idle, .connected, .unauthorized, .identityChanged: connection
         }
     }
@@ -145,6 +158,12 @@ extension AppModel {
     static let wakeRedial: TimeInterval = 8
     /// The computers are introduced to each other this long after the last of them came or went.
     static let introduceAfter: TimeInterval = 1
+    /// One that nobody can wake is introduced again as the app comes to the front, this long after the
+    /// last time: another computer may have come to its network since.
+    static let introduceAgainAfter: TimeInterval = 300
+    /// A computer that says it's going to sleep is left alone this long after: what it had under way
+    /// still comes.
+    static let leaveAfter: TimeInterval = 2
 
     // MARK: Introducing
 
@@ -159,7 +178,18 @@ extension AppModel {
         }
     }
 
+    /// The app came back to the front.
+    func introduceAgain() {
+        if let introducedAt, now() - introducedAt < Self.introduceAgainAfter { return }
+        let others = links.filter { $0.connection == .connected && $0.serves(.wake) }
+        let nobody = links.contains { link in
+            link.introduction != nil && !link.pauses && wakers(of: link).isEmpty && others.contains { $0 !== link }
+        }
+        if nobody { introduceSoon() }
+    }
+
     private func introduce() {
+        introducedAt = now()
         for link in links where link.connection == .connected && link.serves(.wake) {
             let peers = links.filter { $0 !== link }.compactMap(\.introduction).prefix(WakePeer.most)
             link.introduced += 1
@@ -171,6 +201,47 @@ extension AppModel {
                 link.canWake = Set(can)
             }
         }
+    }
+
+    // MARK: Leaving it alone
+
+    /// `link` said it's going to sleep. It says when it's awake: until then nothing is sent to it,
+    /// which could wake it halfway, or keep it from sleeping.
+    func leaveAlone(_ link: HostLink) {
+        guard link.serves(.wake), !link.pauses, let said = link.sleepSaid else { return }
+        after(Self.leaveAfter) { [weak self, weak link] in
+            if let self, let link { self.leave(link, said) }
+        }
+    }
+
+    /// Its connection ended: one that had said (`said`) that it sleeps, longer ago than it's given to
+    /// be left alone. This phone was away itself then, and its timers with it.
+    func leaveLate(_ link: HostLink, _ said: TimeInterval) {
+        guard now() - said >= Self.leaveAfter else { return }
+        after(0) { [weak self, weak link] in
+            if let self, let link { self.leave(link, said) }
+        }
+    }
+
+    private func leave(_ link: HostLink, _ said: TimeInterval) {
+        guard link.serves(.wake), !link.pauses, link.leftFor != said else { return }
+        let gone = link.connection != .connected
+        let late = now() - said >= Self.leaveAfter * 5
+        // Said again since, or taken back: then it's another matter. And a connection that outlived
+        // this phone's own sleep shows by itself whether it's still there.
+        guard gone ? link.sleptAt == HostLink.ms(said) : link.sleepSaid == said && !late else { return }
+        link.leftFor = said
+        link.backend.rest()
+        // Asked for since, or long ago: it's looked for, but not for ever. (Waking it dials by itself.)
+        if link.waking == nil, late || link.wanted != nil { link.backend.rouse(for: TrekClient.lookFor) }
+    }
+
+    /// Somebody here wants `link` (they open a thread of it, or tap Try now): one that's left alone
+    /// as it sleeps is looked for. On some networks that alone wakes it.
+    func ask(for link: HostLink) {
+        guard link.sleeps, link.waking == nil else { return }
+        link.wanted = now()
+        link.backend.rouse(for: TrekClient.lookFor)
     }
 
     // MARK: Waking
@@ -205,7 +276,10 @@ extension AppModel {
         link.waking = n
         link.wakingSince = now()
         armHeld(for: link)
-        lookForWaking(link, n)
+        // One that sleeps isn't dialled before the packet is on its way: that could wake it halfway
+        // only, and then it's up for neither.
+        var dialling = !link.sleeps
+        if dialling { lookForWaking(link, n) }
         after(Self.wakeFor) { [weak self, weak link] in
             guard let link, link.waking == n else { return }
             link.waking = nil
@@ -217,8 +291,15 @@ extension AppModel {
         var why: String?
         for waker in asked {
             waker.request(.wake(hostId: link.id)) { [weak self, weak link] reply in
+                guard let link, link.waking == n else { return }
                 // One that didn't say may have sent it all the same: only a refusal counts.
-                guard let link, link.waking == n, case .error(_, let code, let text) = reply, !code.unsure else { return }
+                guard case .error(_, let code, let text) = reply, !code.unsure else {
+                    if !dialling {
+                        dialling = true
+                        self?.lookForWaking(link, n)
+                    }
+                    return
+                }
                 refused += 1
                 why = why ?? text
                 guard refused == asked.count else { return }
@@ -233,9 +314,9 @@ extension AppModel {
 
     /// Dial it now, and again every few seconds while it's being woken.
     private func lookForWaking(_ link: HostLink, _ n: Int) {
-        guard link.waking == n else { return }
+        guard link.waking == n, let since = link.wakingSince else { return }
         // It opened and is being asked who this is: starting over would only cut that short.
-        if (link.backend as? TrekClient)?.asking != true { link.backend.reconnect() }
+        if (link.backend as? TrekClient)?.asking != true { link.backend.rouse(for: Self.wakeFor - (now() - since)) }
         after(Self.wakeRedial) { [weak self, weak link] in
             guard let self, let link else { return }
             self.lookForWaking(link, n)

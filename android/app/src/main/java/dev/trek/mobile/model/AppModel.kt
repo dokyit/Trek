@@ -117,6 +117,8 @@ data class HostUi(
     val lost: Boolean = false,
     /** When its connection went (ms), as long as it's gone; null when this phone wasn't there to see it. */
     val offlineSince: Long? = null,
+    /** Try now was tapped while it slept: it's seen to be looked for, until that's over. */
+    val trying: Boolean = false,
 ) {
     val kind: MachineKind get() = MachineKind.of(platform)
     val connected: Boolean get() = state is ConnectionState.Connected
@@ -124,8 +126,12 @@ data class HostUi(
     val isAway: Boolean get() = !connected && state != ConnectionState.Stopped && !(hostId == DemoHost.ID && version == null)
     /** No "New thread" while the computer can't be trusted or has refused this phone. */
     val canStart: Boolean get() = state !is ConnectionState.IdentityChanged && state !is ConnectionState.Unauthorized
-    /** Nothing answers where it was, and it isn't being woken. Not one that answered and refused. */
-    val unreachable: Boolean get() = waking == null && state is ConnectionState.Searching && (state.waiting || wakeFailed != null)
+    /**
+     * Nothing answers where it was, and it isn't being woken. Not one that answered and refused. One
+     * that sleeps is, also as it's looked for now and then.
+     */
+    val unreachable: Boolean
+        get() = waking == null && state is ConnectionState.Searching && (state.waiting || wakeFailed != null || (sleeps && !trying))
     /** It answers, but its owner hasn't let this phone in yet. */
     val notLetIn: Boolean get() = state is ConnectionState.Refused
     /** This phone itself, its models' own machine ([PhoneHost]), and not a computer. */
@@ -273,6 +279,7 @@ class AppModel(
     /** The thread's screen came up: subscribe to its transcript (the last 200 items). */
     fun openThread(key: String) {
         val flow = open.getOrPut(key) { MutableStateFlow(ThreadUi()) }
+        split(key)?.let { (hostId) -> waking.ask(hostId) }
         subscribe(key, flow, afterSeq = null)
     }
 
@@ -321,7 +328,10 @@ class AppModel(
 
     /** The app came to the front or went away. */
     fun active(front: Boolean) {
-        if (front && !_front.value) frontSince = System.currentTimeMillis()
+        if (front && !_front.value) {
+            frontSince = System.currentTimeMillis()
+            waking.introduceAgain()
+        }
         _front.value = front
         // What's typed and not sent, written before Android can end the app.
         if (!front) draftStore.flush()
@@ -1277,7 +1287,8 @@ class AppModel(
     private val waking = Waking(
         scope, { _ui.value.hosts }, ::setHost, store::all,
         ask = { id, message, timeout -> (connections[id] ?: throw RequestFailed("That computer isn't paired any more.")).request(message, timeout) },
-        redial = { connections[it]?.redial() },
+        rouse = { id, long -> connections[id]?.rouse(long) },
+        rest = { connections[it]?.rest() },
         woken = { held.waking(it) },
         notWoken = { id, why -> held.failed(id, why) },
         // Found gone as the app came back to the front, it may have gone long before.
@@ -1299,7 +1310,7 @@ class AppModel(
     /** "Try now" on a computer's banner: it's looked for at once. */
     fun tryNow(hostId: String) {
         waking.tryingAgain(hostId)
-        connections[hostId]?.wake()
+        if (hostNow(hostId)?.sleeps == true) waking.ask(hostId, trying = true) else connections[hostId]?.wake()
     }
 
     /** What Search was last told, and by which computer: it's there again after a thread, or a turn of the phone. */
@@ -1566,6 +1577,8 @@ class AppModel(
     private fun received(hostId: String, m: ServerMessage) {
         if (m is ServerMessage.Snapshot) keepPower(hostId, m.power)
         when (m) {
+            // Its connection was told too (`Waking.heard`).
+            ServerMessage.Awake -> Unit
             is ServerMessage.GoingToSleep -> {
                 keepPower(hostId, m.power)
                 setHost(hostId) { it.hears(m.power).saysItSleeps(System.currentTimeMillis()) }
@@ -1750,6 +1763,8 @@ class AppModel(
 
     /** Look for a computer afresh, after "Identity changed" (which waking doesn't retry). */
     fun retry(hostId: String) {
+        // A connection made afresh wouldn't know that it sleeps.
+        if (hostNow(hostId)?.sleeps == true) return tryNow(hostId)
         waking.tryingAgain(hostId)
         store.all().firstOrNull { it.hostId == hostId }?.let(::connect)
     }

@@ -97,7 +97,7 @@ struct SettingsHeader: View {
 
     private var glances: [MachineGlance] {
         // Connections only: this phone itself is never connected to.
-        model.links.filter { !$0.isPhone }.map { MachineGlance(name: $0.name, connection: $0.connection, detail: $0.connectionDetail, encrypted: $0.transport.isEncrypted, notLetIn: $0.notLetIn) }
+        model.links.filter { !$0.isPhone }.map { MachineGlance(name: $0.name, connection: $0.bannerState, detail: $0.connectionDetail, encrypted: $0.transport.isEncrypted, notLetIn: $0.notLetIn) }
     }
     private var demo: Bool { model.mode == .demo }
     /// No computer paired: this phone is the only machine.
@@ -192,7 +192,7 @@ struct MachineChip: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        let glance = MachineGlance(name: link.name, connection: link.connection, detail: link.connectionDetail, encrypted: link.transport.isEncrypted,
+        let glance = MachineGlance(name: link.name, connection: link.bannerState, detail: link.connectionDetail, encrypted: link.transport.isEncrypted,
                                    notLetIn: link.notLetIn)
         HStack(spacing: 6) {
             MachineMark(kind: link.kind, size: 12)
@@ -219,7 +219,7 @@ struct MachineChip: View {
 enum MachineStatus {
     static func color(_ link: HostLink, demo: Bool) -> Color {
         if demo { return Trek.plan }
-        switch link.connection {
+        switch link.bannerState {
         case .connected: return Trek.done
         case .connecting: return Trek.caution
         default: return Trek.failed
