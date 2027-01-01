@@ -1148,6 +1148,8 @@ async fn session(
         };
         match cmd {
             Command::Prompt { text, images } => {
+                // What's said from here on is only in `history`.
+                crate::session_reopens(false);
                 let mut next = Some((text, images));
                 let mut error = None;
                 while let Some((text, images)) = next.take() {
