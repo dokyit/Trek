@@ -468,6 +468,100 @@ pub fn pace(l: &UsageLimit, now: i64) -> Option<f32> {
     (left > 0 && left <= length).then(|| 1. - left as f32 / length as f32)
 }
 
+/// What a plan's use so far says of what's left.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outlook {
+    /// Used up, until this time (unix ms) where it's known.
+    Out(Option<i64>),
+    /// At its average pace since the window began, used up at this time (unix ms), before it
+    /// resets.
+    RunsOut(i64),
+    /// At that pace, it resets first.
+    Lasts,
+}
+
+/// A limit at this many percent is used up: reports round, and the screens say "0% left" from here.
+const USED_UP: f32 = 99.5;
+/// How much of its window has to be over before its pace says anything.
+const PACE_FROM: f64 = 0.1;
+/// A reading older than this says nothing of the pace now.
+pub const PACE_READING_MS: i64 = 30 * 60_000;
+
+/// Where `l` is heading, from its average pace between its window's start and when it was read
+/// (`read_at`; `None`: nobody knows when). An estimate: only the latest reading is kept, so a
+/// sudden burst shows late. `None` where there's too little to go by: a window that only just
+/// began, no reset time, one that's gone by, a reading too old, or a pace that says it should be
+/// used up by now. That it *is* used up holds however old the reading: until it resets.
+pub fn outlook(l: &UsageLimit, read_at: Option<i64>, now: i64) -> Option<Outlook> {
+    if !l.percent.is_finite() || l.resets_at.is_some_and(|at| at <= now) {
+        return None;
+    }
+    if l.percent >= USED_UP {
+        return Some(Outlook::Out(l.resets_at));
+    }
+    let read_at = read_at?.min(now);
+    // (`pace` checks the window against its reset.)
+    pace(l, read_at).filter(|_| now - read_at <= PACE_READING_MS)?;
+    let resets_at = l.resets_at?;
+    let length = window_ms(&l.window)? as f64;
+    let over = length - (resets_at - read_at) as f64;
+    if over < length * PACE_FROM {
+        return None;
+    }
+    let used = f64::from(l.percent.max(0.));
+    let out_in = over * (100. - used) / used;
+    if out_in >= (resets_at - read_at) as f64 {
+        return Some(Outlook::Lasts);
+    }
+    let at = read_at + out_in as i64;
+    (at > now).then_some(Outlook::RunsOut(at))
+}
+
+/// Where a plan is heading, by those of its `limits` that count, all read at `read_at`, and the
+/// limit that decides it: one that's used up (the last to open again; the account's before a
+/// model's own), else the first to run out. It lasts only where every one of them is known to.
+pub fn plan_outlook<'a>(
+    limits: impl IntoIterator<Item = &'a UsageLimit>,
+    read_at: Option<i64>,
+    now: i64,
+) -> Option<(Outlook, &'a UsageLimit)> {
+    let all: Vec<_> = limits
+        .into_iter()
+        .map(|l| (outlook(l, read_at, now), l))
+        .collect();
+    let out = all
+        .iter()
+        .filter_map(|(o, l)| match o {
+            Some(Outlook::Out(until)) => Some((*until, *l)),
+            _ => None,
+        })
+        // One with no time known is later than any: nobody can say when it's over.
+        .max_by_key(|(until, l)| (model_of(l).is_none(), until.is_none(), *until));
+    if let Some((until, l)) = out {
+        return Some((Outlook::Out(until), l));
+    }
+    let first = all
+        .iter()
+        .filter_map(|(o, l)| match o {
+            Some(Outlook::RunsOut(at)) => Some((*at, *l)),
+            _ => None,
+        })
+        .min_by_key(|(at, _)| *at);
+    if let Some((at, l)) = first {
+        return Some((Outlook::RunsOut(at), l));
+    }
+    let lasts = all.iter().all(|(o, _)| *o == Some(Outlook::Lasts));
+    all.first()
+        .filter(|_| lasts)
+        .map(|(_, l)| (Outlook::Lasts, *l))
+}
+
+/// The model or surface `l` is alone about ("Weekly · Fable"), as its label names it. `None`: the
+/// account's own.
+pub fn model_of(l: &UsageLimit) -> Option<&str> {
+    l.label.split_once('·').map(|(_, name)| name.trim())
+}
+
 /// A window's length as usage reports write it: "5h", "7d", "90m".
 fn window_ms(window: &str) -> Option<i64> {
     let (n, unit) = window.split_at(window.len().checked_sub(1)?);
@@ -707,6 +801,155 @@ mod tests {
         assert_eq!(pace(&limit("5h", Some(6 * hour)), at), None);
         assert_eq!(pace(&limit("", Some(hour)), at), None);
         assert_eq!(pace(&limit("monthly", Some(hour)), at), None);
+    }
+
+    const HOUR: i64 = 3_600_000;
+    const AT: i64 = 1_000_000_000_000;
+
+    /// A window of `length` hours, `over` minutes into it, `percent` used.
+    fn spent(label: &str, length: i64, over: i64, percent: f32) -> UsageLimit {
+        UsageLimit {
+            label: label.into(),
+            percent,
+            resets_at: Some(AT + length * HOUR - over * 60_000),
+            window: format!("{length}h"),
+        }
+    }
+
+    #[test]
+    fn a_limit_runs_out_at_its_average_pace_or_resets_first() {
+        let read = |l: &UsageLimit| outlook(l, Some(AT), AT);
+        // 81% in 3h 29m: the other 19% go in about 49m.
+        let l = spent("5-hour limit", 5, 209, 81.);
+        let Some(Outlook::RunsOut(at)) = read(&l) else {
+            panic!("{:?}", read(&l));
+        };
+        assert_eq!((at - AT) / 60_000, 49);
+        // 42% in 2h 38m would last to 6h 16m: the window is over first.
+        assert_eq!(
+            read(&spent("5-hour limit", 5, 158, 42.)),
+            Some(Outlook::Lasts)
+        );
+        // Next to nothing used, half way: it lasts, and nothing is divided by.
+        assert_eq!(
+            read(&spent("5-hour limit", 5, 150, 0.)),
+            Some(Outlook::Lasts)
+        );
+        // Just even: full as it resets.
+        assert_eq!(
+            read(&spent("5-hour limit", 5, 150, 50.)),
+            Some(Outlook::Lasts)
+        );
+    }
+
+    #[test]
+    fn a_limit_says_nothing_with_too_little_to_go_by() {
+        let read = |l: &UsageLimit| outlook(l, Some(AT), AT);
+        // The first tenth of a window, whatever was used in it.
+        assert_eq!(read(&spent("5-hour limit", 5, 9, 3.)), None);
+        assert_eq!(read(&spent("5-hour limit", 5, 29, 60.)), None);
+        assert!(read(&spent("5-hour limit", 5, 31, 60.)).is_some());
+        // No reset, one that's gone by, one further off than the window is long, no length.
+        let l = spent("5-hour limit", 5, 209, 81.);
+        let with = |f: fn(&mut UsageLimit)| {
+            let mut l = l.clone();
+            f(&mut l);
+            l
+        };
+        assert_eq!(read(&with(|l| l.resets_at = None)), None);
+        assert_eq!(read(&with(|l| l.resets_at = Some(AT))), None);
+        assert_eq!(read(&with(|l| l.resets_at = Some(AT + 6 * HOUR))), None);
+        assert_eq!(read(&with(|l| l.window = String::new())), None);
+        assert_eq!(read(&with(|l| l.percent = f32::NAN)), None);
+        // Nor does a used up one whose reset has gone by: it's open again.
+        assert_eq!(
+            read(&with(|l| {
+                l.percent = 100.;
+                l.resets_at = Some(AT - 1);
+            })),
+            None
+        );
+    }
+
+    #[test]
+    fn a_reading_counts_from_when_it_was_read_and_not_for_long() {
+        let l = spent("5-hour limit", 5, 209, 81.);
+        let minutes = |read_at: i64, now: i64| match outlook(&l, Some(read_at), now) {
+            Some(Outlook::RunsOut(at)) => Some((at - now) / 60_000),
+            _ => None,
+        };
+        // Ten minutes on, the same reading has it ten minutes closer, not slower.
+        assert_eq!(minutes(AT, AT), Some(49));
+        assert_eq!(minutes(AT, AT + 10 * 60_000), Some(39));
+        // Too old, or read at nobody knows when: nothing.
+        assert_eq!(minutes(AT, AT + PACE_READING_MS + 1), None);
+        assert_eq!(outlook(&l, None, AT), None);
+        // Nearly used up, a while ago: by now it would be, and the reading says it isn't.
+        let l = spent("5-hour limit", 5, 209, 98.);
+        assert!(outlook(&l, Some(AT), AT).is_some());
+        assert_eq!(outlook(&l, Some(AT), AT + 20 * 60_000), None);
+        // A reading from a clock that was ahead is taken as just now.
+        assert!(outlook(&l, Some(AT + HOUR), AT).is_some());
+        // Used up stays so until it resets, however old the reading.
+        let l = spent("5-hour limit", 5, 60, 100.);
+        let out = Some(Outlook::Out(l.resets_at));
+        assert_eq!(outlook(&l, Some(AT), AT + 3 * HOUR), out);
+        assert_eq!(outlook(&l, None, AT), out);
+        assert_eq!(outlook(&l, None, AT + 4 * HOUR), None);
+    }
+
+    #[test]
+    fn a_plan_is_as_its_limits_together_say() {
+        let plan = |limits: &[UsageLimit]| {
+            plan_outlook(limits, Some(AT), AT).map(|(o, l)| (o, l.label.clone()))
+        };
+        let week = |percent| spent("Weekly limit", 168, 90 * 60, percent);
+        let soon = spent("5-hour limit", 5, 209, 81.);
+        let fine = spent("5-hour limit", 5, 158, 42.);
+        let early = spent("5-hour limit", 5, 9, 3.);
+        let out = spent("5-hour limit", 5, 228, 100.);
+        // The first to run out decides it.
+        assert!(matches!(
+            plan(&[week(41.), soon.clone()]),
+            Some((Outlook::RunsOut(_), l)) if l == "5-hour limit"
+        ));
+        assert!(matches!(
+            plan(&[week(60.), fine.clone()]),
+            Some((Outlook::RunsOut(_), l)) if l == "Weekly limit"
+        ));
+        // It lasts where each of them does; one that can't say leaves nothing to say.
+        assert_eq!(
+            plan(&[fine.clone(), week(41.)]).map(|p| p.0),
+            Some(Outlook::Lasts)
+        );
+        assert_eq!(plan(&[early.clone(), week(41.)]), None);
+        assert!(plan(&[early, soon]).is_some());
+        assert_eq!(plan(&[]), None);
+        // Out: until the last of those used up opens, or nobody knows when.
+        let reset = out.resets_at;
+        assert_eq!(
+            plan(&[out.clone(), week(41.)]).map(|p| p.0),
+            Some(Outlook::Out(reset))
+        );
+        let both = [out.clone(), week(100.)];
+        assert_eq!(
+            plan(&both).map(|p| p.0),
+            Some(Outlook::Out(both[1].resets_at))
+        );
+        let mut unknown = week(100.);
+        unknown.resets_at = None;
+        assert_eq!(
+            plan(&[out.clone(), unknown]).map(|p| p.0),
+            Some(Outlook::Out(None))
+        );
+        // A model's own week is later, but the account's session is what's out for everything.
+        let fable = spent("Weekly · Fable", 168, 90 * 60, 100.);
+        assert_eq!(
+            plan(&[out, fable.clone()]),
+            Some((Outlook::Out(reset), "5-hour limit".into()))
+        );
+        assert_eq!(model_of(&fable), Some("Fable"));
+        assert_eq!(model_of(&week(1.)), None);
     }
 
     /// New York in October (UTC-4); UTC for "(UTC)".

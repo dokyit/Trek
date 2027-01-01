@@ -567,6 +567,15 @@ impl Workspace {
         Some(label.shown().into_owned())
     }
 
+    /// A limit stopped a thread on `account` of `agent` (`None`: its normal login), and it hasn't
+    /// reset since.
+    pub(super) fn met_a_limit(&self, agent: &AgentId, account: Option<&str>, now: i64) -> bool {
+        self.accounts
+            .limited
+            .get(account.unwrap_or(&agent.key()))
+            .is_some_and(|met| met.iter().any(|l| l.until > now))
+    }
+
     /// The account to carry `id` on with, when a limit stops it: the one with most room of those
     /// signed in, other than the one it's on. Not one that has met a limit and hasn't reset, or
     /// has used up a window this thread needs. `None`: nowhere to go.
@@ -578,12 +587,7 @@ impl Workspace {
         let now = self.now();
         let room = |choice: &AccountChoice| -> Option<f32> {
             let account = choice.id.as_deref();
-            if self
-                .accounts
-                .limited
-                .get(account.unwrap_or(&t.agent.key()))
-                .is_some_and(|met| met.iter().any(|l| l.until > now))
-            {
+            if self.met_a_limit(&t.agent, account, now) {
                 return None;
             }
             let status = self.status_on(&t.agent, account);

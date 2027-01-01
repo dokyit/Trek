@@ -12,12 +12,13 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use trek_agents::limits::Outlook;
 use trek_agents::{AgentStatus, ResetCredit, UsageLimit};
 use trek_core::AgentId;
 use trek_core::basecamp::Range;
 use trek_core::pricing::Spend;
 use trek_core::settings::USAGE_SHOWN_MAX;
-use trek_i18n::{Said, said};
+use trek_i18n::{Said, said, t};
 
 /// Reads an agent's account, plan, commands and models, and its limits when the flag is set,
 /// answering on the channel. Claude Code's and Codex's own report (`claude_status`,
@@ -322,6 +323,20 @@ impl UsageRow {
     }
 }
 
+/// What the Usage card says under its title (`Workspace::usage_summary`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct UsageSummary {
+    /// Whose plan it is, and where it's heading.
+    pub outlook: Option<(String, Outlook)>,
+    /// Who has the most left, and how many percent, when that plan is low or out.
+    pub most_room: Option<(String, f32)>,
+}
+
+/// The limit with the least left.
+fn nearest(limits: &[UsageLimit]) -> Option<&UsageLimit> {
+    limits.iter().max_by(|a, b| a.percent.total_cmp(&b.percent))
+}
+
 impl Workspace {
     /// Every provider the Usage card can show, in the agent picker's order: the agents ready to
     /// use, then any others something is known of (kept from an earlier run, or used today),
@@ -457,71 +472,149 @@ impl Workspace {
         self.usage_focus_on(agent, model, account.as_deref())
     }
 
-    /// `usage_focus_for` for a thread on `account`: that account's limits, while it reports any.
+    /// `usage_focus` for `agent` running `model` on `account` (a thread window's thread, say):
+    /// that account's limits, while it reports any.
     pub fn usage_focus_on(
         &self,
         agent: AgentId,
         model: Option<String>,
         account: Option<&str>,
     ) -> Option<(AgentId, UsageLimit)> {
-        let on_account = account.and_then(|id| {
-            let row = self
-                .account_rows(&agent)
-                .into_iter()
-                .find(|r| r.account.as_deref() == Some(id))?;
-            let model = model.as_deref().unwrap_or_default().to_lowercase();
-            row.limits
-                .iter()
-                .filter(|l| match l.label.split_once(" · ") {
-                    Some((_, family)) => model.contains(&family.trim().to_lowercase()),
-                    None => true,
-                })
-                .max_by(|a, b| a.percent.total_cmp(&b.percent))
-                .cloned()
-        });
-        match on_account {
-            Some(limit) => Some((agent, limit)),
-            None => self.usage_focus_for(agent, model),
-        }
+        let row = self.focus_row(agent, model, account)?;
+        let nearest = nearest(&row.limits)?.clone();
+        Some((row.agent, nearest))
     }
 
-    /// `usage_focus` for `agent` running `model` (a thread window's thread, say).
-    pub fn usage_focus_for(
+    /// The reading `usage_focus_on` picks its limit from, with only the limits that count there.
+    /// The last resort, when `agent` reports none, is the row with the nearest limit of any.
+    fn focus_row(
         &self,
         agent: AgentId,
         model: Option<String>,
-    ) -> Option<(AgentId, UsageLimit)> {
-        let rows = self.usage_rows();
+        account: Option<&str>,
+    ) -> Option<UsageRow> {
         let model = model
             .or_else(|| self.default_model_for(&agent).map(|m| m.id))
             .unwrap_or_default()
             .to_lowercase();
-        let applies = |l: &UsageLimit| match l.label.split_once(" · ") {
-            Some((_, family)) => model.contains(&family.trim().to_lowercase()),
-            None => true,
+        let counting = |mut row: UsageRow| {
+            row.limits
+                .retain(|l| match trek_agents::limits::model_of(l) {
+                    Some(family) => model.contains(&family.to_lowercase()),
+                    None => true,
+                });
+            (!row.limits.is_empty()).then_some(row)
         };
-        let nearest = |row: &UsageRow, only_applying: bool| {
+        let on_account = account.and_then(|id| {
+            self.account_rows(&agent)
+                .into_iter()
+                .find(|r| r.account.as_deref() == Some(id))
+        });
+        let rows = self.usage_rows();
+        on_account
+            .and_then(counting)
+            .or_else(|| {
+                let row = rows.iter().find(|r| r.agent == agent)?;
+                counting(row.clone())
+            })
+            // In use, but not one of the rows the card shows: its own last reading, the way the
+            // pill follows Claude, Codex and Devin when they are the model in use.
+            .or_else(|| self.usage_reading(&agent).and_then(counting))
+            .or_else(|| {
+                let fullest = |r: &UsageRow| nearest(&r.limits).map_or(-1., |l| l.percent);
+                rows.into_iter()
+                    .filter(|r| !r.limits.is_empty())
+                    .max_by(|a, b| fullest(a).total_cmp(&fullest(b)))
+            })
+    }
+
+    /// What the Usage card says under its title, of the plan the footer's pill is about: how long
+    /// it lasts at its pace (`trek_agents::limits::outlook`), and who has the most room once it's
+    /// low or out. `None` with nothing to say.
+    pub fn usage_summary(&self) -> Option<UsageSummary> {
+        let (agent, model) = self.usage_in_use();
+        let account = match self.current_thread() {
+            Some(t) => t.account.clone(),
+            None => self.draft_prefs.account.clone(),
+        };
+        let now = self.now();
+        let mut row = self.focus_row(agent.clone(), model, account.as_deref())?;
+        // Another agent's, with nothing known of the one in use: its account's limits alone.
+        // And never one that's about something Trek can't name.
+        row.limits.retain(|l| {
+            !l.label.contains("(scoped)")
+                && (row.agent == agent || trek_agents::limits::model_of(l).is_none())
+        });
+        let said = trek_agents::limits::plan_outlook(&row.limits, self.usage_read_at(&row), now);
+        let outlook = said.map(|(outlook, l)| {
+            let of = match outlook {
+                Outlook::Lasts => None,
+                _ => trek_agents::limits::model_of(l),
+            };
+            (self.usage_name(&row, of), outlook)
+        });
+        let left = crate::limit_bar::remaining(nearest(&row.limits)?.percent);
+        let most_room = crate::limit_bar::is_low(left)
+            .then(|| self.most_room(&row, left))
+            .flatten();
+        (outlook.is_some() || most_room.is_some()).then_some(UsageSummary { outlook, most_room })
+    }
+
+    /// Of the plans on the card other than `than`'s, the one with the most left in its fullest
+    /// limit, if that's more than `left`: its name, and how much. Only those that can be used now,
+    /// with a reading that isn't old.
+    fn most_room(&self, than: &UsageRow, left: f32) -> Option<(String, f32)> {
+        let now = self.now();
+        let ready = self.ready_agents_found();
+        let room = |row: &UsageRow| {
+            let read_at = self.usage_read_at(row)?;
+            let usable = ready.contains(&row.agent)
+                && (&row.agent, &row.account) != (&than.agent, &than.account)
+                && now - read_at <= trek_agents::limits::PACE_READING_MS
+                && !self.met_a_limit(&row.agent, row.account.as_deref(), now);
             row.limits
                 .iter()
-                .filter(|l| !only_applying || applies(l))
-                .max_by(|a, b| a.percent.total_cmp(&b.percent))
-                .map(|l| (row.agent.clone(), l.clone()))
+                .filter(|_| usable)
+                .filter(|l| trek_agents::limits::model_of(l).is_none())
+                .filter(|l| !l.label.contains("(scoped)") && l.percent.is_finite())
+                .map(|l| crate::limit_bar::remaining(l.percent))
+                .min_by(f32::total_cmp)
         };
-        rows.iter()
-            .find(|r| r.agent == agent)
-            .and_then(|r| nearest(r, true))
-            .or_else(|| {
-                // In use, but not one of the rows the card shows: its own last reading, the way
-                // the pill follows Claude, Codex and Devin when they are the model in use.
-                self.usage_reading(&agent)
-                    .as_ref()
-                    .and_then(|r| nearest(r, true))
-            })
-            .or_else(|| {
-                rows.iter()
-                    .filter_map(|r| nearest(r, false))
-                    .max_by(|a, b| a.1.percent.total_cmp(&b.1.percent))
-            })
+        let mut best: Option<(UsageRow, f32)> = None;
+        for row in self.usage_rows() {
+            let accounts = self.account_rows(&row.agent);
+            for row in std::iter::once(row).chain(accounts) {
+                let most = best.as_ref().map_or(left, |(_, most)| *most);
+                if let Some(room) = room(&row).filter(|room| *room > most) {
+                    best = Some((row, room));
+                }
+            }
+        }
+        best.map(|(row, room)| (self.usage_name(&row, None), room))
+    }
+
+    /// What a sentence calls `row`'s plan, or `of`, a model with a limit of its own on it: with
+    /// its account once the agent has more than one.
+    fn usage_name(&self, row: &UsageRow, of: Option<&str>) -> String {
+        let name = of.map_or_else(|| row.agent.display_name(), str::to_string);
+        match self.usage_row_label(row) {
+            Some(account) => t!("usage-name-account", name = name, account = account),
+            None => name,
+        }
+    }
+
+    /// When `row`'s limits were read (unix ms), where that's known.
+    fn usage_read_at(&self, row: &UsageRow) -> Option<i64> {
+        let kept = match &row.account {
+            Some(id) => self.accounts.cached.get(id),
+            None => self.usage_cached.get(&row.agent.key()),
+        };
+        // What was kept of a reading has its time, and `row` may have only some of its limits.
+        // Limits that differ were said since, as a turn ran; unless the last read failed.
+        let same = |s: &&Snapshot| row.limits.iter().all(|l| s.limits.contains(l));
+        row.as_of
+            .or_else(|| kept.filter(same).map(|s| s.read_at))
+            .or_else(|| row.error.is_none().then(|| self.now()))
     }
 
     /// What `agent` last said of its plan, on the card or not.

@@ -10,6 +10,7 @@ use gpui_kit::{AppContext as _, ClipboardItem, TestAppContext, px, size};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use trek_agents::AgentEvent;
+use trek_app::onboarding::Step;
 use trek_app::workspace::{PanelTool, Route, SettingsPage};
 use trek_core::settings::{ProjectAction, Settings, ThemeChoice};
 use trek_core::store::{Item, Store};
@@ -319,7 +320,7 @@ fn the_rest_of_setup_is_a_checklist_not_a_gate() {
         click_after_settling(&trek, cx, "ob-start");
         trek.render(cx);
         assert!(trek.visible(cx, "setup-card"));
-        trek.click(cx, "setup-card-open");
+        trek.click(cx, "setup-card-list");
         trek.render(cx);
         assert_eq!(
             trek.read(cx, |ws, _| ws.route.clone()),
@@ -343,7 +344,7 @@ fn the_rest_of_setup_is_a_checklist_not_a_gate() {
             Route::Settings(SettingsPage::GetSetUp)
         );
         assert!(trek.visible(cx, "setup-done-appearance"), "ticked off");
-        assert!(Settings::load().onboarding.has_seen("appearance"));
+        assert!(Settings::load().onboarding.has_kept("appearance"));
 
         // The card goes for good.
         trek.update(cx, |ws, cx| ws.new_thread(cx));
@@ -357,6 +358,123 @@ fn the_rest_of_setup_is_a_checklist_not_a_gate() {
                 .any(|p| p == SettingsPage::GetSetUp)),
             "and so does the page"
         );
+    });
+}
+
+/// The card names one step and opens that step itself. Opened and left, it isn't counted, and isn't
+/// suggested again; Done counts it, whatever was chosen, and comes back to the new thread. The
+/// list in Settings says the same.
+#[test]
+fn the_setup_card_opens_the_next_step_and_only_done_counts_it() {
+    run(async |cx| {
+        let trek = launch_with(cx, first_run_settings());
+        click_after_settling(&trek, cx, "ob-start");
+        trek.render(cx);
+        let draft = trek.read(cx, |ws, _| ws.route.clone());
+        assert!(matches!(draft, Route::Draft { .. }));
+        let counted = |trek: &Trek, cx: &TestAppContext| {
+            trek.read(cx, |ws, _| {
+                let items = trek_app::setup::checklist_here(ws);
+                let next = trek_app::setup::next_up(&items).map(|i| i.step);
+                (items.iter().filter(|i| i.done).count(), next)
+            })
+        };
+        let (start, next) = counted(&trek, cx);
+        assert_eq!(next, Some(Step::Approvals));
+        trek.click(cx, "setup-card-open");
+        trek.render(cx);
+        assert!(trek.visible(cx, "ob-hh-Supervised"), "the step itself");
+
+        // Away from it without Done.
+        trek.update(cx, |ws, cx| ws.navigate(draft.clone(), cx));
+        trek.render(cx);
+        assert_eq!(counted(&trek, cx), (start, Some(Step::Phone)));
+        assert!(!Settings::load().onboarding.has_kept("approvals"));
+        assert!(Settings::load().onboarding.has_looked_at("approvals"));
+        trek.update(cx, |ws, cx| ws.open_settings(SettingsPage::GetSetUp, cx));
+        trek.render(cx);
+        assert!(!trek.visible(cx, "setup-done-approvals"));
+        trek.update(cx, |ws, cx| ws.navigate(draft.clone(), cx));
+        trek.render(cx);
+
+        // The next one, left as it is and settled: counted, and back on the same new thread.
+        trek.click(cx, "setup-card-open");
+        trek.render(cx);
+        assert!(trek.visible(cx, "ob-phone-on"));
+        click_after_settling(&trek, cx, "ob-next");
+        trek.render(cx);
+        assert_eq!(trek.read(cx, |ws, _| ws.route.clone()), draft);
+        let (done, next) = counted(&trek, cx);
+        assert_eq!(done, start + 1);
+        assert_ne!(next, Some(Step::Phone));
+
+        // Every step left was opened: the card has nothing to suggest, the list still has them.
+        trek.update(cx, |ws, cx| {
+            for s in Step::ALL {
+                ws.looked_at_setup_step(s.key(), cx);
+            }
+            cx.notify();
+        });
+        trek.render(cx);
+        assert!(!trek.visible(cx, "setup-card"));
+        assert!(trek.read(cx, |ws, _| ws.setup_left()));
+        trek.update(cx, |ws, cx| ws.open_settings(SettingsPage::GetSetUp, cx));
+        trek.render(cx);
+        assert!(!trek.visible(cx, "setup-done-approvals"));
+        assert!(trek.visible(cx, "setup-done-phone"));
+
+        // An access level chosen anywhere counts, and going back to the first one is a choice too.
+        let access = |trek: &Trek, cx: &mut TestAppContext, h: HandHolding| {
+            trek.update(cx, |ws, cx| {
+                ws.settings.general.hand_holding = h;
+                ws.open_settings(SettingsPage::General, cx);
+                ws.open_settings(SettingsPage::GetSetUp, cx);
+            });
+            trek.render(cx);
+        };
+        access(&trek, cx, HandHolding::Supervised);
+        assert!(trek.visible(cx, "setup-done-approvals"));
+        access(&trek, cx, HandHolding::default());
+        assert!(trek.visible(cx, "setup-done-approvals"));
+    });
+}
+
+/// "Set up first" counts each step Continue leaves, and not the one it was skipped on.
+#[test]
+fn continue_counts_a_step_and_skipping_setup_does_not() {
+    run(async |cx| {
+        let trek = launch_with(cx, first_run_settings());
+        click_after_settling(&trek, cx, "ob-setup-first");
+        click_after_settling(&trek, cx, "ob-next");
+        let saved = Settings::load().onboarding;
+        assert!(saved.has_kept("appearance"));
+        assert!(saved.has_looked_at("agents") && !saved.has_kept("agents"));
+        click_after_settling(&trek, cx, "ob-next");
+        click_after_settling(&trek, cx, "ob-skip");
+        let saved = Settings::load().onboarding;
+        assert!(saved.completed);
+        assert!(saved.has_looked_at("providers") && !saved.has_kept("providers"));
+    });
+}
+
+/// Setup that was finished or put away before steps had to be settled stays away, and what was
+/// ticked then is still ticked.
+#[test]
+fn setup_finished_before_does_not_come_back() {
+    run(async |cx| {
+        let opened = |keys: &[Step]| {
+            let mut s = first_run_settings();
+            s.onboarding.finish();
+            s.onboarding.kept = keys.iter().map(|k| k.key().to_string()).collect();
+            s
+        };
+        // Every step opened, the list never put away.
+        let trek = launch_with(cx, opened(&Step::ALL));
+        trek.update(cx, |ws, cx| ws.new_thread(cx));
+        trek.render(cx);
+        assert!(!trek.visible(cx, "setup-card"));
+        assert!(!trek.read(cx, |ws, _| ws.setup_left()));
+        assert!(trek.read(cx, |ws, _| ws.settings.onboarding.setup_over));
     });
 }
 
@@ -420,7 +538,7 @@ fn get_set_up_leaves_when_its_over_and_general_opens_it_again() {
         trek.update(cx, |ws, _| {
             ws.settings.onboarding.setup_over = false;
             let all = trek_app::setup::checklist_here(ws);
-            ws.settings.onboarding.seen = all.iter().map(|i| i.step.key().to_string()).collect();
+            ws.settings.onboarding.kept = all.iter().map(|i| i.step.key().to_string()).collect();
         });
         let left = trek.read(cx, |ws, _| {
             trek_app::setup::checklist_here(ws)

@@ -3191,6 +3191,9 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
     }
     if verb == "usage-demo" {
         usage_demo(ws, cx);
+        if !arg.is_empty() {
+            usage_demo_in_use(ws, arg, cx)?;
+        }
         return Ok(());
     }
     if verb == "basecamp-demo" {
@@ -7190,6 +7193,39 @@ fn usage_demo(ws: &Entity<Workspace>, cx: &mut App) {
             .insert(crate::workspace::devin_agent().key(), devin);
         cx.notify();
     });
+}
+
+/// `usage-demo runs-out|lasts|early|out`: `usage-demo`, with Claude Code the agent in use and its
+/// 5-hour limit that far along, for what the card says under its title.
+fn usage_demo_in_use(ws: &Entity<Workspace>, state: &str, cx: &mut App) -> anyhow::Result<()> {
+    use trek_core::AgentId;
+    const MINUTE: i64 = 60_000;
+    let (percent, left) = match state {
+        "runs-out" => (81., 91),
+        "lasts" => (42., 142),
+        "early" => (3., 291),
+        "out" => (100., 72),
+        other => anyhow::bail!("usage-demo {other}: runs-out|lasts|early|out"),
+    };
+    ws.update(cx, |ws, cx| {
+        let now = ws.now();
+        let mut set = |agent: &AgentId, limits: &[(f32, i64)]| {
+            let Some(st) = ws.agent_status.get_mut(&agent.key()) else {
+                return;
+            };
+            st.limits.truncate(limits.len());
+            for (l, (percent, left)) in st.limits.iter_mut().zip(limits) {
+                l.percent = *percent;
+                l.resets_at = Some(now + left * MINUTE + 40_000);
+            }
+        };
+        set(&AgentId::ClaudeCode, &[(percent, left), (41., 76 * 60)]);
+        set(&AgentId::Codex, &[(12., 202), (18., 120 * 60)]);
+        ws.draft_prefs.agent = AgentId::ClaudeCode;
+        ws.draft_prefs.model = Some("claude-opus-5-6".into());
+        cx.notify();
+    });
+    Ok(())
 }
 
 /// `accounts-demo`: `usage-demo`, and a second account of Claude Code and of Codex: one signed in
