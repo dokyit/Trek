@@ -1546,6 +1546,19 @@ code = ["crates/trek-app/src/remote/look.rs", "crates/trek-remote/src/protocol/l
 tests = ["crates/trek-app/src/remote/look.rs", "crates/trek-remote/tests/protocol.rs"]
 
 [[feature]]
+id = "phone-row-facts"
+area = "iPhone"
+what = "On iPhone and Android, a thread's row says what its row on the computer does"
+macos = "partial"
+windows = "partial"
+linux = "partial"
+live_skip = "The row is drawn on the phone; the isolated app can't show it."
+how = { macos = "The phones draw it from the thread's summary: how it stands, its pin while it's quiet, the agents helping in it and how many, a message typed on the phone and not sent, and its computer when several are paired.", windows = "The same: what a phone is sent is shared code.", linux = "The same: what a phone is sent is shared code." }
+note = "The same gap whichever computer serves the phone. Missing on both phones' rows: a worktree and a pin on a thread at work (the summary has `worktree`, `branch` and `pinned`: only the row's drawing is to do), and an open pull request, a missing worktree folder and a thread that moved to another computer (the summary says none of these: fields to add in trek-remote first)."
+code = ["ios/Trek/Views/ThreadsView.swift", "android/app/src/main/java/dev/trek/mobile/ui/ThreadRow.kt", "crates/trek-remote/src/protocol.rs"]
+tests = ["crates/trek-remote/tests/protocol.rs"]
+
+[[feature]]
 id = "phone-designs"
 area = "iPhone"
 what = "A phone can be shown the boards of Designs as pictures: what's on each, what agents are doing there now, and what isn't done and why"
@@ -2751,6 +2764,38 @@ linux = "yes"
 live = ["route project:{project}", "wait 300", "key secondary-a", "key backspace", "type @READ", "wait 700", "count picker-list 1", "key escape"]
 how = { macos = "Paths as the Mac's file system gives them.", windows = "Paths written with `/`, as on the Mac and as git writes them: a `\\` becomes `/` when the folder is read, so matching, recent files and what @ inserts are the same on both." }
 code = ["crates/trek-mentions/src/lib.rs"]
+
+[[feature]]
+id = "sidebar-row-facts"
+area = "App"
+what = "A thread's sidebar row says at a glance how it stands (or that it's pinned) in front of its title, and at the right, always in one order, small icons for its pin, the agents helping in it, its worktree (or open pull request, or missing folder), another computer and a message not sent, then the time; in a narrow sidebar the least telling go first, so the title keeps its letters; its card on hover has each in words"
+macos = "yes"
+windows = "yes"
+linux = "yes"
+live = ["route project:{project}", "pace 0", "send Show a short answer", "wait idle 30000", "workers-demo three", "wait 500", "count live-line-agents-* 1", "workers-demo clear", "wait 500", "count live-line-agents-* 0"]
+how = { macos = "Shared code: what a row has and what it lets go of in a narrow sidebar are sidebar/look.rs (Icons), its card sidebar/workers_card.rs.", windows = "The same code, with no platform branch.", linux = "The same code, with no platform branch." }
+note = "The phones' rows say less: see phone-row-facts."
+code = ["crates/trek-app/src/sidebar.rs", "crates/trek-app/src/sidebar/look.rs", "crates/trek-app/src/sidebar/workers_card.rs"]
+tests = ["crates/trek-app/tests/sidebar.rs", "crates/trek-app/tests/workers_card.rs"]
+
+[[feature.promise]]
+what = "A row's icons keep one order, and in the narrowest sidebar they give way to the title, but for a message not sent"
+macos = "crates/trek-app/tests/sidebar.rs::a_rows_icons_keep_one_order_and_give_way_to_the_title"
+windows = "crates/trek-app/tests/sidebar.rs::a_rows_icons_keep_one_order_and_give_way_to_the_title"
+linux = "crates/trek-app/tests/sidebar.rs::a_rows_icons_keep_one_order_and_give_way_to_the_title"
+
+[[feature]]
+id = "archive-finished"
+area = "App"
+what = "A project's finished threads archived at once, from its header or its menu, with one Undo for them all; what works, waits, failed, is unread, pinned, snoozed, holds a message not sent (typed, queued or handed back) or has an open pull request stays, and its toast counts those an open pull request keeps"
+macos = "yes"
+windows = "yes"
+linux = "yes"
+live_skip = "Its button shows only to a pointer over a project's header, and its run is a list of threads in every state: crates/trek-app/tests/sidebar.rs makes them and takes the button and its Undo."
+how = { macos = "Shared code: what it takes is Workspace::finished_threads.", windows = "The same code, with no platform branch.", linux = "The same code, with no platform branch." }
+note = "Not on the phones: a thread is archived there one at a time."
+code = ["crates/trek-app/src/workspace/finished.rs", "crates/trek-app/src/sidebar.rs"]
+tests = ["crates/trek-app/tests/sidebar.rs"]
 
 [[feature]]
 id = "sidebar-width"

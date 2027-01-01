@@ -1421,8 +1421,9 @@ used up its two tries ("CI still failing"), `sending` while the log is being rea
 log…"), and `auto` when the thread's project sends failing checks by itself. While the thread is
 idle the row's `needs` is `failed` with the Mac's row words, so an older phone lists it under Needs
 you with what failed. `thread_action` `send_failed_checks` is the bar's Send to agent (the checks'
-names and the useful end of their logs go as a message, queued behind a turn under way) and
-`dismiss_failed_checks` its Dismiss (quiet until a new commit fails, or another check); both are
+names and the useful end of their logs go as a message, queued behind a turn under way; that
+commit isn't asked about again, and no `checks` come while the thread is still at work on it) and
+`dismiss_failed_checks` its Dismiss (quiet until a new commit fails); both are
 `conflict` with nothing failing. Sending by itself is each project's, off unless turned on (each go
 is a turn someone pays for): `settings.send_failed_checks` lists the projects it's on for, and
 `set_settings.send_failed_checks` turns one on or off (`not_found` for a project that's gone).
@@ -2243,6 +2244,7 @@ its own layout; *reduced*: it shows less; *missing*: it shows nothing, or raw te
 | Plan card (`plan_card`) | same | RequestCards PlanCard | |
 | Working bar and live group (`working_bar.rs`, `activity.rs`) | reduced | WorkingLine, WorkingFooter | One "doing now" line. |
 | Background strip (`background_strip.rs`) | same | `Thread/BackgroundStrip.swift`, `Thread/BackgroundTaskView.swift` | A row at the message box's top, turn or no turn: the command, "Running" and for how long, its last line, Stop; tapped, its output. The "at work" chip lists them too. |
+| Sidebar row's small icons (`sidebar/look.rs` `Icons`) | reduced | `ThreadsView.swift` ThreadRow | The agents helping in it, a message not sent, its computer when several are paired, a quiet thread's pin. Not on the row: its worktree, open pull request or missing folder, that it moved to another computer, and a pin while it's at work. |
 | Sidebar row's background dot (`sidebar.rs` `live_line`) | same | `ThreadsView.swift` ThreadRow, BackgroundLine | The sky dot by the time and "Running <command> <time>" under the title; kept out under its project. Grouped by status: "In the background". |
 | Context ring and popover (`context_popover.rs`) | same | `Thread/ThreadStatus.swift`, `Thread/ContextBreakdown.swift` | `context_card`: the segmented bar and its rows, Compact now (`thread_action compact`). Usage windows are in the Usage sheet. |
 | Limit bar: Resume at reset, Try again, Snooze, Switch agent (`composer.rs`) | same | `Thread/ComposerNotes.swift` LimitBar | The row's `pause`; `limit_actions`. Switch agent opens the model picker. |

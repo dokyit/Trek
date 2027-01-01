@@ -1,5 +1,5 @@
-//! The card beside a sidebar row with work out: when it opens and closes, where it sits, and what
-//! its entries do by pointer and by keyboard. What it says is tested beside it
+//! The card beside a sidebar row, mostly one with work out: when it opens and closes, where it sits,
+//! and what its entries do by pointer and by keyboard. What it says is tested beside it
 //! (`sidebar::workers_card`).
 
 mod common;
@@ -186,7 +186,7 @@ fn it_stays_in_the_window_beside_a_row_near_the_bottom() {
 }
 
 #[test]
-fn it_goes_when_the_work_is_over() {
+fn its_sub_agents_go_when_the_work_is_over_and_it_stays() {
     run(async |cx| {
         let trek = open(cx);
         let id = thread_with(&trek, cx, "one");
@@ -197,8 +197,61 @@ fn it_goes_when_the_work_is_over() {
         trek.update(cx, |ws, cx| assert!(ws.workers_demo(&id, "clear", cx)));
         trek.render(cx);
         trek.render(cx);
-        assert!(!trek.visible(cx, "workers-card"));
-        assert_eq!(card_of(&trek, cx), None);
+        assert!(!trek.visible(cx, ("workers-card-entry", 0usize)));
+        assert!(trek.visible(cx, "card-title"));
+        assert_eq!(card_of(&trek, cx), Some(id));
+    });
+}
+
+/// What a row's mark says, its card has in words: a turn a quit cut off, and news nobody has read
+/// that isn't in the Inbox (snoozed here).
+#[test]
+fn the_card_says_what_a_cut_off_or_unread_threads_mark_means() {
+    use trek_app::workspace::resume::{Offer, ResumeState};
+    run(async |cx| {
+        let trek = open(cx);
+        let id = trek.quiet_thread(cx);
+        let says = |cx: &mut TestAppContext| {
+            trek.render(cx);
+            let t = trek.read(cx, |ws, _| ws.thread(&id).unwrap().clone());
+            cx.read(|cx| trek.root.read(cx).sidebar.read(cx).card_says(&t, cx))
+        };
+        for (state, waiting, words) in [
+            (ResumeState::Offered, false, "Interrupted"),
+            (ResumeState::Offered, true, "Waiting for you"),
+            (ResumeState::Resuming, false, "Resuming…"),
+            (ResumeState::Failed("gone".into()), false, "Couldn't resume"),
+        ] {
+            trek.update(cx, |ws, cx| {
+                let turn = trek_core::interrupted::Interrupted {
+                    thread: id.clone(),
+                    waiting,
+                    asked: None,
+                    at: trek_core::store::now_ms(),
+                    tries: 0,
+                };
+                ws.interrupted.insert(id.clone(), Offer { turn, state });
+                cx.notify();
+            });
+            let said = says(cx);
+            assert!(said.contains(words), "{said:?} has no {words:?}");
+        }
+        trek.update(cx, |ws, cx| {
+            ws.interrupted.clear();
+            ws.reload(cx);
+        });
+        assert!(!says(cx).contains("Unread"));
+        trek.update(cx, |ws, cx| {
+            ws.store
+                .update_thread(&id, |t| {
+                    t.snoozed_until = Some(trek_core::store::now_ms() + 3_600_000);
+                    t.last_seen_at = 0;
+                })
+                .unwrap();
+            ws.reload(cx);
+        });
+        let said = says(cx);
+        assert!(said.contains("Unread"), "{said:?}");
     });
 }
 
