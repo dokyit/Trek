@@ -9897,6 +9897,7 @@ impl Workspace {
             return;
         };
         if live.pr_watching.contains_key(row) {
+            self.pr_checks.hurry(id, row, now_ms());
             return;
         }
         let mut dropped = None;
@@ -9925,20 +9926,32 @@ impl Workspace {
         let row_ins = row.clone();
         let task = cx.spawn(async move |this, cx| {
             let mut polls = 0u32;
+            let mut followed = Duration::ZERO;
             let mut gave_up = false;
             loop {
                 // The first look comes soon: a run watched after it ended shows how it ended.
-                let wait = if polls == 0 {
-                    Duration::from_secs(1)
-                } else if polls < 30 {
-                    Duration::from_secs(4)
-                } else {
-                    Duration::from_secs(20)
-                };
+                let wait = Duration::from_secs(match polls {
+                    0 => 1,
+                    1..30 => 4,
+                    _ => 20,
+                });
                 cx.background_executor().timer(wait).await;
+                let mut waited = wait;
+                // Longer once the hour's looks run down, unless a command says it may have moved.
+                while this
+                    .update(cx, |this, _| {
+                        polls >= pr_checks::FIRST_LOOK_TRIES
+                            && this.pr_waits(&tid, &row, waited.as_millis() as i64)
+                    })
+                    .unwrap_or(false)
+                {
+                    cx.background_executor().timer(wait).await;
+                    waited += wait;
+                }
                 polls += 1;
-                // An hour at most; a PR open longer keeps its last state.
-                if polls > 240 {
+                followed += waited;
+                // An hour or so at most; a PR open longer keeps its last state.
+                if polls > 240 || followed > Duration::from_secs(80 * 60) {
                     gave_up = true;
                     break;
                 }
@@ -9954,7 +9967,15 @@ impl Workspace {
                         });
                         // Offline or near GitHub's limit nothing goes out; the card keeps what it has.
                         let over = card.as_ref().is_none_or(|c| c.phase.terminal());
-                        let may_poll = !over && this.pr_checks.take_poll(now_ms());
+                        let first = polls <= pr_checks::FIRST_LOOK_TRIES
+                            && card.as_ref().is_some_and(crate::pr_card::never_seen)
+                            || this.pr_checks.goes_first(&tid, &row);
+                        let may_poll = !over
+                            && if first {
+                                this.pr_checks.take_first(now_ms())
+                            } else {
+                                this.pr_checks.take_poll(now_ms())
+                            };
                         if may_poll {
                             this.pr_checks.look_begins(&tid, &row, now_ms());
                         }
@@ -9986,6 +10007,12 @@ impl Workspace {
                             && matches!(&fetched, Ok(next) if !next.phase.terminal())
                         {
                             return true;
+                        }
+                        // No such run, or none the user may see: there's nothing to wait for.
+                        if matches!(&fetched, Err(crate::pr_card::GhFailure::Gone))
+                            && crate::pr_card::nameless(&card)
+                        {
+                            return false;
                         }
                         let fetched = match fetched {
                             Ok(next) => {
@@ -10103,7 +10130,7 @@ impl Workspace {
         });
         // Counted with the rest, but a press is never refused for it.
         let now = now_ms();
-        self.pr_checks.take_poll(now);
+        self.pr_checks.take_first(now);
         self.pr_checks.look_begins(id, row, now);
         let dir = PathBuf::from(&card.repo_dir);
         let (tid, row) = (id.to_string(), row.to_string());

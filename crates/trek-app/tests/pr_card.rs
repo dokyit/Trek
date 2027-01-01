@@ -404,8 +404,8 @@ fn finished(id: &str, output: &str) -> AgentEvent {
 }
 
 /// An embedded agent's `gh run watch <id>` in a thread with no PR card puts a run card in the
-/// transcript as the call starts (the live bug: only an existing PR card was moved, so nothing
-/// showed), and the call ending doesn't take it away.
+/// transcript as the call starts (only an existing PR card was moved once, so nothing showed), and
+/// the call ending doesn't take it away.
 #[test]
 fn an_agents_run_watch_puts_a_run_card_in_the_transcript() {
     run(async |cx| {
@@ -432,11 +432,8 @@ fn an_agents_run_watch_puts_a_run_card_in_the_transcript() {
         assert_eq!(card.kind, Kind::Run);
         assert_eq!(card.number, Some(39779843418));
         assert_eq!(card.phase, Phase::Checking);
-        assert!(
-            trek.rows(cx).iter().any(|r| r == "pr-card"),
-            "{:?}",
-            trek.rows(cx)
-        );
+        // Kept, but not shown before GitHub has named it (`a_run_shows_once_it_has_a_name`).
+        assert!(!shows_a_card(&trek, cx, &id), "{:?}", trek.rows(cx));
 
         trek.update(cx, |ws, cx| {
             ws.apply_events(&id, vec![finished("exec:0#b3d9", "")], cx)
@@ -1721,5 +1718,274 @@ fn a_merge_cut_off_by_quitting_isnt_merging_for_good() {
         let_watchers_look(cx);
         let card = cards(&trek, cx, &id).remove(0).1;
         assert!(!card.merging && card.phase == Phase::Ready, "{card:?}");
+    });
+}
+
+/// The thread's transcript as a phone gets it.
+async fn on_the_phone(
+    trek: &common::Trek,
+    cx: &mut gpui_kit::TestAppContext,
+    id: &str,
+) -> Vec<(String, trek_remote::ItemBody)> {
+    let (reply, mut rx) = tokio::sync::oneshot::channel();
+    let request = trek_remote::HostRequest::Transcript {
+        thread_id: id.into(),
+        after_seq: None,
+        limit: None,
+        reply,
+    };
+    trek.update(cx, |ws, cx| ws.remote_request(request, cx));
+    let deadline = std::time::Instant::now() + common::REAL_TIME_LIMIT;
+    loop {
+        cx.run_until_parked();
+        if let Ok(done) = rx.try_recv() {
+            return done
+                .unwrap()
+                .items
+                .into_iter()
+                .map(|i| (i.id, i.body))
+                .collect();
+        }
+        assert!(std::time::Instant::now() < deadline, "no answer");
+        beat(cx).await;
+    }
+}
+
+fn shows_a_card(trek: &common::Trek, cx: &gpui_kit::TestAppContext, id: &str) -> bool {
+    let chip = trek.read(cx, |ws, _| ws.pr_chip(id)).is_some();
+    let row = trek.rows(cx).iter().any(|r| r == "pr-card");
+    assert_eq!(chip, row, "the card and the chip come together");
+    row
+}
+
+/// The reported case: the hour's count of looks was used up by the cards followed closely, so a
+/// run's card made after that was never filled in and stood at "Workflow, Starting".
+#[test]
+fn a_run_followed_once_the_hours_looks_are_used_up_still_gets_its_name() {
+    run(async |cx| {
+        let trek = open(cx);
+        let gh = FakeGh::new("counted-out");
+        gh.run(45000000001, "success");
+        let id = trek.quiet_thread(cx);
+        let path = gh.path();
+        trek.update(cx, |ws, cx| {
+            ws.pr_checks.set_gh_path(Some(path));
+            while ws.pr_checks.take_poll(trek_core::store::now_ms()) {}
+            ws.apply_events(
+                &id,
+                vec![tool("w", "gh run watch 45000000001 -R acme/web")],
+                cx,
+            )
+        });
+        let_watchers_look(cx);
+        let card = cards(&trek, cx, &id).remove(0).1;
+        assert_eq!(card.title, "Release", "{card:?}");
+        assert_eq!(card.phase, Phase::Passed);
+    });
+}
+
+/// Until GitHub has named a run nothing shows for it, here or on a phone, whose items keep their
+/// places; then its card does, on both.
+#[test]
+fn a_run_shows_once_it_has_a_name() {
+    run(async |cx| {
+        let trek = open(cx);
+        let gh = FakeGh::new("nameless");
+        gh.run(45000000002, "success");
+        gh.offline();
+        let id = trek.quiet_thread(cx);
+        let path = gh.path();
+        trek.update(cx, |ws, cx| {
+            ws.start_test_remote();
+            ws.pr_checks.set_gh_path(Some(path));
+            ws.apply_events(
+                &id,
+                vec![
+                    tool("w", "gh run watch 45000000002 -R acme/web"),
+                    finished("w", ""),
+                    AgentEvent::TextDelta("Watching it.".into()),
+                ],
+                cx,
+            )
+        });
+        let_watchers_look(cx);
+        assert!(gh.calls("run view") > 0, "it was asked about");
+        assert_eq!(cards(&trek, cx, &id).len(), 1);
+        assert!(!shows_a_card(&trek, cx, &id));
+        let before = on_the_phone(&trek, cx, &id).await;
+        let at = trek.read(cx, |ws, _| {
+            let items = &ws.live[&id].items;
+            assert_eq!(before.len(), items.len(), "{before:?}");
+            items
+                .iter()
+                .position(|i| matches!(i, Item::Tool { id, .. } if id.starts_with("trek-pr:")))
+                .unwrap()
+        });
+        assert!(
+            matches!(&before[at].1, trek_remote::ItemBody::Reasoning { text } if text.is_empty()),
+            "{before:?}"
+        );
+
+        // GitHub is reached again.
+        std::fs::remove_file(gh.dir.join("offline")).unwrap();
+        trek.update(cx, |ws, cx| {
+            let path = ws.pr_checks.gh_path();
+            ws.pr_checks = Default::default();
+            ws.pr_checks.set_gh_path(path);
+            cx.notify();
+        });
+        let_watchers_look(cx);
+        let_watchers_look(cx);
+        assert!(shows_a_card(&trek, cx, &id));
+        let after = on_the_phone(&trek, cx, &id).await;
+        assert_eq!(after[at].0, before[at].0, "the same item");
+        assert!(
+            matches!(&after[at].1, trek_remote::ItemBody::Card { card } if card.title == "Release"),
+            "{after:?}"
+        );
+    });
+}
+
+/// Looks at runs, as an agent makes them in passing, leave no card, and an old card where it is.
+#[test]
+fn a_look_at_a_run_makes_no_card() {
+    run(async |cx| {
+        let trek = open(cx);
+        let gh = FakeGh::new("looks");
+        gh.run(45000000003, "cancelled");
+        let id = trek.quiet_thread(cx);
+        let path = gh.path();
+        trek.update(cx, |ws, cx| {
+            ws.pr_checks.set_gh_path(Some(path));
+            ws.apply_events(
+                &id,
+                vec![
+                    tool("a", "gh run cancel 45000000003 -R acme/web; gh api repos/acme/web/actions/runs/45000000004/jobs --jq '.jobs[]|.name'; gh run view 45000000003 -R acme/web --json name,status,conclusion --jq '[.name,.status]|@tsv'; cd ~/web; grep -n timeout ci.yml"),
+                    tool("b", "gh run list --json databaseId --jq '.[].databaseId' | while IFS= read -r id; do gh run view $id; done; gh run view 45000000005"),
+                ],
+                cx,
+            )
+        });
+        let_watchers_look(cx);
+        assert_eq!(cards(&trek, cx, &id), []);
+        assert_eq!(gh.calls("run view"), 0);
+
+        // Followed, it has one; looked at again there, it stays; from far on, it isn't brought down.
+        let far: Vec<AgentEvent> = (0..20)
+            .flat_map(|n| {
+                let n = format!("ls{n}");
+                [tool(&n, "ls"), finished(&n, "")]
+            })
+            .collect();
+        trek.update(cx, |ws, cx| {
+            ws.apply_events(&id, vec![tool("c", "gh run watch 45000000003")], cx)
+        });
+        let_watchers_look(cx);
+        assert!(shows_a_card(&trek, cx, &id));
+        let place = |cx: &gpui_kit::TestAppContext| {
+            trek.read(cx, |ws, _| {
+                ws.live[&id]
+                    .items
+                    .iter()
+                    .position(|i| matches!(i, Item::Tool { id, .. } if id.starts_with("trek-pr:")))
+            })
+        };
+        let at = place(cx);
+        trek.update(cx, |ws, cx| {
+            ws.apply_events(&id, far, cx);
+            ws.apply_events(&id, vec![tool("d", "gh run view 45000000003")], cx);
+        });
+        assert_eq!(place(cx), at);
+        assert_eq!(cards(&trek, cx, &id).len(), 1);
+    });
+}
+
+/// A blank card an earlier Trek saved draws nothing when its thread is read in again.
+#[test]
+fn a_blank_card_saved_earlier_draws_nothing() {
+    use trek_app::workspace::{Route, SettingsPage};
+    run(async |cx| {
+        let trek = open(cx);
+        let gh = FakeGh::new("saved-blank");
+        gh.offline();
+        let id = trek.quiet_thread(cx);
+        let path = gh.path();
+        let blank = Card {
+            kind: Kind::Run,
+            number: Some(45000000006),
+            phase: Phase::Checking,
+            step: "Looking at the run".into(),
+            repo: Some("acme/web".into()),
+            ..Default::default()
+        };
+        trek.update(cx, |ws, cx| {
+            ws.pr_checks.set_gh_path(Some(path));
+            ws.live.get_mut(&id).unwrap().items.push(Item::Tool {
+                id: pr_card::row_id("run-45000000006"),
+                title: "Workflow run".into(),
+                detail: serde_json::to_string(&blank).unwrap(),
+                output: String::new(),
+                status: trek_core::store::ToolStatus::Done,
+            });
+            ws.apply_events(&id, vec![tool("ls", "ls -la"), finished("ls", "")], cx)
+        });
+        beat(cx).await;
+        trek.update(cx, |ws, cx| {
+            ws.navigate(Route::Settings(SettingsPage::General), cx);
+            ws.live.remove(&id);
+            ws.navigate(Route::Thread(id.clone()), cx);
+        });
+        settle(cx).await;
+        let_watchers_look(cx);
+        assert_eq!(cards(&trek, cx, &id).len(), 1, "it was saved");
+        assert!(!shows_a_card(&trek, cx, &id));
+    });
+}
+
+/// With much of the hour's count used, a card followed closely is asked about less often, and a
+/// command about it still gets its look at once.
+#[test]
+fn a_followed_card_is_asked_about_less_often_as_the_hours_looks_run_down() {
+    run(async |cx| {
+        let trek = open(cx);
+        let gh = FakeGh::new("spread");
+        gh.run(45000000007, "");
+        let view = std::fs::read_to_string(gh.dir.join("run.json")).unwrap();
+        let view = view.replace("completed", "in_progress");
+        std::fs::write(gh.dir.join("run.json"), view).unwrap();
+        let id = trek.quiet_thread(cx);
+        let path = gh.path();
+        let watch = |call: &str| tool(call, "gh run watch 45000000007");
+        trek.update(cx, |ws, cx| {
+            ws.pr_checks.set_gh_path(Some(path));
+            ws.apply_events(&id, vec![watch("w")], cx)
+        });
+        let a_minute = |cx: &mut gpui_kit::TestAppContext| {
+            let before = gh.calls("run view");
+            for _ in 0..60 {
+                cx.executor()
+                    .advance_clock(std::time::Duration::from_secs(1));
+                cx.run_until_parked();
+            }
+            gh.calls("run view") - before
+        };
+        let often = a_minute(cx);
+        assert!(often >= 10, "{often}");
+        trek.update(cx, |ws, _| {
+            for _ in 0..350 {
+                ws.pr_checks.take_poll(trek_core::store::now_ms());
+            }
+        });
+        a_minute(cx);
+        let seldom = a_minute(cx);
+        assert!((1..=3).contains(&seldom), "{seldom} looks in a minute");
+        let before = gh.calls("run view");
+        trek.update(cx, |ws, cx| ws.apply_events(&id, vec![watch("w2")], cx));
+        for _ in 0..5 {
+            cx.executor()
+                .advance_clock(std::time::Duration::from_secs(1));
+            cx.run_until_parked();
+        }
+        assert_eq!(gh.calls("run view"), before + 1);
     });
 }
