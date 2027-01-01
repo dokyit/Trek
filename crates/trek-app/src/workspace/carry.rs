@@ -884,6 +884,11 @@ impl Workspace {
         }
     }
 
+    /// The computer thread `id` went to, while it's there.
+    pub fn carried_to(&self, id: &str) -> Option<&str> {
+        self.away(id).map(|a| a.name.as_str())
+    }
+
     /// Whether another computer has thread `id`, or it's on its way: nothing here may work on it.
     pub fn carry_closed(&self, id: &str) -> bool {
         self.carries.busy.contains_key(id)

@@ -512,6 +512,12 @@ impl PrChecks {
         })
     }
 
+    /// `id`'s open pull request, the newest: its number, and where it stands ("Ready to merge").
+    pub fn open_pr(&self, id: &str) -> Option<(Option<u64>, Said)> {
+        let card = &self.watched.get(id)?.last()?.card;
+        Some((card.number, card.phase.label()))
+    }
+
     /// Whether anything is being watched for a thread (for the verify driver and tests).
     pub fn watching(&self, id: &str) -> Vec<&Watched> {
         self.watched
@@ -1061,6 +1067,9 @@ impl Workspace {
             }
             return;
         }
+        // What its rows say: the offer, and the pull request's number and where it stands.
+        let says = |this: &Self| (this.pr_checks.offer(id), this.pr_checks.open_pr(id));
+        let before = says(self);
         // A card just made has no url to be told apart by yet; `Creating` isn't a state to save.
         if !known {
             self.pr_checks
@@ -1069,7 +1078,6 @@ impl Workspace {
                 .or_default()
                 .push(Watched::new(card.clone(), row.to_string(), now));
         }
-        let before = self.pr_checks.offer(id);
         if let Some(w) = self.pr_checks.get_mut(id, &url) {
             if !row.is_empty() {
                 w.row = row.to_string();
@@ -1078,7 +1086,7 @@ impl Workspace {
         }
         self.pr_checks_save(id, &url);
         self.pr_checks_ensure_poller(cx);
-        if self.pr_checks.offer(id) != before {
+        if says(self) != before {
             cx.notify();
         }
         self.pr_checks_run_auto(cx);
