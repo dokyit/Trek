@@ -31,9 +31,9 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::Path;
 use trek_agents::opencode_free::FreeModel;
-use trek_core::AgentId;
 use trek_core::catalog::DIRECT_PROVIDERS;
 use trek_core::detect::{Availability, DetectedAgent};
+use trek_core::{AgentId, HandHolding};
 use trek_i18n::{Said, t};
 
 /// A feature that needs macOS permissions, asked for when it's first used.
@@ -235,7 +235,21 @@ pub struct Item {
     pub step: Step,
     pub title: String,
     pub detail: String,
+    /// It's set up, something was chosen on it, or the user settled it with Done or Continue.
+    /// Opening it isn't enough.
     pub done: bool,
+    /// It was opened: the card doesn't suggest it again.
+    pub looked: bool,
+}
+
+impl Item {
+    /// What the step gives, as the card says it after its name.
+    fn gives(&self) -> String {
+        match self.step {
+            Step::Permissions => t!("setup-mac-permissions-gives"),
+            _ => self.detail.trim_end_matches(['.', '。']).to_string(),
+        }
+    }
 }
 
 /// What the checklist needs to know, read from the workspace (kept apart for tests).
@@ -248,7 +262,13 @@ pub struct Facts {
     pub phone: bool,
     /// The permissions every built-in feature needs are granted (macOS).
     pub permissions: bool,
-    pub seen: Vec<String>,
+    /// The look isn't the one Trek starts with.
+    pub appearance: bool,
+    /// Nor is how much an agent may do by itself.
+    pub approvals: bool,
+    /// The steps settled with Done or Continue, and those opened (their keys).
+    pub kept: Vec<String>,
+    pub looked: Vec<String>,
 }
 
 impl Facts {
@@ -262,7 +282,10 @@ impl Facts {
             local_models: ready.iter().any(|a| rank(a) == 4),
             phone: s.mobile.enabled || !ws.machines.list.is_empty(),
             permissions: permissions_granted(),
-            seen: s.onboarding.seen.clone(),
+            appearance: s.appearance.is_chosen(),
+            approvals: s.general.hand_holding != HandHolding::default(),
+            kept: s.onboarding.kept.clone(),
+            looked: s.onboarding.looked.clone(),
         }
     }
 }
@@ -290,60 +313,77 @@ fn permissions_granted() -> bool {
     granted
 }
 
-/// The setup checklist, in the order it's best done: Settings › Get Set Up and the card under
+/// The setup checklist, in the order it's most use: Settings › Get Set Up and the card under
 /// the new-thread composer. `mac`: the permissions item is there.
 pub fn checklist(f: &Facts, mac: bool) -> Vec<Item> {
-    let seen = |s: Step| f.seen.iter().any(|k| k == s.key());
-    let mut items = vec![
+    let item = |step: Step, title: String, detail: String, set_up: bool| {
+        let has = |list: &[String]| list.iter().any(|k| k == step.key());
         Item {
-            step: Step::Agents,
-            title: t!("onboarding-point-agents"),
-            detail: match &f.ready_agent {
+            step,
+            title,
+            detail,
+            // Done says "as it is" of what has a default to keep. Without an agent nothing works.
+            done: set_up || (step != Step::Agents && has(&f.kept)),
+            looked: has(&f.looked),
+        }
+    };
+    let mut items = vec![
+        item(
+            Step::Agents,
+            t!("onboarding-point-agents"),
+            match &f.ready_agent {
                 Some(name) => t!("setup-agents-ready", name = name),
                 None => t!("setup-agents-none"),
             },
-            done: f.ready_agent.is_some(),
-        },
-        Item {
-            step: Step::Appearance,
-            title: t!("settings-page-appearance"),
-            detail: t!("setup-appearance"),
-            done: seen(Step::Appearance),
-        },
-        Item {
-            step: Step::Approvals,
-            title: t!("onboarding-step-approvals"),
-            detail: t!("setup-approvals"),
-            done: seen(Step::Approvals),
-        },
-        Item {
-            step: Step::Providers,
-            title: t!("settings-keys"),
-            detail: t!("setup-api-keys"),
-            done: f.keys || seen(Step::Providers),
-        },
-        Item {
-            step: Step::LocalModels,
-            title: t!("onboarding-step-local-models"),
-            detail: t!("setup-local-models"),
-            done: f.local_models || seen(Step::LocalModels),
-        },
-        Item {
-            step: Step::Phone,
-            title: t!("onboarding-step-phone"),
-            detail: t!("setup-phone"),
-            done: f.phone || seen(Step::Phone),
-        },
+            f.ready_agent.is_some(),
+        ),
+        item(
+            Step::Approvals,
+            t!("onboarding-step-approvals"),
+            t!("setup-approvals"),
+            f.approvals,
+        ),
+        item(
+            Step::Phone,
+            t!("onboarding-step-phone"),
+            t!("setup-phone"),
+            f.phone,
+        ),
     ];
     if mac {
-        items.push(Item {
-            step: Step::Permissions,
-            title: t!("setup-mac-permissions"),
-            detail: t!("setup-mac-permissions-note"),
-            done: f.permissions || seen(Step::Permissions),
-        });
+        items.push(item(
+            Step::Permissions,
+            t!("setup-mac-permissions"),
+            t!("setup-mac-permissions-note"),
+            f.permissions,
+        ));
     }
+    items.extend([
+        item(
+            Step::Appearance,
+            t!("settings-page-appearance"),
+            t!("setup-appearance"),
+            f.appearance,
+        ),
+        item(
+            Step::LocalModels,
+            t!("onboarding-step-local-models"),
+            t!("setup-local-models"),
+            f.local_models,
+        ),
+        item(
+            Step::Providers,
+            t!("settings-keys"),
+            t!("setup-api-keys"),
+            f.keys,
+        ),
+    ]);
     items
+}
+
+/// The step the card suggests: the first that's neither done nor looked at.
+pub fn next_up(items: &[Item]) -> Option<&Item> {
+    items.iter().find(|i| !i.done && !i.looked)
 }
 
 /// The checklist on this computer.
@@ -1413,22 +1453,21 @@ pub fn free_help(
         .into_any_element()
 }
 
-/// The small card under the new-thread composer while setup has things left: how far it's got,
-/// the checklist, and a way to put it and its page away for good.
+/// The small card under the new-thread composer while setup has a step to suggest (`next_up`):
+/// its name and what it gives, how far setup has got (which opens the whole list), and a way to
+/// put the card and that list away for good. Every step looked at, and the card has said what it
+/// had to: the list is still in Settings.
 pub fn setup_card(ws: &Entity<Workspace>, cx: &App) -> Option<AnyElement> {
     let w = ws.read(cx);
     if !w.setup_left() || w.connect.is_some() || w.needs_an_agent() {
         return None;
     }
     let items = checklist_here(w);
+    let next = next_up(&items)?;
+    let step = next.step;
     let done = items.iter().filter(|i| i.done).count();
-    let theme = cx.theme().clone();
-    let next = items
-        .iter()
-        .find(|i| !i.done)
-        .map(|i| i.title.as_str())
-        .unwrap_or_default();
-    let (open, dismiss) = (ws.clone(), ws.clone());
+    let muted = cx.theme().muted_foreground;
+    let (list, open, dismiss) = (ws.clone(), ws.clone(), ws.clone());
     Some(
         // The composer card's own surface: background art can be behind it, in any colour.
         surface(cx)
@@ -1443,31 +1482,61 @@ pub fn setup_card(ws: &Entity<Workspace>, cx: &App) -> Option<AnyElement> {
             .child(
                 Icon::new(crate::icons::Mark::Setup)
                     .size(px(15.))
-                    .text_color(theme.muted_foreground),
+                    .text_color(muted),
             )
             .child(
-                div()
+                // What the step gives shortens; with room for only a word of it, it wraps out of
+                // sight, and the name has the line.
+                h_flex()
                     .flex_1()
                     .min_w_0()
-                    .truncate()
+                    .h(px(20.))
+                    .line_height(px(20.))
+                    .flex_wrap()
+                    .items_start()
+                    .overflow_hidden()
+                    .gap_x(px(8.))
                     .text_size(px(text::BODY))
-                    .text_color(theme.muted_foreground)
-                    .child(t!(
-                        "setup-card",
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .font_medium()
+                            .child(t!("setup-card-next", step = &next.title)),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(96.))
+                            .truncate()
+                            .text_color(muted)
+                            .child(next.gives()),
+                    ),
+            )
+            .child(
+                Button::new("setup-card-list")
+                    .ghost()
+                    .xsmall()
+                    .text_color(muted)
+                    .label(t!(
+                        "settings-setup-progress",
                         done = done,
-                        total = items.len(),
-                        next = next
-                    )),
+                        total = items.len()
+                    ))
+                    .tooltip(t!("setup-card-list"))
+                    .on_click(move |_, _, cx| {
+                        list.update(cx, |ws, cx| {
+                            ws.navigate(Route::Settings(SettingsPage::GetSetUp), cx)
+                        })
+                    }),
             )
             .child(
                 Button::new("setup-card-open")
                     .ghost()
                     .xsmall()
-                    .label(t!("setup-card-open"))
+                    .label(t!("connections-set-up"))
                     .on_click(move |_, _, cx| {
-                        open.update(cx, |ws, cx| {
-                            ws.navigate(Route::Settings(SettingsPage::GetSetUp), cx)
-                        })
+                        open.update(cx, |ws, cx| ws.open_setup_step(step, cx))
                     }),
             )
             .child(
@@ -1486,9 +1555,9 @@ pub fn setup_card(ws: &Entity<Workspace>, cx: &App) -> Option<AnyElement> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Choice, Connect, FREE, Facts, Feature, Stage, StepState, best_agent, checklist, choices,
-        first_url, free_agent, missing, openrouter_agent, protected_refusal, start_steps,
-        still_needed,
+        Choice, Connect, FREE, Facts, Feature, Item, Stage, StepState, best_agent, checklist,
+        choices, first_url, free_agent, missing, next_up, openrouter_agent, protected_refusal,
+        start_steps, still_needed,
     };
     use crate::onboarding::Step;
     use crate::permissions::{Permission, Status};
@@ -1727,26 +1796,96 @@ mod tests {
     }
 
     #[test]
-    fn the_checklist_ticks_off_what_is_done_or_seen() {
-        let fresh = checklist(&Facts::default(), true);
-        assert_eq!(fresh.first().map(|i| i.step), Some(Step::Agents));
-        assert!(fresh.iter().all(|i| !i.done));
-        assert_eq!(fresh.last().map(|i| i.step), Some(Step::Permissions));
+    fn the_checklist_ticks_off_what_is_set_up_or_settled_not_what_was_opened() {
+        let steps = |items: &[Item]| items.iter().map(|i| i.step).collect::<Vec<_>>();
+        let done = |f: &Facts| {
+            let items = checklist(f, true).into_iter().filter(|i| i.done);
+            steps(&items.collect::<Vec<_>>())
+        };
+        let all = steps(&checklist(&Facts::default(), true));
+        assert_eq!(
+            all,
+            [
+                Step::Agents,
+                Step::Approvals,
+                Step::Phone,
+                Step::Permissions,
+                Step::Appearance,
+                Step::LocalModels,
+                Step::Providers,
+            ]
+        );
         assert!(
-            checklist(&Facts::default(), false)
-                .iter()
-                .all(|i| i.step != Step::Permissions),
+            !steps(&checklist(&Facts::default(), false)).contains(&Step::Permissions),
             "only a Mac asks for permissions"
         );
+        assert!(done(&Facts::default()).is_empty());
+        let keys = || all.iter().map(|s| s.key().to_string()).collect::<Vec<_>>();
+
+        // Every step opened and left: none of them counts.
+        let looked = Facts {
+            looked: keys(),
+            ..Default::default()
+        };
+        assert!(done(&looked).is_empty());
+        // Every step settled as it is: all of them, but for an agent there isn't.
+        let kept = Facts {
+            kept: keys(),
+            ..Default::default()
+        };
+        assert_eq!(done(&kept), all[1..]);
+        let with_agent = Facts {
+            ready_agent: Some("Claude Code".into()),
+            ..kept
+        };
+        assert_eq!(done(&with_agent), all, "the count reaches the end");
+
+        // What's set up counts by itself, each its own step.
+        let set_up = Facts {
+            ready_agent: Some("Claude Code".into()),
+            keys: true,
+            local_models: true,
+            phone: true,
+            permissions: true,
+            appearance: true,
+            approvals: true,
+            ..Default::default()
+        };
+        assert_eq!(done(&set_up), all);
         let some = Facts {
             ready_agent: Some("Claude Code".into()),
             keys: true,
-            seen: vec!["appearance".into()],
+            kept: vec!["appearance".into()],
             ..Default::default()
         };
-        let items = checklist(&some, true);
-        let done: Vec<Step> = items.iter().filter(|i| i.done).map(|i| i.step).collect();
-        assert_eq!(done, [Step::Agents, Step::Appearance, Step::Providers]);
-        assert!(items[0].detail.starts_with("Claude Code is ready"));
+        assert_eq!(
+            done(&some),
+            [Step::Agents, Step::Appearance, Step::Providers]
+        );
+        let agents = &checklist(&some, true)[0];
+        assert!(agents.detail.starts_with("Claude Code is ready"));
+    }
+
+    #[test]
+    fn the_card_suggests_the_next_step_once() {
+        let next = |f: &Facts| next_up(&checklist(f, true)).map(|i| i.step);
+        let mut f = Facts {
+            ready_agent: Some("Claude Code".into()),
+            ..Default::default()
+        };
+        assert_eq!(next(&f), Some(Step::Approvals));
+        // Opened and left: not counted, and not asked about again.
+        f.looked = vec!["approvals".into()];
+        assert_eq!(next(&f), Some(Step::Phone));
+        f.phone = true;
+        f.kept = vec!["permissions".into()];
+        assert_eq!(next(&f), Some(Step::Appearance));
+        f.looked
+            .extend(["appearance", "local-models", "providers"].map(String::from));
+        assert_eq!(next(&f), None, "nothing it hasn't said");
+        // What a step gives is part of a line, not a sentence.
+        for i in checklist(&f, true) {
+            assert!(!i.gives().is_empty() && !i.gives().ends_with('.'), "{i:?}");
+        }
     }
 }

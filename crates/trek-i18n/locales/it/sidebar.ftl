@@ -251,6 +251,12 @@ sidebar-plugin-pages = Pagine
 ## Usage card
 
 usage-title = Utilizzo
+usage-runs-out = A questo ritmo, { $name } si esaurisce tra circa { $time }.
+usage-lasts = A questo ritmo, { $name } dura fino al prossimo ripristino.
+usage-out = { $name } ha esaurito il limite.
+usage-out-until = { $name } ha esaurito il limite. Torna disponibile tra { $time }.
+usage-most-room = { $name } ha più margine: { $left }% rimanente.
+usage-name-account = { $name } ({ $account })
 usage-tip = Utilizzo · { $agent }: { $limit }, { $left }% rimanente
 usage-left = { $left }% rimanente
 usage-left-until = { $left }% rimanente · { $until }

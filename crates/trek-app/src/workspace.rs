@@ -4885,11 +4885,7 @@ impl Workspace {
         self.route = route;
         self.look_at_setup_on_screen(true, cx);
         self.settings_section = None;
-        // Everything on the setup list is done: it's over, for good.
-        let setup = &self.settings.onboarding;
-        if setup.completed && !setup.setup_over && !self.setup_left() {
-            self.finish_setup(cx);
-        }
+        self.follow_setup(cx);
         self.refresh_git(cx);
         cx.emit(WorkspaceEvent::FocusComposer);
         if let Route::Thread(id) = self.route.clone() {
