@@ -188,6 +188,8 @@ fn refused(e: &ClientError, name: &str, what: &str, so: &str) -> String {
 /// A start asked of a machine, until it answers.
 struct Start {
     caller: String,
+    /// When it was asked for.
+    at: i64,
     host: String,
     name: String,
     title: String,
@@ -716,6 +718,7 @@ impl Workspace {
         };
         let start = Start {
             caller: caller.to_string(),
+            at: self.now(),
             host,
             name,
             title: shown,
@@ -763,7 +766,7 @@ impl Workspace {
         // Its row may have come before this answer.
         self.machine_rows_moved(&start.host, vec![(tid.to_string(), None)], cx);
         // Stopped with everyone on its job while it was on its way there.
-        if self.team_stopped(&start.caller) {
+        if self.team_stopped_since(&start.caller, start.at) {
             self.stop_awaiting(&local);
             self.stop_member(&local, cx);
         }

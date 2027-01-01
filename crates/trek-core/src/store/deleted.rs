@@ -33,6 +33,7 @@ const OF_A_THREAD: &[&str] = &[
     "sub_logs",
     "sub_log_items",
     "team_members",
+    "team_hushed",
     "interrupted_turns",
     "awaited_threads",
     "left_cut_off",

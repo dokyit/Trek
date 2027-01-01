@@ -1,6 +1,6 @@
 //! What a job took: what its agents used, and how long each was at it.
 
-use super::{Stands, Team};
+use super::{Spans, Stands, Team};
 use crate::workspace::Workspace;
 use std::collections::HashMap;
 use trek_core::pricing::Spend;
@@ -16,8 +16,9 @@ pub struct Took {
     pub elsewhere: bool,
     /// When each was at work on it, turn by turn (unix ms), but for the turn it's on.
     pub turns: HashMap<String, Vec<(i64, i64)>>,
-    /// When each last moved as its turns were read: read again once it has since.
-    pub(crate) moved: HashMap<String, i64>,
+    /// When each last moved as its turns were read, and when it was on the job: read again once
+    /// either has changed.
+    pub(crate) moved: HashMap<String, (i64, Spans)>,
     /// How many were at work as it was read.
     pub(crate) at_work: usize,
 }
@@ -26,19 +27,19 @@ pub struct Took {
 pub struct Ask {
     lead: String,
     since: i64,
-    worked: Vec<(String, Option<i64>)>,
+    worked: Vec<(String, Spans)>,
     elsewhere: bool,
-    pub(crate) moved: HashMap<String, i64>,
+    pub(crate) moved: HashMap<String, (i64, Spans)>,
     at_work: usize,
 }
 
 impl Ask {
     /// `None`: nobody works for it, nor did.
     pub fn of(ws: &Workspace, team: &Team) -> Option<Self> {
-        let moved = team.worked.iter().filter_map(|(id, _)| {
+        let moved = team.worked.iter().filter_map(|(id, spans)| {
             let t = ws.thread(id)?;
             // Its turn's end moves it.
-            Some((id.clone(), t.updated_at))
+            Some((id.clone(), (t.updated_at, spans.clone())))
         });
         Some(Self {
             lead: team.lead.clone(),
@@ -55,13 +56,15 @@ impl Ask {
     pub fn read(self, store: &Store, was: Option<Took>) -> Took {
         let ids: Vec<String> = self.worked.iter().map(|(id, _)| id.clone()).collect();
         let rows = store.usage_of(&ids).unwrap_or_default();
-        let until: HashMap<&str, i64> = (self.worked.iter())
-            .filter_map(|(id, until)| Some((id.as_str(), (*until)?)))
+        let spans: HashMap<&str, &Spans> = (self.worked.iter())
+            .map(|(id, spans)| (id.as_str(), spans))
             .collect();
         // What the lead used before its first worker started isn't the job's, nor what one used
-        // after it left.
+        // before it came to it or after it left.
         let of_it = |r: &&UsageRow| {
-            r.at >= self.since && until.get(r.thread_id.as_str()).is_none_or(|to| r.at < *to)
+            let on = |(from, to): &(i64, Option<i64>)| r.at >= *from && to.is_none_or(|t| r.at < t);
+            r.at >= self.since
+                && (spans.get(r.thread_id.as_str())).is_some_and(|spans| spans.iter().any(on))
         };
         let spend = UsageRow::spend(rows.iter().filter(of_it));
         let was = was.filter(|w| w.lead == self.lead).unwrap_or_default();
@@ -79,10 +82,15 @@ impl Ask {
             else {
                 continue;
             };
-            if at >= self.since {
-                let from = at - i64::from(took_secs) * 1_000;
-                turns.entry(id).or_default().push((from, at));
+            if at < self.since {
+                continue;
             }
+            let from = at - i64::from(took_secs) * 1_000;
+            // As much of it as it was on the job: none of one that began once it had left.
+            let of_it = (spans.get(id.as_str()).into_iter().flat_map(|s| s.iter()))
+                .filter(|(on, left)| at >= *on && left.is_none_or(|left| from < left))
+                .map(|(on, left)| (from.max(*on), left.map_or(at, |left| at.min(left))));
+            turns.entry(id.clone()).or_default().extend(of_it);
         }
         Took {
             lead: self.lead,

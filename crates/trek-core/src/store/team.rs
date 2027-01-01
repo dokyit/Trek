@@ -1,6 +1,7 @@
 //! The jobs several agents work on (`crate::team`): each by its lead, and since when it goes on,
 //! and every thread that was given work on one.
 
+use super::unread::json;
 use super::{Store, whole};
 use anyhow::Result;
 use rusqlite::params;
@@ -10,8 +11,9 @@ pub(super) const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS team_jobs (
 );
 CREATE TABLE IF NOT EXISTS team_members (
   thread_id TEXT PRIMARY KEY, lead_id TEXT NOT NULL, at INTEGER NOT NULL, until INTEGER,
-  halted INTEGER NOT NULL DEFAULT 0
-);";
+  halted INTEGER NOT NULL DEFAULT 0, earlier TEXT NOT NULL DEFAULT '[]'
+);
+CREATE TABLE IF NOT EXISTS team_hushed (thread_id TEXT PRIMARY KEY);";
 
 /// A thread on a job: whose, since when it works on it, and till when, if it has left it (unix
 /// ms). From before the job began, it was on an earlier one of that lead's.
@@ -21,6 +23,8 @@ pub struct TeamMember {
     pub lead: String,
     pub at: i64,
     pub until: Option<i64>,
+    /// When it was on the same job before, and had left it: from and till.
+    pub earlier: Vec<(i64, i64)>,
     /// The user stopped it with everyone on the job before it was done, and it has had nothing to
     /// do since.
     pub halted: bool,
@@ -62,13 +66,38 @@ impl Store {
 
     /// Keep that a thread is on a job, or has left it. It's on one at a time.
     pub fn keep_team_member(&self, m: &TeamMember) -> Result<()> {
+        let earlier = serde_json::to_string(&m.earlier)?;
         self.with(|c| {
             c.execute(
-                "INSERT OR REPLACE INTO team_members (thread_id, lead_id, at, until, halted)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![m.thread, m.lead, m.at, m.until, m.halted],
+                "INSERT OR REPLACE INTO team_members (thread_id, lead_id, at, until, halted, earlier)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![m.thread, m.lead, m.at, m.until, m.halted, earlier],
             )?;
             Ok(())
+        })
+    }
+
+    /// Keep whether thread `id` was stopped with everyone on its job and hasn't been written to
+    /// since: no answer to what it had sent wakes it.
+    pub fn hush(&self, id: &str, hushed: bool) -> Result<()> {
+        self.with(|c| {
+            c.execute(
+                match hushed {
+                    true => "INSERT OR IGNORE INTO team_hushed (thread_id) VALUES (?1)",
+                    false => "DELETE FROM team_hushed WHERE thread_id = ?1",
+                },
+                [id],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// Every thread that was stopped so.
+    pub fn hushed(&self) -> Result<Vec<String>> {
+        self.with(|c| {
+            let mut st = c.prepare("SELECT thread_id FROM team_hushed")?;
+            let rows = st.query_map([], |r| r.get(0))?;
+            whole(rows, "a thread stopped with its job")
         })
     }
 
@@ -76,7 +105,8 @@ impl Store {
     pub fn team_members(&self) -> Result<Vec<TeamMember>> {
         self.with(|c| {
             let mut st = c.prepare(
-                "SELECT thread_id, lead_id, at, until, halted FROM team_members ORDER BY at, rowid",
+                "SELECT thread_id, lead_id, at, until, halted, earlier FROM team_members
+                 ORDER BY at, rowid",
             )?;
             let rows = st.query_map([], |r| {
                 Ok(TeamMember {
@@ -85,9 +115,38 @@ impl Store {
                     at: r.get(2)?,
                     until: r.get(3)?,
                     halted: r.get(4)?,
+                    earlier: json(r, 5)?,
                 })
             })?;
             whole(rows, "who works on a job")
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn who_was_on_a_job_and_when_is_kept() {
+        let s = Store::in_memory().unwrap();
+        let m = TeamMember {
+            thread: "a".into(),
+            lead: "lead".into(),
+            at: 30,
+            until: None,
+            earlier: vec![(1, 5), (9, 20)],
+            halted: false,
+        };
+        s.keep_team_member(&m).unwrap();
+        assert_eq!(s.team_members().unwrap(), [m]);
+        for _ in 0..2 {
+            s.hush("a", true).unwrap();
+        }
+        s.hush("b", true).unwrap();
+        s.hush("b", false).unwrap();
+        assert_eq!(s.hushed().unwrap(), ["a"]);
+        s.with(|c| super::super::deleted::clear(c, "a")).unwrap();
+        assert!(s.hushed().unwrap().is_empty() && s.team_members().unwrap().is_empty());
     }
 }

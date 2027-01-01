@@ -1,9 +1,10 @@
 //! What a job took, and what it costs Trek to show it (`workspace::team::took`).
 
 use super::common::{Trek, mock, open, run};
-use super::{call, team_of};
+use super::{call, pass, team_of};
 use gpui_kit::TestAppContext;
 use serde_json::json;
+use std::time::Duration;
 use trek_app::workspace::team::{Ask, Stands, Took};
 use trek_core::RunState;
 use trek_core::store::now_ms;
@@ -93,6 +94,78 @@ fn a_job_ended_once_everyone_is_done_and_read_again() {
         let last = after.turns.values().flatten().map(|(_, to)| *to).max();
         assert!(last.is_some());
         assert_eq!(after.ended(&team(cx)), last);
+    });
+}
+
+/// `id` is given work by `lead`, or by the user alone (`None`), till it's stopped.
+async fn works(trek: &Trek, cx: &mut TestAppContext, by: Option<&str>, id: &str) {
+    std::thread::sleep(Duration::from_millis(5));
+    let text = "mock:long 90s";
+    match by {
+        Some(lead) => {
+            let more = json!({ "id": id, "prompt": text });
+            call(trek, cx, lead, "send_to_thread", more).await.unwrap();
+        }
+        None => trek.update(cx, |ws, cx| ws.send_to(id, text.into(), vec![], cx)),
+    }
+    let at = id.to_string();
+    trek.wait(cx, "it to be at work", move |ws| {
+        ws.live[&at].turn_started.is_some()
+    })
+    .await;
+}
+
+async fn stops(trek: &Trek, cx: &mut TestAppContext, id: &str) {
+    trek.update(cx, |ws, cx| ws.interrupt(id, cx));
+    trek.wait_done(cx, id, RunState::Idle).await;
+    pass(cx, Duration::from_secs(1));
+    std::thread::sleep(Duration::from_millis(5));
+}
+
+/// What one does with the user alone, before it's given work on a job or between two parts of it,
+/// is no part of what the job took.
+#[test]
+fn a_job_takes_only_what_was_done_on_it() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (lead, ids) = team_of(&trek, cx, &["Parser"]).await;
+        let parser = &ids[0];
+        used(&trek, cx, parser, 10);
+        stops(&trek, cx, parser).await;
+        let before = took(&trek, cx, &lead);
+        let ended = |cx: &TestAppContext, t: &Took| {
+            t.ended(&trek.read(cx, |ws, _| ws.team_of(&lead).unwrap()))
+        };
+        let end = before.turns.values().flatten().map(|(_, to)| *to).max();
+        // The user goes on with it alone: the job is over, and was when it ended.
+        works(&trek, cx, None, parser).await;
+        used(&trek, cx, parser, 1_000);
+        stops(&trek, cx, parser).await;
+        assert!(trek.read(cx, |ws, _| ws.team_of(&lead)).is_none());
+        // Back on the same job: both of its parts are the job's, and what was between isn't.
+        works(&trek, cx, Some(&lead), parser).await;
+        used(&trek, cx, parser, 100);
+        let after = took(&trek, cx, &lead);
+        assert_eq!(after.spend.tokens() - before.spend.tokens(), 100);
+        assert_eq!(
+            after.turns[parser], before.turns[parser],
+            "the turn between"
+        );
+        assert!(ended(cx, &after).is_none() && end.is_some());
+        stops(&trek, cx, parser).await;
+        assert_eq!(took(&trek, cx, &lead).turns[parser].len(), 2);
+
+        // With another still on the job, its time ends with the job's work, not the user's.
+        works(&trek, cx, Some(&lead), parser).await;
+        let params = json!({ "title": "Writer", "prompt": "mock:say Done." });
+        let writer = call(&trek, cx, &lead, "start_thread", params).await;
+        let writer = writer.unwrap()["id"].as_str().unwrap().to_string();
+        trek.wait_done(cx, &writer, RunState::Idle).await;
+        stops(&trek, cx, parser).await;
+        let was = ended(cx, &took(&trek, cx, &lead)).expect("it's over");
+        works(&trek, cx, None, parser).await;
+        stops(&trek, cx, parser).await;
+        assert_eq!(ended(cx, &took(&trek, cx, &lead)), Some(was));
     });
 }
 

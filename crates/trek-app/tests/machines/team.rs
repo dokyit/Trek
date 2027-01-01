@@ -12,6 +12,27 @@ struct Ended {
     stops: Vec<String>,
     /// Pauses it's not to go on from by itself.
     called_off: Vec<String>,
+    /// Starts are answered later: these.
+    later: bool,
+    held: Vec<trek_remote::host::Reply<String>>,
+}
+
+/// The whole run ends, with word of what hung, if `what` isn't over in time: a loop on the main
+/// thread would keep it for good.
+fn in_time<T>(what: &str, f: impl FnOnce() -> T) -> T {
+    let (over, rx) = std::sync::mpsc::channel::<()>();
+    let what = what.to_string();
+    std::thread::spawn(move || {
+        if rx.recv_timeout(Duration::from_secs(20))
+            == Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+        {
+            eprintln!("{what} never ends");
+            std::process::exit(101);
+        }
+    });
+    let out = f();
+    let _ = over.send(());
+    out
 }
 
 /// A lead here, and its worker `t-1` on Machine E.
@@ -26,7 +47,11 @@ async fn job_there(trek: &Trek, cx: &mut TestAppContext) -> (String, String, Arc
         Rows::default(),
         move |req, _| match req {
             tr::HostRequest::AgentThread { reply, .. } => {
-                let _ = reply.send(Ok("t-1".into()));
+                let mut to = to.lock().unwrap();
+                match to.later {
+                    true => to.held.push(reply),
+                    false => _ = reply.send(Ok("t-1".into())),
+                }
             }
             tr::HostRequest::Interrupt { thread_id, reply } => {
                 to.lock().unwrap().stops.push(thread_id);
@@ -139,6 +164,149 @@ fn what_a_worker_there_starts_is_on_the_job_and_stops_with_it() {
         assert!(!(ended.lock().unwrap().stops).contains(&"t-9".to_string()));
         assert_eq!(trek.run_state(cx, &lead), RunState::Idle);
         assert!(trek.read(cx, |ws, _| wakes_in(ws, &lead)).is_empty());
+    });
+}
+
+/// A thread somebody at work there starts once its lead here is put away is on no job, and its row
+/// is looked at once.
+#[test]
+fn a_start_there_is_on_no_job_once_its_lead_is_archived() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (lead, build, _) = job_there(&trek, cx).await;
+        row_now(&trek, cx, E, working("t-1", "Build"));
+        trek.update(cx, |ws, cx| ws.archive(&lead, cx));
+        let under = |tid: &str| tr::ThreadSummary {
+            started_by: Some("t-1".into()),
+            ..working(tid, "Lexer")
+        };
+        in_time("taking in a new row", || {
+            row_now(&trek, cx, E, under("t-2"));
+            // All of them at once, as a computer comes back.
+            trek.update(cx, |ws, cx| ws.reload(cx));
+            row_now(&trek, cx, E, under("t-3"));
+        });
+        let lexer = local_id(E, "t-2");
+        trek.read(cx, |ws, _| {
+            assert_eq!(ws.team_lead(&build), build);
+            assert_eq!(ws.team_lead(&lexer), lexer);
+        });
+        // Back, it leads them again, and those that start there now.
+        trek.update(cx, |ws, cx| ws.unarchive(&lead, cx));
+        let back = lead.clone();
+        trek.wait(cx, "the lead to be back", move |ws| {
+            ws.thread(&back).is_some_and(|t| t.archived_at.is_none())
+        })
+        .await;
+        row_now(&trek, cx, E, under("t-4"));
+        let lead_of = |tid: &str| trek.read(cx, |ws, _| ws.team_lead(&local_id(E, tid)));
+        assert_eq!([lead_of("t-1"), lead_of("t-4")], [lead.clone(), lead]);
+    });
+}
+
+/// What one is given after a stop isn't ended by what the stop had still to do.
+#[test]
+fn a_stop_ends_nothing_it_is_given_after_there() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (lead, build, ended) = job_there(&trek, cx).await;
+        row_now(&trek, cx, E, working("t-1", "Build"));
+        trek.update(cx, |ws, cx| ws.stop_team(&lead, cx));
+        asked(&trek, cx, &ended, "it to be stopped", |e| {
+            e.stops == ["t-1"]
+        })
+        .await;
+        trek.update(cx, |ws, cx| {
+            ws.send_to(&build, "Only the docs.".into(), vec![], cx)
+        });
+        // Its turn over, with sub-agents of its own at it.
+        let row = tr::ThreadSummary {
+            busy_in_background: Some(true),
+            ..agent_row("t-1", "Build", tr::RunState::Idle, now_ms() + 1_000)
+        };
+        row_now(&trek, cx, E, row);
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(50));
+        cx.run_until_parked();
+        assert_eq!(ended.lock().unwrap().stops, ["t-1"]);
+    });
+}
+
+/// A start the other computer answers only after everyone was stopped stops too, whatever its
+/// lead has been asked since.
+#[test]
+fn a_start_from_before_a_stop_stops_as_it_comes() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (lead, _, ended) = job_there(&trek, cx).await;
+        row_now(&trek, cx, E, working("t-1", "Build"));
+        ended.lock().unwrap().later = true;
+        let (reply, _answer) = async_channel::unbounded();
+        let params =
+            serde_json::json!({ "prompt": "Test it.", "title": "Tests", "machine": "Machine E" });
+        let call = trek_app::ipc::Call {
+            thread: lead.clone(),
+            method: "start_thread".into(),
+            params,
+            reply,
+        };
+        trek.update(cx, |ws, cx| ws.handle_call(call, cx));
+        asked(&trek, cx, &ended, "the start to get there", |e| {
+            e.held.len() == 1
+        })
+        .await;
+        trek.update(cx, |ws, cx| ws.stop_team(&lead, cx));
+        let row = tr::ThreadSummary {
+            interrupted: true,
+            ..agent_row("t-1", "Build", tr::RunState::Idle, now_ms() + 1_000)
+        };
+        row_now(&trek, cx, E, row);
+        std::thread::sleep(Duration::from_millis(5));
+        trek.update(cx, |ws, cx| {
+            ws.send_to(&lead, "mock:say Something else.".into(), vec![], cx)
+        });
+        trek.wait_done(cx, &lead, RunState::Idle).await;
+        let params = serde_json::json!({ "prompt": "mock:long 90s", "title": "Docs" });
+        agent_call(&trek, cx, &lead, "start_thread", params)
+            .await
+            .unwrap();
+        let held = ended.lock().unwrap().held.pop().unwrap();
+        let _ = held.send(Ok("t-5".into()));
+        asked(&trek, cx, &ended, "the late start to be stopped", |e| {
+            e.stops.iter().any(|t| t == "t-5")
+        })
+        .await;
+    });
+}
+
+/// The board isn't on other computers: a post for one there is refused, one for everyone says who
+/// doesn't get it, and what one there does is shown without what reads like a key.
+#[test]
+fn a_post_for_one_on_another_computer_is_refused() {
+    run(async |cx| {
+        let trek = common::open_with(cx, |s| s.tools.team_board = true);
+        let (lead, build, _) = job_there(&trek, cx).await;
+        let key = format!("sk-{}-{}", "ant", "a1B2c3D4".repeat(5));
+        let row = tr::ThreadSummary {
+            step: Some(format!("curl -H 'x-api-key: {key}'")),
+            ..working("t-1", "Build")
+        };
+        row_now(&trek, cx, E, row);
+        let ask = |to: Option<&str>| serde_json::json!({ "kind": "needs", "text": format!("Which port? {to:?}"), "to": to });
+        let no = agent_call(&trek, cx, &lead, "team_post", ask(Some(&build)))
+            .await
+            .unwrap_err();
+        assert!(no.contains("send_to_thread"), "{no}");
+        let all = agent_call(&trek, cx, &lead, "team_post", ask(None))
+            .await
+            .unwrap();
+        let note = all["note"].as_str().unwrap();
+        assert!(note.contains("on another computer"), "{note}");
+        let board = agent_call(&trek, cx, &lead, "team_read", serde_json::json!({}))
+            .await
+            .unwrap();
+        let doing = board["agents"][1]["doing"].as_str().unwrap();
+        assert!(doing.contains("curl") && !doing.contains(&key), "{doing}");
     });
 }
 

@@ -24,7 +24,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::time::Duration;
-use trek_core::team::{Kind, Post, Steps};
+use trek_core::team::{Kind, Over, Post, Steps};
 use trek_core::types::AgentId;
 use trek_i18n::t;
 
@@ -392,19 +392,34 @@ impl TeamPanel {
             font_weight: Some(FontWeight::MEDIUM),
             ..Default::default()
         };
+        // Nobody will answer, unless that one is given more to do: that's the news, and stands out
+        // instead.
+        let over = words.over.zip(asked(words, team));
         let said = StyledText::new(format!("{who}  {}", words.text))
-            .with_highlights([(0..who.len(), name)]);
+            .with_highlights(over.is_none().then_some((0..who.len(), name)));
+        let over = over.map(|(over, who)| {
+            div()
+                .id(("team-unanswered", ix))
+                .test_support()
+                .truncate()
+                .text_color(theme.foreground)
+                .font_medium()
+                .child(match over {
+                    Over::Finished => t!("team-over-finished", who = who),
+                    Over::Stopped => t!("team-over-stopped", who = who),
+                    Over::Failed => t!("team-over-failed", who = who),
+                })
+        });
         Some(
             block("team-said")
                 .text_size(to_rems(text::LABEL))
                 .text_color(theme.foreground.opacity(0.72))
                 .child(
-                    div()
+                    v_flex()
                         .flex_1()
                         .min_w_0()
-                        .line_clamp(3)
-                        .text_ellipsis()
-                        .child(said),
+                        .children(over)
+                        .child(div().line_clamp(3).text_ellipsis().child(said)),
                 )
                 .into_any_element(),
         )
@@ -613,19 +628,26 @@ fn shared(team: &Team, ix: usize) -> Option<String> {
     })
 }
 
-/// Who said `w`, under `m`'s name: the lead by its agent, another by its job, and `m` itself by who
-/// it speaks to. `None`: one who is no longer on the job.
+/// What `id` goes by here: the lead by its agent, another by its job. `None`: it's no longer on it.
+fn called(id: &str, team: &Team) -> Option<String> {
+    (team.members.iter().find(|m| m.id == id)).map(|m| match m.lead {
+        true => m.agent.display_name(),
+        false => m.title.clone(),
+    })
+}
+
+/// Who `w` is for, if it's for one.
+fn asked(w: &Words, team: &Team) -> Option<String> {
+    called(w.to.as_deref()?, team)
+}
+
+/// Who said `w`, under `m`'s name: another by what it's `called`, and `m` itself by who it speaks to.
+/// `None`: one who is no longer on the job.
 fn speaker(w: &Words, m: &Member, team: &Team) -> Option<String> {
-    let who = |id: &str| {
-        (team.members.iter().find(|m| m.id == id)).map(|m| match m.lead {
-            true => m.agent.display_name(),
-            false => m.title.clone(),
-        })
-    };
     if w.from != m.id {
-        return who(&w.from);
+        return called(&w.from, team);
     }
-    Some(match (w.to.as_deref().and_then(who), w.asks) {
+    Some(match (asked(w, team), w.asks) {
         (Some(who), true) => t!("team-asks-one", who = who),
         (Some(who), false) => t!("team-tells-one", who = who),
         (None, _) => t!("team-asks"),
@@ -925,6 +947,8 @@ impl Render for TeamPanel {
             el.child(div().mt(px(space::XL)).h(px(1.)).bg(cx.theme().border))
                 .child(
                     div()
+                        .id("team-board")
+                        .test_support()
                         .mt(px(space::L))
                         .mb(px(space::XS))
                         .px(px(space::M))

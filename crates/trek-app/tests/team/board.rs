@@ -171,7 +171,12 @@ fn a_post_starts_no_turn_and_answers_no_request() {
         for to in [&lead, &asks] {
             let needs = json!({ "kind": "needs", "text": format!("Which key? {to}"), "to": to });
             let answer = call(&trek, cx, &ids[0], "team_post", needs).await.unwrap();
-            assert_eq!(answer.get("note").is_some(), to == &lead, "{answer}");
+            let note = answer["note"].as_str().unwrap_or_default();
+            let why = match to == &lead {
+                true => "has finished, and a post starts no one",
+                false => "waiting on the user",
+            };
+            assert!(note.contains(why), "{answer}");
         }
         pass(cx, team::GATHER * 2);
         for id in [&lead, &asks] {
@@ -281,6 +286,311 @@ fn a_question_stands_in_the_view_until_it_is_answered() {
             call(&trek, cx, &ids[1], "team_post", answer).await.unwrap();
             assert!(!asks(cx, &ids[0]), "to {to:?}");
         }
+    });
+}
+
+/// Work `id`'s agent does until the file is there, by what it does before and after.
+fn scene(trek: &Trek, name: &str, before: &str, after: &str) -> (String, std::path::PathBuf) {
+    let cue = trek.project.join(format!("{name}-go"));
+    let file = trek.project.join(format!("{name}.scene"));
+    let text = format!("{before}\nhold {} | pnpm test\n{after}\n", cue.display());
+    std::fs::write(&file, text).unwrap();
+    (format!("mock:scene {}", file.display()), cue)
+}
+
+async fn started(
+    trek: &Trek,
+    cx: &mut TestAppContext,
+    lead: &str,
+    title: &str,
+    prompt: &str,
+) -> String {
+    let params = json!({ "title": title, "prompt": prompt });
+    let id = call(trek, cx, lead, "start_thread", params).await.unwrap();
+    id["id"].as_str().unwrap().to_string()
+}
+
+/// How the work ended of whoever `id`'s question is for.
+fn over(trek: &Trek, cx: &TestAppContext, lead: &str, id: &str) -> Option<team::Over> {
+    let team = trek.read(cx, |ws, _| ws.team_of(lead).unwrap());
+    let m = team.members.iter().find(|m| m.id == id).unwrap();
+    let said = m.said.as_ref().unwrap();
+    assert!(said.asks && said.text == "Which format?", "{said:?}");
+    said.over
+}
+
+/// What came while an agent waited on the user is handed to it once they've answered.
+#[test]
+fn news_waits_for_the_users_answer() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (lead, ids) = team_of(&trek, cx, &["Parser"]).await;
+        let (prompt, cue) = scene(
+            &trek,
+            "asks",
+            "ask Ship | Which one? | This | That",
+            "say Done.",
+        );
+        let asks = started(&trek, cx, &lead, "Asks", &prompt).await;
+        trek.wait_needs_you(cx, &asks).await;
+        let needs = json!({ "kind": "needs", "text": "Which key?", "to": asks });
+        call(&trek, cx, &ids[0], "team_post", needs).await.unwrap();
+        pass(cx, team::GATHER);
+        assert!(news(&trek, cx, &asks).is_empty());
+        trek.update(cx, |ws, cx| {
+            let request = ws.live[&asks].permissions[0].request_id.clone();
+            ws.answer(
+                &asks,
+                &request,
+                vec![("Which one?".into(), "This".into())],
+                cx,
+            )
+        });
+        let at = asks.clone();
+        trek.wait(cx, "its next step", move |ws| {
+            (ws.live[&at].items.iter())
+                .any(|i| matches!(i, Item::Tool { detail, .. } if detail == "pnpm test"))
+        })
+        .await;
+        pass(cx, team::GATHER);
+        let told = news(&trek, cx, &asks).join("\n");
+        assert!(told.contains("needs (for you): Which key?"), "{told}");
+        std::fs::write(cue, "").unwrap();
+    });
+}
+
+/// Whoever posts is told when nobody is handed it, and why.
+#[test]
+fn a_post_nobody_is_handed_says_so() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (_, ids) = team_of(&trek, cx, &["Parser", "Writer", "Docs"]).await;
+        let post = async |cx: &mut TestAppContext, post: serde_json::Value| {
+            let answer = call(&trek, cx, &ids[0], "team_post", post).await.unwrap();
+            answer["note"].as_str().unwrap_or_default().to_string()
+        };
+        let to = |text: &str| json!({ "kind": "needs", "text": text, "to": ids[1] });
+        let found = |text: &str| json!({ "kind": "found", "text": text });
+        assert_eq!(post(cx, to("One")).await, "");
+        assert_eq!(post(cx, found("Two")).await, "");
+        let agent = |cx: &mut TestAppContext, agent: trek_core::AgentId| {
+            trek.update(cx, |ws, cx| {
+                for id in &ids[1..] {
+                    let mut t = ws.thread(id).unwrap().clone();
+                    t.agent = agent.clone();
+                    ws.store.save_thread(&t).unwrap();
+                }
+                ws.reload(cx);
+            })
+        };
+        // Agents that take nothing mid-turn.
+        agent(cx, trek_core::AgentId::OpenCode);
+        for p in [to("Three"), found("Four")] {
+            let note = post(cx, p).await;
+            assert!(note.contains("takes no messages while it works"), "{note}");
+            assert!(note.contains("team_read"), "{note}");
+        }
+        // What's for nobody in particular to hear of needs no word.
+        assert_eq!(
+            post(cx, json!({ "kind": "doing", "text": "Reading" })).await,
+            ""
+        );
+        agent(cx, common::mock());
+        // One that has had as much as it gets.
+        let mut note = String::new();
+        for n in 0..=team::PUSHES_PER_AGENT {
+            let by = if n < 20 { &ids[0] } else { &ids[2] };
+            let p = to(&format!("Number {n}"));
+            let answer = call(&trek, cx, by, "team_post", p).await.unwrap();
+            note = answer["note"].as_str().unwrap_or_default().to_string();
+            pass(cx, team::PRESSING_GAP);
+        }
+        assert!(note.contains("as many posts as Trek allows"), "{note}");
+        assert_eq!(news(&trek, cx, &ids[1]).len(), team::PUSHES_PER_AGENT);
+    });
+}
+
+/// A question to one that's at work no more says so, however that one's work ended, and is a
+/// question again once it's given more. Who asked is told of it, once.
+#[test]
+fn a_question_nobody_will_answer_says_so() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (lead, ids) = team_of(&trek, cx, &["Parser"]).await;
+        let (prompt, cue) = scene(&trek, "writer", "say On it.", "say Done.");
+        let writer = started(&trek, cx, &lead, "Writer", &prompt).await;
+        let at = writer.clone();
+        trek.wait(cx, "the writer to be at work", move |ws| {
+            (ws.live.get(&at)).is_some_and(|l| l.turn_started.is_some() && l.commands.is_some())
+        })
+        .await;
+        let ask = json!({ "kind": "needs", "text": "Which format?", "to": writer });
+        let answer = call(&trek, cx, &ids[0], "team_post", ask).await.unwrap();
+        assert!(answer.get("note").is_none(), "{answer}");
+        assert_eq!(over(&trek, cx, &lead, &ids[0]), None);
+        trek.render(cx);
+        trek.click(cx, "team-glance");
+        trek.render(cx);
+        assert!(!trek.visible(cx, ("team-unanswered", 1usize)));
+        pass(cx, team::GATHER);
+        assert!(news(&trek, cx, &ids[0]).is_empty());
+
+        std::fs::write(&cue, "").unwrap();
+        trek.wait_done(cx, &writer, RunState::Idle).await;
+        assert_eq!(over(&trek, cx, &lead, &ids[0]), Some(team::Over::Finished));
+        trek.render(cx);
+        // Above the question, which stays.
+        let ix = trek.read(cx, |ws, _| ws.team_of(&lead).unwrap().focus().unwrap());
+        assert!(trek.visible(cx, ("team-unanswered", ix)) && trek.visible(cx, ("team-said", ix)));
+        pass(cx, team::GATHER);
+        let told = news(&trek, cx, &ids[0]);
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(
+            told[0].contains(
+                "“Writer” has finished, so nobody answers what you asked it: Which format?"
+            ),
+            "{}",
+            told[0]
+        );
+
+        // Given more to do, it may answer yet; and stopped, it won't.
+        let more = json!({ "id": writer, "prompt": "mock:long 90s" });
+        call(&trek, cx, &lead, "send_to_thread", more)
+            .await
+            .unwrap();
+        let at = writer.clone();
+        trek.wait(cx, "the writer to go on", move |ws| {
+            ws.live[&at].turn_started.is_some()
+        })
+        .await;
+        assert_eq!(over(&trek, cx, &lead, &ids[0]), None);
+        trek.update(cx, |ws, cx| ws.interrupt(&writer, cx));
+        trek.wait_done(cx, &writer, RunState::Idle).await;
+        assert_eq!(over(&trek, cx, &lead, &ids[0]), Some(team::Over::Stopped));
+        let more = json!({ "id": writer, "prompt": "error" });
+        call(&trek, cx, &lead, "send_to_thread", more)
+            .await
+            .unwrap();
+        trek.wait_done(cx, &writer, RunState::Failed).await;
+        assert_eq!(over(&trek, cx, &lead, &ids[0]), Some(team::Over::Failed));
+        pass(cx, team::GATHER * 2);
+        assert_eq!(news(&trek, cx, &ids[0]).len(), 1, "and only once");
+        // One that asks it now knows at once.
+        let ask = json!({ "kind": "needs", "text": "And which zone?", "to": writer });
+        let answer = call(&trek, cx, &ids[0], "team_post", ask).await.unwrap();
+        let note = answer["note"].as_str().unwrap();
+        assert!(note.contains("“Writer” has failed"), "{note}");
+        pass(cx, team::GATHER * 2);
+        assert_eq!(news(&trek, cx, &ids[0]).len(), 1);
+    });
+}
+
+/// That nobody will answer reaches an agent only where the one it asked might write to it, and
+/// starts no turn.
+#[test]
+fn that_nobody_will_answer_starts_no_turn_and_goes_where_a_message_might() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (lead, ids) = team_of(&trek, cx, &["Parser", "Writer", "Docs"]).await;
+        for by in [&ids[0], &ids[2], &lead] {
+            let ask = json!({ "kind": "needs", "text": "Which format?", "to": ids[1] });
+            call(&trek, cx, by, "team_post", ask).await.unwrap();
+        }
+        trek.update(cx, |ws, cx| {
+            // The parser may do more than the writer: the writer's word doesn't reach it.
+            ws.settings.permissions.full_access_unlocked = true;
+            ws.set_hand_holding(Some(&ids[0]), HandHolding::FullAccess, cx)
+                .unwrap();
+            ws.set_hand_holding(Some(&ids[1]), HandHolding::Supervised, cx)
+                .unwrap();
+            ws.set_hand_holding(Some(&ids[2]), HandHolding::Supervised, cx)
+                .unwrap();
+            ws.interrupt(&ids[1], cx);
+        });
+        trek.wait_done(cx, &ids[1], RunState::Idle).await;
+        pass(cx, team::GATHER * 2);
+        assert!(news(&trek, cx, &ids[0]).is_empty());
+        assert!(news(&trek, cx, &lead).is_empty());
+        assert_eq!(trek.run_state(cx, &lead), RunState::Idle);
+        let told = news(&trek, cx, &ids[2]).join("\n");
+        assert!(told.contains("“Writer” was stopped"), "{told}");
+        // Nor with messages to other threads off.
+        trek.update(cx, |ws, _| {
+            ws.settings.permissions.other_threads = OtherThreads::Off
+        });
+        let more = json!({ "id": ids[1], "prompt": "mock:long 90s" });
+        call(&trek, cx, &lead, "send_to_thread", more)
+            .await
+            .unwrap();
+        let ask = json!({ "kind": "needs", "text": "Which zone?", "to": ids[1] });
+        call(&trek, cx, &ids[2], "team_post", ask).await.unwrap();
+        trek.update(cx, |ws, cx| ws.interrupt(&ids[1], cx));
+        trek.wait_done(cx, &ids[1], RunState::Idle).await;
+        pass(cx, team::GATHER * 2);
+        assert_eq!(news(&trek, cx, &ids[2]).len(), 1);
+        // It sees so where it looks.
+        let board = call(&trek, cx, &ids[2], "team_read", json!({}))
+            .await
+            .unwrap();
+        assert_eq!(board["agents"][3]["status"], "stopped", "{board}");
+    });
+}
+
+/// What the board shows of a thread kept from Muse keeps its reader from Muse, as a message from
+/// it does.
+#[test]
+fn a_reader_is_kept_from_muse_as_who_wrote_is() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (_, ids) = team_of(&trek, cx, &["Parser", "Writer"]).await;
+        let kept = |cx: &TestAppContext, id: &str| {
+            trek.read(cx, |ws, _| ws.thread(id).unwrap().kept_from_muse)
+        };
+        let found = json!({ "kind": "found", "text": "Dates are in UTC." });
+        call(&trek, cx, &ids[0], "team_post", found.clone())
+            .await
+            .unwrap();
+        call(&trek, cx, &ids[1], "team_read", json!({}))
+            .await
+            .unwrap();
+        assert!(!kept(cx, &ids[1]), "the user's own threads aren't");
+        let task = json!({ "title": "Review", "prompt": "mock:long 90s" });
+        call(&trek, cx, &ids[0], "delegate_task", task)
+            .await
+            .unwrap();
+        let sub = trek.read(cx, |ws, _| ws.children(&ids[0])[0].id.clone());
+        call(&trek, cx, &sub, "team_post", found).await.unwrap();
+        call(&trek, cx, &ids[1], "team_read", json!({}))
+            .await
+            .unwrap();
+        assert!(kept(cx, &ids[1]), "what a sub-agent wrote is");
+    });
+}
+
+/// The board goes out of sight with its setting, and nothing of it is lost.
+#[test]
+fn the_board_shows_only_while_its_on() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (lead, ids) = team_of(&trek, cx, &["Parser", "Writer"]).await;
+        let found = json!({ "kind": "found", "text": "Dates are in UTC." });
+        call(&trek, cx, &ids[0], "team_post", found).await.unwrap();
+        let panel = cx.read(|cx| trek.root.read(cx).right_panel.clone());
+        trek.window(cx, |window, cx| {
+            panel.update(cx, |p, cx| {
+                p.open_tool(trek_app::workspace::PanelTool::Team, window, cx)
+            })
+        });
+        for on in [true, false, true] {
+            trek.update(cx, |ws, cx| {
+                ws.settings.tools.team_board = on;
+                cx.notify();
+            });
+            trek.render(cx);
+            assert_eq!(trek.visible(cx, "team-board"), on);
+        }
+        let kept = trek.read(cx, |ws, _| ws.store.team_posts(&lead).unwrap().len());
+        assert_eq!(kept, 1);
     });
 }
 
@@ -432,6 +742,20 @@ fn keys_stay_off_the_board_and_so_does_what_muse_had_a_say_in() {
         call(&trek, cx, &ids[0], "team_post", post).await.unwrap();
         let team = trek.read(cx, |ws, _| ws.team_of(&lead).unwrap());
         assert!(!format!("{team:?}").contains(&key), "{:?}", team.posts);
+        // Nor what a thread is called, in its posts or on the list.
+        trek.update(cx, |ws, cx| {
+            let mut t = ws.thread(&ids[0]).unwrap().clone();
+            t.title = format!("Use {key}");
+            ws.store.save_thread(&t).unwrap();
+            ws.reload(cx);
+        });
+        let post = json!({ "kind": "found", "text": "It's in the vault." });
+        call(&trek, cx, &ids[0], "team_post", post).await.unwrap();
+        let board = call(&trek, cx, &ids[1], "team_read", json!({}))
+            .await
+            .unwrap();
+        assert!(board.to_string().contains("It's in the vault."));
+        assert!(!board.to_string().contains(&key), "{board}");
         trek.update(cx, |ws, cx| {
             let mut t = ws.thread(&ids[1]).unwrap().clone();
             (t.from_muse, t.muse_allowed) = (true, true);
@@ -537,6 +861,42 @@ fn the_next_job_begins_with_a_clean_board() {
         let team = trek.read(cx, |ws, _| ws.team_of(&lead).unwrap());
         assert!(team.posts.is_empty(), "{:?}", team.posts);
         assert_eq!(team.members.len(), 2, "those of the old job are off it");
+    });
+}
+
+/// The same where the next request goes on in another thread.
+#[test]
+fn what_a_handoff_starts_is_the_next_job() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (lead, ids) = team_of(&trek, cx, &["Parser"]).await;
+        let found = json!({ "kind": "found", "text": "The old job's" });
+        call(&trek, cx, &ids[0], "team_post", found).await.unwrap();
+        trek.update(cx, |ws, cx| ws.stop_team(&lead, cx));
+        let at = lead.clone();
+        trek.wait(cx, "the job to end", move |ws| {
+            ws.team_of(&at).unwrap().count(Stands::live) == 0
+        })
+        .await;
+        std::thread::sleep(Duration::from_millis(5));
+        trek.update(cx, |ws, cx| {
+            ws.send_to(&lead, "mock:say Next.".into(), vec![], cx)
+        });
+        trek.wait_done(cx, &lead, RunState::Idle).await;
+        let on = json!({ "brief": "mock:long 90s" });
+        let on = call(&trek, cx, &lead, "handoff", on).await.unwrap();
+        let on = on["id"].as_str().unwrap().to_string();
+        let at = on.clone();
+        trek.wait(cx, "it to be at work", move |ws| {
+            (ws.live.get(&at)).is_some_and(|l| l.turn_started.is_some())
+        })
+        .await;
+        let docs = started(&trek, cx, &on, "Docs", "mock:long 90s").await;
+        let team = trek.read(cx, |ws, _| ws.team_of(&lead).unwrap());
+        let who: Vec<&String> = team.members.iter().map(|m| &m.id).collect();
+        assert!(!who.contains(&&ids[0]), "the old job's worker");
+        assert!(who.contains(&&on) && who.contains(&&docs), "{who:?}");
+        assert!(team.posts.is_empty(), "{:?}", team.posts);
     });
 }
 

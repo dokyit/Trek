@@ -493,9 +493,10 @@ costs nothing until it's read.
 Off by default, and nothing goes out while it's off. With Settings › Tools › Team board on,
 `team_post` and `team_read` add 1,321 characters of schema to orchestrate's (14,044 to 15,365,
 budget 16,300, `orchestrate-team`), and one note of 378 characters goes with the others
-(`trek_core::team::AGENT_NOTE`): about 420 tokens a request together, for every thread, cached after
-the first. The note is the same for a lead, its workers and a thread that never has one, so that no
-session starts anew for it.
+(`trek_core::team::AGENT_NOTE`): about 420 tokens a request together, for every thread whose
+agent has those tools (no bot, no Google agent on a personal plan), cached after the first. The note
+is the same for a lead, its workers and a thread that never has one, so that no session starts anew
+for it.
 
 What costs more is the news itself. A message has up to 8 posts, each of 600 characters and 1,000 of
 paths at most (a usual one is under 200 together), goes only into the turn of an agent it matters

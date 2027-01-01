@@ -1315,6 +1315,10 @@ impl Store {
             params![gone, into],
         )?;
         c.execute(
+            "UPDATE OR IGNORE team_hushed SET thread_id = ?2 WHERE thread_id = ?1",
+            params![gone, into],
+        )?;
+        c.execute(
             "UPDATE OR IGNORE team_jobs SET thread_id = ?2 WHERE thread_id = ?1",
             params![gone, into],
         )?;

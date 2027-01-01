@@ -20,7 +20,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use trek_core::AgentId;
 use trek_core::store::{Item, TeamMember, Thread, ToolStatus};
-use trek_core::team::{self, Post, Steps};
+use trek_core::team::{self, Over, Post, Steps};
 use trek_remote as tr;
 
 pub use took::{Ask, Took};
@@ -48,7 +48,7 @@ pub(super) struct Teams {
     /// The job each thread was last given work on, by its id.
     on: HashMap<String, On>,
     /// Stopped with everyone on their job, and not written to since: no answer wakes them, not
-    /// even one to what they had already sent.
+    /// even one to what they had already sent, over a restart too.
     hushed: HashSet<String>,
 }
 
@@ -60,6 +60,9 @@ struct Job {
     members: Vec<String>,
     /// When the user stopped them all: one still starting on another computer stops as it comes.
     stopped: Option<i64>,
+    /// When they were last stopped, whatever has begun since: a start from before it that only
+    /// now comes back from another computer stops too.
+    last_stop: Option<i64>,
     /// Those on other computers a stop went to, whose agents' own sub-agents may need another.
     stopping: HashSet<String>,
     /// What each was last told by another on the job (`send_to_thread`).
@@ -75,6 +78,8 @@ struct On {
     at: i64,
     /// When it left: the user went on with it alone.
     until: Option<i64>,
+    /// When it was on this job before, and had left it: from and till.
+    earlier: Vec<(i64, i64)>,
     /// It was done, and the user wrote to it while others went on: it holds no job open.
     own: bool,
     /// Stopped with everyone else before it was done, and given nothing to do since. And the turn
@@ -97,7 +102,17 @@ pub enum Stands {
 impl Stands {
     /// At work, or on its way back to it.
     pub fn live(self) -> bool {
-        matches!(self, Stands::NeedsYou | Stands::Working | Stands::Paused)
+        self.over().is_none()
+    }
+
+    /// How its work ended, if it has.
+    pub fn over(self) -> Option<Over> {
+        match self {
+            Stands::NeedsYou | Stands::Working | Stands::Paused => None,
+            Stands::Failed => Some(Over::Failed),
+            Stands::Stopped => Some(Over::Stopped),
+            Stands::Finished => Some(Over::Finished),
+        }
     }
 }
 
@@ -138,6 +153,8 @@ pub struct Words {
     pub from: String,
     pub to: Option<String>,
     pub asks: bool,
+    /// How the work of the one it asks ended: nobody answers it, unless that one is given more.
+    pub over: Option<Over>,
     /// Its first line.
     pub text: String,
 }
@@ -152,12 +169,15 @@ pub struct Team {
     pub posts: Arc<Vec<Post>>,
     /// When the job began (unix ms), if Trek keeps one.
     pub since: Option<i64>,
-    /// Every thread on this computer that worked on it, once each, and till when where it has left
-    /// since: those archived too.
-    pub worked: Vec<(String, Option<i64>)>,
+    /// Every thread on this computer that worked on it, once each, and when (`Spans`): those
+    /// archived too.
+    pub worked: Vec<(String, Spans)>,
     /// Others worked on it on other computers: what they used isn't known here.
     pub elsewhere: bool,
 }
+
+/// From when till when a thread was on a job, each time it was: no end where it still is.
+pub type Spans = Vec<(i64, Option<i64>)>;
 
 /// Who else is on a thread's job, for the hub.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -239,6 +259,14 @@ fn first_line(text: &str) -> String {
 impl Workspace {
     /// The jobs there were as Trek last quit, read off the main thread.
     pub(super) fn restore_teams(&mut self, cx: &mut Context<Self>) {
+        // Before anything wakes an agent.
+        self.teams.hushed = match self.store.hushed() {
+            Ok(ids) => ids.into_iter().collect(),
+            Err(e) => {
+                tracing::warn!("read who was stopped with their job: {e:#}");
+                Default::default()
+            }
+        };
         let store = self.store.clone();
         let read = cx.background_executor().spawn(async move {
             let jobs = store.team_jobs().unwrap_or_else(|e| {
@@ -292,6 +320,7 @@ impl Workspace {
                 lead: m.lead,
                 at: m.at,
                 until: m.until,
+                earlier: m.earlier,
                 own: false,
                 halted: m.halted,
                 turn: None,
@@ -445,6 +474,7 @@ impl Workspace {
             lead: on.lead.clone(),
             at: on.at,
             until: on.until,
+            earlier: on.earlier.clone(),
             halted: on.halted,
         };
         if let Err(e) = self.store.keep_team_member(&member) {
@@ -483,10 +513,17 @@ impl Workspace {
             if !job.members.contains(&id) {
                 job.members.push(id.clone());
             }
+            // Back on the job it had left: what it did on it before is still the job's.
+            let was = (self.teams.on.get(&id)).filter(|on| on.lead == lead && on.at >= job.since);
+            let earlier = was.map_or_else(Vec::new, |on| {
+                let left = on.until.map(|until| (on.at, until));
+                on.earlier.iter().copied().chain(left).collect()
+            });
             let on = On {
                 lead: lead.clone(),
                 at: now.max(job.since),
                 until: None,
+                earlier,
                 own: false,
                 halted: false,
                 turn: None,
@@ -786,7 +823,11 @@ impl Workspace {
         let worked = || {
             (job.into_iter().flat_map(|j| &j.members)).filter_map(|id| {
                 let on = self.teams.on.get(id).filter(|on| on.lead == lead.id)?;
-                Some((id.clone(), on.until))
+                let before = on.earlier.iter().map(|(at, until)| (*at, Some(*until)));
+                Some((
+                    id.clone(),
+                    before.chain([(on.at, on.until)]).collect::<Spans>(),
+                ))
             })
         };
         members.extend(own);
@@ -795,9 +836,12 @@ impl Workspace {
         Some(Team {
             lead: lead.id.clone(),
             members,
-            posts: job.map(|j| j.board.posts.clone()).unwrap_or_default(),
+            // Kept while the user has the board off, and not shown.
+            posts: (job.filter(|_| self.board_on()))
+                .map(|j| j.board.posts.clone())
+                .unwrap_or_default(),
             since,
-            worked: std::iter::once((lead.id.clone(), None))
+            worked: std::iter::once((lead.id.clone(), vec![(i64::MIN, None)]))
                 .chain(worked().filter(|(id, _)| !is_remote(id)))
                 .collect(),
             elsewhere: is_remote(&lead.id) || worked().any(|(id, _)| is_remote(&id)),
@@ -827,9 +871,11 @@ impl Workspace {
             from: by.to_string(),
             to: Some(to.to_string()),
             asks: false,
+            over: None,
             text: first_line(&text),
         };
         if let Some(job) = self.teams.jobs.get_mut(&lead) {
+            job.board.answered(by, to);
             job.told.insert(to.to_string(), words);
         }
     }
@@ -897,15 +943,26 @@ impl Workspace {
         .filter_map(|id| self.teams.on.get(id))
         .map(|on| on.at + 1)
         .max();
+        let last_stop = (self.teams.jobs.get(&lead)).and_then(|j| j.last_stop);
         let since = self.now().max(before.unwrap_or(0));
         if let Err(e) = self.store.open_team_job(&lead, since) {
             tracing::warn!("keep that a job began: {e:#}");
         }
         let job = Job {
             since,
+            last_stop,
             ..Default::default()
         };
         self.teams.jobs.insert(lead, job);
+    }
+
+    /// `caller`'s work goes on in another thread. Where it ran a job that's over and the user has
+    /// asked something new since, that's the next one's: the old one's board, time and cost stay
+    /// with the old one.
+    pub(super) fn team_goes_over(&mut self, caller: &str) {
+        if self.teams.jobs.contains_key(&self.team_lead(caller)) {
+            self.team_grows(caller);
+        }
     }
 
     /// Everyone on `lead`'s job stops, as by the user's Stop in each thread, and nobody is woken
@@ -913,7 +970,7 @@ impl Workspace {
     pub fn stop_team(&mut self, lead: &str, cx: &mut Context<Self>) {
         let now = self.now();
         if let Some(job) = self.teams.jobs.get_mut(lead) {
-            job.stopped = Some(now);
+            (job.stopped, job.last_stop) = (Some(now), Some(now));
             job.stopping.clear();
             job.board.hush();
         }
@@ -999,6 +1056,13 @@ impl Workspace {
             self.stop_awaiting_for(&of, id);
         }
         self.teams.hushed.insert(id.to_string());
+        self.keep_hushed(id);
+    }
+
+    fn keep_hushed(&self, id: &str) {
+        if let Err(e) = self.store.hush(id, self.team_hushed(id)) {
+            tracing::warn!("keep that {id} waits for nobody: {e:#}");
+        }
     }
 
     /// Whether `id` was stopped with everyone on its job and hasn't been written to since: what
@@ -1007,15 +1071,23 @@ impl Workspace {
         self.teams.hushed.contains(id)
     }
 
-    /// `id`'s agent is sent something: it hears of others again.
+    /// `id`'s agent is sent something: it hears of others again, and what it does now no stop
+    /// from before ends.
     pub(super) fn team_heard(&mut self, id: &str) {
-        self.teams.hushed.remove(id);
+        if self.teams.hushed.remove(id) {
+            self.keep_hushed(id);
+        }
+        for job in self.teams.jobs.values_mut() {
+            job.stopping.remove(id);
+        }
         self.halts(id, false);
     }
 
-    /// Whether the user has stopped everyone on `id`'s job since its last worker started.
-    pub(super) fn team_stopped(&self, id: &str) -> bool {
-        (self.teams.jobs.get(&self.team_lead(id))).is_some_and(|j| j.stopped.is_some())
+    /// Whether the user has stopped everyone on `id`'s job since `at`.
+    pub(super) fn team_stopped_since(&self, id: &str, at: i64) -> bool {
+        (self.teams.jobs.get(&self.team_lead(id)))
+            .and_then(|j| j.last_stop)
+            .is_some_and(|stop| stop >= at)
     }
 
     /// Rows of computer `host` came (`row`: of that thread there, and whether it's a new one;
@@ -1033,6 +1105,8 @@ impl Workspace {
         }
         let now = self.now();
         let late = |j: &Job| j.stopped.is_some_and(|at| now - at < LATE);
+        // Each is looked at once, whether it went on a job or not.
+        let mut seen: HashSet<String> = HashSet::new();
         loop {
             let Some(m) = self.machines.get(host) else {
                 return;
@@ -1043,10 +1117,11 @@ impl Workspace {
                     let up = [&r.parent_id, &r.started_by, &r.continued_from];
                     let up = up.into_iter().flatten().next()?;
                     let (id, by) = (local_id(host, &r.id), local_id(host, up));
-                    if self.teams.on.contains_key(&id) {
+                    if self.teams.on.contains_key(&id) || seen.contains(&id) {
                         return None;
                     }
-                    let since = self.teams.jobs.get(&self.on_job(&by)?.lead)?.since;
+                    // On none once its lead is archived (`team_joins` goes by the same).
+                    let since = self.teams.jobs.get(&self.team_lead(&by))?.since;
                     // By that computer's clock, if the turn that may have started it still runs.
                     let turn = m.row_of(up).and_then(|r| r.working_since);
                     let new = row.is_some_and(|(_, new)| new)
@@ -1057,6 +1132,7 @@ impl Workspace {
                 break;
             };
             self.team_joins(&by, &id);
+            seen.insert(id.clone());
             let lead = self.team_lead(&id);
             let live = self.thread(&id).is_some_and(|t| self.stands(t).live());
             if live && self.teams.jobs.get(&lead).is_some_and(late) {

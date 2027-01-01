@@ -638,6 +638,7 @@ impl Workspace {
             .map_err(|e| format!("Couldn't start the new thread: {e}"))?;
         let (id, title) = (t.id.clone(), t.title.clone());
         self.reload(cx);
+        self.team_goes_over(caller);
         self.team_joins(caller, &id);
         let (plan, fast) = self
             .live

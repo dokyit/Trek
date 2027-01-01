@@ -45,6 +45,11 @@ team-board = Board
 team-asks = asks
 team-asks-one = asks { $who }
 team-tells-one = to { $who }
+# Above what one agent asked another ($who, by title) who is at work no more, so that nobody
+# answers: how that one's work ended.
+team-over-finished = { $who } has finished
+team-over-stopped = { $who } was stopped
+team-over-failed = { $who } has failed
 tools-open = Open a tool
 tools-all-tabs = All tabs
 tools-to-side = Back to the side

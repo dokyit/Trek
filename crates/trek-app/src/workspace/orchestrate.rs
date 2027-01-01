@@ -273,16 +273,7 @@ impl Workspace {
         // the user's secrets (`handle_call` refuses it them all the same).
         let of_muse = thread.is_some_and(|t| self.held_for_muse(t));
         let transcript = (mock || bin.is_some()) && !of_muse;
-        // A Google agent on a personal plan gets no sub-agent tools: their reports would come back
-        // to it by themselves, Trek driving it (`trek_core::google`).
-        let cwd = thread
-            .and_then(|t| self.thread(t))
-            .and_then(|t| t.cwd.clone());
-        // Nor does a bot: a sub-agent or a thread it started wouldn't be held to its access.
-        let orchestrate = self.settings.tools.orchestration
-            && transcript
-            && bot.is_none()
-            && !google::personal(agent, cwd.as_deref());
+        let orchestrate = transcript && self.orchestrates(agent, thread);
         let given = |server: &str| {
             bot.as_ref()
                 .is_none_or(|a| a.has(trek_core::bots::access::Conn::named(server)))
@@ -456,6 +447,17 @@ impl Workspace {
             });
         }
         (servers, Some(key))
+    }
+
+    /// Whether a session of `agent` in `thread` (`None`: it has none yet) may run other agents.
+    pub(super) fn orchestrates(&self, agent: &AgentId, thread: Option<&str>) -> bool {
+        let cwd = (thread.and_then(|t| self.thread(t))).and_then(|t| t.cwd.as_deref());
+        self.settings.tools.orchestration
+            // Not a bot: a sub-agent or a thread it started wouldn't be held to its access.
+            && thread.is_none_or(|t| self.thread_bot(t).is_none() && !self.held_for_muse(t))
+            // A Google agent on a personal plan gets no sub-agent tools: their reports would come
+            // back to it by themselves, Trek driving it (`trek_core::google`).
+            && !google::personal(agent, cwd)
     }
 
     /// Why an agent of `agent` can't consult other models (it wouldn't get `delegate_task`), for
@@ -1868,6 +1870,7 @@ impl Workspace {
             let _ = self.store.drop_report(&parent, child);
             self.parent_may_be_done(&parent, cx);
         }
+        self.team_over(child, cx);
         cx.notify();
     }
 

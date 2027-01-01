@@ -684,6 +684,18 @@ windows = "crates/trek-app/tests/team/board.rs::a_post_reaches_a_turn_only_where
 linux = "crates/trek-app/tests/team/board.rs::a_post_reaches_a_turn_only_where_a_message_might"
 
 [[feature.promise]]
+what = "After a restart too, an answer wakes nobody who was stopped with everyone"
+macos = "crates/trek-app/tests/team/stop.rs::an_answer_wakes_nobody_after_a_stop_and_a_restart"
+windows = "crates/trek-app/tests/team/stop.rs::an_answer_wakes_nobody_after_a_stop_and_a_restart"
+linux = "crates/trek-app/tests/team/stop.rs::an_answer_wakes_nobody_after_a_stop_and_a_restart"
+
+[[feature.promise]]
+what = "An agent that asked one which has finished is told once that nobody will answer, and its row says so"
+macos = "crates/trek-app/tests/team/board.rs::a_question_nobody_will_answer_says_so"
+windows = "crates/trek-app/tests/team/board.rs::a_question_nobody_will_answer_says_so"
+linux = "crates/trek-app/tests/team/board.rs::a_question_nobody_will_answer_says_so"
+
+[[feature.promise]]
 what = "What a job took counts each of its threads once"
 macos = "crates/trek-app/tests/team/took.rs::a_job_takes_what_its_threads_took_once_each"
 windows = "crates/trek-app/tests/team/took.rs::a_job_takes_what_its_threads_took_once_each"

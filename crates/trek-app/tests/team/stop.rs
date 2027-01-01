@@ -102,6 +102,94 @@ fn an_answer_from_off_the_job_wakes_nobody_after_a_stop() {
     });
 }
 
+/// Nor after Trek has been closed and opened in between, when what one of them had sent is only
+/// read then.
+#[test]
+fn an_answer_wakes_nobody_after_a_stop_and_a_restart() {
+    run(async |cx| {
+        let db = common::new_project("hushed-restart").join("trek.sqlite");
+        let project = common::new_project("hushed-project");
+        let trek = launch(cx, &db, &project);
+        let (lead, _) = team_of(&trek, cx, &["Parser"]).await;
+        let (other, cue) = outside(&trek, cx).await;
+        let later = json!({ "id": other, "prompt": "mock:say The next.", "when": "after_turn" });
+        let sent = call(&trek, cx, &lead, "send_to_thread", later)
+            .await
+            .unwrap();
+        assert_eq!(sent["delivery"], "waits_for_turn_end", "{sent}");
+        trek.update(cx, |ws, cx| ws.stop_team(&lead, cx));
+        all_stopped(&trek, cx, &lead).await;
+        trek.window(cx, |window, _| window.remove_window());
+        drop(trek);
+
+        let trek = launch(cx, &db, &project);
+        cx.run_until_parked();
+        trek.update(cx, |ws, cx| {
+            ws.ensure_loaded(&lead, cx);
+            ws.ensure_loaded(&other, cx)
+        });
+        let before = told(&trek, cx, &lead);
+        // What it was at goes along too, and ends at once.
+        std::fs::write(cue, "").unwrap();
+        trek.update(cx, |ws, cx| {
+            ws.send_to(&other, "mock:say Where were we?".into(), vec![], cx)
+        });
+        trek.wait_explained(
+            cx,
+            "the other's answer",
+            Duration::from_secs(20),
+            |ws| {
+                ws.live[&other].turn_started.is_none()
+                    && ws.thread(&other).unwrap().run_state == RunState::Idle
+            },
+            |ws| format!("{:?}", ws.live[&other].items),
+        )
+        .await;
+        let took = (trek.items(cx, &other).iter())
+            .any(|i| matches!(i, Item::User { text, .. } if text.contains("The next.")));
+        assert!(took, "what was sent before goes along");
+        pass(cx, Duration::from_secs(60));
+        assert_eq!(told(&trek, cx, &lead), before, "nobody is told");
+        assert!(trek.read(cx, |ws, _| ws.live[&lead].turn_started.is_none()));
+    });
+}
+
+/// The user's word to go on, when they wrote it, is a word of theirs like any other.
+#[test]
+fn a_typed_continue_takes_a_thread_off_the_old_job() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (lead, ids) = team_of(&trek, cx, &["Parser"]).await;
+        trek.update(cx, |ws, cx| ws.stop_team(&lead, cx));
+        all_stopped(&trek, cx, &lead).await;
+        let go_on = trek_core::limit::CONTINUE;
+        let of = |cx: &TestAppContext| trek.read(cx, |ws, _| ws.team_lead(&ids[0]));
+        // Trek's own isn't.
+        trek.update(cx, |ws, cx| ws.send_to(&ids[0], go_on.into(), vec![], cx));
+        trek.wait_done(cx, &ids[0], RunState::Idle).await;
+        assert_eq!(of(cx), lead);
+        trek.update(cx, |ws, cx| {
+            ws.send_own(&ids[0], go_on.into(), vec![], None, cx)
+        });
+        assert_eq!(of(cx), ids[0]);
+    });
+}
+
+fn launch(cx: &mut TestAppContext, db: &std::path::Path, project: &std::path::Path) -> Trek {
+    let mut s = common::settings();
+    s.permissions.other_threads = OtherThreads::All;
+    s.user_projects.push(project.display().to_string());
+    let store = trek_core::store::Store::open(db).expect("store");
+    store.ensure_project(project).expect("project");
+    let (ws, root, window) = common::launch(cx, store, s);
+    Trek {
+        ws,
+        root,
+        window,
+        project: project.to_path_buf(),
+    }
+}
+
 /// A thread of an old job that the user goes on with alone is off the next one, whichever of the
 /// two is stopped.
 #[test]
@@ -205,22 +293,7 @@ fn a_restart_keeps_who_is_on_the_job() {
     run(async |cx| {
         let db = common::new_project("job-restart").join("trek.sqlite");
         let project = common::new_project("job-project");
-        let launch = |cx: &mut TestAppContext| {
-            let mut s = common::settings();
-            s.permissions.other_threads = OtherThreads::All;
-            s.user_projects.push(project.display().to_string());
-            let store = trek_core::store::Store::open(&db).expect("store");
-            store.ensure_project(&project).expect("project");
-            let (ws, root, window) = common::launch(cx, store, s);
-            let project = project.clone();
-            Trek {
-                ws,
-                root,
-                window,
-                project,
-            }
-        };
-        let trek = launch(cx);
+        let trek = launch(cx, &db, &project);
         let (lead, ids) = team_of(&trek, cx, &["Parser", "Mine"]).await;
         let task = json!({ "title": "Review", "prompt": "mock:long 90s" });
         call(&trek, cx, &ids[0], "delegate_task", task)
@@ -238,7 +311,7 @@ fn a_restart_keeps_who_is_on_the_job() {
         trek.window(cx, |window, _| window.remove_window());
         drop(trek);
 
-        let trek = launch(cx);
+        let trek = launch(cx, &db, &project);
         let at = lead.clone();
         trek.wait(cx, "the job", move |ws| ws.team_of(&at).is_some())
             .await;
