@@ -99,6 +99,12 @@ final class HostLink: Identifiable, Equatable {
     @ObservationIgnored var listedNow = false
     /// It said it's going to sleep, and is still connected.
     @ObservationIgnored var sleepSaid: TimeInterval?
+    /// The `sleepSaid` it was last left alone for.
+    @ObservationIgnored var leftFor: TimeInterval?
+    /// Somebody here wanted it while it slept, then (`now`): it's told so if it answers soon.
+    @ObservationIgnored var wanted: TimeInterval?
+    /// Try now was tapped while it slept: it's seen to be looked for, until that's over.
+    var trying = false
     /// Bumped by each introduction: an answer to an earlier one no longer counts.
     @ObservationIgnored var introduced = 0
 

@@ -418,7 +418,7 @@ fn a_machine_that_answers_from_its_sleep_is_asleep_until_it_says_otherwise() {
             let here = ws.machines.here.clone();
             ws.machines_network(here, true, cx);
             // Nor does Trek coming to the front: it was heard from just now.
-            ws.look_from_the_front();
+            ws.look_from_the_front(cx);
         });
         for _ in 0..10 {
             std::thread::sleep(Duration::from_millis(100));

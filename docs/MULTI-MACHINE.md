@@ -266,22 +266,30 @@ asks for B (starts a thread there, or reads or writes to one it started) and whe
 comes due: with Trek in the background nothing else would find B up. A B that's only half awake
 answers, says that it's going to sleep, and is left alone again.
 
-**The phones** don't leave a sleeping computer alone yet: in front, they go on dialling it. A Mac on a cable is
-woken halfway by that and lets the phone in, so the phone shows it connected and Wake isn't offered. Wake shows
-where a dial finds nothing.
+**The phones** do the same (`TrekClient.rest`, `TrekConnection.rest`): two seconds after `going_to_sleep` a phone
+stops dialling and pinging B, also on a network change or when its list is pulled down, shows that B went to sleep,
+and offers Wake where a connected computer can send the packet. Coming to the front it takes the same one look,
+20 seconds and at most one in five minutes. Opening one of B's threads, or Try now, dials for 20 seconds. Wake
+asks for the packet first and dials only once it went out, or may have. A phone that was in the background as B fell
+asleep didn't hear it, so in front it dials B as before until it answers; a B that's half awake does, says that it's
+going to sleep, and is left alone from then on. A B that Windows pauses, or whose Trek has no `wake`, is dialled as before.
 
 **Tried on real computers:** the desktop app waking a Mac on a cable from full sleep (its kernel log named
-the packet), the hold after it, and the look. Not yet: a phone's Wake, waking through a third computer, Windows
-and Linux.
+the packet), the hold after it, and the look. Not yet: a phone leaving a sleeping computer alone, a phone's Wake,
+waking through a third computer, Windows and Linux.
 
 **Staying awake.** A computer the network woke goes back to sleep within seconds. When it's used
-after a sleep, however short, Trek holds that off for two minutes after the last use, and through a
-turn that runs then (`remote/wake.rs`). Use is what somebody did: a message, an answer, a change, a
-thread opened, or `in_use`, which a device sends once when it connects to a computer that somebody
-there chose to wake (`ClientMessage::is_use` is the list). Being connected isn't use, nor are pings,
+after a sleep, however short, Trek holds that off for two minutes after the last use (`remote/wake.rs`). A
+turn that runs then is held for to its end, also once the device that started it has left, if "Keep the Mac awake
+while agents work" (the PC, on one) is on there; with it off, only the two minutes count. Use is what
+somebody did: a message, an answer, a change, a thread opened, or `in_use`, which a device sends once
+when it connects to a computer that somebody there chose to wake (`ClientMessage::is_use` is the list). Being connected isn't use, nor are pings,
 introductions, or a computer following again the threads it had open, so a Mac that wakes for upkeep
 goes back to sleep as it would. The hold only stops the sleep a system chooses for being idle, not a
 closed lid or somebody choosing Sleep. A half-wake can last for minutes, and use late in one counts as well.
+
+Used just after it said from a half-wake that it's going to sleep, B says `awake` to take that back, and
+`going_to_sleep` again as it lets go.
 
 A sleep that was announced can still be called off, so a B that's awake 90 seconds after
 `going_to_sleep` says `awake`. Not sooner: a busy Mac can take a minute to fall asleep.

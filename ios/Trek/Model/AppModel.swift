@@ -15,10 +15,16 @@ protocol Backend: AnyObject {
     func stop()
     /// The connection doesn't answer: drop it and connect afresh now.
     func reconnect()
+    /// It sleeps: leave it alone until it says it's awake, or it's wanted.
+    func rest()
+    /// It's wanted: look for it now; one that sleeps for this long and no longer.
+    func rouse(for long: TimeInterval)
 }
 
 extension Backend {
     func reconnect() {}
+    func rest() {}
+    func rouse(for long: TimeInterval) { reconnect() }
 }
 
 // Nonisolated, as what's compared in a view's `animation(_:value:)` may be off the main thread.
@@ -217,6 +223,7 @@ final class AppModel {
     @ObservationIgnored var after: (_ delay: TimeInterval, _ work: @escaping @MainActor () -> Void) -> Void = { Timeline().after($0, $1) }
     /// Bumped by each introduction asked for, and each tap of Wake (Wake.swift).
     @ObservationIgnored var introductions = 0
+    @ObservationIgnored var introducedAt: TimeInterval?
     @ObservationIgnored var wakes = 0
 
     /// `drafts`: where unsent text is kept (tests keep theirs apart, or in memory).
@@ -519,6 +526,7 @@ final class AppModel {
             link.wokeAt = link.now()
             link.backend.wake()
         }
+        introduceAgain()
         activities.refresh()
         // Back on the thread that was open: whatever ended while the app was away has been seen now.
         if let top = screens.last { noteSeen(top) }
@@ -544,7 +552,9 @@ final class AppModel {
     /// The user asked to try a host again now (its connection banner).
     func retryNow(_ link: HostLink) {
         link.wakeFailed = nil
-        link.backend.reconnect()
+        guard link.sleeps else { return link.backend.reconnect() }
+        link.trying = true
+        ask(for: link)
     }
 
     /// Forget one machine: its link closes, its rows leave the list, its pairing is dropped.
@@ -638,7 +648,9 @@ final class AppModel {
             let was = link.connection
             link.connection = state
             if was == .connected, state != .connected { link.failPending() }
+            let said = link.sleepSaid
             link.wakeMoved(from: was, watched: self.sceneActive)
+            if was == .connected, state != .connected, let said { self.leaveLate(link, said) }
             self.heldMoved(on: link, from: was)
             if state == .connected {
                 link.backFromSleep()
@@ -850,6 +862,9 @@ final class AppModel {
         case .goingToSleep(let power):
             link.hears(power: power)
             link.saysItSleeps()
+            leaveAlone(link)
+        // Its connection was told too (`heard`).
+        case .awake: break
         case .error(let re, let code, let text):
             // One of the phone's own (an answer it couldn't read) with no one waiting: nothing to say.
             if let re, link.hasReply(re) { link.reply(re, message) } else if code != .unauthorized, !code.isLocal { show(text, error: true) }
@@ -1100,6 +1115,7 @@ final class AppModel {
             screens.removeAll { $0 == tid }
             screens.append(tid)
         }
+        if holder == Self.onScreen, let link = link(for: tid) { ask(for: link) }
         let s = store(tid)
         guard !s.subscribed else {
             // Open already for another reader, and now on its own screen: seen.
@@ -1449,7 +1465,7 @@ final class AppModel {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 3) { if !done { done = true; c.resume(returning: false) } }
             }
             guard alive else {
-                link.backend.reconnect()
+                if link.sleeps { link.backend.wake() } else { link.backend.reconnect() }
                 continue
             }
             // From where each open thread is: the host sends what came after.

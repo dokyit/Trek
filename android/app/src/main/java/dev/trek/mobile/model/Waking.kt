@@ -5,12 +5,14 @@ import dev.trek.mobile.net.CertificatePin
 import dev.trek.mobile.net.ConnectionState
 import dev.trek.mobile.net.Fingerprint
 import dev.trek.mobile.net.RequestFailed
+import dev.trek.mobile.net.Timings
 import dev.trek.mobile.net.Transport
 import dev.trek.mobile.proto.ClientMessage
 import dev.trek.mobile.proto.Feature
 import dev.trek.mobile.proto.ServerMessage
 import dev.trek.mobile.proto.WakePeer
 import dev.trek.mobile.store.Pairing
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -28,8 +30,10 @@ class Waking(
     private val change: (hostId: String, (HostUi) -> HostUi) -> Unit,
     private val pairings: () -> List<Pairing>,
     private val ask: suspend (hostId: String, ClientMessage, timeoutMs: Long) -> ServerMessage,
-    /** Dial it now, unless it's just answering. */
-    private val redial: (hostId: String) -> Unit,
+    /** Look for it now, unless it's just answering: one that sleeps, for this long. */
+    private val rouse: (hostId: String, forMs: Long) -> Unit,
+    /** It sleeps: leave it alone. */
+    private val rest: (hostId: String) -> Unit = {},
     /** It's being woken since now; and waking it didn't work, with why when every computer refused. */
     private val woken: (hostId: String) -> Unit = {},
     private val notWoken: (hostId: String, why: String?) -> Unit = { _, _ -> },
@@ -38,11 +42,16 @@ class Waking(
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private var introductions = 0
+    private var introducedAt: Long? = null
     private var wakes = 0
     /** The last introduction each computer was sent: an answer to one before it no longer counts. */
     private val introduced = mutableMapOf<String, Int>()
     /** When each said it was going to sleep, until it's heard from again. */
     private val sleepSaid = mutableMapOf<String, Long>()
+    /** The `sleepSaid` each was last left alone for. */
+    private val leftFor = mutableMapOf<String, Long>()
+    /** When somebody here last wanted one that slept: it's told so if it answers soon. */
+    private val wanted = mutableMapOf<String, Long>()
 
     private fun host(id: String) = hosts().firstOrNull { it.hostId == id }
 
@@ -51,7 +60,15 @@ class Waking(
     /** Something came from it: it isn't asleep. */
     @Synchronized
     fun heard(hostId: String, message: ServerMessage) {
-        if (message is ServerMessage.GoingToSleep) sleepSaid[hostId] = now()
+        if (message is ServerMessage.GoingToSleep) {
+            val said = now()
+            sleepSaid[hostId] = said
+            wanted.remove(hostId)
+            scope.launch {
+                delay(LEAVE_AFTER)
+                leaveAlone(hostId, said)
+            }
+        } else if (message is ServerMessage.Awake) sleepSaid.remove(hostId)
         // On its way out it may still answer; a word later than that means it stayed up.
         else if (sleepSaid[hostId]?.let { now() - it > SLEEPS_WITHIN } == true) sleepSaid.remove(hostId)
     }
@@ -65,18 +82,22 @@ class Waking(
                 sleepSaid.remove(hostId)
                 val h = host(hostId)
                 // It was woken for somebody here: it stays up for them. A connection alone doesn't say so.
-                if (state is ConnectionState.Connected && h?.waking != null && Feature.WAKE in h.features) scope.launch {
+                val lately = wanted.remove(hostId)?.let { now() - it < WANTED_FOR } == true
+                val asked = h?.waking != null || lately
+                if (state is ConnectionState.Connected && asked && h != null && Feature.WAKE in h.features) scope.launch {
                     try { ask(hostId, ClientMessage.InUse, 20_000) } catch (_: RequestFailed) { }
                 }
-                change(hostId) { it.copy(waking = null, wakingSince = null, wakeFailed = null, sleptAt = it.sleptAt.takeIf { _ -> it.pauses }, lost = false, offlineSince = null) }
+                change(hostId) { it.copy(waking = null, wakingSince = null, wakeFailed = null, sleptAt = it.sleptAt.takeIf { _ -> it.pauses }, lost = false, trying = false, offlineSince = null) }
             }
             is ConnectionState.Searching, ConnectionState.Stopped -> {
-                if (state is ConnectionState.Searching && state.waiting) change(hostId) { it.copy(lost = true) }
+                if (state is ConnectionState.Searching && state.waiting) change(hostId) { it.copy(lost = true, trying = false) }
                 if (was is ConnectionState.Connected) {
                     val slept = sleepSaid.remove(hostId)
                     val since = if (watched()) now() else null
                     // One that pauses keeps its own word for it, through a moment awake (`HostUi.saysItSleeps`).
                     change(hostId) { it.copy(sleptAt = if (it.pauses) it.sleptAt else slept, offlineSince = since) }
+                    // Longer ago than it's given to be left alone: this phone was away itself then, and its timers with it.
+                    if (slept != null && now() - slept >= LEAVE_AFTER) scope.launch { leaveAlone(hostId, slept) }
                 }
             }
         }
@@ -85,6 +106,37 @@ class Waking(
             change(hostId) { it.copy(canWake = emptySet()) }
         }
         if (state is ConnectionState.Connected) introduceSoon()
+    }
+
+    // Leaving it alone
+
+    /**
+     * It said then that it's going to sleep. It says when it's awake: until then nothing is sent to
+     * it, which could wake it halfway, or keep it from sleeping.
+     */
+    @Synchronized
+    private fun leaveAlone(hostId: String, said: Long) {
+        val h = host(hostId)?.takeIf { Feature.WAKE in it.features && !it.pauses && leftFor[hostId] != said } ?: return
+        val late = now() - said >= LEAVE_AFTER * 5
+        // Said again since, or taken back: then it's another matter. And a connection that outlived
+        // this phone's own sleep shows by itself whether it's still there.
+        if (if (h.connected) sleepSaid[hostId] != said || late else h.sleptAt != said) return
+        leftFor[hostId] = said
+        rest(hostId)
+        // Asked for since, or long ago: it's looked for, but not for ever. (Waking it dials by itself.)
+        if (h.waking == null && (late || hostId in wanted)) rouse(hostId, Timings.LOOK_MS)
+    }
+
+    /**
+     * Somebody here wants it (they open a thread of it, or tap Try now: [trying]): one that's left
+     * alone as it sleeps is looked for. On some networks that alone wakes it.
+     */
+    @Synchronized
+    fun ask(hostId: String, trying: Boolean = false) {
+        if (host(hostId)?.let { it.sleeps && it.waking == null } != true) return
+        wanted[hostId] = now()
+        if (trying) change(hostId) { it.copy(trying = true) }
+        rouse(hostId, Timings.LOOK_MS)
     }
 
     // Introducing
@@ -102,11 +154,26 @@ class Waking(
         }
     }
 
+    /**
+     * The app came back to the front. One that nobody can wake is introduced again, a while after the
+     * last time: another computer may have come to its network since.
+     */
+    @Synchronized
+    fun introduceAgain() {
+        if (introducedAt?.let { now() - it < INTRODUCE_AGAIN } == true) return
+        val all = hosts()
+        val known = pairings().filter { it.introduction() != null }.map { it.hostId }
+        val others = all.filter { it.connected && Feature.WAKE in it.features }.map { it.hostId }
+        val nobody = all.any { h -> h.hostId in known && !h.pauses && all.wakersOf(h.hostId).isEmpty() && others.any { it != h.hostId } }
+        if (nobody) introduceSoon()
+    }
+
     @Synchronized
     private fun isLatest(n: Int) = introductions == n
 
     @Synchronized
     private fun introduce() {
+        introducedAt = now()
         val asleep = hosts().filter { it.sleptAt != null && !it.connected }.map { it.hostId }.toSet()
         val all = pairings()
         // The ticket is a secret: only over an encrypted link.
@@ -134,17 +201,24 @@ class Waking(
     fun wake(hostId: String) {
         val all = hosts()
         val asked = all.wakersOf(hostId)
-        if (asked.isEmpty() || all.none { it.hostId == hostId && it.waking == null }) return
+        val h = all.firstOrNull { it.hostId == hostId && it.waking == null }
+        if (asked.isEmpty() || h == null) return
         val n = ++wakes
         val since = now()
         change(hostId) { it.copy(waking = n, wakingSince = since, wakeFailed = null) }
         woken(hostId)
-        scope.launch {
-            while (host(hostId)?.waking == n) {
-                redial(hostId)
-                delay(REDIAL)
+        // One that sleeps isn't dialled before the packet is on its way: that could wake it halfway
+        // only, and then it's up for neither.
+        val dialling = AtomicBoolean()
+        fun look() {
+            if (dialling.compareAndSet(false, true)) scope.launch {
+                while (host(hostId)?.waking == n) {
+                    rouse(hostId, maxOf(0, WAKE_FOR - (now() - since)))
+                    delay(REDIAL)
+                }
             }
         }
+        if (!h.sleeps) look()
         scope.launch {
             delay(WAKE_FOR)
             failed(hostId, n, null) { "${it.name} didn't answer in 90 seconds. It may be off, not set to wake, or Trek may be closed there." }
@@ -153,9 +227,10 @@ class Waking(
         for (waker in asked) scope.launch {
             try {
                 ask(waker.hostId, ClientMessage.Wake(hostId), 20_000)
+                look()
             } catch (e: RequestFailed) {
                 // One that didn't say may have sent it all the same: only a refusal counts.
-                if (e.code == RequestFailed.UNSURE) return@launch
+                if (e.code == RequestFailed.UNSURE) return@launch look()
                 val everyone = synchronized(refusals) {
                     refusals.add(e.message.orEmpty())
                     refusals.size == asked.size
@@ -167,9 +242,13 @@ class Waking(
 
     @Synchronized
     private fun failed(hostId: String, n: Int, why: String?, words: (HostUi) -> String) {
-        if (host(hostId)?.waking != n) return
-        change(hostId) { it.copy(waking = null, wakingSince = null, wakeFailed = words(it)) }
-        notWoken(hostId, why)
+        // It may be connecting just now: then it's awake, whatever this says.
+        var failed = false
+        change(hostId) { h ->
+            failed = h.waking == n && !h.connected
+            if (failed) h.copy(waking = null, wakingSince = null, wakeFailed = words(h)) else h
+        }
+        if (failed) notWoken(hostId, why)
     }
 
     /** "Try now": back to what the search itself says. */
@@ -182,6 +261,10 @@ class Waking(
         const val INTRODUCE_AFTER = 1_000L
         /** How long after "going to sleep" a computer may still be heard from before it slept. */
         const val SLEEPS_WITHIN = 30_000L
+        /** One that says it's going to sleep is left alone this long after: what it had under way still comes. */
+        const val LEAVE_AFTER = 2_000L
+        const val WANTED_FOR = 30_000L
+        const val INTRODUCE_AGAIN = 300_000L
     }
 }
 
@@ -195,6 +278,9 @@ internal fun String.sentence() = if (lastOrNull()?.let { it in ".!?…" } == tru
 private fun List<HostUi>.wakersOf(hostId: String) =
     if (any { it.hostId == hostId && it.pauses }) emptyList()
     else filter { it.hostId != hostId && it.connected && !(it.pauses && it.sleptAt != null) && hostId in it.canWake }
+
+/** It said it sleeps, and is left alone since. Not one that pauses, which no connection wakes. */
+val HostUi.sleeps: Boolean get() = sleptAt != null && !pauses && Feature.WAKE in features && state is ConnectionState.Searching
 
 /** Wake on a held message's notice: offered while a computer can do it, also as this one is looked for. */
 fun UiState.canWakeHeld(h: HostUi): Boolean = h.waking == null && h.state is ConnectionState.Searching && hosts.wakersOf(h.hostId).isNotEmpty()
