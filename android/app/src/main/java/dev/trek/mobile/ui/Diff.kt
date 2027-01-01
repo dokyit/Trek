@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -165,39 +166,43 @@ private fun ChangedFiles(model: AppModel, key: String, files: List<ChangedFile>,
     val under by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 0 } }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = SheetBarRoom, bottom = 32.dp)) {
-            item("files") {
-                val said = if (marks && status != null) GitStatus.viewedLabel(files.count { status.isViewed(it.path) }, files.size) else null
-                val stale = status != null && status.files.size != files.size
-                Section(
-                    first = true, footerBefore = false,
-                    header = said?.let { { Text(it, style = TrekType.footnote, color = c.sectionName) } },
-                    footer = if (stale) "Diffs come from the folder's git status as it is now: a file committed or changed back since has none." else null,
-                ) {
-                    files.forEachIndexed { i, f ->
-                        val viewed = marks && status?.isViewed(f.path) == true
-                        val canMark = marks && status?.files?.any { it.path == f.path } == true
-                        LeadingSwipe(
-                            if (canMark) ViewedSwipe(if (viewed) "Not viewed" else "Viewed", if (viewed) c.muted else c.done) {
-                                model.git.setViewed(key, f.path, !viewed)
-                            } else null,
+            val said = if (marks && status != null) GitStatus.viewedLabel(files.count { status.isViewed(it.path) }, files.size) else null
+            item("top") {
+                if (said == null) Spacer(Modifier.height(39.dp))
+                else Box(Modifier.padding(start = 32.dp, end = 36.dp, top = 16.dp, bottom = 10.dp)) {
+                    Text(said, style = TrekType.footnote, color = c.sectionName)
+                }
+            }
+            // A row each on the one card, drawn as it comes on screen.
+            itemsIndexed(files, key = { i, _ -> "file-$i" }) { i, f ->
+                val viewed = marks && status?.isViewed(f.path) == true
+                val canMark = marks && status?.files?.any { it.path == f.path } == true
+                val (top, foot) = (if (i == 0) 26.dp else 0.dp) to (if (i == files.lastIndex) 26.dp else 0.dp)
+                Box(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(top, top, foot, foot)).background(c.rowGround)) {
+                    LeadingSwipe(
+                        if (canMark) ViewedSwipe(if (viewed) "Not viewed" else "Viewed", if (viewed) c.muted else c.done) {
+                            model.git.setViewed(key, f.path, !viewed)
+                        } else null,
+                    ) {
+                        SheetRow(
+                            textStart = FileRowTextStart, last = i == files.lastIndex, onClick = { onOpen(f.path) },
+                            padding = PaddingValues(horizontal = 16.dp, vertical = 14.5.dp), tag = "file-${f.path}",
                         ) {
-                            SheetRow(
-                                textStart = FileRowTextStart, last = i == files.lastIndex, onClick = { onOpen(f.path) },
-                                padding = PaddingValues(horizontal = 16.dp, vertical = 14.5.dp), tag = "file-${f.path}",
-                            ) {
-                                ChangedFileRow(f, Modifier.weight(1f).alpha(if (viewed) 0.6f else 1f))
-                                if (viewed) {
-                                    Spacer(Modifier.width(8.dp))
-                                    Icon(
-                                        painterResource(R.drawable.ic_checkmark_circle_fill), "Viewed", tint = c.done,
-                                        modifier = Modifier.requiredSize(sym(14f)),
-                                    )
-                                }
-                                Chevron()
+                            ChangedFileRow(f, Modifier.weight(1f).alpha(if (viewed) 0.6f else 1f))
+                            if (viewed) {
+                                Spacer(Modifier.width(8.dp))
+                                Icon(
+                                    painterResource(R.drawable.ic_checkmark_circle_fill), "Viewed", tint = c.done,
+                                    modifier = Modifier.requiredSize(sym(14f)),
+                                )
                             }
+                            Chevron()
                         }
                     }
                 }
+            }
+            if (status != null && status.files.size != files.size) item("foot") {
+                SectionFooter("Diffs come from the folder's git status as it is now: a file committed or changed back since has none.")
             }
         }
         SheetBar("Changed files", under = under, trailing = { GlassCircle(R.drawable.ic_checkmark, "Done", onDone, Modifier.testTag("diff-done")) })
