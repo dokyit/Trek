@@ -542,6 +542,29 @@ struct WakeTests {
         client.stop()
     }
 
+    /// Nothing else that looks for it by itself comes before the packet: not the app coming to the
+    /// front, nor the end of the connection it had.
+    @Test(arguments: [true, false])
+    func nothingDialsItBeforeThePacketIsOnItsWay(sent: Bool) throws {
+        let mac = LeftAloneTests.Sleeper()
+        let (studio, client, laptop) = sleepingOverALink(mac)
+        run(TrekClient.lookAgain)
+        #expect(studio.sleeps && mac.dials.count == 1)
+        model.wake(studio)
+        model.foregrounded()
+        run(1)
+        #expect(mac.dials.count == 1, "the app came to the front")
+        mac.open.first?.goes(.dropped)
+        run(1)
+        #expect(mac.dials.count == 1, "its connection ended")
+        #expect(studio.bannerWords == "Waking Studio…")
+        // Then it's dialled. Refused, it still gets the look it missed: it may be up.
+        if sent { laptop.computer.acks() } else { laptop.computer.refuses("not on its network now") }
+        run(1)
+        #expect(mac.dials.count == 2 && studio.connection == .connected)
+        client.stop()
+    }
+
     /// Laptop came to its network since, and its connection here never dropped.
     @Test func oneThatNobodyCanWakeIsIntroducedAgainFromTheFront() {
         let (studio, laptop) = asleep()

@@ -755,6 +755,26 @@ class WakeTest {
         assertFalse(host().stateWords(), host().stateWords().startsWith("Went to sleep"))
     }
 
+    /** Nothing that looks for it by itself comes before the packet: here the end of the connection it had. */
+    @Test fun nothingDialsItBeforeThePacketIsOnItsWay() {
+        for (reply in listOf("""{"type":"ack","re":"ID"}""", """{"type":"error","re":"ID","code":"conflict","message":"not on its network now"}""")) {
+            sleepingOverALink { model, studio, laptop, until ->
+                model.wake("studio")
+                until("asked") { laptop.wakes.isNotEmpty() }
+                studio.sockets[0].close(1001, null)
+                Thread.sleep(500)
+                // As the app does when it comes to the front.
+                model.wake()
+                Thread.sleep(500)
+                assertEquals("its connection ended", 1, studio.dials.get())
+                // Then it's dialled. Refused, it still gets the look it missed: it may be up.
+                laptop.sockets[0].send(reply.replace("ID", laptop.wakes[0]))
+                until("back") { model.ui.value.hosts.first { it.hostId == "studio" }.connected }
+                assertEquals(2, studio.dials.get())
+            }
+        }
+    }
+
     private companion object {
         const val START = 1_791_020_000_000L
     }

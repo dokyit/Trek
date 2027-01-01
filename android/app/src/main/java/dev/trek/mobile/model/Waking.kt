@@ -40,6 +40,8 @@ class Waking(
     /** The app has been in front for a while: when a connection goes now is when it went. */
     private val watched: () -> Boolean = { true },
     private val now: () -> Long = System::currentTimeMillis,
+    /** Look for one that sleeps once, if it may not be able to say it's awake. */
+    private val lookOnce: (hostId: String) -> Unit = {},
 ) {
     private var introductions = 0
     private var introducedAt: Long? = null
@@ -240,7 +242,11 @@ class Waking(
                     refusals.add(e.message.orEmpty())
                     refusals.size == asked.size
                 }
-                if (everyone) failed(hostId, n, refusals.first()) { "Couldn't wake ${it.name}: ${refusals.first().sentence()}" }
+                if (everyone) {
+                    failed(hostId, n, refusals.first()) { "Couldn't wake ${it.name}: ${refusals.first().sentence()}" }
+                    // A look held back meanwhile: it may be up, and can't say so.
+                    if (host(hostId)?.sleeps == true) lookOnce(hostId)
+                }
             }
         }
     }
