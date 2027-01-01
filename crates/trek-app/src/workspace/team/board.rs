@@ -3,9 +3,14 @@
 //!
 //! - A post is put into the running turn of an agent it matters to (`team::reach`), and into no
 //!   other: never does one begin a turn, answer a request, or go past a stop of the user's.
-//! - It's put there only where its agent might have written itself (`may_pass`): an agent with
+//! - It's put there only where its agent might have written itself (`may_pass`): to a thread it
+//!   started, and to others as Settings › Permissions › Access to other threads lets it message
+//!   them. With that off, no worker's post reaches another's turn or its lead's; and an agent with
 //!   less access can't set one with more to work. Such a post stays on the board, which whoever
 //!   is on the job may read, as they may read each other's answers.
+//! - What an agent does now is its step. Its post says so only until its next one (`as_posted`).
+//! - A board keeps its last posts (`team::POSTS_PER_JOB`), and is read from the store once it's
+//!   looked at: none is as Trek starts.
 //! - Nothing Muse had a say in gets on the board, nor do keys Trek gave out.
 
 use super::{Job, Member, Stands, Words, first_line};
@@ -33,6 +38,10 @@ const BETWEEN_STEPS: Duration = Duration::from_secs(2);
 #[derive(Default)]
 pub(super) struct Board {
     pub(super) posts: Arc<Vec<Post>>,
+    /// From an earlier run, and not read from the store yet.
+    kept: bool,
+    /// How many each has posted, those the board has let go of since too.
+    posted: HashMap<String, usize>,
     /// The last post there was as Trek started: old news to everyone.
     known: i64,
     /// What each post's writer might do as it wrote it: its access, and whether it only planned.
@@ -54,13 +63,37 @@ struct Heard {
 }
 
 impl Board {
-    /// The board as it was when Trek last quit: known to whoever goes on with the job.
-    pub(super) fn kept(posts: Vec<Post>) -> Self {
+    /// The board as it was when Trek last quit, for when it's looked at.
+    pub(super) fn kept() -> Self {
         Self {
-            known: posts.last().map_or(0, |p| p.seq),
-            posts: Arc::new(posts),
+            kept: true,
             ..Default::default()
         }
+    }
+
+    /// Its posts, read from the store: known to whoever goes on with the job.
+    fn read(&mut self, posts: Vec<Post>) {
+        if !std::mem::take(&mut self.kept) {
+            return;
+        }
+        self.known = posts.last().map_or(0, |p| p.seq);
+        for p in &posts {
+            *self.posted.entry(p.from.clone()).or_default() += 1;
+        }
+        self.posts = Arc::new(posts);
+    }
+
+    /// `post` goes on it. Which it lets go of for that, when it's full: one that another of its
+    /// agent's took the place of, else the oldest.
+    fn add(&mut self, post: Post) -> Option<i64> {
+        *self.posted.entry(post.from.clone()).or_default() += 1;
+        let posts = Arc::make_mut(&mut self.posts);
+        posts.push(post);
+        if posts.len() <= team::POSTS_PER_JOB {
+            return None;
+        }
+        let ix = team::least_needed(posts);
+        Some(posts.remove(ix).seq)
     }
 
     /// Nobody is handed what's on its way.
@@ -71,10 +104,17 @@ impl Board {
     /// Thread `id` is deleted, and what it posted with it.
     pub(super) fn forgets(&mut self, id: &str) {
         self.heard.remove(id);
+        self.posted.remove(id);
         if self.posts.iter().any(|p| p.from == id) {
             Arc::make_mut(&mut self.posts).retain(|p| p.from != id);
         }
     }
+}
+
+/// Whether the tool called `title` is a word to the board or to the agent's own list, which isn't
+/// what it does.
+pub(super) fn aside(title: &str) -> bool {
+    title == "Update plan" || (trek_ipc::team::TOOL_NAMES.iter()).any(|t| title.ends_with(t))
 }
 
 /// How an agent stands, as `team_read` says it.
@@ -90,21 +130,64 @@ fn key(stands: Stands) -> &'static str {
 }
 
 impl Workspace {
-    /// The step `id`'s agent last said on its job's board that it's on.
-    pub(super) fn said_steps(&self, id: &str) -> Option<Steps> {
-        let job = self.teams.jobs.get(&self.team_lead(id))?;
-        team::said_step(&job.board.posts, id).map(Steps::said)
+    fn board_on(&self) -> bool {
+        self.settings.tools.orchestration && self.settings.tools.team_board
     }
 
-    /// What `board` says of each of `members`: what it does in its own words, what was last said
-    /// between it and another, and the files it changes that others at work change too.
+    /// The step `id`'s agent last said on its job's board that it's on: in this turn, while it's
+    /// at work.
+    pub(super) fn said_steps(&self, id: &str) -> Option<Steps> {
+        let job = (self.teams.jobs.get(&self.team_lead(id))).filter(|_| self.board_on())?;
+        let since = self.turn_since(id).unwrap_or(i64::MIN);
+        let posts = &job.board.posts;
+        let first = posts.iter().position(|p| p.at >= since)?;
+        team::said_step(&posts[first..], id).map(Steps::said)
+    }
+
+    /// When the turn `id` is on began (unix ms).
+    fn turn_since(&self, id: &str) -> Option<i64> {
+        let began = self.live.get(id)?.turn_started?;
+        Some(self.now() - began.elapsed().as_millis() as i64)
+    }
+
+    /// Whether `id`'s agent has taken no step since it last posted, nor is still on one.
+    fn posted_last(&self, id: &str) -> bool {
+        let Some(live) = self.live.get(id) else {
+            return false;
+        };
+        let mut posted = false;
+        for i in live.items.iter().rev() {
+            match i {
+                Item::Tool { title, .. } if title.ends_with(trek_ipc::team::POST) => posted = true,
+                Item::Tool { title, status, .. } if !aside(title) => {
+                    return posted && *status != ToolStatus::Running;
+                }
+                _ => {}
+            }
+        }
+        posted
+    }
+
+    /// What `board` says of each of `members`: what it does in its own words, until it takes a
+    /// step, what was last said between it and another, and the files it changes that others at
+    /// work change too. Nothing once the user has turned the board off, nor of what one is doing
+    /// from before its turn.
     pub(super) fn as_posted(&self, board: &Board, members: &mut [Member]) {
+        if !self.board_on() {
+            return;
+        }
+        let since: HashMap<String, i64> = (members.iter())
+            .filter_map(|m| Some((m.id.clone(), self.turn_since(&m.id)?)))
+            .collect();
         let (mut doing, mut files) = (HashMap::new(), HashMap::new());
         let mut words: HashMap<&str, &Post> = HashMap::new();
         for p in board.posts.iter() {
             let between = (p.to.as_deref()).or((p.kind == Kind::Needs).then_some(""));
             for id in between.into_iter().chain(between.map(|_| p.from.as_str())) {
                 words.insert(id, p);
+            }
+            if since.get(&p.from).is_none_or(|at| p.at < *at) {
+                continue;
             }
             if matches!(p.kind, Kind::Doing | Kind::Changing) {
                 doing.insert(p.from.as_str(), p.text.as_str());
@@ -116,6 +199,7 @@ impl Workspace {
         for m in members.iter_mut().filter(|m| m.stands.live()) {
             if let Some(text) = doing.get(m.id.as_str())
                 && self.waiting_on(&m.id).is_empty()
+                && (m.doing.is_none() || self.posted_last(&m.id))
             {
                 m.doing = Some(text.to_string());
             }
@@ -163,8 +247,7 @@ impl Workspace {
 
     /// `caller`, if its agent may use the board, and the lead of its job.
     fn on_board(&self, caller: &str) -> Result<(Thread, String), String> {
-        let tools = &self.settings.tools;
-        if !(tools.orchestration && tools.team_board) {
+        if !self.board_on() {
             return Err("The team's board is off in Trek's settings (Tools).".into());
         }
         let t = self
@@ -191,12 +274,45 @@ impl Workspace {
             .then_some("Muse had a say in this thread, so it stays off the team's board.")
     }
 
+    /// The board of `lead`'s job is here, whatever it takes: an agent waits for it.
+    fn board_here(&mut self, lead: &str) {
+        if (self.teams.jobs.get(lead)).is_some_and(|j| j.board.kept) {
+            let posts = self.store.team_posts(lead).unwrap_or_default();
+            if let Some(job) = self.teams.jobs.get_mut(lead) {
+                job.board.read(posts);
+            }
+        }
+    }
+
+    /// The board of `lead`'s job is about to be shown: read, off the main thread, if it's still in
+    /// the store alone.
+    pub fn board_wanted(&self, lead: &str, cx: &mut Context<Self>) {
+        if (self.teams.jobs.get(lead)).is_none_or(|j| !j.board.kept) {
+            return;
+        }
+        let (store, lead) = (self.store.clone(), lead.to_string());
+        cx.spawn(async move |this, cx| {
+            let of = lead.clone();
+            let posts = (cx.background_executor())
+                .spawn(async move { store.team_posts(&of).unwrap_or_default() })
+                .await;
+            let _ = this.update(cx, |ws, cx| {
+                if let Some(job) = ws.teams.jobs.get_mut(&lead) {
+                    job.board.read(posts);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
     fn only_plans(&self, id: &str) -> bool {
         self.advising(id) || self.live.get(id).is_some_and(|l| l.plan)
     }
 
-    /// Whether `p`, on `job`'s board, may be put into `to`'s turn: only where its words lead to no
-    /// more than the agent that wrote it might do itself, then and now.
+    /// Whether `p`, on `job`'s board, may be put into `to`'s turn: where its agent might send it a
+    /// message (`may_speak_to`, unless it started that one), and only where its words lead to no
+    /// more than the agent might do itself, then and now.
     fn may_pass(&self, job: &Job, p: &Post, to: &Thread) -> bool {
         // Gone since (archived): nothing says any more what it might do.
         let (Some(me), Some((level, planned))) =
@@ -204,10 +320,20 @@ impl Workspace {
         else {
             return false;
         };
+        let started = [&to.started_by, &to.parent_id];
+        let started = (started.into_iter().flatten()).any(|by| *by == me.id);
+        let then = Thread {
+            hand_holding: me.hand_holding.min(*level),
+            ..me.clone()
+        };
+        let plans = *planned || self.only_plans(&p.from);
+        if !started && self.may_speak_to(&then, to, plans).is_err() {
+            return false;
+        }
         let elsewhere = self.project_dir(me) != self.project_dir(to);
         let theirs = self.rules_from_machines(&to.id);
         to.hand_holding <= started_level(me.hand_holding.min(*level), elsewhere)
-            && (self.only_plans(&to.id) || !(*planned || self.only_plans(&p.from)))
+            && (self.only_plans(&to.id) || !plans)
             && (self.rules_from_machines(&p.from).iter()).all(|r| theirs.contains(r))
             && google::check(&to.agent, to.cwd.as_deref(), Driver::SendToThread).is_ok()
     }
@@ -297,6 +423,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Result<Value, String> {
         let (me, lead) = self.on_board(caller)?;
+        self.board_here(&lead);
         let text = |k: &str| params.get(k).and_then(Value::as_str).map(str::trim);
         let kind = text("kind")
             .and_then(Kind::parse)
@@ -344,7 +471,8 @@ impl Workspace {
         };
         let job = self.teams.jobs.get(&lead).ok_or("You have no team.")?;
         let mine = || job.board.posts.iter().filter(|p| p.from == caller);
-        let left = team::POSTS_PER_AGENT.saturating_sub(mine().count());
+        let posted = job.board.posted.get(caller).copied().unwrap_or(0);
+        let left = team::POSTS_PER_AGENT.saturating_sub(posted);
         let again = (mine().rfind(|p| p.kind == kind)).is_some_and(|p| {
             (&p.text, &p.files, &p.to, p.step) == (&post.text, &post.files, &post.to, post.step)
         });
@@ -364,7 +492,12 @@ impl Workspace {
         let might = (me.hand_holding, self.only_plans(caller));
         if let Some(job) = self.teams.jobs.get_mut(&lead) {
             job.board.wrote.insert(post.seq, might);
-            Arc::make_mut(&mut job.board.posts).push(post.clone());
+            if let Some(gone) = job.board.add(post.clone()) {
+                job.board.wrote.remove(&gone);
+                if let Err(e) = self.store.drop_team_post(gone) {
+                    tracing::warn!("make room on a team's board: {e:#}");
+                }
+            }
         }
         let mut answer = json!({ "posted": true, "posts_left": left - 1 });
         // Who else changes these files.
@@ -383,9 +516,20 @@ impl Workspace {
                 Some(to) => team.members.iter().filter(at_work).any(|m| m.id == *to),
                 None => team.members.iter().any(|m| at_work(&m)),
             };
+            // Whether any of those it's for is handed it, rather than has to look.
+            let handed = (self.teams.jobs.get(&lead)).is_some_and(|job| {
+                (team.members.iter().filter(at_work))
+                    .filter(|m| post.to.as_ref().is_none_or(|to| *to == m.id))
+                    .filter_map(|m| self.thread(&m.id))
+                    .any(|t| self.may_pass(job, &post, t))
+            });
             if kind == Kind::Needs && !reaches {
                 answer["note"] = json!(
                     "Nobody it's for is at work, and a post starts no one. If you can't go on without it, end your turn and say so."
+                );
+            } else if (kind == Kind::Needs || post.to.is_some()) && reaches && !handed {
+                answer["note"] = json!(
+                    "It's on the board, but isn't handed to who it's for: you may not message them. They see it when they call team_read."
                 );
             }
         }
@@ -468,7 +612,7 @@ impl Workspace {
         if let Some((_, task)) = task {
             task.detach();
         }
-        let on = self.settings.tools.orchestration && self.settings.tools.team_board;
+        let on = self.board_on();
         let (news, _) = self.news_for(lead, id);
         if !on || news.is_empty() || !self.takes_news(id) {
             return;
@@ -494,6 +638,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Result<Value, String> {
         let (_, lead) = self.on_board(caller)?;
+        self.board_here(&lead);
         let team = self.team_of(caller).ok_or("You have no team.")?;
         let limit = (params.get("limit").and_then(Value::as_u64))
             .map_or(team::READ_USUAL, |n| n as usize)

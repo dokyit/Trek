@@ -7,11 +7,16 @@ use gpui_kit::TestAppContext;
 use serde_json::json;
 use std::time::Duration;
 use trek_app::workspace::team::{Squares, Stands};
+use trek_core::settings::OtherThreads;
 use trek_core::store::Item;
 use trek_core::{HandHolding, RunState, team};
 
+/// With the board on, and its agents free to message each other.
 fn open(cx: &mut TestAppContext) -> Trek {
-    open_with(cx, |s| s.tools.team_board = true)
+    open_with(cx, |s| {
+        s.tools.team_board = true;
+        s.permissions.other_threads = OtherThreads::Project;
+    })
 }
 
 /// The news `id`'s agent was handed while it worked.
@@ -246,6 +251,144 @@ fn an_agent_with_less_access_interrupts_none_with_more() {
     });
 }
 
+/// One rule for a post and a message: what `send_to_thread` refuses, a post doesn't do either.
+#[test]
+fn a_post_reaches_a_turn_only_where_a_message_might() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (lead, ids) = team_of(&trek, cx, &["Parser", "Writer"]).await;
+        let access = |cx: &mut TestAppContext, to: OtherThreads| {
+            trek.update(cx, |ws, _| ws.settings.permissions.other_threads = to)
+        };
+        let needs = |to: &str, text: &str| json!({ "kind": "needs", "text": text, "to": to });
+        access(cx, OtherThreads::Off);
+        let tell = json!({ "id": ids[1], "prompt": "Which format?" });
+        call(&trek, cx, &ids[0], "send_to_thread", tell)
+            .await
+            .unwrap_err();
+        let ask = needs(&ids[1], "Which format?");
+        let answer = call(&trek, cx, &ids[0], "team_post", ask).await.unwrap();
+        assert!(
+            answer["note"].as_str().unwrap().contains("may not message"),
+            "{answer}"
+        );
+        let found = json!({ "kind": "found", "text": "Tests need TZ=UTC." });
+        call(&trek, cx, &ids[0], "team_post", found).await.unwrap();
+        pass(cx, team::GATHER * 2);
+        assert!(news(&trek, cx, &ids[1]).is_empty());
+        // It's on the board all the same, for whoever looks.
+        let board = call(&trek, cx, &ids[1], "team_read", json!({}))
+            .await
+            .unwrap();
+        assert!(board["posts"].to_string().contains("Which format?"));
+        // The lead may message those it started, so its posts reach them.
+        let hold = needs(&ids[1], "Hold off a minute");
+        let answer = call(&trek, cx, &lead, "team_post", hold).await.unwrap();
+        assert!(answer.get("note").is_none(), "{answer}");
+        pass(cx, Duration::from_millis(50));
+        assert_eq!(news(&trek, cx, &ids[1]).len(), 1);
+        // And a worker's reach another's once the user lets it message them.
+        access(cx, OtherThreads::Project);
+        let ask = needs(&ids[0], "Done with the parser?");
+        let answer = call(&trek, cx, &ids[1], "team_post", ask).await.unwrap();
+        assert!(answer.get("note").is_none(), "{answer}");
+        pass(cx, Duration::from_millis(50));
+        assert_eq!(news(&trek, cx, &ids[0]).len(), 1);
+    });
+}
+
+#[test]
+fn what_an_agent_does_now_wins_over_what_it_posted() {
+    run(async |cx| {
+        let trek = open(cx);
+        let cue = |n: usize| trek.project.join(format!("cue{n}"));
+        let steps = format!(
+            "post doing | Reading up |  |  | 1 of 3\nhold {}\nwait 0.2 | pnpm lint\nhold {} | pnpm test\npost doing | Nearly there\nhold {}\nsay Done.",
+            cue(0).display(),
+            cue(1).display(),
+            cue(2).display()
+        );
+        let lead = super::scenes(&trek, cx, &[("Parser".into(), &steps)]).await;
+        let doing = |ws: &trek_app::workspace::Workspace, lead: &str| {
+            ws.team_of(lead).and_then(|t| t.members[1].doing.clone())
+        };
+        let until = async |cx: &mut TestAppContext, what: &str, says: &'static str| {
+            let at = lead.clone();
+            trek.wait(cx, what, move |ws| {
+                doing(ws, &at).is_some_and(|d| d.contains(says))
+            })
+            .await;
+        };
+        until(cx, "its words, with no step yet", "Reading up").await;
+        std::fs::write(cue(0), "").unwrap();
+        until(cx, "the step it's on", "Running tests").await;
+        std::fs::write(cue(1), "").unwrap();
+        until(cx, "its words again", "Nearly there").await;
+        // With the board off, nothing of it is on a row.
+        trek.update(cx, |ws, _| ws.settings.tools.team_board = false);
+        let m = trek.read(cx, |ws, _| ws.team_of(&lead).unwrap().members[1].clone());
+        assert_eq!(m.doing.as_deref(), Some("Running tests"));
+        assert!(m.steps.is_none());
+        trek.update(cx, |ws, _| ws.settings.tools.team_board = true);
+        let m = trek.read(cx, |ws, _| ws.team_of(&lead).unwrap().members[1].clone());
+        assert_eq!(m.steps.map(|s| s.all), Some(3));
+        // Nor does it say a turn later what it did in the one before.
+        std::fs::write(cue(2), "").unwrap();
+        let id = m.id;
+        trek.wait_done(cx, &id, RunState::Idle).await;
+        trek.update(cx, |ws, cx| {
+            ws.send_to(&id, "mock:long 90s".into(), vec![], cx)
+        });
+        let at = id.clone();
+        trek.wait(cx, "its next turn", move |ws| {
+            ws.live[&at].turn_started.is_some()
+        })
+        .await;
+        let m = trek.read(cx, |ws, _| ws.team_of(&lead).unwrap().members[1].clone());
+        assert!(
+            m.doing.is_none_or(|d| !d.contains("Nearly")) && m.steps.is_none(),
+            "an old turn's"
+        );
+    });
+}
+
+#[test]
+fn a_full_board_makes_room_and_an_agent_gets_no_more_posts_for_it() {
+    run(async |cx| {
+        let trek = open(cx);
+        let titles = ["A", "B", "C", "D", "E", "F", "G", "H"];
+        let (lead, ids) = team_of(&trek, cx, &titles).await;
+        let post = async |cx: &mut TestAppContext, id: &str, kind: &str, n: usize| {
+            let params = json!({ "kind": kind, "text": format!("{kind} {n}") });
+            call(&trek, cx, id, "team_post", params).await
+        };
+        // Its first words on what it's doing are overtaken, so they go before anyone's facts.
+        for n in 0..team::POSTS_PER_AGENT {
+            let kind = if n < 10 { "doing" } else { "found" };
+            post(cx, &ids[0], kind, n).await.unwrap();
+        }
+        let more = team::POSTS_PER_JOB + 9 - team::POSTS_PER_AGENT;
+        for n in 0..more {
+            post(cx, &ids[1 + n / team::POSTS_PER_AGENT], "found", n)
+                .await
+                .unwrap();
+        }
+        let (posts, kept) = trek.read(cx, |ws, _| {
+            (
+                ws.team_of(&lead).unwrap().posts.clone(),
+                ws.store.team_posts(&lead).unwrap(),
+            )
+        });
+        assert_eq!(posts.len(), team::POSTS_PER_JOB);
+        assert_eq!(*posts, kept, "in the store as on the board");
+        assert_eq!(posts[0].text, "doing 9", "the last of what it did stays");
+        assert!(posts.iter().any(|p| p.text == "found 10"));
+        // Room on the board isn't another post for who has written its share.
+        let no = post(cx, &ids[0], "found", 999).await.unwrap_err();
+        assert!(no.contains("the most Trek allows"), "{no}");
+    });
+}
+
 #[test]
 fn keys_stay_off_the_board_and_so_does_what_muse_had_a_say_in() {
     run(async |cx| {
@@ -474,6 +617,7 @@ fn a_restart_keeps_the_board_and_makes_no_news_of_it() {
         let launch = |cx: &mut TestAppContext| {
             let mut s = common::settings();
             s.tools.team_board = true;
+            s.permissions.other_threads = OtherThreads::All;
             s.user_projects.push(project.display().to_string());
             let store = trek_core::store::Store::open(&db).expect("store");
             store.ensure_project(&project).expect("project");
@@ -501,12 +645,24 @@ fn a_restart_keeps_the_board_and_makes_no_news_of_it() {
         drop(trek);
 
         let trek = launch(cx);
-        let board = trek.read(cx, |ws, _| ws.team_of(&lead).unwrap());
-        assert_eq!(board.posts.len(), 1);
+        // It's read once someone looks.
+        cx.run_until_parked();
+        let posts = |cx: &TestAppContext| trek.read(cx, |ws, _| ws.team_of(&lead).unwrap().posts);
+        assert!(posts(cx).is_empty());
+        trek.update(cx, |ws, cx| ws.board_wanted(&lead, cx));
+        let at = lead.clone();
+        trek.wait(cx, "the board", move |ws| {
+            ws.team_of(&at).unwrap().posts.len() == 1
+        })
+        .await;
         trek.update(cx, |ws, cx| {
             ws.ensure_loaded(&lead, cx);
-            ws.send_to(&ids[0], "mock:long 90s".into(), vec![], cx)
+            ws.ensure_loaded(&ids[0], cx)
         });
+        let more = json!({ "id": ids[0], "prompt": "mock:long 90s" });
+        call(&trek, cx, &lead, "send_to_thread", more)
+            .await
+            .unwrap();
         let params = json!({ "title": "Writer", "prompt": "mock:long 90s" });
         let writer = call(&trek, cx, &lead, "start_thread", params)
             .await
@@ -528,5 +684,15 @@ fn a_restart_keeps_the_board_and_makes_no_news_of_it() {
             told.contains("The new") && !told.contains("The old news"),
             "{told}"
         );
+        trek.window(cx, |window, _| window.remove_window());
+        drop(trek);
+
+        // An agent that looks has it at once.
+        let trek = launch(cx);
+        cx.run_until_parked();
+        let board = call(&trek, cx, &ids[0], "team_read", json!({}))
+            .await
+            .unwrap();
+        assert_eq!(board["posts"].as_array().unwrap().len(), 2, "{board}");
     });
 }

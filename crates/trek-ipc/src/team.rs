@@ -20,7 +20,7 @@ pub fn tools() -> Vec<(&'static str, &'static str, Value)> {
     vec![
         (
             POST,
-            "Post to the board you share with the agents on your job. Those it matters to hear of it while they work; the rest find it with team_read. It starts nobody's turn and needs no answer.",
+            "Post to the board you share with the agents on your job. Those it matters to hear of it while they work, if you may message them; the rest find it with team_read. It starts nobody's turn and needs no answer.",
             json!({
                 "type": "object",
                 "properties": {

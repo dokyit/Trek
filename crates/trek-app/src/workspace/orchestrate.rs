@@ -909,6 +909,7 @@ impl Workspace {
                 _stop: None,
             },
         );
+        self.team_joins(caller, &id);
         // Its report reaches the parent one way or another, after a relaunch too.
         if let Err(e) = self.store.await_report(caller, &id) {
             tracing::warn!("keep the sub-agent's report due: {e:#}");
@@ -1198,11 +1199,9 @@ impl Workspace {
 
     /// `parent`'s sub-agents still in Trek's lists, oldest first.
     pub fn children(&self, parent: &str) -> Vec<&Thread> {
-        let mut out: Vec<&Thread> = self
-            .threads
-            .iter()
-            .filter(|t| t.parent_id.as_deref() == Some(parent))
-            .collect();
+        let mut out = self
+            .places
+            .children(&self.threads, self.threads_gen, parent);
         out.sort_by_key(|t| t.created_at);
         out
     }

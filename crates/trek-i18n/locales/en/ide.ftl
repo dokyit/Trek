@@ -36,6 +36,9 @@ team-answer = Answer
 team-shared = { $files }, also changed by { $who }
 # What the job has used, where no price is known: "1.2M tokens".
 team-used = { $tokens } tokens
+# The same, where others worked on the job on other computers, whose part isn't known here:
+# "$1.24 at API prices on this computer".
+team-used-here = { $used } on this computer
 # What the agents told each other, newest first.
 team-board = Board
 # After an agent's name, above its question: to everyone, or to one of them.

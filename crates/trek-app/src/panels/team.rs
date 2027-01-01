@@ -14,7 +14,7 @@
 use crate::activity::kind_icon;
 use crate::scale::{radius, space, text, to_rems};
 use crate::ui::{self, KeyboardReachable as _, Tip as _};
-use crate::workspace::team::{Glance, Member, Squares, Stands, Team, Words};
+use crate::workspace::team::{Ask, Glance, Member, Squares, Stands, Team, Took, Words};
 use crate::workspace::{LineageRow, Workspace};
 use crate::{fluent, palette};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -23,10 +23,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use std::collections::HashMap;
 use std::time::Duration;
-use trek_core::pricing::Spend;
-use trek_core::store::{Activity, UsageRow, now_ms};
+use trek_core::store::now_ms;
 use trek_core::team::{Kind, Post, Steps};
 use trek_core::types::AgentId;
 use trek_i18n::t;
@@ -72,15 +70,6 @@ pub struct TeamPanel {
 
 impl EventEmitter<Went> for TeamPanel {}
 
-/// What a job took, as its store has it.
-#[derive(Default)]
-struct Took {
-    lead: String,
-    spend: Spend,
-    /// When each was at work, turn by turn (unix ms), but for the turn it's on.
-    turns: HashMap<String, Vec<(i64, i64)>>,
-}
-
 impl TeamPanel {
     pub fn new(workspace: Entity<Workspace>, cx: &mut Context<Self>) -> Self {
         let _sub = cx.observe(&workspace, |_, _, cx| cx.notify());
@@ -117,7 +106,7 @@ impl TeamPanel {
         if same && self._read.is_some() {
             return;
         }
-        let Some(since) = team.since else {
+        let Some(ask) = Ask::of(self.workspace.read(cx), team) else {
             self.took = None;
             return;
         };
@@ -127,28 +116,14 @@ impl TeamPanel {
                 ..Default::default()
             });
         }
-        let store = self.workspace.read(cx).store.clone();
         let lead = team.lead.clone();
-        let ids: Vec<String> = team.members.iter().map(|m| m.id.clone()).collect();
+        (self.workspace).update(cx, |ws, cx| ws.board_wanted(&lead, cx));
+        let store = self.workspace.read(cx).store.clone();
+        let was = self.took.clone();
         self._read = Some(cx.spawn(async move |this, cx| {
             let took = cx
                 .background_executor()
-                .spawn(async move {
-                    // What the lead used before its first worker started isn't the job's.
-                    let rows = store.usage_of(&ids).unwrap_or_default();
-                    let spend = UsageRow::spend(rows.iter().filter(|r| r.at >= since));
-                    let mut turns: HashMap<String, Vec<(i64, i64)>> = HashMap::new();
-                    for (id, a) in store.activity_of(&ids).unwrap_or_default() {
-                        let (Activity::TurnEnd { at, took_secs }
-                        | Activity::TurnStopped { at, took_secs, .. }) = a
-                        else {
-                            continue;
-                        };
-                        let from = at - i64::from(took_secs) * 1_000;
-                        turns.entry(id).or_default().push((from, at));
-                    }
-                    Took { lead, spend, turns }
-                })
+                .spawn(async move { ask.read(&store, was) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.took = Some(took);
@@ -425,10 +400,7 @@ impl TeamPanel {
         let time = (team.since.zip(until))
             .map(|(from, to)| Duration::from_millis((to - from).max(0) as u64))
             .map(trek_time::elapsed);
-        let under: Vec<String> = time
-            .into_iter()
-            .chain(took.and_then(|t| cost(&t.spend)))
-            .collect();
+        let under: Vec<String> = time.into_iter().chain(took.and_then(Took::cost)).collect();
         let (top, words) = beside(!under.is_empty());
         let to = m.clone();
         let theme = cx.theme().clone();
@@ -751,15 +723,6 @@ pub fn done(g: &Glance) -> String {
     match g.steps {
         true => t!("team-steps", done = g.done, all = g.all),
         false => t!("team-done", done = g.done, all = g.all),
-    }
-}
-
-/// What the job took: dollars where every model has a price, else tokens.
-fn cost(s: &Spend) -> Option<String> {
-    match (s.usd() > 0. && s.unpriced() == 0, s.tokens()) {
-        (true, _) => Some(t!("cost-at-api-prices", cost = crate::cost::usd(s.usd()))),
-        (false, 0) => None,
-        (false, n) => Some(t!("team-used", tokens = crate::cost::fmt_tokens(n))),
     }
 }
 

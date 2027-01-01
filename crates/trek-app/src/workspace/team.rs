@@ -1,25 +1,34 @@
 //! A job several agents work on, as one team: who is on it and how each stands, for the bar above
 //! its lead's composer and the Team tool (`panels::team`), and the board they share (`board`).
 //!
-//! A job is its lead, the thread the user wrote in, and every thread and sub-agent under it,
-//! however deep. It begins as the lead's first worker starts, and a new one begins once the user
-//! has written there again and nobody is at work any more.
+//! A job is its lead, the thread the user wrote in, and every thread and sub-agent given work on
+//! it, however deep, here and on other computers. It begins as the lead's first worker starts, and
+//! a new one begins once the user has written there again and nobody is at work any more. Who is on
+//! it is kept (`On`): a thread of an earlier job is on this one only once it's given work here,
+//! and one the user goes on with alone after its job is over leaves it (`team_asked`).
 
 mod board;
+mod took;
 
 use super::{TaskState, ThreadState, Workspace};
 use crate::activity::ToolKind;
+use crate::machines::{is_remote, local_id, split_id};
 use board::Board;
 use gpui_kit::Context;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 use trek_core::AgentId;
-use trek_core::store::{Item, Thread, ToolStatus};
+use trek_core::store::{Item, TeamMember, Thread, ToolStatus};
 use trek_core::team::{self, Post, Steps};
+use trek_remote as tr;
 
-/// How far up from a worker its lead is looked for.
-const LEVELS: usize = 32;
+pub use took::{Ask, Took};
+
+/// How long after Stop all what comes from another computer is still of what was under way there:
+/// a thread one of them was just starting, or an agent whose turn is over and whose own sub-agents
+/// go on. Later it's somebody's doing since.
+const LATE: i64 = 30_000;
 /// The most workers a job gives two lines each, and a square for each step. With more it's a line
 /// and a square each, and those that are done fold into one line.
 pub const FEW: usize = 6;
@@ -36,20 +45,38 @@ const WORDS: usize = 600;
 #[derive(Default)]
 pub(super) struct Teams {
     jobs: HashMap<String, Job>,
-    /// Who started each thread that started others: known still once it's archived and out of
-    /// the lists, so that those it started stay on the job.
-    ups: HashMap<String, String>,
+    /// The job each thread was last given work on, by its id.
+    on: HashMap<String, On>,
+    /// Stopped with everyone on their job, and not written to since: no answer wakes them, not
+    /// even one to what they had already sent.
+    hushed: HashSet<String>,
 }
 
 #[derive(Default)]
 struct Job {
     /// When it began (unix ms).
     since: i64,
-    /// The user stopped them all: one still starting on another computer stops as it comes.
-    stopped: bool,
+    /// Everyone who was given work on it, in turn, those archived since too.
+    members: Vec<String>,
+    /// When the user stopped them all: one still starting on another computer stops as it comes.
+    stopped: Option<i64>,
+    /// Those on other computers a stop went to, whose agents' own sub-agents may need another.
+    stopping: HashSet<String>,
     /// What each was last told by another on the job (`send_to_thread`).
     told: HashMap<String, Words>,
     board: Board,
+}
+
+/// A thread's place on a job.
+#[derive(Debug, Clone)]
+struct On {
+    lead: String,
+    /// Since when it works on it. From before the job began, it was on an earlier one.
+    at: i64,
+    /// When it left: the user went on with it alone.
+    until: Option<i64>,
+    /// It was done, and the user wrote to it while others went on: it holds no job open.
+    own: bool,
 }
 
 /// How an agent on a job stands.
@@ -121,6 +148,11 @@ pub struct Team {
     pub posts: Arc<Vec<Post>>,
     /// When the job began (unix ms), if Trek keeps one.
     pub since: Option<i64>,
+    /// Every thread on this computer that worked on it, once each, and till when where it has left
+    /// since: those archived too.
+    pub worked: Vec<(String, Option<i64>)>,
+    /// Others worked on it on other computers: what they used isn't known here.
+    pub elsewhere: bool,
 }
 
 /// Who else is on a thread's job, for the hub.
@@ -201,95 +233,277 @@ fn first_line(text: &str) -> String {
 }
 
 impl Workspace {
-    /// The jobs there were as Trek last quit.
-    pub(super) fn restore_teams(&mut self) {
-        let jobs = self.store.team_jobs().unwrap_or_else(|e| {
-            tracing::warn!("read the jobs run by several agents: {e:#}");
-            vec![]
+    /// The jobs there were as Trek last quit, read off the main thread.
+    pub(super) fn restore_teams(&mut self, cx: &mut Context<Self>) {
+        let store = self.store.clone();
+        let read = cx.background_executor().spawn(async move {
+            let jobs = store.team_jobs().unwrap_or_else(|e| {
+                tracing::warn!("read the jobs run by several agents: {e:#}");
+                vec![]
+            });
+            let members = store.team_members().unwrap_or_else(|e| {
+                tracing::warn!("read who works on them: {e:#}");
+                vec![]
+            });
+            let jobs: Vec<(String, Job)> = (jobs.into_iter())
+                .map(|(lead, since)| {
+                    let job = Job {
+                        since,
+                        board: Board::kept(),
+                        ..Default::default()
+                    };
+                    (lead, job)
+                })
+                .collect();
+            (jobs, members)
         });
-        for (lead, since) in jobs {
-            let posts = self.store.team_posts(&lead).unwrap_or_default();
-            let job = Job {
-                since,
-                board: Board::kept(posts),
-                ..Default::default()
+        cx.spawn(async move |this, cx| {
+            let (jobs, members) = read.await;
+            let _ = this.update(cx, |ws, cx| ws.teams_restored(jobs, members, cx));
+        })
+        .detach();
+    }
+
+    /// What was read goes under what has begun meanwhile.
+    fn teams_restored(
+        &mut self,
+        jobs: Vec<(String, Job)>,
+        members: Vec<TeamMember>,
+        cx: &mut Context<Self>,
+    ) {
+        let begun: HashSet<String> = self.teams.jobs.keys().cloned().collect();
+        for (lead, job) in jobs {
+            self.teams.jobs.entry(lead).or_insert(job);
+        }
+        for m in members {
+            if self.teams.on.contains_key(&m.thread) {
+                continue;
+            }
+            if let Some(job) = (self.teams.jobs.get_mut(&m.lead))
+                .filter(|j| m.at >= j.since && !begun.contains(&m.lead))
+            {
+                job.members.push(m.thread.clone());
+            }
+            let on = On {
+                lead: m.lead,
+                at: m.at,
+                until: m.until,
+                own: false,
             };
-            self.teams.jobs.insert(lead, job);
+            self.teams.on.insert(m.thread, on);
         }
+        // Computers that were heard from before this was read.
+        let hosts: Vec<String> = (self.machines.list.iter())
+            .map(|m| m.id().to_string())
+            .collect();
+        for host in hosts {
+            self.team_there(&host, None, cx);
+        }
+        cx.notify();
     }
 
-    /// Who `t` works for: the thread that started it, or the one it goes on from. Past those
-    /// archived since.
-    fn up_of<'a>(&'a self, t: &'a Thread) -> Option<&'a str> {
-        let up = [&t.parent_id, &t.started_by, &t.continued_from];
-        let mut up = up.into_iter().flatten().next()?.as_str();
-        for _ in 0..LEVELS {
-            let gone = self.thread(up).is_none_or(|t| t.archived_at.is_some());
-            match self.teams.ups.get(up).filter(|_| gone) {
-                Some(next) => up = next,
-                None => break,
-            }
-        }
-        Some(up)
+    /// Thread `id`'s place on the job it's on now.
+    fn on_job(&self, id: &str) -> Option<&On> {
+        let on = self.teams.on.get(id).filter(|on| on.until.is_none())?;
+        let job = self.teams.jobs.get(&on.lead)?;
+        (on.at >= job.since).then_some(on)
     }
 
-    /// The thread at the top of the job `id` is on: itself, when nothing started it.
+    /// The thread at the top of the job `id` is on: itself, when it's on no other's.
     pub fn team_lead(&self, id: &str) -> String {
-        let mut at = id;
-        for _ in 0..LEVELS {
-            let up = self.thread(at).and_then(|t| self.up_of(t));
-            // Archived, it leads no more.
-            match up.filter(|up| self.thread(up).is_some_and(|t| t.archived_at.is_none())) {
-                Some(up) => at = up,
-                None => break,
-            }
-        }
-        at.to_string()
+        let lead = self.on_job(id).map(|on| on.lead.as_str());
+        // Archived, it leads no more.
+        lead.filter(|lead| self.thread(lead).is_some_and(|t| t.archived_at.is_none()))
+            .unwrap_or(id)
+            .to_string()
     }
 
-    /// Every thread under `lead`, however deep, here and on other computers.
+    /// Everyone on `lead`'s job besides it, in the order they came to it. Of a thread on another
+    /// computer, which leads none here, the sub-agents its row names.
     fn under(&self, lead: &str) -> Vec<&Thread> {
-        let mut by: HashMap<&str, Vec<&Thread>> = HashMap::new();
-        let all = (self.threads.iter()).chain(self.machines.list.iter().flat_map(|m| &m.threads));
-        for t in all.filter(|t| t.side_of.is_none() && !t.for_board && t.archived_at.is_none()) {
-            if let Some(up) = self.up_of(t) {
-                by.entry(up).or_default().push(t);
-            }
-        }
-        let (mut out, mut seen): (Vec<&Thread>, HashSet<&str>) = (vec![], HashSet::from([lead]));
-        let mut next = vec![lead];
+        let ids: Vec<String> = match self.teams.jobs.get(lead) {
+            Some(job) => (job.members.iter())
+                .filter(|id| self.on_job(id).is_some_and(|on| on.lead == lead))
+                .cloned()
+                .collect(),
+            None if is_remote(lead) => self.sub_agents_there(lead),
+            None => vec![],
+        };
+        (ids.iter().filter_map(|id| self.thread(id)))
+            .filter(|t| t.side_of.is_none() && !t.for_board && t.archived_at.is_none())
+            .collect()
+    }
+
+    /// The sub-agents at work under thread `id` on another computer, theirs too.
+    fn sub_agents_there(&self, id: &str) -> Vec<String> {
+        let Some((host, _)) = split_id(id) else {
+            return vec![];
+        };
+        let mut out: Vec<String> = vec![];
+        let mut next = vec![id.to_string()];
         while let Some(at) = next.pop() {
-            for t in by.get(at).into_iter().flatten() {
-                if seen.insert(&t.id) {
-                    next.push(&t.id);
-                    out.push(t);
+            let row = self.machines.row_any(&at);
+            for kid in row.into_iter().flat_map(|r| &r.sub_agents) {
+                let kid = kid.thread_id.as_deref().map(|tid| local_id(host, tid));
+                if let Some(kid) = kid.filter(|k| k != id && !out.contains(k)) {
+                    next.push(kid.clone());
+                    out.push(kid);
                 }
             }
         }
-        out.sort_by_key(|t| t.created_at);
         out
     }
 
-    /// When the user last wrote to `lead`'s agent: there, or in a thread it went on in.
-    fn job_asked(&self, lead: &str) -> Option<i64> {
-        let mut last = self.last_asked(lead);
-        let mut line = HashSet::from([lead]);
+    /// The threads the work `lead` leads goes on in since it handed it off.
+    fn line_of(&self, lead: &str) -> HashSet<String> {
+        let mut line = HashSet::from([lead.to_string()]);
         for t in self.under(lead) {
             let goes_on = t.parent_id.is_none()
                 && t.started_by.is_none()
                 && (t.continued_from.as_deref()).is_some_and(|from| line.contains(from));
             if goes_on {
-                line.insert(&t.id);
-                // Its first message is the brief it was handed.
-                if self.prompts(&t.id) > 1 {
-                    last = last.max(self.last_asked(&t.id));
-                }
+                line.insert(t.id.clone());
             }
         }
-        last
+        line
+    }
+
+    /// When the user last wrote to `lead`'s agent: there, or in a thread it went on in.
+    fn job_asked(&self, lead: &str) -> Option<i64> {
+        (self.line_of(lead).iter())
+            // The first message of one it went on in is the brief it was handed.
+            .filter(|id| *id == lead || self.prompts(id) > 1)
+            .filter_map(|id| self.last_asked(id))
+            .max()
+    }
+
+    /// Whether `lead`'s job is still going: someone is at work on it, or its lead is with what
+    /// they told it.
+    fn under_way(&self, lead: &str) -> bool {
+        let Some(job) = self.teams.jobs.get(lead) else {
+            return false;
+        };
+        let on_it = |t: &Thread| self.on_job(&t.id).is_some_and(|on| !on.own);
+        (self.workers(lead).iter()).any(|(t, s)| s.live() && on_it(t))
+            || (self.job_asked(lead).is_none_or(|at| at <= job.since)
+                && self.thread(lead).is_some_and(|t| self.stands(t).live()))
+    }
+
+    /// The user writes to `id`'s agent. Once its job is over, one on it goes on alone: it leaves
+    /// the job, so that neither stops with the other. While others are at work on it, it stays.
+    pub(super) fn team_asked(&mut self, id: &str) {
+        let lead = self.team_lead(id);
+        if !self.teams.jobs.contains_key(&lead) {
+            return;
+        }
+        let under_way = self.under_way(&lead);
+        let live = |ws: &Self, id: &str| ws.thread(id).is_some_and(|t| ws.stands(t).live());
+        if id == lead {
+            // A new request: those the user works with alone aren't of it.
+            let alone: Vec<String> = match under_way {
+                true => vec![],
+                false => (self.workers(&lead).iter())
+                    .filter(|(_, s)| s.live())
+                    .map(|(t, _)| t.id.clone())
+                    .collect(),
+            };
+            for id in alone {
+                self.team_left(&id);
+            }
+        } else if live(self, id) {
+            // It's told something about the work it's at.
+        } else if !under_way {
+            self.team_left(id);
+        } else if !self.line_of(&lead).contains(id)
+            && let Some(on) = self.teams.on.get_mut(id)
+        {
+            on.own = true;
+        }
+    }
+
+    /// Thread `id` is on no job from now.
+    fn team_left(&mut self, id: &str) {
+        let now = self.now();
+        if let Some(on) = self.teams.on.get_mut(id) {
+            on.until = Some(now);
+        }
+        self.keep_member(id);
+    }
+
+    fn keep_member(&self, id: &str) {
+        let Some(on) = self.teams.on.get(id) else {
+            return;
+        };
+        let member = TeamMember {
+            thread: id.to_string(),
+            lead: on.lead.clone(),
+            at: on.at,
+            until: on.until,
+        };
+        if let Err(e) = self.store.keep_team_member(&member) {
+            tracing::warn!("keep who works on a job: {e:#}");
+        }
+    }
+
+    /// Thread `id` was given work by `by`'s agent: it's on that one's job.
+    pub(super) fn team_joins(&mut self, by: &str, id: &str) {
+        let lead = self.team_lead(by);
+        if id == lead || !self.teams.jobs.contains_key(&lead) {
+            return;
+        }
+        if self.on_job(id).is_some_and(|on| on.lead == lead) {
+            if let Some(on) = self.teams.on.get_mut(id) {
+                on.own = false;
+            }
+            return;
+        }
+        // It led a job of its own: those at work on that come along.
+        let along: Vec<String> = (self.workers(id).into_iter())
+            .filter(|(t, s)| s.live() && self.teams.on.contains_key(&t.id))
+            .map(|(t, _)| t.id.clone())
+            .collect();
+        if self.teams.jobs.remove(id).is_some()
+            && let Err(e) = self.store.drop_team_job(id)
+        {
+            tracing::warn!("keep that a job is over: {e:#}");
+        }
+        let now = self.now();
+        for id in std::iter::once(id.to_string()).chain(along) {
+            let Some(job) = self.teams.jobs.get_mut(&lead) else {
+                return;
+            };
+            if !job.members.contains(&id) {
+                job.members.push(id.clone());
+            }
+            let on = On {
+                lead: lead.clone(),
+                at: now.max(job.since),
+                until: None,
+                own: false,
+            };
+            self.teams.on.insert(id.clone(), on);
+            self.keep_member(&id);
+        }
+    }
+
+    /// `caller`'s agent sends thread `id` something to do: that puts it on its job, where it was
+    /// started for that one or for an earlier one of the same lead. Not a thread of somebody
+    /// else's it only writes to.
+    pub(super) fn team_gives(&mut self, caller: &str, id: &str, started: bool) {
+        let lead = self.team_lead(caller);
+        let was_on = |by: &str| self.teams.on.get(id).is_some_and(|on| on.lead == by);
+        let now_on = self.on_job(id).is_some_and(|on| on.lead == lead);
+        if id == lead || !(started || now_on || (caller == lead && was_on(&lead))) {
+            return;
+        }
+        self.team_grows(caller);
+        self.team_joins(caller, id);
     }
 
     fn stands(&self, t: &Thread) -> Stands {
+        if is_remote(&t.id) {
+            return self.stands_there(t);
+        }
         let stopped = self.stopped_by_user(&t.id);
         if t.parent_id.is_some() {
             return match self.task_state(&t.id) {
@@ -312,15 +526,42 @@ impl Workspace {
         }
     }
 
-    /// The threads on `lead`'s job besides it: those at work, and those that were on it and are
-    /// done.
+    /// How `t`, a thread or a sub-agent on another computer, stands: as its row says.
+    fn stands_there(&self, t: &Thread) -> Stands {
+        let (id, tid) = (t.id.as_str(), split_id(&t.id).map(|(_, tid)| tid));
+        // A sub-agent is at work for as long as the one it works for has it there.
+        let out = (t.parent_id.as_deref())
+            .and_then(|up| self.machines.row_any(up))
+            .and_then(|r| (r.sub_agents.iter()).find(|k| k.thread_id.as_deref() == tid));
+        let state = self.machine_thread_state(id);
+        match state {
+            ThreadState::NeedsApproval => Stands::NeedsYou,
+            ThreadState::Working => Stands::Working,
+            // Stopped with the others, nothing there takes it up again.
+            ThreadState::Paused if self.team_stopped(id) && !self.resumes_there(id) => {
+                Stands::Stopped
+            }
+            ThreadState::Paused => Stands::Paused,
+            _ => match out.map(|k| k.state) {
+                Some(tr::SubAgentState::NeedsYou) => Stands::NeedsYou,
+                Some(tr::SubAgentState::Running) => Stands::Working,
+                _ if state == ThreadState::Failed => Stands::Failed,
+                _ if self.machine_cut(id).is_some() || self.stopped_by_user(id) => Stands::Stopped,
+                _ => Stands::Finished,
+            },
+        }
+    }
+
+    /// Whether `id`, paused on another computer, goes on there by itself.
+    fn resumes_there(&self, id: &str) -> bool {
+        (self.machines.row_any(id))
+            .is_some_and(|r| r.offline_wait.is_some() || r.pause.as_ref().is_some_and(|p| p.resume))
+    }
+
+    /// The threads on `lead`'s job besides it: those at work, and those that are done.
     fn workers(&self, lead: &str) -> Vec<(&Thread, Stands)> {
-        let job = self.teams.jobs.get(lead);
-        let since = job.map_or(i64::MAX, |j| j.since);
-        self.under(lead)
-            .into_iter()
+        (self.under(lead).into_iter())
             .map(|t| (t, self.stands(t)))
-            .filter(|(t, s)| s.live() || t.created_at >= since)
             .collect()
     }
 
@@ -495,7 +736,7 @@ impl Workspace {
                     stands: *stands,
                     lead: is_lead,
                     doing: match stands.live() {
-                        true => waits().or(step),
+                        true => waits().or(step).or_else(|| self.step_there(&t.id)),
                         false => None,
                     },
                     kind,
@@ -516,6 +757,12 @@ impl Workspace {
             self.as_posted(&job.board, &mut members);
         }
         let since = job.map(|j| j.since).filter(|_| all.len() > 1);
+        let worked = || {
+            (job.into_iter().flat_map(|j| &j.members)).filter_map(|id| {
+                let on = self.teams.on.get(id).filter(|on| on.lead == lead.id)?;
+                Some((id.clone(), on.until))
+            })
+        };
         members.extend(own);
         // Each in the order it started, past who needs the user and before who is done.
         members[1..].sort_by_key(|m| m.stands);
@@ -524,6 +771,10 @@ impl Workspace {
             members,
             posts: job.map(|j| j.board.posts.clone()).unwrap_or_default(),
             since,
+            worked: std::iter::once((lead.id.clone(), None))
+                .chain(worked().filter(|(id, _)| !is_remote(id)))
+                .collect(),
+            elsewhere: is_remote(&lead.id) || worked().any(|(id, _)| is_remote(&id)),
         })
     }
 
@@ -564,15 +815,7 @@ impl Workspace {
         let step = (live.items.iter().rev())
             .take_while(|i| !matches!(i, Item::User { text, .. } if !team::is_news(text)))
             .find_map(|i| match i {
-                // What it told the board and its own list isn't what it does.
-                Item::Tool { title, .. }
-                    if title == "Update plan"
-                        || trek_ipc::team::TOOL_NAMES
-                            .iter()
-                            .any(|t| title.ends_with(t)) =>
-                {
-                    None
-                }
+                Item::Tool { title, .. } if board::aside(title) => None,
                 Item::Tool { title, detail, .. } => Some((title, detail)),
                 _ => None,
             })?;
@@ -583,8 +826,20 @@ impl Workspace {
         ))
     }
 
+    /// What `id`, on another computer, does as its row there says: its transcript isn't here
+    /// unless an agent here started it.
+    fn step_there(&self, id: &str) -> Option<String> {
+        is_remote(id).then(|| self.machine_step(id)).flatten()
+    }
+
     fn at_it_for(&self, t: &Thread) -> Duration {
-        if t.parent_id.is_some() {
+        if is_remote(&t.id) {
+            let there =
+                (self.machines.working_for(&t.id)).or_else(|| self.machines.waited_for(&t.id));
+            if let Some(there) = there {
+                return there;
+            }
+        } else if t.parent_id.is_some() {
             return self.task_elapsed(&t.id);
         }
         let turn = self.live.get(&t.id).and_then(|l| l.turn_started);
@@ -596,22 +851,27 @@ impl Workspace {
 
     /// `caller`'s agent starts another: the job goes on, or begins.
     pub(super) fn team_grows(&mut self, caller: &str) {
-        let up = self.thread(caller).and_then(|t| self.up_of(t));
-        if let Some(up) = up.map(str::to_string) {
-            self.teams.ups.insert(caller.to_string(), up);
-        }
         let lead = self.team_lead(caller);
         let goes_on = self.teams.jobs.get(&lead).is_some_and(|j| {
-            self.job_asked(&lead).is_none_or(|at| at <= j.since)
-                || self.workers(&lead).iter().any(|(_, s)| s.live())
+            self.job_asked(&lead).is_none_or(|at| at <= j.since) || self.under_way(&lead)
         });
         if goes_on {
             if let Some(job) = self.teams.jobs.get_mut(&lead) {
-                job.stopped = false;
+                job.stopped = None;
             }
             return;
         }
-        let since = self.now();
+        // After all that was done on the one before, by any clock.
+        let before = (self
+            .teams
+            .jobs
+            .get(&lead)
+            .into_iter()
+            .flat_map(|j| &j.members))
+        .filter_map(|id| self.teams.on.get(id))
+        .map(|on| on.at + 1)
+        .max();
+        let since = self.now().max(before.unwrap_or(0));
         if let Err(e) = self.store.open_team_job(&lead, since) {
             tracing::warn!("keep that a job began: {e:#}");
         }
@@ -623,39 +883,41 @@ impl Workspace {
     }
 
     /// Everyone on `lead`'s job stops, as by the user's Stop in each thread, and nobody is woken
-    /// with how that went.
+    /// with how that went, nor with an answer from a thread off the job: each waits for the user.
     pub fn stop_team(&mut self, lead: &str, cx: &mut Context<Self>) {
+        let now = self.now();
         if let Some(job) = self.teams.jobs.get_mut(lead) {
-            job.stopped = true;
+            job.stopped = Some(now);
+            job.stopping.clear();
             job.board.hush();
         }
-        let workers: Vec<(String, Option<String>)> = (self.workers(lead).into_iter())
-            .filter(|(_, s)| s.live())
-            .map(|(t, _)| (t.id.clone(), t.parent_id.clone()))
+        let workers: Vec<(String, Option<String>, bool)> = (self.workers(lead).into_iter())
+            .map(|(t, s)| (t.id.clone(), t.parent_id.clone(), s.live()))
             .collect();
+        let live = |ws: &Self, id: &str| ws.thread(id).is_some_and(|t| ws.stands(t).live());
         // One that ends by itself just now is news to nobody either.
-        for (id, _) in &workers {
-            self.stop_awaiting(id);
+        for id in std::iter::once(lead).chain(workers.iter().map(|(id, ..)| id.as_str())) {
+            self.waits_for_none(id);
         }
-        let stop = |ws: &mut Self, id: &str, cx: &mut Context<Self>| {
-            // One that waits for a limit to lift doesn't go on once it does.
-            if !crate::machines::is_remote(id) {
-                ws.end_pause(id, false, cx);
-            }
-            ws.interrupt(id, cx);
-            ws.forget_wakes(id);
-        };
-        if (self.thread(lead)).is_some_and(|t| self.stands(t).live()) {
-            stop(self, lead, cx);
+        if live(self, lead) {
+            self.stop_member(lead, cx);
         }
         self.forget_wakes(lead);
-        for (id, _) in workers.iter().filter(|(_, parent)| parent.is_none()) {
-            stop(self, id, cx);
+        for (id, parent, at_work) in &workers {
+            // A sub-agent stops with whoever it works for, without a report.
+            let with = (parent.as_ref()).is_some_and(|up| {
+                !is_remote(id) || up == lead || workers.iter().any(|w| w.0 == *up && w.2)
+            });
+            if *at_work && !with {
+                self.stop_member(id, cx);
+            }
+            self.forget_wakes(id);
         }
-        // Sub-agents stopped with whoever they work for, without a report; those left over now.
-        for (id, parent) in &workers {
-            let left = (self.thread(id)).is_some_and(|t| self.stands(t).live());
-            if let Some(parent) = parent.as_ref().filter(|_| left) {
+        // Those left over now.
+        for (id, parent, at_work) in &workers {
+            if let Some(parent) = parent.as_ref().filter(|_| *at_work && !is_remote(id))
+                && live(self, id)
+            {
                 self.stop_children(parent, cx);
                 self.forget_wakes(parent);
             }
@@ -663,18 +925,144 @@ impl Workspace {
         cx.notify();
     }
 
+    /// The user's Stop in `id`'s thread, which doesn't go on once a limit lifts either.
+    pub(super) fn stop_member(&mut self, id: &str, cx: &mut Context<Self>) {
+        if !is_remote(id) {
+            self.end_pause(id, false, cx);
+            self.interrupt(id, cx);
+            return;
+        }
+        // There, Stop ends a turn and leaves a pause at a limit as it is: called off by itself.
+        let paused = self
+            .machines
+            .reachable_row(id)
+            .is_some_and(|r| r.pause.is_some());
+        if paused && self.resumes_there(id) {
+            self.machine_thread_action(id, tr::ThreadAction::CancelResume, cx);
+        }
+        // And it leaves the agent's own sub-agents at work: once the turn is over, a second one
+        // ends those (`team_there`).
+        let lead = self.team_lead(id);
+        if let Some(job) = self.teams.jobs.get_mut(&lead) {
+            job.stopping.insert(id.to_string());
+        }
+        self.interrupt(id, cx);
+    }
+
+    /// `id`'s agent waits to hear of no thread, on its job or off it, till it's written to again.
+    fn waits_for_none(&mut self, id: &str) {
+        self.stop_awaiting(id);
+        let started: Vec<String> = (self.awaited.keys())
+            .filter(|of| {
+                self.thread(of)
+                    .is_some_and(|t| t.started_by.as_deref() == Some(id))
+            })
+            .cloned()
+            .collect();
+        for of in started {
+            self.stop_awaiting(&of);
+        }
+        let wrote: Vec<String> = (self.awaited_by.iter())
+            .filter(|(_, by)| by.iter().any(|by| by == id))
+            .map(|(of, _)| of.clone())
+            .collect();
+        for of in wrote {
+            self.stop_awaiting_for(&of, id);
+        }
+        self.teams.hushed.insert(id.to_string());
+    }
+
+    /// Whether `id` was stopped with everyone on its job and hasn't been written to since: what
+    /// it had sent to others before brings it no answer.
+    pub(super) fn team_hushed(&self, id: &str) -> bool {
+        self.teams.hushed.contains(id)
+    }
+
+    /// `id`'s agent is sent something: it hears of others again.
+    pub(super) fn team_heard(&mut self, id: &str) {
+        self.teams.hushed.remove(id);
+    }
+
     /// Whether the user has stopped everyone on `id`'s job since its last worker started.
     pub(super) fn team_stopped(&self, id: &str) -> bool {
-        (self.teams.jobs.get(&self.team_lead(id))).is_some_and(|j| j.stopped)
+        (self.teams.jobs.get(&self.team_lead(id))).is_some_and(|j| j.stopped.is_some())
+    }
+
+    /// Rows of computer `host` came (`row`: of that thread there, and whether it's a new one;
+    /// `None`: all of them). Threads and sub-agents started there by someone on a job here are on
+    /// it too, and stop with it.
+    pub(crate) fn team_there(
+        &mut self,
+        host: &str,
+        row: Option<(&str, bool)>,
+        cx: &mut Context<Self>,
+    ) {
+        let on_host = |id: &String| split_id(id).is_some_and(|(h, _)| h == host);
+        if !(self.teams.jobs.values()).any(|j| j.members.iter().any(on_host)) {
+            return;
+        }
+        let now = self.now();
+        let late = |j: &Job| j.stopped.is_some_and(|at| now - at < LATE);
+        loop {
+            let Some(m) = self.machines.get(host) else {
+                return;
+            };
+            let found = (m.rows.iter())
+                .filter(|r| row.is_none_or(|(tid, _)| r.id == tid))
+                .find_map(|r| {
+                    let up = [&r.parent_id, &r.started_by, &r.continued_from];
+                    let up = up.into_iter().flatten().next()?;
+                    let (id, by) = (local_id(host, &r.id), local_id(host, up));
+                    if self.teams.on.contains_key(&id) {
+                        return None;
+                    }
+                    let since = self.teams.jobs.get(&self.on_job(&by)?.lead)?.since;
+                    // By that computer's clock, if the turn that may have started it still runs.
+                    let turn = m.row_of(up).and_then(|r| r.working_since);
+                    let new = row.is_some_and(|(_, new)| new)
+                        || r.updated_at >= turn.unwrap_or(since).min(since);
+                    new.then_some((by, id))
+                });
+            let Some((by, id)) = found else {
+                break;
+            };
+            self.team_joins(&by, &id);
+            let lead = self.team_lead(&id);
+            let live = self.thread(&id).is_some_and(|t| self.stands(t).live());
+            if live && self.teams.jobs.get(&lead).is_some_and(late) {
+                self.stop_member(&id, cx);
+            }
+        }
+        // Whose turn a stop ended, and whose agent's own sub-agents are still out.
+        let again: Vec<(String, String)> = (self.teams.jobs.iter())
+            .filter(|(_, j)| late(j))
+            .flat_map(|(lead, j)| j.stopping.iter().map(move |id| (lead.clone(), id.clone())))
+            .filter(|(_, id)| on_host(id) && self.machines.waiting_one(id))
+            .collect();
+        for (lead, id) in again {
+            if let Some(job) = self.teams.jobs.get_mut(&lead) {
+                job.stopping.remove(&id);
+            }
+            self.interrupt(&id, cx);
+        }
     }
 
     /// Thread `id` is deleted, and what it posted with it.
     pub(super) fn team_forgets(&mut self, id: &str) {
         self.teams.jobs.remove(id);
+        self.teams.on.retain(|of, on| of != id && on.lead != id);
+        self.teams.hushed.remove(id);
         for job in self.teams.jobs.values_mut() {
+            job.members.retain(|m| m != id);
             job.told.remove(id);
             job.board.forgets(id);
         }
+    }
+
+    /// How many threads were looked at to find those asked for, for tests.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn threads_looked_at(&self) -> usize {
+        self.places.looked.get()
     }
 }
 

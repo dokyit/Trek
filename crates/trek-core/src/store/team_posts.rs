@@ -44,6 +44,14 @@ impl Store {
         })
     }
 
+    /// The post at `seq` goes: its board is full.
+    pub fn drop_team_post(&self, seq: i64) -> Result<()> {
+        self.with(|c| {
+            c.execute("DELETE FROM team_posts WHERE seq = ?1", [seq])?;
+            Ok(())
+        })
+    }
+
     /// `lead`'s board, oldest first. A post of a kind a newer Trek added is left out.
     pub fn team_posts(&self, lead: &str) -> Result<Vec<Post>> {
         self.with(|c| {
@@ -127,6 +135,14 @@ mod tests {
         s.post_to_team("lead", &post("b", "two")).unwrap();
         s.with(|c| super::super::deleted::clear(c, "a")).unwrap();
         assert_eq!(s.team_posts("lead").unwrap().len(), 1);
+        let more = s.post_to_team("lead", &post("b", "three")).unwrap();
+        s.drop_team_post(more).unwrap();
+        assert_eq!(s.team_posts("lead").unwrap()[0].text, "two");
+        // One that works on another's job now leads none.
+        s.open_team_job("c", 1).unwrap();
+        s.post_to_team("c", &post("c", "alone")).unwrap();
+        s.drop_team_job("c").unwrap();
+        assert!(s.team_posts("c").unwrap().is_empty());
         s.with(|c| super::super::deleted::clear(c, "lead")).unwrap();
         assert!(s.team_posts("lead").unwrap().is_empty() && s.team_jobs().unwrap().is_empty());
     }

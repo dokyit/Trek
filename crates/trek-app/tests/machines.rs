@@ -17,6 +17,8 @@ mod common;
 mod components;
 #[path = "machines/schedules.rs"]
 mod schedules;
+#[path = "machines/team.rs"]
+mod team;
 
 use common::{REAL_TIME_LIMIT, Trek, new_project, open, run};
 use gpui_kit::TestAppContext;

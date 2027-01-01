@@ -2009,6 +2009,13 @@ impl Workspace {
             }
             _ => None,
         };
+        // The row that came by itself, and whether it's a new one (`team_there`).
+        let row = match &msg {
+            tr::ServerMessage::Thread { thread } | tr::ServerMessage::Unlisted { thread } => {
+                Some((thread.id.clone(), m.row_of(&thread.id).is_none()))
+            }
+            _ => None,
+        };
         match msg {
             tr::ServerMessage::Snapshot(s) => {
                 // Its sub-agents' threads come unlisted (they show under their parent only,
@@ -2159,6 +2166,10 @@ impl Workspace {
         let handed = self.machine_handoffs(host);
         if !handed.is_empty() {
             (before.get_or_insert_with(Vec::new)).extend(handed.into_iter().map(|t| (t, None)));
+        }
+        if snapshot || row.is_some() {
+            let row = row.as_ref().map(|(tid, new)| (tid.as_str(), *new));
+            self.team_there(host, row, cx);
         }
         if snapshot {
             self.machine_agents_back(host, cx);

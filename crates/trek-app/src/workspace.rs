@@ -20,6 +20,7 @@ pub mod custom_endpoints;
 pub mod design;
 pub mod desk;
 mod diff_notes;
+mod find;
 mod finished;
 mod follow_ups;
 pub mod ground;
@@ -3084,6 +3085,7 @@ pub struct Workspace {
     gathering: HashMap<String, Task<()>>,
     /// The jobs several agents work on, and the boards they share (`team`).
     teams: team::Teams,
+    places: find::Places,
     /// Calls waiting on a thread to finish or need the user (`read_thread` with `wait`), by that
     /// thread's id: each with the thread whose agent made it.
     thread_waiters: HashMap<String, Vec<(String, async_channel::Sender<crate::ipc::Reply>)>>,
@@ -3644,6 +3646,7 @@ impl Workspace {
             parked: HashMap::new(),
             gathering: HashMap::new(),
             teams: Default::default(),
+            places: Default::default(),
             thread_waiters: HashMap::new(),
             awaited: HashMap::new(),
             awaited_by: HashMap::new(),
@@ -3685,7 +3688,7 @@ impl Workspace {
         // another Trek has the data folder: they may well be on their way there.
         if alone {
             this.restore_awaited();
-            this.restore_teams();
+            this.restore_teams(cx);
             this.restore_wakes(&closed, cx);
             this.load_interrupted(cx);
         }
@@ -3923,11 +3926,11 @@ impl Workspace {
     }
 
     pub fn thread(&self, id: &str) -> Option<&Thread> {
-        self.threads
-            .iter()
-            .find(|t| t.id == id)
-            // A thread on another machine, as its row there reads (`machines`).
-            .or_else(|| self.machines.thread(id))
+        // A thread on another machine, as its row there reads (`machines`).
+        if crate::machines::is_remote(id) {
+            return self.machines.thread(id);
+        }
+        self.places.thread(&self.threads, id)
     }
 
     pub fn project(&self, id: &str) -> Option<&Project> {
@@ -7236,6 +7239,16 @@ impl Workspace {
         let from_phone = std::mem::take(&mut self.from_phone);
         // A retry: the agent gets it, and the transcript gets nothing new.
         let quiet = std::mem::take(&mut self.quiet_prompt);
+        // The user's own word, as it's written: on a job or by itself (`team`).
+        if along
+            && from.is_none()
+            && quiet.is_none()
+            && lineage::is_users(&text)
+            && !self.goes_on_with(&text)
+        {
+            self.team_asked(id);
+        }
+        self.team_heard(id);
         // What agents were given in secret stays out of every message, whoever sends it (an
         // agent's brief for a handoff or a new thread, the phone, the user): it would become an
         // item, a recap and the phone's.

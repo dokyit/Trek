@@ -32,6 +32,7 @@ const OF_A_THREAD: &[&str] = &[
     "waits",
     "sub_logs",
     "sub_log_items",
+    "team_members",
     "interrupted_turns",
     "awaited_threads",
     "left_cut_off",
@@ -45,6 +46,7 @@ pub(super) fn clear(c: &Connection, id: &str) -> rusqlite::Result<()> {
     for table in OF_A_THREAD {
         c.execute(&format!("DELETE FROM {table} WHERE thread_id = ?1"), [id])?;
     }
+    c.execute("DELETE FROM team_members WHERE lead_id = ?1", [id])?;
     c.execute(
         "DELETE FROM wakes WHERE child_id = ?1 OR parent_id = ?1",
         [id],

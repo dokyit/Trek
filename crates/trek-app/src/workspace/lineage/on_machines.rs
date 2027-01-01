@@ -271,7 +271,7 @@ impl Workspace {
 
     /// Where machine thread `id` stands: as its row last said (also while its machine is out of
     /// reach), and waiting on the user while a card of its is up here.
-    pub(super) fn machine_thread_state(&self, id: &str) -> ThreadState {
+    pub(in crate::workspace) fn machine_thread_state(&self, id: &str) -> ThreadState {
         let Some(row) = self.machines.row_any(id) else {
             return ThreadState::Finished;
         };
@@ -744,6 +744,7 @@ impl Workspace {
         }
         self.machines.save();
         self.threads_gen += 1;
+        self.team_joins(&start.caller, &local);
         self.push_row(
             &start.caller,
             lineage::row(Link::Started, &local, &start.title),
@@ -763,8 +764,9 @@ impl Workspace {
         // Stopped with everyone on its job while it was on its way there.
         if self.team_stopped(&start.caller) {
             self.stop_awaiting(&local);
-            self.interrupt(&local, cx);
+            self.stop_member(&local, cx);
         }
+        self.team_there(&start.host, None, cx);
         let mut v = self.thread_json(&local, false);
         let mut note = format!(
             "It's in the user's sidebar under {} and runs there on its own. Follow it with thread_status or read_thread (wait true to wait for it); send it more with send_to_thread.",
@@ -928,6 +930,7 @@ impl Workspace {
         // Its row before the message: one since (newer) that isn't at work ends the turn the
         // message starts (or joins).
         let before = m.row_of(&tid).map_or(i64::MIN, |r| r.updated_at);
+        self.team_gives(&caller, id, true);
         let parent_title = self
             .thread(&caller)
             .map(|p| clean(&p.title))
@@ -1121,7 +1124,7 @@ impl Workspace {
     }
 
     /// What machine thread `id` is doing now, as its row says ("Running the tests").
-    pub(super) fn machine_step(&self, id: &str) -> Option<String> {
+    pub(in crate::workspace) fn machine_step(&self, id: &str) -> Option<String> {
         let row = self.machines.row_any(id)?;
         row.step.clone().or_else(|| row.activity.clone())
     }

@@ -1,0 +1,232 @@
+//! What Stop all reaches: everyone on this job, and nobody else; and that nobody on it wakes by
+//! itself after (`workspace::team`).
+
+use super::common::{self, Trek, open_with, run};
+use super::{call, heard_out, pass, team_of};
+use gpui_kit::TestAppContext;
+use serde_json::json;
+use std::path::PathBuf;
+use std::time::Duration;
+use trek_app::workspace::team::Stands;
+use trek_core::settings::OtherThreads;
+use trek_core::store::Item;
+use trek_core::{RunState, orchestrate};
+
+/// Agents that may message any thread.
+fn open(cx: &mut TestAppContext) -> Trek {
+    open_with(cx, |s| s.permissions.other_threads = OtherThreads::All)
+}
+
+/// What Trek told `id`'s agent of others.
+fn told(trek: &Trek, cx: &TestAppContext, id: &str) -> usize {
+    (trek.items(cx, id).iter())
+        .filter(|i| matches!(i, Item::User { text, .. } if orchestrate::is_thread_wake(text)))
+        .count()
+}
+
+/// A thread of the user's, off every job, at work until the file is there.
+async fn outside(trek: &Trek, cx: &mut TestAppContext) -> (String, PathBuf) {
+    let cue = trek.project.join("outside-go");
+    let scene = trek.project.join("outside.scene");
+    std::fs::write(&scene, format!("hold {}\nsay The answer.", cue.display())).unwrap();
+    trek.update(cx, |ws, cx| ws.new_thread(cx));
+    let id = trek.send(cx, &format!("mock:scene {}", scene.display()));
+    at_work(trek, cx, &id).await;
+    (id, cue)
+}
+
+async fn at_work(trek: &Trek, cx: &mut TestAppContext, id: &str) {
+    let at = id.to_string();
+    trek.wait(cx, "it to be at work", move |ws| {
+        (ws.live.get(&at)).is_some_and(|l| l.turn_started.is_some() && l.commands.is_some())
+    })
+    .await;
+}
+
+async fn all_stopped(trek: &Trek, cx: &mut TestAppContext, lead: &str) {
+    let at = lead.to_string();
+    trek.wait(cx, "everyone to stop", move |ws| {
+        (ws.team_of(&at)).is_some_and(|t| t.count(Stands::live) == 0)
+    })
+    .await;
+}
+
+#[test]
+fn an_answer_from_off_the_job_wakes_nobody_after_a_stop() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (lead, ids) = team_of(&trek, cx, &["Parser"]).await;
+        let (other, cue) = outside(&trek, cx).await;
+        for id in [&lead, &ids[0]] {
+            let ask = json!({ "id": other, "prompt": "mock:say Which format?" });
+            call(&trek, cx, id, "send_to_thread", ask).await.unwrap();
+        }
+        let before = [told(&trek, cx, &lead), told(&trek, cx, &ids[0])];
+        trek.update(cx, |ws, cx| ws.stop_team(&lead, cx));
+        all_stopped(&trek, cx, &lead).await;
+        assert!(trek.read(cx, |ws, _| ws.live[&other].turn_started.is_some()));
+        std::fs::write(&cue, "").unwrap();
+        trek.wait_done(cx, &other, RunState::Idle).await;
+        pass(cx, Duration::from_secs(60));
+        trek.wait_done(cx, &other, RunState::Idle).await;
+        pass(cx, Duration::from_secs(60));
+        assert_eq!(
+            [told(&trek, cx, &lead), told(&trek, cx, &ids[0])],
+            before,
+            "nobody is told"
+        );
+        for id in [&lead, &ids[0]] {
+            assert!(trek.read(cx, |ws, _| ws.live[id].turn_started.is_none()));
+        }
+        // The user's next message starts things as usual: it hears of what it asks after that.
+        trek.update(cx, |ws, cx| {
+            ws.send_to(&lead, "mock:say Go on.".into(), vec![], cx)
+        });
+        trek.wait_done(cx, &lead, RunState::Idle).await;
+        let ask = json!({ "id": other, "prompt": "mock:say The second answer." });
+        call(&trek, cx, &lead, "send_to_thread", ask).await.unwrap();
+        let (at, n) = (lead.clone(), before[0]);
+        trek.wait(cx, "the lead to hear", move |ws| {
+            let items = &ws.live[&at].items;
+            let wakes = |i: &&Item| matches!(i, Item::User { text, .. } if orchestrate::is_thread_wake(text));
+            items.iter().filter(wakes).count() == n + 1
+        })
+        .await;
+    });
+}
+
+/// A thread of an old job that the user goes on with alone is off the next one, whichever of the
+/// two is stopped.
+#[test]
+fn a_stop_leaves_the_threads_of_an_old_job_alone() {
+    run(async |cx| {
+        let trek = open(cx);
+        let lead = trek.send(cx, "mock:say Two parts.");
+        trek.wait_done(cx, &lead, RunState::Idle).await;
+        let params = json!({ "title": "Old", "prompt": "mock:say Done." });
+        let old = call(&trek, cx, &lead, "start_thread", params)
+            .await
+            .unwrap();
+        let old = old["id"].as_str().unwrap().to_string();
+        trek.wait_done(cx, &old, RunState::Idle).await;
+        heard_out(&trek, cx, &lead).await;
+        assert_eq!(trek.read(cx, |ws, _| ws.team_lead(&old)), lead);
+        let next = async |cx: &mut TestAppContext, title: &str| {
+            std::thread::sleep(Duration::from_millis(5));
+            trek.update(cx, |ws, cx| {
+                ws.send_to(&lead, "mock:say Next.".into(), vec![], cx)
+            });
+            trek.wait_done(cx, &lead, RunState::Idle).await;
+            let params = json!({ "title": title, "prompt": "mock:long 90s" });
+            let new = call(&trek, cx, &lead, "start_thread", params).await;
+            let new = new.unwrap()["id"].as_str().unwrap().to_string();
+            at_work(&trek, cx, &new).await;
+            new
+        };
+        // The user goes on in the old one alone, and the lead is given another job.
+        std::thread::sleep(Duration::from_millis(5));
+        trek.update(cx, |ws, cx| {
+            ws.send_to(&old, "mock:long 90s".into(), vec![], cx)
+        });
+        at_work(&trek, cx, &old).await;
+        let new = next(cx, "New").await;
+        let on = |cx: &TestAppContext| {
+            let team = trek.read(cx, |ws, _| ws.team_of(&lead).unwrap());
+            (team.members.into_iter().map(|m| m.id)).collect::<Vec<_>>()
+        };
+        assert_eq!(on(cx), [lead.clone(), new.clone()]);
+        let works = |cx: &TestAppContext, id: &str| {
+            trek.read(cx, |ws, _| ws.live[id].turn_started.is_some())
+        };
+        // From the old one there's no job to stop but its own.
+        let of = trek.read(cx, |ws, _| ws.team_lead(&old));
+        assert_eq!(of, old);
+        trek.update(cx, |ws, cx| ws.stop_team(&lead, cx));
+        all_stopped(&trek, cx, &lead).await;
+        assert!(works(cx, &old), "the user's own work goes on");
+        // Given work in this job, it's on it, and stops with it.
+        let tell = json!({ "id": old, "prompt": "mock:long 90s" });
+        call(&trek, cx, &lead, "send_to_thread", tell)
+            .await
+            .unwrap();
+        assert_eq!(trek.read(cx, |ws, _| ws.team_lead(&old)), lead);
+        assert!(on(cx).contains(&old));
+        trek.update(cx, |ws, cx| ws.stop_team(&lead, cx));
+        all_stopped(&trek, cx, &lead).await;
+        assert!(!works(cx, &old));
+    });
+}
+
+/// The user goes on with a worker that's done while the others run: it stays on the job. By the lead's
+/// next one it's theirs.
+#[test]
+fn one_the_user_works_with_stays_until_the_next_job() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (lead, ids) = team_of(&trek, cx, &["Parser", "Writer"]).await;
+        trek.update(cx, |ws, cx| ws.interrupt(&ids[0], cx));
+        trek.wait_done(cx, &ids[0], RunState::Idle).await;
+        trek.update(cx, |ws, cx| {
+            ws.send_to(&ids[0], "mock:long 90s".into(), vec![], cx)
+        });
+        at_work(&trek, cx, &ids[0]).await;
+        let of = |cx: &TestAppContext, id: &str| trek.read(cx, |ws, _| ws.team_lead(id));
+        assert_eq!(of(cx, &ids[0]), lead);
+        trek.update(cx, |ws, cx| ws.interrupt(&ids[1], cx));
+        trek.wait_done(cx, &ids[1], RunState::Idle).await;
+        std::thread::sleep(Duration::from_millis(5));
+        trek.update(cx, |ws, cx| {
+            ws.send_to(&lead, "mock:say Something else.".into(), vec![], cx)
+        });
+        trek.wait_done(cx, &lead, RunState::Idle).await;
+        assert_eq!(of(cx, &ids[0]), ids[0]);
+        trek.update(cx, |ws, cx| ws.stop_team(&lead, cx));
+        pass(cx, Duration::from_secs(5));
+        assert!(trek.read(cx, |ws, _| ws.live[&ids[0]].turn_started.is_some()));
+    });
+}
+
+/// Who is on a job is the same after a restart, read off the main thread.
+#[test]
+fn a_restart_keeps_who_is_on_the_job() {
+    run(async |cx| {
+        let db = common::new_project("job-restart").join("trek.sqlite");
+        let project = common::new_project("job-project");
+        let launch = |cx: &mut TestAppContext| {
+            let mut s = common::settings();
+            s.permissions.other_threads = OtherThreads::All;
+            s.user_projects.push(project.display().to_string());
+            let store = trek_core::store::Store::open(&db).expect("store");
+            store.ensure_project(&project).expect("project");
+            let (ws, root, window) = common::launch(cx, store, s);
+            let project = project.clone();
+            Trek {
+                ws,
+                root,
+                window,
+                project,
+            }
+        };
+        let trek = launch(cx);
+        let (lead, ids) = team_of(&trek, cx, &["Parser", "Mine"]).await;
+        trek.update(cx, |ws, cx| ws.stop_team(&lead, cx));
+        all_stopped(&trek, cx, &lead).await;
+        // One the user has gone on with is theirs after it too.
+        std::thread::sleep(Duration::from_millis(5));
+        trek.update(cx, |ws, cx| {
+            ws.send_to(&ids[1], "mock:say Mine now.".into(), vec![], cx)
+        });
+        trek.wait_done(cx, &ids[1], RunState::Idle).await;
+        trek.window(cx, |window, _| window.remove_window());
+        drop(trek);
+
+        let trek = launch(cx);
+        let at = lead.clone();
+        trek.wait(cx, "the job", move |ws| ws.team_of(&at).is_some())
+            .await;
+        let team = trek.read(cx, |ws, _| ws.team_of(&lead).unwrap());
+        let on: Vec<&String> = team.members.iter().map(|m| &m.id).collect();
+        assert_eq!(on, [&lead, &ids[0]]);
+        assert_eq!(trek.read(cx, |ws, _| ws.team_lead(&ids[1])), ids[1]);
+    });
+}

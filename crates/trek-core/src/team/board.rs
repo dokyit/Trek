@@ -24,6 +24,8 @@ pub const FILES_CAP: usize = 20;
 pub const PATH_CAP: usize = 240;
 /// What a post's paths may come to together: room for twenty usual ones, and no second text.
 pub const PATHS_CAP: usize = 1_000;
+/// Posts a board keeps: with more, the one least needed goes (`least_needed`).
+pub const POSTS_PER_JOB: usize = 300;
 /// Posts one agent may write in a job.
 pub const POSTS_PER_AGENT: usize = 40;
 /// Times an agent at work is handed news in a job. After that it reads the board when it wants.
@@ -105,6 +107,19 @@ pub fn said_step(posts: &[Post], thread: &str) -> Option<(u8, u8)> {
     (posts.iter().rev())
         .filter(|p| p.from == thread && matches!(p.kind, Kind::Doing | Kind::Changing))
         .find_map(|p| p.step)
+}
+
+/// Which of `posts` a full board does without: the oldest of what one was doing or changing that
+/// it has posted anew since, else the oldest there is.
+pub fn least_needed(posts: &[Post]) -> usize {
+    let mut later: std::collections::HashSet<(&str, Kind)> = Default::default();
+    let mut over = None;
+    for (ix, p) in posts.iter().enumerate().rev() {
+        if matches!(p.kind, Kind::Doing | Kind::Changing) && !later.insert((&p.from, p.kind)) {
+            over = Some(ix);
+        }
+    }
+    over.unwrap_or(0)
 }
 
 /// The most steps an agent may say it has.
@@ -431,6 +446,24 @@ mod tests {
         ];
         assert_eq!(changing(&posts, "a"), ["b.rs"]);
         assert!(changing(&posts, "b").is_empty());
+    }
+
+    #[test]
+    fn a_full_board_lets_go_of_what_was_overtaken_first() {
+        let mut posts = vec![
+            post("a", Kind::Found, "a fact", &[], None),
+            post("a", Kind::Doing, "one", &[], None),
+            post("b", Kind::Changing, "b's", &["b.rs"], None),
+            post("a", Kind::Doing, "two", &[], None),
+            post("a", Kind::Doing, "three", &[], None),
+        ];
+        let mut gone = vec![];
+        for _ in 0..3 {
+            let ix = least_needed(&posts);
+            gone.push(posts.remove(ix).text);
+        }
+        assert_eq!(gone, ["one", "two", "a fact"]);
+        assert_eq!(changing(&posts, "b"), ["b.rs"], "a claim that holds stays");
     }
 
     #[test]

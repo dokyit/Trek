@@ -22,6 +22,7 @@ use deleted::DELETED;
 pub use restart::Unsent;
 pub use search::{INDEX_MAX_BYTES, ImportedToIndex, SearchHit, fts_query};
 pub use sub_logs::{StoredSubLog, SubLogChange};
+pub use team::TeamMember;
 use unread::whole;
 pub use unread::{Lost, own_key, spare_key};
 pub use usage::{
@@ -1291,6 +1292,14 @@ impl Store {
         )?;
         c.execute(
             "UPDATE threads SET continued_from = ?2 WHERE continued_from = ?1 AND id <> ?2",
+            params![gone, into],
+        )?;
+        c.execute(
+            "UPDATE OR IGNORE team_members SET thread_id = ?2 WHERE thread_id = ?1",
+            params![gone, into],
+        )?;
+        c.execute(
+            "UPDATE team_members SET lead_id = ?2 WHERE lead_id = ?1 AND thread_id <> ?2",
             params![gone, into],
         )?;
         c.execute(

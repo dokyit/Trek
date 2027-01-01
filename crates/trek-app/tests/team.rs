@@ -4,6 +4,10 @@
 #[path = "team/board.rs"]
 mod board;
 mod common;
+#[path = "team/stop.rs"]
+mod stop;
+#[path = "team/took.rs"]
+mod took;
 
 use common::{Trek, open, run};
 use gpui_kit::TestAppContext;

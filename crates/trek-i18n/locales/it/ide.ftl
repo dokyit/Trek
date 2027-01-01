@@ -34,6 +34,7 @@ team-done = { $done } di { $all } completati
 team-answer = Rispondi
 team-shared = { $files }, modificato anche da { $who }
 team-used = { $tokens } token
+team-used-here = { $used } su questo computer
 # La bacheca del team, da non confondere con una lavagna di Designs.
 team-board = Bacheca
 team-asks = chiede

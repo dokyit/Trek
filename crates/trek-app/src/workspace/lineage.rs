@@ -486,6 +486,7 @@ impl Workspace {
                 cx,
             )
             .map_err(|e| e.to_string())?;
+        self.team_joins(caller, &id);
         let new_title = self
             .thread(&id)
             .map(|t| t.title.clone())
@@ -636,6 +637,7 @@ impl Workspace {
             .map_err(|e| format!("Couldn't start the new thread: {e}"))?;
         let (id, title) = (t.id.clone(), t.title.clone());
         self.reload(cx);
+        self.team_joins(caller, &id);
         let (plan, fast) = self
             .live
             .get(caller)
@@ -766,23 +768,7 @@ impl Workspace {
             ));
         }
         let me = self.may_spawn(caller, "message other threads")?;
-        if me.editor_chat || me.for_board {
-            return Err(
-                "This is one of the editor's chats or a design's: it sends no messages to other threads."
-                    .into(),
-            );
-        }
-        if t.parent_id.is_some() || t.side_of.is_some() || t.editor_chat || t.for_board {
-            return Err("That's a sub-agent, a side chat, one of the editor's or a design's: it takes no messages from other threads.".into());
-        }
-        // As for another computer (`machine_start`): there, nothing would tell Muse's words from
-        // the user's work.
-        if self.muse_wrote_in(caller) || self.secret_muse_behind(caller) {
-            return Err(
-                "Muse had a say in this thread, so it can't send messages to other threads.".into(),
-            );
-        }
-        self.may_write(&me, t, self.plans(caller))?;
+        self.may_speak_to(&me, t, self.plans(caller))?;
         // Its answer would wake this thread by itself (`trek_core::google`).
         google::check(&me.agent, me.cwd.as_deref(), Driver::Orchestrator)?;
         // Whatever turn its agent has taken on its own since (`follow_ups`).
@@ -795,6 +781,35 @@ impl Workspace {
             ));
         }
         Ok(())
+    }
+
+    /// Whether what `me`'s agent says may be put in front of `t`'s, which it didn't start: as a
+    /// message, or as a post on the board they share (`team::board`). One rule for both. `planned`
+    /// as in `may_write`.
+    pub(super) fn may_speak_to(
+        &self,
+        me: &Thread,
+        t: &Thread,
+        planned: bool,
+    ) -> Result<(), String> {
+        self.may_spawn(&me.id, "message other threads")?;
+        if me.editor_chat || me.for_board {
+            return Err(
+                "This is one of the editor's chats or a design's: it sends no messages to other threads."
+                    .into(),
+            );
+        }
+        if t.parent_id.is_some() || t.side_of.is_some() || t.editor_chat || t.for_board {
+            return Err("That's a sub-agent, a side chat, one of the editor's or a design's: it takes no messages from other threads.".into());
+        }
+        // As for another computer (`machine_start`): there, nothing would tell Muse's words from
+        // the user's work.
+        if self.muse_wrote_in(&me.id) || self.secret_muse_behind(&me.id) {
+            return Err(
+                "Muse had a say in this thread, so it can't send messages to other threads.".into(),
+            );
+        }
+        self.may_write(me, t, planned)
     }
 
     /// Whether `me`'s agent may write to `t`, which it didn't start, as the setting and the two
@@ -933,6 +948,9 @@ impl Workspace {
     /// `by`'s agent, which didn't start `id`, wrote there: it waits to hear how the turn its
     /// message goes to ends, over a restart too.
     pub(super) fn await_reply(&mut self, id: &str, by: &str) {
+        if self.team_hushed(by) {
+            return self.stop_awaiting_for(id, by);
+        }
         let waiting = self.awaited_by.entry(id.to_string()).or_default();
         if !waiting.iter().any(|w| w == by) {
             waiting.push(by.to_string());
@@ -1558,6 +1576,7 @@ impl Workspace {
         if self.thread_state(id) == ThreadState::NeedsApproval {
             return Err("It's waiting on the user (an approval or a question): only they can answer that. Try again once they have.".into());
         }
+        self.team_gives(caller, id, !peer);
         self.team_told(caller, id, prompt);
         let from = self.sender(caller);
         let message = match peer {
