@@ -1101,8 +1101,9 @@ pub struct SessionHandle {
 /// - An ACP agent (OpenCode, Droid, Gemini, Devin and the registry's): only one that offers
 ///   `session/load`. One that doesn't would come back to a new, empty session (a recap at best),
 ///   so it's kept alive.
-/// - Direct: no. It runs inside Trek, so there is no process to end, and it keeps no session of
-///   its own to resume: a new one would start from a recap.
+/// - Direct: until its first message (`direct::session` says). It runs inside Trek, so there is
+///   no process to end, and it keeps no session of its own to resume: a new one would start from
+///   a recap, which is all that one nobody has written to yet has either.
 #[derive(Clone, Default, Debug)]
 pub struct Reopens(std::sync::Arc<std::sync::atomic::AtomicBool>);
 
@@ -1125,7 +1126,7 @@ impl Reopens {
     pub fn of(agent: &AgentId) -> bool {
         match agent {
             AgentId::ClaudeCode | AgentId::Codex => true,
-            AgentId::Direct(p) => trek_core::catalog::is_mock(p),
+            AgentId::Direct(_) => true,
             // Settled by the agent's `initialize` answer (`acp::run`).
             AgentId::Acp(_) | AgentId::OpenCode | AgentId::Droid => false,
         }
@@ -3215,12 +3216,13 @@ mod tests {
     #[test]
     fn which_sessions_can_be_ended_while_idle() {
         let mock = AgentId::Direct(mock::PROVIDER.into());
-        for agent in [AgentId::ClaudeCode, AgentId::Codex, mock.clone()] {
+        // Trek's own loop: until its first message, which its session says.
+        let direct = AgentId::Direct("anthropic".into());
+        for agent in [AgentId::ClaudeCode, AgentId::Codex, mock.clone(), direct] {
             assert!(Reopens::of(&agent), "{agent:?}");
         }
-        // Direct runs in Trek and keeps no session to resume; an ACP agent says once it's up.
+        // An ACP agent says once it's up.
         for agent in [
-            AgentId::Direct("anthropic".into()),
             AgentId::OpenCode,
             AgentId::Droid,
             AgentId::Acp("gemini".into()),
