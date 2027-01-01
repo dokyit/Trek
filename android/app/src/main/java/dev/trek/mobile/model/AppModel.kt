@@ -367,11 +367,15 @@ class AppModel(
         return true
     }
 
+    /** How long a page that fills a gap may take. */
+    internal var gapTimeoutMs = 20_000L
+
     /**
      * A page sent whole kept what the reader had loaded, with items missing between it and the
      * page (many came while the phone was away): they're asked for and put in where they stand.
+     * [again]: asked once more, after no answer came.
      */
-    private fun fillGap(key: String, flow: MutableStateFlow<ThreadUi>) {
+    private fun fillGap(key: String, flow: MutableStateFlow<ThreadUi>, again: Boolean = false) {
         val store = flow.value.store
         val gap = store.gap ?: return
         val (hostId, threadId) = split(key) ?: return
@@ -382,7 +386,7 @@ class AppModel(
                 val pages = gap.bridge { before, limit ->
                     val current = flow.value.store
                     if (current.generation != generation || current.gap != gap) return@launch
-                    val reply = conn.request(ClientMessage.TranscriptBefore(threadId, before, limit), timeoutMs = 20_000)
+                    val reply = conn.request(ClientMessage.TranscriptBefore(threadId, before, limit), timeoutMs = gapTimeoutMs)
                     if (reply !is ServerMessage.TranscriptPage || reply.threadId != threadId) throw RequestFailed("Couldn't read earlier messages.")
                     reply
                 }
@@ -390,8 +394,13 @@ class AppModel(
                 // What was kept is another place along than the computer has it: further back.
                 if (flow.value.store.gap.let { it != null && it != gap }) fillGap(key, flow)
             } catch (e: RequestFailed) {
-                // The connection went: the gap stands, and the next one's transcript asks again.
-                if (e.code == RequestFailed.UNSURE || e.code == RequestFailed.NOT_SENT) return@launch
+                // No connection: the gap stands, and the next one's transcript asks again.
+                if (e.code == RequestFailed.NOT_SENT) return@launch
+                // The connection went, or it stands and no answer came: asking again tells which.
+                if (e.code == RequestFailed.UNSURE && !again) {
+                    fillGap(key, flow, again = true)
+                    return@launch
+                }
                 // Not checked: what was kept stays, unless it would sit across a hole.
                 flow.update { ui ->
                     val s = ui.store

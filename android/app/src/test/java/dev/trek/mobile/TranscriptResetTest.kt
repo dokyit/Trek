@@ -1,6 +1,8 @@
 package dev.trek.mobile
 
 import dev.trek.mobile.model.ThreadStore
+import dev.trek.mobile.proto.RemoteCard
+import dev.trek.mobile.proto.Item
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -58,6 +60,20 @@ class TranscriptResetTest {
         val first = filled.items.first().id
         assertNull(filled.gap)
         assertEquals(now.dropWhile { it.id != first }.map(ThreadStore::mark), filled.says())
+    }
+
+    @Test fun aCardIsntTakenForAnotherWhereThePageStarts() {
+        fun card(key: String) = Item(id = "", kind = "card", card = RemoteCard(key = key))
+        // Two cards stand where the page starts; one far above them moves to the end.
+        val turns = Transcripts.of(100, ended = true)
+        val was = (turns.take(50) + card("x") + turns.subList(50, 299) + card("y") + card("z") + turns.drop(299))
+            .mapIndexed { i, item -> item.copy(id = "i$i", seq = i + 1L) }
+        val now = (was.take(50) + was.drop(51) + was[50]).mapIndexed { i, item -> item.copy(id = "i$i", seq = i + 1L) }
+        val page = now.drop(300)
+        assertEquals("z", page.first().card?.key)
+        var store = loaded(was, was.size).transcript(reset = true, items = page, seq = 10_000, more = true)
+        while (store.gap != null) store = store.fill(Transcripts.before(now, store.gap!!.before, store.gap!!.limit), store.generation)
+        assertEquals(now.map { it.id to ThreadStore.mark(it) }, store.items.map { it.id to ThreadStore.mark(it) })
     }
 
     @Test fun aCardThatMovesWhileAHoleIsBeingFilledLeavesNoneBehind() {

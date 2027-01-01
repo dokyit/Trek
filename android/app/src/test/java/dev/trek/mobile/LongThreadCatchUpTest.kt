@@ -91,13 +91,14 @@ class LongThreadCatchUpTest {
     }
 
     /** The thread, open on a paired phone that has read it. */
-    private fun opened(): StateFlow<ThreadUi> {
+    private fun opened(gapTimeoutMs: Long = 20_000): StateFlow<ThreadUi> {
         val store = PairingStore(File(Files.createTempDirectory("trek").toFile(), "p.bin"), object : Sealer {
             override fun seal(plain: ByteArray) = plain
             override fun open(sealed: ByteArray) = sealed
         })
         store.save(Pairing("desk", "W-Desk", "127.0.0.1:${server.port}", transport = pin, token = "one"))
         val model = AppModel(store, OkHttpClient(), scope, "test", { "Phone" })
+        model.gapTimeoutMs = gapTimeoutMs
         model.start()
         until("connected") { model.ui.value.hosts.any { it.hostId == "desk" && it.connected } }
         model.openThread("desk:days")
@@ -153,6 +154,24 @@ class LongThreadCatchUpTest {
         until("put right") { thread.value.store.let { it.gap == null && it.items.last().id == "i12999" } }
         assertEquals((12_700..12_999).map { "i$it" to "call-${it + 1}" }, thread.value.store.items.map { it.id to it.call_id })
         assertEquals(2, pages.get())
+    }
+
+    @Test fun aMissingPageThatGetsNoAnswerIsAskedForOnceMore() {
+        val pages = AtomicInteger()
+        serve { socket, type, id, _ ->
+            if (type == "subscribe") {
+                asked.add(null)
+                if (asked.size == 1) { socket.send(page(12_500..12_699, 40_000, id)); socket.close(1001, null) }
+                else socket.send(page(12_800..12_999, 50_000, id))
+            } else if (type == "transcript_before" && pages.incrementAndGet() > 1) {
+                // The first is never answered, on a connection that stands.
+                socket.send("""{"type":"transcript_page","re":"$id","thread_id":"days","more":true,"items":[${(12_600..12_799).joinToString(",") { item(it, 50_000) }}]}""")
+            }
+        }
+        val thread = opened(gapTimeoutMs = 300)
+        until("filled") { thread.value.store.let { it.gap == null && it.items.last().id == "i12999" } }
+        assertEquals((12_500..12_999).map { "i$it" }, thread.value.store.items.map { it.id })
+        assertEquals("on the same connection", 2, connections.get())
     }
 
     @Test fun aConnectionThatKeepsEndingRightAfterTheWelcomeIsMadeLessAndLessOften() {

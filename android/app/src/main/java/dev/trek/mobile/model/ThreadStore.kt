@@ -186,7 +186,7 @@ data class ThreadStore(
 
         /**
          * `b` says what `a` says, whatever its id: a message's words and time, a tool call's id,
-         * a turn end's time, how an answer or thought starts. What changes as an item goes on (an
+         * a turn end's time, a card's key, how an answer or thought starts. What changes as an item goes on (an
          * answer growing, a tool finishing) doesn't count. Used to find the reader's row again
          * after the ids moved.
          */
@@ -201,6 +201,8 @@ data class ThreadStore(
                     x.take(n) == y.take(n) && (n > 0 || a.at == b.at)
                 }
                 "turn_end" -> a.at == b.at
+                // It has neither words nor a time of its own.
+                "card" -> a.card?.key == b.card?.key
                 else -> a.at == b.at && a.text == b.text
             }
         }
@@ -214,6 +216,7 @@ data class ThreadStore(
             "tool" -> "tool|${i.call_id ?: i.id}"
             "assistant", "reasoning" -> i.text.orEmpty().take(48).let { if (it.isEmpty()) "${i.kind}|${i.at}" else "${i.kind}|$it" }
             "turn_end" -> "turn_end|${i.at}"
+            "card" -> "card|${i.card?.key}"
             else -> "${i.kind}|${i.at}|${i.text.orEmpty().take(48)}"
         }
 
