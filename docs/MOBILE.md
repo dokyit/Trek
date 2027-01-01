@@ -269,6 +269,7 @@ listed, so an older Mac (no list) simply doesn't show them. The protocol version
 | `side_chat` | `side_chat`: a thread's side chat found, or one started beside it (the phone's `/side`) |
 | `sub_agent_view` | tool items' `sub_agent`, at-work rows' `call_id`, and `sub_agent` / `sub_agent_action`: a sub-agent opened from its row, stopped and sent a message |
 | `secret_answer` | a row's `secret` while its thread waits for a secret, and `answer` with a `secret` response: another computer's Trek gives it (0.4.68; see "A secret from another computer") |
+| `typing` | `typing`: a thread's agent started while its next message is typed (0.4.84) |
 | `server_answer` | a row's `server` while a remote server asks the person something, and `answer` with a `server` response (0.4.82; see "What a server asks") |
 | `bots`, `connections` | the Mac's Bots and Connections (see "Bots and Connections" below) |
 | `phone_sign_in` | `phone_sign_in`: a connection's sign-in finished on the phone (see "Signing in to a connection on the phone"). Announced only over TLS, and not to the web remote |
@@ -664,6 +665,7 @@ All are acknowledged with `{"type":"ack","re":"<id>"}` or answered with an `erro
 {"type":"answer","id":"13","thread_id":"01J…","request_id":"r3","response":{"kind":"plan","approve":false,"feedback":"Skip step 3"}}
 {"type":"interrupt","id":"14","thread_id":"01J…"}
 {"type":"mark_seen","thread_id":"01J…"}
+{"type":"typing","thread_id":"01J…"}
 {"type":"ping","id":"15"}
 ```
 
@@ -697,6 +699,10 @@ All are acknowledged with `{"type":"ack","re":"<id>"}` or answered with an `erro
   closes. At most one every 2 s for a thread, with one more at the end of that gap for what
   happened meanwhile (`SeenPolicy`, `ios/Trek/Model/SeenPolicy.swift`). Never from the background,
   nor for a thread under another's screen.
+- `typing` (feature `typing`) says a message for the thread is being written, so the Mac starts its
+  agent, or makes ready what has gone cold, before the message comes. It holds the thread's id and
+  nothing of what's typed, and starts no turn. No `id`, no answer worth waiting for; at most one
+  every 20 s for a thread, none while a turn runs. Muse needs a tap for it, as for `mark_seen`.
 - The phone waits for an answer to what it sends with an `id`, and not for ever
   (`ReplyTimeout`, `ios/Trek/Model/Protocol.swift`): 20 s for something read (`subscribe`,
   `transcript_before`, the lists and statuses), 60 s for an action's ack, 180 s where bytes move

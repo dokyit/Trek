@@ -151,6 +151,11 @@ pub trait RemoteHost: Send + Sync + 'static {
         let _ = thread_id;
         async { Ok(()) }
     }
+    /// The user is typing a message for the thread: its agent can start.
+    fn typing(&self, thread_id: &str) -> impl Future<Output = HostResult<()>> + Send {
+        let _ = thread_id;
+        async { Ok(()) }
+    }
     /// Change a thread's agent, model, effort, access or plan mode.
     fn set_prefs(&self, req: PrefsRequest) -> impl Future<Output = HostResult<()>> + Send {
         let _ = req;
@@ -859,6 +864,10 @@ pub enum HostRequest {
         thread_id: String,
         reply: Reply<()>,
     },
+    Typing {
+        thread_id: String,
+        reply: Reply<()>,
+    },
     SetPrefs {
         req: PrefsRequest,
         reply: Reply<()>,
@@ -1329,6 +1338,12 @@ impl RemoteHost for ChannelHost {
     async fn mark_seen(&self, thread_id: &str) -> HostResult<()> {
         let thread_id = thread_id.to_string();
         self.call(|reply| HostRequest::MarkSeen { thread_id, reply })
+            .await
+    }
+
+    async fn typing(&self, thread_id: &str) -> HostResult<()> {
+        let thread_id = thread_id.to_string();
+        self.call(|reply| HostRequest::Typing { thread_id, reply })
             .await
     }
 

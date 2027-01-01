@@ -1602,6 +1602,7 @@ private struct ComposerArea: View {
                              felt = Felt(feedback: .impact(weight: .medium))
                              model.interrupt(threadID)
                          })
+                    .onChange(of: composer.draft) { _, words in model.typing(threadID, words) }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { restHeight = $0 }
             // Over the requests: one coming up comes from behind the composer, not across it.

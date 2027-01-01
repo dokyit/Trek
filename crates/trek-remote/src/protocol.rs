@@ -186,6 +186,11 @@ pub enum ClientMessage {
     MarkSeen {
         thread_id: String,
     },
+    /// The user is typing a message for the thread ([`feature::TYPING`]): its agent starts now, so
+    /// the message finds it ready. None of what they type goes with it.
+    Typing {
+        thread_id: String,
+    },
     /// Change a thread's agent, model, effort, access or plan mode (as the Mac's composer does).
     SetPrefs(PrefsRequest),
     /// Pin, settle or archive a thread, or rename it.
@@ -457,6 +462,7 @@ impl ClientMessage {
             Self::Answer(_) => "answer",
             Self::Interrupt { .. } => "interrupt",
             Self::MarkSeen { .. } => "mark_seen",
+            Self::Typing { .. } => "typing",
             Self::SetPrefs(_) => "set_prefs",
             Self::ThreadAction(_) => "thread_action",
             Self::Usage => "usage",
@@ -864,6 +870,8 @@ pub mod feature {
     pub const SNOOZE: &str = "snooze";
     /// `thread_action` `mark_unread`.
     pub const MARK_UNREAD: &str = "mark_unread";
+    /// `typing`: a thread's agent started while its next message is typed.
+    pub const TYPING: &str = "typing";
     /// `thread_action` `delete`.
     pub const DELETE: &str = "delete";
     /// `thread_action` `regenerate_title`.
@@ -1082,6 +1090,7 @@ pub mod feature {
         BASECAMP_WAITS,
         LAST_SELECTED,
         DESIGNS,
+        TYPING,
     ];
 }
 

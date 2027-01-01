@@ -2055,6 +2055,7 @@ async fn call<H: RemoteHost>(
         ClientMessage::MarkSeen { thread_id } => {
             host.mark_seen(&thread_id).await.map(|()| ack(None))
         }
+        ClientMessage::Typing { thread_id } => host.typing(&thread_id).await.map(|()| ack(None)),
         ClientMessage::SetPrefs(req) => host.set_prefs(req).await.map(|()| ack(None)),
         ClientMessage::ThreadAction(req) => host.thread_action(req).await.map(|()| ack(None)),
         ClientMessage::Usage => host.usage().await.map(ServerMessage::Usage),

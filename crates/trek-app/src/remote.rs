@@ -1547,6 +1547,10 @@ impl Workspace {
                 }
                 let _ = reply.send(Ok(()));
             }
+            tr::HostRequest::Typing { thread_id, reply } => {
+                self.warm_thread(&thread_id, cx);
+                let _ = reply.send(Ok(()));
+            }
             tr::HostRequest::Usage { reply } => self.remote_usage(reply, cx),
             tr::HostRequest::Basecamp { range, reply } => self.remote_basecamp(range, reply, cx),
             tr::HostRequest::Notes { reply } => {

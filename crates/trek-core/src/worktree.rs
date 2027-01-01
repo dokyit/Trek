@@ -176,15 +176,25 @@ pub fn add(repo: &Path, wt: &Worktree, copy: &[String]) -> Result<Vec<String>> {
             .with_context(|| format!("couldn't create {}", parent.display()))?;
     }
     let path = wt.path.to_string_lossy();
+    let workers = checkout_workers(repo);
+    let mut args = workers.as_deref().map_or(vec![], |w| vec!["-c", w]);
+    args.extend(["worktree", "add"]);
     if branch_exists(repo, &wt.branch) {
-        git(repo, &["worktree", "add", &path, &wt.branch])?;
+        args.extend([&*path, &wt.branch]);
     } else {
-        git(
-            repo,
-            &["worktree", "add", "-b", &wt.branch, &path, &wt.base],
-        )?;
+        args.extend(["-b", &wt.branch, &path, &wt.base]);
     }
+    git(repo, &args)?;
     Ok(copy_files(repo, &wt.path, copy).left_out)
+}
+
+/// The setting git writes a new worktree's files with, which the message waits for: one process a
+/// core, eight at most. Left to itself git writes them one after another (and still does when
+/// there are fewer than a hundred). None when the user has set it themselves.
+fn checkout_workers(repo: &Path) -> Option<String> {
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
+    let theirs = ok(repo, &["config", "--get", "checkout.workers"]);
+    (!theirs).then(|| format!("checkout.workers={cores}"))
 }
 
 /// [`plan`] and [`add`] in one go.
@@ -1571,6 +1581,28 @@ mod tests {
             ("trek/same-words", "trek/same-words-2")
         );
         assert_ne!(first.path, second.path);
+    }
+
+    /// Enough files for git to write them several at once, all there and as committed.
+    #[test]
+    fn many_files_are_all_checked_out_with_the_users_own_setting_kept() {
+        let r = repo("many");
+        for n in 0..300 {
+            write(&r, &format!("dir{}/file{n}.txt", n % 7), &format!("{n}\n"));
+        }
+        git(&r, &["add", "."]).unwrap();
+        git(&r, &["commit", "-qm", "many"]).unwrap();
+        // (Whoever runs this may have set it for all their repositories.)
+        let theirs = ok(&r, &["config", "--get", "checkout.workers"]);
+        assert_eq!(checkout_workers(&r).is_none(), theirs);
+        let wt = create(&r, "many", &[]).unwrap();
+        assert_eq!(git(&wt.path, &["status", "--porcelain"]).unwrap(), "");
+        assert_eq!(
+            std::fs::read_to_string(wt.path.join("dir5/file299.txt")).unwrap(),
+            "299\n"
+        );
+        git(&r, &["config", "checkout.workers", "1"]).unwrap();
+        assert_eq!(checkout_workers(&r), None);
     }
 
     #[test]

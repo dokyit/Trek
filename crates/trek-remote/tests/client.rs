@@ -1753,6 +1753,10 @@ fn what_a_device_does_by_itself_isnt_use() {
         ClientMessage::MachineInfo,
         ClientMessage::Settings,
         ClientMessage::Usage,
+        // Only said to a computer that's there, and a message follows if it's meant.
+        ClientMessage::Typing {
+            thread_id: "t".into(),
+        },
     ] {
         assert!(!by_itself.is_use(true), "{}", by_itself.kind());
     }

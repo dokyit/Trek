@@ -882,7 +882,7 @@ nonisolated enum ReplyTimeout {
     /// The wait for `message`'s answer; nil for one that has none.
     static func seconds(for message: ClientMessage) -> TimeInterval? {
         switch message {
-        case .pair, .hello, .unsubscribe, .markSeen:
+        case .pair, .hello, .unsubscribe, .markSeen, .typing:
             return nil
         case .subscribe, .transcriptBefore, .ping, .machineInfo, .usage, .basecamp, .notes, .note, .gitStatus, .gitDiff,
              .gitBranches, .commands, .settings, .backgroundOutput, .icon, .contextCard, .turnPreview, .subAgent,
@@ -1199,6 +1199,8 @@ nonisolated enum ClientMessage {
     case answer(threadId: String, requestId: String, response: AnswerResponse)
     case interrupt(threadId: String)
     case markSeen(threadId: String)
+    /// A message for the thread is being typed (none of it goes along): its agent can start.
+    case typing(threadId: String)
     case usage
     case basecamp(BasecampRange)
     case notes
@@ -1395,6 +1397,8 @@ nonisolated enum ClientMessage {
             o = ["type": "interrupt", "thread_id": threadId]
         case .markSeen(let threadId):
             o = ["type": "mark_seen", "thread_id": threadId]
+        case .typing(let threadId):
+            o = ["type": "typing", "thread_id": threadId]
         case .usage:
             o = ["type": "usage"]
         case .basecamp(let range):

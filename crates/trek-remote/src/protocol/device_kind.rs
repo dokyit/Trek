@@ -34,6 +34,7 @@ pub const PHONES: &[&str] = &[
     "answer",
     "interrupt",
     "mark_seen",
+    "typing",
     "set_prefs",
     "switch_preview",
     "thread_action",

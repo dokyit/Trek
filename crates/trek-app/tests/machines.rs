@@ -2002,6 +2002,46 @@ fn listen(trek: &Trek, cx: &mut TestAppContext) -> (Arc<Mutex<Heard>>, gpui_kit:
     (heard, sub)
 }
 
+/// A machine hears that a message is being typed only while it can be reached: told later, as it
+/// comes back, it would start an agent for a message nobody is writing.
+#[test]
+fn typing_isnt_kept_for_a_machine_out_of_reach() {
+    run(async |cx| {
+        let trek = open(cx);
+        let link = serve_as_machine_b(&trek, cx);
+        pair(&trek, cx, link).await;
+        let (id, _) = start_on_b(&trek, cx, "hello").await;
+        trek.wait(cx, "the turn to end here", |ws| {
+            (ws.live.get(&id)).is_some_and(|l| l.loaded && l.turn_started.is_none())
+        })
+        .await;
+        let typed = |cx: &mut TestAppContext| {
+            trek.update(cx, |ws, cx| {
+                ws.live.get_mut(&id).unwrap().told_typing = None;
+                ws.warm_up_in(&Scope::Thread(id.clone()), cx);
+                ws.live[&id].told_typing.is_some()
+            })
+        };
+        assert!(typed(cx), "told while it's there");
+        // It just said it's going to sleep, and is still connected.
+        let sleeps = |cx: &mut TestAppContext, at| {
+            trek.update(cx, |ws, _| {
+                let b = (ws.machines.list.iter_mut()).find(|m| m.id() == "machine-b");
+                b.unwrap().wake.slept_at = at;
+            })
+        };
+        sleeps(cx, Some(trek_core::store::now_ms()));
+        assert!(!typed(cx));
+        sleeps(cx, None);
+        trek.read(cx, |ws, _| ws.remote.as_ref().unwrap().handle.shutdown());
+        trek.wait(cx, "B out of reach", |ws| {
+            ws.machines.get("machine-b").is_some_and(|m| !m.reachable())
+        })
+        .await;
+        assert!(!typed(cx));
+    });
+}
+
 #[test]
 fn nothing_is_asked_of_a_machine_out_of_reach_it_is_refused_and_given_back() {
     run(async |cx| {

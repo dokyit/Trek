@@ -2678,6 +2678,8 @@ async fn perf(ws: &Entity<Workspace>, arg: &str, cx: &mut AsyncApp) -> anyhow::R
                 })
             };
             let (before_id, _, before, _) = assistant(cx);
+            // The wall clock too: a stand-in server says when the request reached it by that.
+            let at = chrono::Utc::now().timestamp_micros() as f64 / 1000.;
             let began = Instant::now();
             let typed = main.update(cx, |_, window, cx| {
                 window.focused(cx).is_some()
@@ -2689,7 +2691,15 @@ async fn perf(ws: &Entity<Workspace>, arg: &str, cx: &mut AsyncApp) -> anyhow::R
             // (a message held, as one is while its history loads, shows as `held`).
             let dispatched = began.elapsed();
             let (mut turn, mut thread, mut held) = (None, None, false);
+            // The first frame painted once the turn is there: the message and the working bar.
+            let (_keep, frames) = crate::perf::next_frame();
+            let mut shown = None;
             loop {
+                if shown.is_none()
+                    && let Ok(Some(f)) = frames.try_recv()
+                {
+                    shown = Some(f.painted.saturating_duration_since(began));
+                }
                 let (id, running, answers, queued) = assistant(cx);
                 if id != before_id && thread.is_none() {
                     thread = Some(began.elapsed());
@@ -2718,14 +2728,15 @@ async fn perf(ws: &Entity<Workspace>, arg: &str, cx: &mut AsyncApp) -> anyhow::R
             let (tx, rx) = crate::perf::next_frame();
             let frame = painted_within(tx, rx, Duration::from_secs(2), cx).await;
             tracing::info!(
-                "perf: firstword label={label} ms={} turn={} answered={} dispatched={} thread={} held={held}",
+                "perf: firstword label={label} ms={} turn={} answered={} dispatched={} thread={} held={held} shown={} at={at:.1}",
                 ms(frame.map_or(began.elapsed(), |f| f
                     .painted
                     .saturating_duration_since(began))),
                 turn.map_or("-".into(), ms),
                 ms(answered),
                 ms(dispatched),
-                thread.map_or("-".into(), ms)
+                thread.map_or("-".into(), ms),
+                shown.map_or("-".into(), ms)
             );
         }
         // Which threads have an agent session alive (`reap_idle_sessions` ends the idle ones),

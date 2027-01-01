@@ -182,6 +182,7 @@ fn what_nobody_asked_for_needs_a_tap() {
     for (n, req) in [
         HostRequest::Unwatch { thread_id: t() },
         ask!(MarkSeen { thread_id: t() }),
+        ask!(Typing { thread_id: t() }),
         ask!(Commands { thread_id: t() }),
         ask!(ContextCard { thread_id: t() }),
         ask!(SwitchPreview { thread_id: t() }),

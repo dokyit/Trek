@@ -90,6 +90,11 @@ impl Default for Wake {
 }
 
 impl Wake {
+    /// It said it's going to sleep, and hasn't said otherwise.
+    pub(super) fn falls_asleep(&self) -> bool {
+        self.slept_at.is_some()
+    }
+
     /// It said something: if it said it was going to sleep a while ago, it didn't. (What it had
     /// under way still comes in the second it takes to.)
     pub(super) fn heard(&mut self) {
