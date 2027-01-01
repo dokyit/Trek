@@ -10,6 +10,7 @@ pub mod codex;
 pub mod opencode;
 pub mod worktree_apps;
 
+use crate::claude_updates::Meant;
 use crate::store::{Item, Store};
 use crate::types::{Effort, ThreadSource};
 use std::collections::{BTreeMap, HashSet};
@@ -1105,6 +1106,19 @@ impl Transcript {
 
     pub fn push(&mut self, item: Item) {
         self.items.push(item);
+    }
+
+    /// What one of Claude's `thinking` blocks was.
+    pub fn said(&mut self, said: Option<Meant>) {
+        match (said, self.items.last_mut()) {
+            (Some(Meant::Update(text)), Some(Item::Assistant { text: before })) => {
+                before.push_str("\n\n");
+                before.push_str(&text);
+            }
+            (Some(Meant::Update(text)), _) => self.push(Item::Assistant { text }),
+            (Some(Meant::Thought(text)), _) => self.push(Item::Reasoning { text }),
+            (None, _) => {}
+        }
     }
 
     fn close(&mut self) {
