@@ -1378,6 +1378,29 @@ impl LiveThread {
         self.background.iter().filter(|b| !b.is_agent())
     }
 
+    /// Until when `b`, a command left running, counts as work that ends by itself, as
+    /// [`Workspace::awake_for_commands`] tells it: `None` once it doesn't, or if it never did.
+    fn works_until(&self, b: &Background, now: Instant) -> Option<Instant> {
+        use crate::sidebar::workers_card::{Lasts, lasts};
+        // Long past any limit: no need to know what it is.
+        if b.stopping || now.duration_since(b.started) >= AWAKE_FOR_A_JOB {
+            return None;
+        }
+        let command = b.task.call.as_ref().and_then(|call| {
+            self.items.iter().rev().find_map(|i| match i {
+                Item::Tool { id, detail, .. } if id == call => Some(detail.as_str()),
+                _ => None,
+            })
+        });
+        let command = command.filter(|c| !c.trim().is_empty());
+        let most = match lasts(&b.task.title, command, b.task.kind, b.serves) {
+            Lasts::UntilDone => AWAKE_FOR_A_JOB,
+            Lasts::Unknown => AWAKE_FOR_A_GUESS,
+            Lasts::ForGood => return None,
+        };
+        Some(b.started + most).filter(|until| *until > now)
+    }
+
     /// One of the agent's own sub-agents woke again under call `id` (`AgentEvent::TaskResumed`),
     /// after it last worked under `of`. Its new run has a row of its own where that happened (the
     /// call that woke it stands for it from now on, here and in the store), and its earlier run's
@@ -4495,32 +4518,12 @@ impl Workspace {
     /// told does for [`AWAKE_FOR_A_GUESS`], as a computer that never sleeps again is worse than a
     /// paused build. Another machine's are that machine's to stay awake for.
     pub fn awake_for_commands(&self) -> Option<Instant> {
-        use crate::sidebar::workers_card::{Lasts, lasts};
         let now = Instant::now();
         self.live
             .iter()
             .filter(|(id, l)| l.commands.is_some() && !crate::machines::is_remote(id))
             .flat_map(|(_, l)| l.background_work().map(move |b| (l, b)))
-            .filter(|(_, b)| !b.stopping)
-            .filter_map(|(l, b)| {
-                // Long past any limit: no need to know what it is.
-                if now.duration_since(b.started) >= AWAKE_FOR_A_JOB {
-                    return None;
-                }
-                let command = b.task.call.as_ref().and_then(|call| {
-                    l.items.iter().rev().find_map(|i| match i {
-                        Item::Tool { id, detail, .. } if id == call => Some(detail.as_str()),
-                        _ => None,
-                    })
-                });
-                let command = command.filter(|c| !c.trim().is_empty());
-                let most = match lasts(&b.task.title, command, b.task.kind, b.serves) {
-                    Lasts::UntilDone => AWAKE_FOR_A_JOB,
-                    Lasts::Unknown => AWAKE_FOR_A_GUESS,
-                    Lasts::ForGood => return None,
-                };
-                Some(b.started + most).filter(|until| *until > now)
-            })
+            .filter_map(|(l, b)| l.works_until(b, now))
             .max()
     }
 

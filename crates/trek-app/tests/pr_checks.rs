@@ -223,6 +223,116 @@ fn send_to_agent_sends_the_checks_name_and_the_end_of_its_log() {
     });
 }
 
+/// What the agent has running in the background: a shell command, or nothing.
+fn leaves_running(trek: &Trek, id: &str, command: Option<&str>, cx: &mut TestAppContext) {
+    let set = command.map(|title| trek_agents::BackgroundTask {
+        id: title.into(),
+        kind: trek_agents::BackgroundKind::Shell,
+        title: title.into(),
+        call: None,
+        readable: false,
+        stoppable: true,
+    });
+    trek.update(cx, |ws, cx| {
+        let set = set.into_iter().collect();
+        ws.apply_events(id, vec![trek_agents::AgentEvent::Background(set)], cx)
+    });
+    trek.render(cx);
+}
+
+/// Whether the bar, the Inbox row, Basecamp and the card's button ask about `url`: all, or none.
+fn asks(trek: &Trek, id: &str, url: &str, cx: &mut TestAppContext) -> bool {
+    trek.render(cx);
+    let bar = trek.visible(cx, "checks-bar");
+    let inbox = trek.visible(cx, format!("inbox-send-checks-{id}"));
+    trek.read(cx, |ws, _| {
+        let why = matches!(ws.why_needs_you(id), Some(Why::Checks(_)));
+        let basecamp = ws.checks_failing(ws.thread(id).unwrap());
+        let card = ws.pr_checks_offered(id, Some(url));
+        let all = [bar, inbox, why, basecamp, card];
+        assert!(all.iter().all(|a| *a == bar), "they disagree: {all:?}");
+    });
+    bar
+}
+
+#[test]
+fn a_failure_sent_isnt_asked_about_again_while_the_agent_is_on_it() {
+    run(async |cx| {
+        const OTHER: &str = "https://github.com/acme/web/pull/127";
+        let trek = open(cx);
+        let gh = FakeGh::new("once");
+        let id = thread_with_pr(&trek, &gh, cx);
+        gh.says("OPEN", "a1", &[("clippy", "FAILURE"), ("test", "")]);
+        look(&trek, &id, cx).await;
+        trek.click(cx, "checks-send");
+        trek.wait(cx, "the message to go", |ws| {
+            ws.live
+                .get(&id)
+                .is_some_and(|l| l.items.iter().any(|i| matches!(i, Item::User { .. })))
+        })
+        .await;
+        trek.wait_done(cx, &id, RunState::Idle).await;
+
+        // Its turn left a test run going. A check that ends later fails on the same commit: the
+        // agent was told to fix that one.
+        leaves_running(&trek, &id, Some("cargo test"), cx);
+        gh.says("OPEN", "a1", &[("clippy", "FAILURE"), ("test", "FAILURE")]);
+        look(&trek, &id, cx).await;
+        assert!(!asks(&trek, &id, URL, cx));
+
+        // Another pull request fails the same check: not while it's still at it.
+        trek.update(cx, |ws, cx| {
+            let card = pr_card::Card {
+                kind: pr_card::Kind::Pr,
+                url: Some(OTHER.into()),
+                number: Some(127),
+                phase: pr_card::Phase::Open,
+                head_oid: "b1".into(),
+                opened: true,
+                checks: vec![pr_card::Check {
+                    name: "clippy".into(),
+                    state: pr_card::CheckState::Fail,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            };
+            ws.pr_checks_saw(&id, "", &card, cx);
+        });
+        assert!(!asks(&trek, &id, OTHER, cx));
+        // Nor once the pull request that was sent is over.
+        gh.says("MERGED", "a1", &[("clippy", "FAILURE")]);
+        look(&trek, &id, cx).await;
+        assert!(!asks(&trek, &id, OTHER, cx));
+        // Nor at a usage limit it goes on from by itself. One the user is to resume it from is over.
+        for resume in [true, false] {
+            leaves_running(&trek, &id, None, cx);
+            let at = trek.read(cx, |ws, _| ws.now());
+            trek.update(cx, |ws, cx| {
+                let pause: trek_core::limit::Pause = serde_json::from_value(serde_json::json!({
+                    "message": "", "since": at, "resets_at": at + 3_600_000, "resume": resume,
+                }))
+                .unwrap();
+                let pause = |t: &mut trek_core::store::Thread| t.paused = Some(pause);
+                ws.store.update_thread(&id, pause).unwrap();
+                ws.reload(cx);
+            });
+            assert_eq!(asks(&trek, &id, OTHER, cx), !resume);
+        }
+        trek.update(cx, |ws, cx| {
+            ws.store.update_thread(&id, |t| t.paused = None).unwrap();
+            ws.reload(cx);
+        });
+        // A dev server it left running isn't work on it, and free again, it's asked about: no send
+        // covered that one.
+        leaves_running(&trek, &id, Some("npm run dev"), cx);
+        assert!(asks(&trek, &id, OTHER, cx));
+        // Work that started without a send since doesn't hide it either.
+        trek.update(cx, |ws, cx| ws.pr_checks_tick(cx));
+        leaves_running(&trek, &id, Some("cargo test"), cx);
+        assert!(asks(&trek, &id, OTHER, cx));
+    });
+}
+
 #[test]
 fn the_bar_takes_the_place_of_the_chip_that_would_say_the_same() {
     run(async |cx| {

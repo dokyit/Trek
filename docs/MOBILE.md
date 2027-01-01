@@ -1421,8 +1421,9 @@ used up its two tries ("CI still failing"), `sending` while the log is being rea
 log…"), and `auto` when the thread's project sends failing checks by itself. While the thread is
 idle the row's `needs` is `failed` with the Mac's row words, so an older phone lists it under Needs
 you with what failed. `thread_action` `send_failed_checks` is the bar's Send to agent (the checks'
-names and the useful end of their logs go as a message, queued behind a turn under way) and
-`dismiss_failed_checks` its Dismiss (quiet until a new commit fails, or another check); both are
+names and the useful end of their logs go as a message, queued behind a turn under way; that
+commit isn't asked about again, and no `checks` come while the thread is still at work on it) and
+`dismiss_failed_checks` its Dismiss (quiet until a new commit fails); both are
 `conflict` with nothing failing. Sending by itself is each project's, off unless turned on (each go
 is a turn someone pays for): `settings.send_failed_checks` lists the projects it's on for, and
 `set_settings.send_failed_checks` turns one on or off (`not_found` for a project that's gone).
