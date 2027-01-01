@@ -264,7 +264,7 @@ impl Workspace {
     }
 
     /// When the user last wrote in `id` (wake-ups and asides don't count).
-    fn last_asked(&self, id: &str) -> Option<i64> {
+    pub(super) fn last_asked(&self, id: &str) -> Option<i64> {
         self.live.get(id).and_then(|l| {
             l.items.iter().rev().find_map(|i| match i {
                 Item::User {
@@ -279,7 +279,7 @@ impl Workspace {
     }
 
     /// Messages `id` was sent that started its turns: its first (a brief, say) and the user's since.
-    fn prompts(&self, id: &str) -> usize {
+    pub(super) fn prompts(&self, id: &str) -> usize {
         let items = match self.live.get(id).filter(|l| l.loaded) {
             Some(l) => l.items.to_vec(),
             None => self.store.items(id).unwrap_or_default(),
@@ -418,6 +418,7 @@ impl Workspace {
             worktree,
             account,
         };
+        self.team_grows(caller);
         let by = caller.to_string();
         let named = title.clone();
         // What its starter knows is in its prompt.
@@ -712,6 +713,24 @@ impl Workspace {
             return ThreadState::Interrupted;
         }
         ThreadState::Finished
+    }
+
+    /// Whether `id` ended as it did because the user stopped it.
+    pub fn stopped_by_user(&self, id: &str) -> bool {
+        self.live.get(id).is_some_and(|l| {
+            l.stopped
+                || matches!(l.items.last(), Some(Item::Notice { text }) if *text == trek_core::store::INTERRUPTED)
+        })
+    }
+
+    /// How `id` stands, in words: one the user stopped isn't finished, nor did it fail.
+    pub fn thread_stands(&self, id: &str) -> Said {
+        match self.thread_state(id) {
+            ThreadState::Finished | ThreadState::Failed if self.stopped_by_user(id) => {
+                said!("notice-stopped")
+            }
+            state => state.label(),
+        }
     }
 
     /// The agent that started `id` waits to hear how its work goes, over a restart too.
@@ -1250,6 +1269,7 @@ impl Workspace {
         if t.notify_starter {
             self.await_thread(id);
         }
+        self.team_told(caller, id, prompt);
         let message = Queued::sent_by(self.sender(caller), prompt);
         let delivery = self.send_from_agent(id, message, when, cx);
         let mut v = self.thread_json(id, false);
@@ -1521,6 +1541,8 @@ pub struct LineageRow {
     pub agent: Option<trek_core::AgentId>,
     /// "Working", "Finished"…; for the thread it came from, nothing.
     pub state: Option<ThreadState>,
+    /// The user stopped it there.
+    pub stopped: bool,
 }
 
 impl LineageRow {
@@ -1548,6 +1570,7 @@ impl LineageRow {
             state: t
                 .filter(|_| link.answers_a_call())
                 .map(|t| ws.thread_state(&t.id)),
+            stopped: ws.stopped_by_user(thread),
         })
     }
 

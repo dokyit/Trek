@@ -15,6 +15,24 @@ tool-git-note = Modifiche, commit e branch
 tool-plugin-note = Il pannello di un plugin
 tool-design = Thread della lavagna
 tool-design-note = Richieste e risultati di questa lavagna
+tool-team = Team
+tool-team-note = Tutti quelli che lavorano a questa attività
+# Gli agenti che lavorano alla stessa attività e a che punto sono.
+team-none = Nessun altro ci sta lavorando.
+team-stop = Interrompi tutti
+team-needs-you = Richiede il tuo intervento
+team-paused = In pausa
+team-failed = Non riuscito
+team-stopped = Interrotto
+team-finished = Completato
+team-folded = { $count ->
+    [one] 1 completato
+   *[other] { $count } completati
+}
+team-steps = { $done } di { $all } passaggi
+team-done = { $done } di { $all } completati
+team-answer = Rispondi
+team-used = { $tokens } token
 tools-open = Apri un tool
 tools-all-tabs = Tutte le schede
 tools-to-side = Riporta a lato

@@ -386,6 +386,7 @@ impl Workspace {
             Ok(planned) => planned,
             Err(e) => return Some(Err(e)),
         };
+        self.team_grows(&call.thread);
         *(self.machines.agents.starting)
             .entry(start.caller.clone())
             .or_default() += 1;
@@ -759,6 +760,11 @@ impl Workspace {
         self.follow_machine_thread_quietly(&local, cx);
         // Its row may have come before this answer.
         self.machine_rows_moved(&start.host, vec![(tid.to_string(), None)], cx);
+        // Stopped with everyone on its job while it was on its way there.
+        if self.team_stopped(&start.caller) {
+            self.stop_awaiting(&local);
+            self.interrupt(&local, cx);
+        }
         let mut v = self.thread_json(&local, false);
         let mut note = format!(
             "It's in the user's sidebar under {} and runs there on its own. Follow it with thread_status or read_thread (wait true to wait for it); send it more with send_to_thread.",

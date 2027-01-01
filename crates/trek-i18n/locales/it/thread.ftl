@@ -112,6 +112,7 @@ hub-git-more = Altre azioni Git
 hub-context = { $percent }% · { $used } su { $window }
 hub-usage-resets = { $left }% rimanente · Reset { $when }
 hub-agents = Subagenti · { $count }
+hub-team = Team · { $count }
 hub-agents-running = { $count } in esecuzione
 hub-agents-waiting = { $count } in attesa
 hub-agents-done = { $count ->

@@ -54,6 +54,30 @@ With the agent's own sub-agents at work and no turn running (`trek-dev send "sen
 
 The mock path exercises child-thread presentation without launching another vendor process. Full multi-agent selection is covered by headless UI tests rather than the shots command protocol. `mock:start-thread` leaves the started thread working in the background; the completion toast appears only while another thread is on screen (send from the starter and stay there).
 
+## The team on one job
+
+A job is the thread the user wrote in (its lead) and every thread and sub-agent under it, however deep. Two places show it, with one component (`TeamPanel`):
+
+- **Closed**, at the end of the bar above the lead's composer (`team-glance`): the agents' logos, squares and one total. It stays while anyone works for the lead, also once the lead's own turn is over.
+- **Open**, in that bar's place over the composer on a click on it (`sub-agents-list-card`; "· 2 sub-agents" opens it too, for an agent's own sub-agents), or as the **Team** tool in the side panel (the + menu, or the hub's "Team" row). On top is the lead, with the job's time and cost, how much is done (`team-count`), **Stop all** (`team-stop`), which stops everyone as each thread's own Stop would, and over the composer the button that folds it back (`team-fold`). The hiker and its trail rest meanwhile. Over the composer the rows scroll (`team-rows`) under the lead, which stays. A row (`team-row#<ix>`) opens its thread; in the side panel the tool stays on the same job.
+
+One row has the eye, on a tint: whoever needs the user, with what it asks (`team-asks`) and **Answer** (`team-answer`, the one ember button, which opens it where it's answered); with nobody waiting, whoever was told something last, with those words (`team-said`). Every other worker at work has its name and what it does now, with the icon of its step; one that's done has its name in grey and the first line of its answer beside it. Who needs the user comes first, then those at work in the order they started, then those that are done.
+
+It folds by number. Up to six workers have two lines each, and a square is a step. With more, a square is an agent (none past sixty), a worker is one line (its tooltip has all of it, and for how long), and those that are done fold into one line (`team-folded`). A square's colour is how an agent stands, as anywhere in Trek: ink for done, blue for working, ember for needs you, a red ring for failed. Steps come from an agent's own to-do list; an agent that keeps none has no squares, and the total then counts agents.
+
+The hub says it once: with threads on the job its **Team** row stands for everyone on it, and the threads this one started and its sub-agents aren't listed again under it; where a thread came from stays under Lineage. A job of sub-agents alone has the **Sub-agents** row. A thread the user stopped says "Stopped" in the hub, in the starter's transcript and here, never "Finished".
+
+A team at work (`mock:scene` plays a file; each worker's prompt may be a scene of its own; `todo 1 | <step> | <step>` is its to-do list):
+
+```sh
+./.agents/skills/verify-trek/scripts/trek-dev send "mock:start-thread mock:long 60s"
+./.agents/skills/verify-trek/scripts/trek-dev control tools team
+./.agents/skills/verify-trek/scripts/trek-dev screenshot team
+./.agents/skills/verify-trek/scripts/trek-dev control click team-stop
+```
+
+Code: `crates/trek-app/src/workspace/team.rs` (who is on a job) and `panels/team.rs`, `crates/trek-core/src/team.rs` (steps) and `store/team.rs`. Tests: `crates/trek-app/tests/team.rs`.
+
 ## Code
 
 `crates/trek-app/src/composer.rs`, `thread_view.rs` (`Row::SubAgent`, `Row::Lineage`), `workspace/orchestrate.rs`, `workspace/lineage.rs` (and `lineage/on_machines.rs`, `lineage/from_machines.rs` for threads on other computers), `crates/trek-ipc-ui/src/lib.rs`; tool schemas in `crates/trek-ipc/src/lib.rs`, served by `crates/trek-mcp/src/orchestrate.rs`; links and caps in `crates/trek-core/src/lineage.rs` (thread columns `started_by`, `continued_from` in `store.rs`); phone mapping in `remote.rs` (`item_body`); mock scripts in `crates/trek-agents/src/mock.rs`. Tests: `crates/trek-app/tests/orchestrate.rs`, `tests/lineage.rs`, `tests/agent_messages.rs`, `tests/machines.rs` (`agent_threads_*`).

@@ -113,6 +113,8 @@ hub-git-more = Other Git actions
 hub-context = { $percent }% · { $used } of { $window }
 hub-usage-resets = { $left }% left · resets { $when }
 hub-agents = Sub-agents · { $count }
+# The job's other agents, threads included; opens the Team tool.
+hub-team = Team · { $count }
 hub-agents-running = { $count } running
 hub-agents-waiting = { $count } waiting
 hub-agents-done = { $count } done

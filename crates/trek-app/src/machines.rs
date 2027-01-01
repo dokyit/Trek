@@ -1500,6 +1500,11 @@ fn upsert(items: &mut Vec<tr::Item>, item: tr::Item) -> bool {
 /// iPhone app pairs with too (`remote::computer_name`), so the two never name it apart (Windows'
 /// `COMPUTERNAME` is the upper-case NetBIOS name, "W-DESK" for the PC called "W-Desk").
 pub(crate) fn this_name() -> String {
+    // A picture names no one's real computer.
+    #[cfg(feature = "shots")]
+    if let Ok(name) = std::env::var("TREK_SHOTS_COMPUTER") {
+        return name;
+    }
     crate::remote::computer_name()
 }
 

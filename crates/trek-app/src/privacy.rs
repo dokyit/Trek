@@ -586,7 +586,7 @@ pub fn count_tool(tool: crate::workspace::PanelTool) {
         PanelTool::Phone => "iphone",
         PanelTool::Plugin => "plugin",
         // Not in what the user agreed to have counted.
-        PanelTool::Design => return,
+        PanelTool::Design | PanelTool::Team => return,
     };
     trek_telemetry::count(trek_telemetry::Feature::Tool, name);
 }

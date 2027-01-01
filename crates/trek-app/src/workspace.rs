@@ -70,6 +70,7 @@ pub mod staff_digest;
 pub(crate) mod study;
 pub mod sub_agents;
 pub mod switching;
+pub mod team;
 pub(crate) mod turn_changes;
 pub mod unsent;
 pub mod usage;
@@ -2092,6 +2093,8 @@ pub enum PanelTool {
     Plugin,
     /// The thread of the board of designs on screen, only there: its first tool.
     Design,
+    /// Everyone on the job the thread in view is on, once there is someone.
+    Team,
 }
 
 impl PanelTool {
@@ -2142,6 +2145,7 @@ impl PanelTool {
             PanelTool::Phone => "iPhone",
             PanelTool::Plugin => "Plugin",
             PanelTool::Design => "Design thread",
+            PanelTool::Team => "Team",
         }
     }
 }
@@ -3072,6 +3076,8 @@ pub struct Workspace {
     parked: HashMap<String, Vec<trek_core::orchestrate::Report>>,
     /// Parents about to be woken: reports that come in meanwhile go in the same message.
     gathering: HashMap<String, Task<()>>,
+    /// The jobs several agents work on (`team`).
+    teams: team::Teams,
     /// Calls waiting on a thread an agent started to finish or need the user (`read_thread` with
     /// `wait`), by that thread's id.
     thread_waiters: HashMap<String, Vec<async_channel::Sender<crate::ipc::Reply>>>,
@@ -3628,6 +3634,7 @@ impl Workspace {
             wakes: HashMap::new(),
             parked: HashMap::new(),
             gathering: HashMap::new(),
+            teams: Default::default(),
             thread_waiters: HashMap::new(),
             awaited: HashMap::new(),
             warm_ipc: None,
@@ -3668,6 +3675,7 @@ impl Workspace {
         // another Trek has the data folder: they may well be on their way there.
         if alone {
             this.restore_awaited();
+            this.restore_teams();
             this.restore_wakes(&closed, cx);
             this.load_interrupted(cx);
         }
@@ -12252,6 +12260,7 @@ impl Workspace {
         self.carry_deleted(id, cx);
         for t in &threads {
             trek_core::designs::hand::forget(&t.id);
+            self.team_forgets(&t.id);
         }
         // A thread in no project takes its folder to the Trash (it's the thread's own), unless a
         // thread that stays (a fork) still works in it, or may.

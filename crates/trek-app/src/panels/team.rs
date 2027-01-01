@@ -1,0 +1,802 @@
+//! The agents on one job, and how far each is (`workspace::team`): the lead on top with what the
+//! job took, how much of it is done and the button that stops everyone, and its workers hanging
+//! from it on a thin line. It's the Team tool in the side panel, and what the bar above the
+//! composer opens into (`working_bar`).
+//!
+//! One row has the eye (`Team::focus`): who needs the user, with what it asks and the one button
+//! here, else whoever was told something last, with those words. Under any other name there's what
+//! its agent does now, or nothing but its answer once it's done. Past `FEW` workers that's all on
+//! the name's line, and those that are done fold into one.
+//!
+//! It shows only what Trek knows: steps come from an agent's own to-do list, and an agent that
+//! keeps none has none.
+
+use crate::activity::kind_icon;
+use crate::scale::{radius, space, text, to_rems};
+use crate::ui::{self, KeyboardReachable as _, Tip as _};
+use crate::workspace::team::{Glance, Member, Squares, Stands, Team, Words};
+use crate::workspace::{LineageRow, Workspace};
+use crate::{fluent, palette};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::{
+    ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
+};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use std::collections::HashMap;
+use std::time::Duration;
+use trek_core::pricing::Spend;
+use trek_core::store::{Activity, UsageRow, now_ms};
+use trek_core::team::Steps;
+use trek_i18n::t;
+
+/// An agent's logo, and the column the words beside it start at.
+const LOGO: f32 = 18.;
+/// From the left to the line the workers hang from, which is under the middle of the lead's logo,
+/// and to their logos.
+const LINE: f32 = space::M + LOGO / 2.;
+const HANG: f32 = LINE + 16.;
+/// How often what the job took is read again while it shows.
+const READ_EVERY: Duration = Duration::from_secs(5);
+/// How tall it is over the composer at most, and how wide: one line each takes more.
+const OVER: f32 = 500.;
+const WIDE: f32 = 524.;
+const WIDER: f32 = 604.;
+/// A square in the bar and between two, and in a row, which has room for larger ones.
+const CELL: f32 = 7.;
+const CELL_GAP: f32 = 2.;
+const STEP: f32 = 8.;
+const STEP_GAP: f32 = 3.;
+/// A to-do list longer than this is a count.
+const SQUARES: usize = 12;
+/// It folds, or a row was clicked, which went to its thread.
+pub struct Went;
+
+pub struct TeamPanel {
+    workspace: Entity<Workspace>,
+    /// The thread whose job it shows. `None`: the one in view, in the side panel.
+    thread: Option<String>,
+    /// Those that are done show too, past a few.
+    unfolded: bool,
+    /// The clocks of those at work tick while it shows (`tick`).
+    _tick: Option<Task<()>>,
+    /// What the job took, and the read under way.
+    took: Option<Took>,
+    _read: Option<Task<()>>,
+    _sub: Subscription,
+}
+
+impl EventEmitter<Went> for TeamPanel {}
+
+/// What a job took, as its store has it.
+#[derive(Default)]
+struct Took {
+    lead: String,
+    spend: Spend,
+    /// When each was at work, turn by turn (unix ms), but for the turn it's on.
+    turns: HashMap<String, Vec<(i64, i64)>>,
+}
+
+impl TeamPanel {
+    pub fn new(workspace: Entity<Workspace>, cx: &mut Context<Self>) -> Self {
+        let _sub = cx.observe(&workspace, |_, _, cx| cx.notify());
+        Self {
+            workspace,
+            thread: None,
+            unfolded: false,
+            _tick: None,
+            took: None,
+            _read: None,
+            _sub,
+        }
+    }
+
+    /// The job `thread` is on, whatever is in view.
+    pub fn of(workspace: Entity<Workspace>, thread: String, cx: &mut Context<Self>) -> Self {
+        Self {
+            thread: Some(thread),
+            ..Self::new(workspace, cx)
+        }
+    }
+
+    /// Draw again in a second, for as long as it's drawn.
+    fn tick(&mut self, cx: &mut Context<Self>) {
+        self._tick = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(1)).await;
+            let _ = this.update(cx, |_, cx| cx.notify());
+        }));
+    }
+
+    /// Read what `team` took, off the main thread, now and then.
+    fn read(&mut self, team: &Team, cx: &mut Context<Self>) {
+        let same = self.took.as_ref().is_some_and(|t| t.lead == team.lead);
+        if same && self._read.is_some() {
+            return;
+        }
+        let Some(since) = team.since else {
+            self.took = None;
+            return;
+        };
+        if !same {
+            self.took = Some(Took {
+                lead: team.lead.clone(),
+                ..Default::default()
+            });
+        }
+        let store = self.workspace.read(cx).store.clone();
+        let lead = team.lead.clone();
+        let ids: Vec<String> = team.members.iter().map(|m| m.id.clone()).collect();
+        self._read = Some(cx.spawn(async move |this, cx| {
+            let took = cx
+                .background_executor()
+                .spawn(async move {
+                    // What the lead used before its first worker started isn't the job's.
+                    let rows = store.usage_of(&ids).unwrap_or_default();
+                    let spend = UsageRow::spend(rows.iter().filter(|r| r.at >= since));
+                    let mut turns: HashMap<String, Vec<(i64, i64)>> = HashMap::new();
+                    for (id, a) in store.activity_of(&ids).unwrap_or_default() {
+                        let (Activity::TurnEnd { at, took_secs }
+                        | Activity::TurnStopped { at, took_secs, .. }) = a
+                        else {
+                            continue;
+                        };
+                        let from = at - i64::from(took_secs) * 1_000;
+                        turns.entry(id).or_default().push((from, at));
+                    }
+                    Took { lead, spend, turns }
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.took = Some(took);
+                cx.notify();
+            });
+            cx.background_executor().timer(READ_EVERY).await;
+            let _ = this.update(cx, |this, _| this._read = None);
+        }));
+    }
+
+    fn open(&self, m: &Member, cx: &mut Context<Self>) {
+        (self.workspace).update(cx, |ws, cx| {
+            LineageRow::go(ws, &m.id, false, cx);
+            if let Some(row) = &m.row {
+                ws.reveal_sub_agent(&m.id, row, cx);
+            }
+        });
+        cx.emit(Went);
+    }
+
+    /// A worker: who, what it does now and how far it is. `ix` is its place among the members.
+    fn row(&self, team: &Team, ix: usize, place: Place, cx: &mut Context<Self>) -> AnyElement {
+        let m = &team.members[ix];
+        let theme = cx.theme().clone();
+        let Place {
+            here,
+            last,
+            few,
+            focus,
+            far: room,
+        } = place;
+        let muted = ui::muted_in(here, cx);
+        let asks = (m.stands == Stands::NeedsYou)
+            .then(|| self.workspace.read(cx).asks(&m.id))
+            .flatten();
+        let now = match m.stands {
+            // In the eye, what it asks has a place of its own.
+            Stands::NeedsYou if focus => Some(t!("team-needs-you")),
+            Stands::NeedsYou => asks.clone().or_else(|| Some(t!("team-needs-you"))),
+            Stands::Working => m.doing.clone(),
+            Stands::Paused => Some(t!("team-paused")),
+            Stands::Failed => Some(t!("team-failed")),
+            Stands::Stopped => Some(t!("team-stopped")),
+            Stands::Finished => m.answer.clone().or_else(|| Some(t!("team-finished"))),
+        };
+        let elapsed = m.elapsed.map(trek_time::elapsed);
+        // It may be cut short in its row.
+        let tip = (now.iter().chain(&elapsed).cloned())
+            .collect::<Vec<_>>()
+            .join(" · ");
+        let color = match m.stands {
+            Stands::NeedsYou => palette::needs_you_text(cx),
+            Stands::Failed => palette::failed(cx),
+            _ => muted,
+        };
+        let icon = match m.stands {
+            Stands::NeedsYou => Some(mark(m.stands, CELL, cx).into_any_element()),
+            Stands::Working => (m.kind.filter(|_| m.doing.is_some()))
+                .map(|k| kind_icon(k).size(px(12.)).into_any_element()),
+            Stands::Finished => Some(small(IconName::Check)),
+            _ => None,
+        };
+        // Under the name of one at work, among a few; else beside it, as little of it as fits.
+        let under = focus || (few && m.stands.live());
+        let now = now.map(|now| {
+            h_flex()
+                .id(("team-now", ix))
+                .test_support()
+                .min_w_0()
+                .gap(px(space::S))
+                .line_height(px(18.))
+                .text_size(to_rems(text::LABEL))
+                .text_color(color)
+                .children(icon.map(|i| h_flex().flex_none().w(px(12.)).justify_center().child(i)))
+                .child(div().min_w_0().truncate().child(now))
+                // One that keeps no list says how long it has been at it.
+                .children(
+                    (elapsed
+                        .filter(|_| under && m.steps.is_none() && m.stands != Stands::NeedsYou))
+                    .map(|e| div().flex_none().child(format!("· {e}"))),
+                )
+        });
+        let name = div()
+            .min_w_0()
+            .truncate()
+            .line_height(px(20.))
+            .text_size(to_rems(text::BODY))
+            .map(|el| match m.stands.live() {
+                true => el.font_medium(),
+                // Over and done with.
+                false => el.text_color(muted),
+            })
+            .child(m.title.clone());
+        // One that's done says so, whatever its list was.
+        let far = (m.steps.filter(|_| m.stands != Stands::Finished))
+            .map(|s| squares(s, m.stands, (STEP, STEP_GAP), cx));
+        // As wide in every row, so what's beside them ends at one edge.
+        let far = match room > 0. {
+            true => Some(
+                h_flex()
+                    .flex_none()
+                    .min_w(px(room))
+                    .justify_end()
+                    .children(far)
+                    .into_any_element(),
+            ),
+            false => far,
+        };
+        let line = h_flex().w_full().min_w_0().gap(px(space::M));
+        let (line, now) = match under {
+            true => (line.child(name.flex_1()), now),
+            false => (
+                line.child(match few {
+                    true => name.flex_none().max_w(relative(0.5)),
+                    // Below each other, so they can be read down.
+                    false => name.flex_none().w(relative(0.4)),
+                })
+                .child(div().flex_1().min_w_0().children(now)),
+                None,
+            ),
+        };
+        let block = focus.then(|| self.block(team, ix, asks, cx)).flatten();
+        let pad = match (few, focus) {
+            (true, _) | (_, true) => space::M,
+            _ => space::XS,
+        };
+        // The row in the eye is a card among them.
+        let corner = match focus {
+            true => fluent::surface(radius::CARD),
+            false => fluent::control(radius::CONTROL),
+        };
+        let to = m.clone();
+        div()
+            .relative()
+            .pl(px(HANG - space::S))
+            .when(few || focus, |el| el.pb(px(space::XS)))
+            .child(hang(pad + 10., last, cx))
+            .child(
+                h_flex()
+                    .id(("team-row", ix))
+                    .role(Role::Button)
+                    .aria_label(m.title.clone())
+                    .keyboard_reachable(cx)
+                    .test_support()
+                    .items_start()
+                    .gap(px(space::M))
+                    .px(px(space::S))
+                    .pr(px(space::M))
+                    .py(px(pad))
+                    .rounded(px(corner))
+                    .cursor_pointer()
+                    .when(focus, |el| el.bg(theme.muted_foreground.opacity(0.06)))
+                    .when(here, |el| el.bg(ui::chosen_place(cx)))
+                    .when(!here, |el| {
+                        el.hover(|s| s.bg(theme.foreground.opacity(0.06)))
+                            .active(|s| s.bg(theme.foreground.opacity(0.09)))
+                    })
+                    .when(!under && !tip.is_empty(), |el| el.tip(tip))
+                    .child(
+                        h_flex()
+                            .flex_none()
+                            .h(px(20.))
+                            .when(!m.stands.live(), |el| el.opacity(0.6))
+                            .child(ui::agent_mark(&m.agent, px(LOGO), cx)),
+                    )
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(line.children(far))
+                            .children(now)
+                            .children(block),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| this.open(&to, cx))),
+            )
+            .into_any_element()
+    }
+
+    /// What the row in the eye has to say, on a tint of its own: what its agent asks the user and
+    /// where to answer, or what another on the job told it.
+    fn block(
+        &self,
+        team: &Team,
+        ix: usize,
+        asks: Option<String>,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let m = &team.members[ix];
+        let theme = cx.theme().clone();
+        let block = |id: &'static str| {
+            h_flex()
+                .id((id, ix))
+                .test_support()
+                .w_full()
+                .mt(px(space::S))
+                .px(px(space::M))
+                .py(px(space::S))
+                .gap(px(space::L))
+                .rounded(px(fluent::control(radius::CONTROL)))
+                .bg(match m.stands {
+                    Stands::NeedsYou => palette::needs_you(cx).opacity(0.1),
+                    Stands::Working => palette::working(cx).opacity(0.1),
+                    _ => theme.muted_foreground.opacity(0.1),
+                })
+                .line_height(px(18.))
+        };
+        if m.stands == Stands::NeedsYou {
+            let to = m.clone();
+            let answer = Button::new(("team-answer", ix))
+                .small()
+                .label(t!("team-answer"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.open(&to, cx);
+                }));
+            return Some(
+                block("team-asks")
+                    .text_size(to_rems(text::BODY))
+                    .child(div().flex_1().min_w_0().line_clamp(4).child(asks?))
+                    .child(div().flex_none().child(ui::ember_button(answer, cx)))
+                    .into_any_element(),
+            );
+        }
+        let words = m.said.as_ref()?;
+        let who = speaker(words, team)?;
+        let name = HighlightStyle {
+            color: Some(theme.foreground),
+            font_weight: Some(FontWeight::MEDIUM),
+            ..Default::default()
+        };
+        let said = StyledText::new(format!("{who}  {}", words.text))
+            .with_highlights([(0..who.len(), name)]);
+        Some(
+            block("team-said")
+                .text_size(to_rems(text::LABEL))
+                .text_color(theme.foreground.opacity(0.72))
+                .child(div().flex_1().min_w_0().line_clamp(3).child(said))
+                .into_any_element(),
+        )
+    }
+
+    /// The lead: what the job is, how long it has gone on and what it took, and how much of it is
+    /// done. Over the composer (`folds`) it folds back into the bar there.
+    fn lead(
+        &self,
+        team: &Team,
+        glance: Option<&Glance>,
+        folds: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let m = &team.members[0];
+        let muted = cx.theme().muted_foreground;
+        let took = self.took.as_ref().filter(|t| t.lead == team.lead);
+        let until = match team.count(Stands::live) {
+            0 => took.and_then(|t| t.turns.values().flatten().map(|(_, to)| *to).max()),
+            _ => Some(now_ms()),
+        };
+        let time = (team.since.zip(until))
+            .map(|(from, to)| Duration::from_millis((to - from).max(0) as u64))
+            .map(trek_time::elapsed);
+        let under: Vec<String> = time
+            .into_iter()
+            .chain(took.and_then(|t| cost(&t.spend)))
+            .collect();
+        let to = m.clone();
+        let theme = cx.theme().clone();
+        h_flex()
+            .items_start()
+            .gap(px(space::M))
+            .child(
+                h_flex()
+                    .id(("team-row", 0usize))
+                    .role(Role::Button)
+                    .aria_label(m.title.clone())
+                    .keyboard_reachable(cx)
+                    .test_support()
+                    .flex_1()
+                    .min_w_0()
+                    .items_start()
+                    .gap(px(space::M))
+                    .px(px(space::M))
+                    .py(px(space::S))
+                    .rounded(px(fluent::control(radius::CONTROL)))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(theme.foreground.opacity(0.05)))
+                    .active(|s| s.bg(theme.foreground.opacity(0.09)))
+                    .child(h_flex().flex_none().h(px(20.)).child(ui::agent_mark(
+                        &m.agent,
+                        px(LOGO),
+                        cx,
+                    )))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .truncate()
+                                    .line_height(px(20.))
+                                    .text_size(to_rems(text::TITLE))
+                                    .font_semibold()
+                                    .child(m.title.clone()),
+                            )
+                            .when(!under.is_empty(), |el| {
+                                el.child(
+                                    div()
+                                        .id("team-took")
+                                        .test_support()
+                                        .truncate()
+                                        .line_height(px(18.))
+                                        .text_size(to_rems(text::LABEL))
+                                        .text_color(muted)
+                                        .child(under.join(" · ")),
+                                )
+                            }),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| this.open(&to, cx))),
+            )
+            .child(
+                h_flex()
+                    .flex_none()
+                    .pt(px(space::XS))
+                    .gap(px(space::XS))
+                    .children(glance.map(|g| count(g, cx)))
+                    .when(team.count(Stands::live) > 0, |el| {
+                        let lead = team.lead.clone();
+                        el.child(
+                            Button::new("team-stop")
+                                .small()
+                                .ghost()
+                                .child(
+                                    // As on the composer's Stop.
+                                    h_flex()
+                                        .gap(px(space::S))
+                                        .text_color(muted)
+                                        .child(square(8., muted))
+                                        .child(t!("team-stop")),
+                                )
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.workspace.update(cx, |ws, cx| ws.stop_team(&lead, cx))
+                                })),
+                        )
+                    })
+                    .when(folds, |el| {
+                        el.child(
+                            Button::new("team-fold")
+                                .small()
+                                .ghost()
+                                .icon(IconName::ChevronDown)
+                                .tooltip(t!("sidebar-show-less"))
+                                .on_click(cx.listener(|_, _, _, cx| cx.emit(Went))),
+                        )
+                    }),
+            )
+            .into_any_element()
+    }
+}
+
+/// Where a worker's row is: for the thread in view, the last on the line, one of a few, the one in
+/// the eye, and how much room its steps have at the end of the line.
+#[derive(Clone, Copy)]
+struct Place {
+    here: bool,
+    last: bool,
+    few: bool,
+    focus: bool,
+    far: f32,
+}
+
+fn small(icon: IconName) -> AnyElement {
+    Icon::new(icon).size(px(12.)).into_any_element()
+}
+
+/// Who said `w`: the lead by its agent, another by its job. `None`: one who is no longer on it.
+fn speaker(w: &Words, team: &Team) -> Option<String> {
+    (team.members.iter().find(|m| m.id == w.from)).map(|m| match m.lead {
+        true => m.agent.display_name(),
+        false => m.title.clone(),
+    })
+}
+
+/// The line a worker hangs from, and its bend at the middle of its logo, `y` down its row.
+fn hang(y: f32, last: bool, cx: &App) -> Div {
+    let color = cx.theme().foreground.opacity(0.15);
+    div()
+        .absolute()
+        .left(px(LINE))
+        .top_0()
+        .bottom_0()
+        .w(px(HANG - LINE - space::XS))
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .w_full()
+                .h(px(y))
+                .border_l_1()
+                .border_b_1()
+                .rounded_bl(px(radius::CONTROL))
+                .border_color(color),
+        )
+        .when(!last, |el| {
+            el.child(
+                div()
+                    .absolute()
+                    .top(px(y - radius::CONTROL))
+                    .bottom_0()
+                    .left_0()
+                    .w(px(1.))
+                    .bg(color),
+            )
+        })
+}
+
+fn square(size: f32, color: Hsla) -> Div {
+    div()
+        .flex_none()
+        .size(px(size))
+        // scale: ok, a few pixels wide
+        .rounded(px(size / 4.))
+        .bg(color)
+}
+
+/// How an agent stands, as a square: the same wherever one is drawn.
+fn mark(stands: Stands, size: f32, cx: &App) -> Div {
+    let ink = cx.theme().foreground;
+    match stands {
+        Stands::Finished => square(size, ink.opacity(0.6)),
+        Stands::NeedsYou => square(size, palette::needs_you(cx)),
+        Stands::Working => square(size, palette::working(cx)),
+        // Red is a ring.
+        Stands::Failed => square(size, transparent_black())
+            .border_1()
+            .border_color(palette::failed(cx)),
+        Stands::Paused | Stands::Stopped => square(size, ink.opacity(0.13)),
+    }
+}
+
+/// The to-do list of an agent that `stands` so, a square a step: done, under way and to come.
+fn squares(s: Steps, stands: Stands, (size, gap): (f32, f32), cx: &App) -> AnyElement {
+    let label = t!("team-steps", done = s.done, all = s.all);
+    if s.all > SQUARES {
+        return div()
+            .text_size(to_rems(text::LABEL))
+            .text_color(cx.theme().muted_foreground)
+            .child(label)
+            .into_any_element();
+    }
+    h_flex()
+        .id("team-steps")
+        .role(Role::Image)
+        .aria_label(label)
+        .flex_none()
+        .gap(px(gap))
+        .children((0..s.all).map(|i| match i {
+            i if i < s.done => mark(Stands::Finished, size, cx),
+            i if i < s.done + s.under_way => mark(stands, size, cx),
+            _ => square(size, cx.theme().foreground.opacity(0.13)),
+        }))
+        .into_any_element()
+}
+
+/// How much of a job is done: "4 of 11 steps", "3 of 12 done".
+pub fn done(g: &Glance) -> String {
+    match g.steps {
+        true => t!("team-steps", done = g.done, all = g.all),
+        false => t!("team-done", done = g.done, all = g.all),
+    }
+}
+
+/// What the job took: dollars where every model has a price, else tokens.
+fn cost(s: &Spend) -> Option<String> {
+    match (s.usd() > 0. && s.unpriced() == 0, s.tokens()) {
+        (true, _) => Some(t!("cost-at-api-prices", cost = crate::cost::usd(s.usd()))),
+        (false, 0) => None,
+        (false, n) => Some(t!("team-used", tokens = crate::cost::fmt_tokens(n))),
+    }
+}
+
+/// How much of a job is done, its number in the ink.
+fn count(g: &Glance, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    let said = done(g);
+    let n = g.done.to_string();
+    let at = said.find(&n).unwrap_or(0);
+    let number = HighlightStyle {
+        color: Some(theme.foreground),
+        font_weight: Some(FontWeight::MEDIUM),
+        ..Default::default()
+    };
+    div()
+        .id("team-count")
+        .test_support()
+        .flex_none()
+        .px(px(space::XS))
+        .text_size(px(text::LABEL))
+        .text_color(theme.muted_foreground)
+        .child(StyledText::new(said).with_highlights([(at..at + n.len(), number)]))
+        .into_any_element()
+}
+
+/// A job at a glance: who is at it, a square for each step or agent, and how much is done.
+pub fn glance(g: &Glance, cx: &App) -> AnyElement {
+    let squares = match &g.squares {
+        Squares::Steps(of) => {
+            h_flex()
+                .gap(px(space::S))
+                .children(of.iter().filter_map(|(stands, s)| match s {
+                    Some(s) => Some(squares(*s, *stands, (CELL, CELL_GAP), cx)),
+                    // It has no steps, and needs the user all the same.
+                    None if *stands == Stands::NeedsYou => {
+                        Some(mark(*stands, CELL, cx).into_any_element())
+                    }
+                    None => None,
+                }))
+        }
+        // Up to twenty in a row, and then in two or three.
+        Squares::Agents(all) => v_flex().gap(px(CELL_GAP)).children(
+            (all.chunks(all.len().div_ceil(all.len().div_ceil(20).max(1)).max(1))).map(|row| {
+                h_flex()
+                    .gap(px(CELL_GAP))
+                    .children(row.iter().map(|s| mark(*s, CELL, cx)))
+            }),
+        ),
+    };
+    let drawn = match &g.squares {
+        Squares::Steps(of) => {
+            (of.iter()).any(|(stands, s)| s.is_some() || *stands == Stands::NeedsYou)
+        }
+        Squares::Agents(all) => !all.is_empty(),
+    };
+    h_flex()
+        .flex_none()
+        .gap(px(space::M))
+        .child(ui::logos(&g.logos, 14., transparent_black(), cx))
+        .when(drawn, |el| el.child(squares))
+        .child(count(g, cx))
+        .into_any_element()
+}
+
+impl Render for TeamPanel {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(any(test, feature = "test-support", feature = "shots"))]
+        crate::test_support::rendered("TeamPanel");
+        let ws = self.workspace.read(cx);
+        let here = ws.current_thread().map(|t| t.id.clone());
+        let of = self.thread.clone().or_else(|| here.clone());
+        let Some(team) = of.as_deref().and_then(|id| ws.team_of(id)) else {
+            self._tick = None;
+            return super::empty(t!("team-none"), cx).into_any_element();
+        };
+        let glance = ws.team_glance(&team.lead);
+        self.read(&team, cx);
+        if team.count(Stands::live) > 0 {
+            self.tick(cx);
+        }
+        // Over the lead's composer, or beside it, where the user is goes without saying.
+        let beside = self.thread.is_none();
+        let is_here = |m: &Member| {
+            beside && !m.lead && m.row.is_none() && here.as_deref() == Some(m.id.as_str())
+        };
+        let few = team.few();
+        let fold = !few && !self.unfolded;
+        let shown: Vec<(usize, &Member)> = (team.members.iter().enumerate().skip(1))
+            .filter(|(_, m)| !(fold && m.stands == Stands::Finished))
+            .collect();
+        let folded = team.members.len() - 1 - shown.len();
+        let focus = team.focus();
+        let far = (shown.iter().filter(|_| !few))
+            .filter_map(|(_, m)| m.steps.filter(|s| s.all <= SQUARES))
+            .map(|s| s.all as f32 * (STEP + STEP_GAP) - STEP_GAP)
+            .fold(0., f32::max);
+        let lead = self.lead(&team, glance.as_ref(), !beside, cx);
+        let mut list = v_flex();
+        for (n, (ix, m)) in shown.iter().enumerate() {
+            let place = Place {
+                here: is_here(m),
+                last: folded == 0 && n + 1 == shown.len(),
+                few,
+                focus: focus == Some(*ix),
+                far,
+            };
+            list = list.child(self.row(&team, *ix, place, cx));
+        }
+        if folded > 0 {
+            let muted = cx.theme().muted_foreground;
+            list = list.child(
+                div()
+                    .relative()
+                    .pl(px(HANG - space::S))
+                    .child(hang(space::XS + 10., true, cx))
+                    .child(
+                        h_flex()
+                            .id("team-folded")
+                            .role(Role::Button)
+                            .keyboard_reachable(cx)
+                            .test_support()
+                            .gap(px(space::M))
+                            .px(px(space::S))
+                            .py(px(space::XS))
+                            .rounded(px(fluent::control(radius::CONTROL)))
+                            .cursor_pointer()
+                            .hover(|s| s.bg(cx.theme().foreground.opacity(0.05)))
+                            .text_color(muted)
+                            .child(
+                                h_flex()
+                                    .w(px(LOGO))
+                                    .h(px(20.))
+                                    .justify_center()
+                                    .child(Icon::new(IconName::Check).size(px(12.))),
+                            )
+                            .child(
+                                div()
+                                    .text_size(to_rems(text::BODY))
+                                    .child(t!("team-folded", count = folded)),
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.unfolded = true;
+                                cx.notify();
+                            })),
+                    ),
+            );
+        }
+        if !beside {
+            // However many there are, who leads and the button stay in view.
+            return v_flex()
+                .id("team-view")
+                .test_support()
+                .w(px(if few { WIDE } else { WIDER }))
+                .max_h(px(OVER))
+                .gap(px(space::XS))
+                .child(div().flex_none().child(lead))
+                .child(
+                    div()
+                        .id("team-rows")
+                        .flex_initial()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .child(list),
+                )
+                .into_any_element();
+        }
+        let list = v_flex().gap(px(space::XS)).child(lead).child(list);
+        div()
+            .id("team-panel")
+            .test_support()
+            .size_full()
+            .overflow_y_scroll()
+            .px(px(space::M))
+            .py(px(space::M))
+            .child(list.w_full().max_w(px(720.)).mx_auto())
+            .into_any_element()
+    }
+}

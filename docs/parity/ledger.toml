@@ -631,6 +631,23 @@ code = ["crates/trek-predict/src/lib.rs", "crates/trek-predict/src/nearby.rs", "
 tests = ["crates/trek-app/tests/composer.rs", "crates/trek-predict/src/nearby.rs", "crates/trek-predict/src/prompt.rs", "crates/trek-predict/src/tidy.rs", "crates/trek-predict/src/apple.rs", "crates/trek-predict/src/local.rs"]
 
 [[feature]]
+id = "team-on-one-job"
+area = "Threads"
+what = "Everyone on one job in the bar above the composer and in the side panel's Team tool, with their steps, stopped with one button"
+macos = "yes"
+windows = "yes"
+linux = "yes"
+live = ["route project:{project}", "pace 1", "send mock:start-thread mock:long 20s", "wait 2500", "count team-glance 1", "click team-glance", "wait 500", "count team-count 1", "click team-fold", "wait 500", "count team-view 0", "tools team", "wait 500", "count team-row#* 2", "count team-stop 1", "click team-stop", "wait 1500", "count team-stop 0", "tools off", "pace 0"]
+code = ["crates/trek-app/src/workspace/team.rs", "crates/trek-app/src/panels/team.rs", "crates/trek-app/src/working_bar.rs", "crates/trek-core/src/team.rs", "crates/trek-core/src/store/team.rs"]
+tests = ["crates/trek-app/tests/team.rs", "crates/trek-core/src/team.rs"]
+
+[[feature.promise]]
+what = "Stop all stops the lead and everyone under it, and wakes nobody"
+macos = "crates/trek-app/tests/team.rs::stopping_the_team_stops_everyone_and_wakes_nobody"
+windows = "crates/trek-app/tests/team.rs::stopping_the_team_stops_everyone_and_wakes_nobody"
+linux = "crates/trek-app/tests/team.rs::stopping_the_team_stops_everyone_and_wakes_nobody"
+
+[[feature]]
 id = "sub-agents-in-thread"
 area = "Threads"
 what = "Every sub-agent at work shows in its thread with its state, as the sidebar counts it, and its row stops it (and sends one of the agent's own a message where its agent takes one)"

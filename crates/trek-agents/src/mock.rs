@@ -2622,6 +2622,8 @@ impl Session {
     /// dispatch Run the slow tests | mock:long 10m
     /// start Run the load test | mock:long 10m
     /// follow Run the load test
+    /// todo 1 | Read the cache | Fix the key | Run the tests
+    /// wait 2.5s
     /// hold /tmp/scene/go
     /// ask Ship | Which one ships? | The fast one :: 0.6 s, a stale first view | The small one
     /// say Shipping: {answer}.
@@ -2630,9 +2632,11 @@ impl Session {
     /// `delegate` asks a mock sub-agent through Trek and waits for its answer, `dispatch` leaves
     /// one working, `start` starts a thread of the user's own (on another computer paired with
     /// Trek when there is one, as `mock:start-machine-thread` picks it) and `follow` waits for
-    /// the thread started last, `hold` waits until the file exists (a scene's cue), and `ask`
-    /// asks one question and puts the answer in every later `{answer}`. Lines starting with `#`
-    /// are notes.
+    /// the thread started last. `todo` is the agent's to-do list, with so many steps done. `hold`
+    /// waits until the file exists (a scene's cue) and `wait` some seconds, both with
+    /// a command running meanwhile if they name one (`hold /tmp/scene/go | pnpm test`), or
+    /// another tool's call (`wait 5 | src/app.ts | Edit`), and `ask` asks one question and puts
+    /// the answer in every later `{answer}`. Lines starting with `#` are notes.
     async fn scene(&mut self, file: &str) -> Step {
         let script = match std::fs::read_to_string(file) {
             Ok(script) => script,
@@ -2645,9 +2649,7 @@ impl Session {
         let (mut answer, mut added, mut removed) = (String::new(), 0i64, 0i64);
         let mut started = String::new();
         for line in script.lines() {
-            let Some((verb, rest)) = line.trim().split_once(' ') else {
-                continue;
-            };
+            let (verb, rest) = line.trim().split_once(' ').unwrap_or((line.trim(), ""));
             let rest = rest.replace("\\n", "\n").replace("{answer}", &answer);
             let (step, output) = rest.split_once(" => ").unwrap_or((rest.as_str(), ""));
             let parts: Vec<&str> = step.split(" | ").map(str::trim).collect();
@@ -2727,9 +2729,45 @@ impl Session {
                             .await?;
                     }
                 }
-                "hold" => {
-                    while !std::path::Path::new(step).exists() {
+                "todo" => {
+                    let done = part(0).parse().unwrap_or(0);
+                    let steps: Vec<(String, crate::Step)> = (parts.iter().skip(1).enumerate())
+                        .map(|(i, text)| {
+                            let step = match i.cmp(&done) {
+                                std::cmp::Ordering::Less => crate::Step::Done,
+                                std::cmp::Ordering::Equal => crate::Step::Active,
+                                std::cmp::Ordering::Greater => crate::Step::Pending,
+                            };
+                            (text.to_string(), step)
+                        })
+                        .collect();
+                    let (detail, list) = crate::plan_row(&steps);
+                    self.tool("Update plan", &detail, &list, 100).await?;
+                }
+                "wait" | "hold" => {
+                    let running = (!part(1).is_empty()).then(|| self.id("tool"));
+                    if let Some(id) = &running {
+                        let title = Some(part(2)).filter(|t| !t.is_empty());
+                        self.tool_start(id, title.unwrap_or("Run command"), part(1))
+                            .await?;
+                    }
+                    let secs = part(0).trim_end_matches('s').parse().unwrap_or(1.0);
+                    let end = tokio::time::Instant::now() + Duration::from_secs_f64(secs);
+                    while match verb {
+                        "wait" => tokio::time::Instant::now() < end,
+                        _ => !std::path::Path::new(part(0)).exists(),
+                    } {
                         self.pause(Duration::from_millis(100)).await?;
+                        self.acknowledge_steer().await?;
+                    }
+                    if let Some(id) = running {
+                        let output = output.to_string();
+                        self.emit(AgentEvent::ToolFinished {
+                            id,
+                            output,
+                            ok: true,
+                        })
+                        .await?;
                     }
                 }
                 "ask" => {
@@ -2760,12 +2798,13 @@ impl Session {
                         answer = answers.into_iter().next().map(|a| a.1).unwrap_or_default();
                     }
                 }
-                _ if verb.starts_with('#') => {}
+                _ if verb.is_empty() || verb.starts_with('#') => {}
                 _ => {
                     self.say(&format!("The scene has a step I don't know: `{verb}`."))
                         .await?
                 }
             }
+            self.acknowledge_steer().await?;
         }
         Ok(())
     }

@@ -20,6 +20,7 @@ use crate::assets::Lucide;
 use crate::composer::look;
 use crate::scale::{radius, text};
 use crate::ui::Tip as _;
+use crate::workspace::team::Others;
 use crate::workspace::{
     GitInfo, LineageRow, PanelTool, Route, Scope, TaskState, Workspace, WorkspaceEvent,
 };
@@ -303,6 +304,8 @@ struct Model {
     agents: Vec<HubAgent>,
     sources: Rc<[Source]>,
     lineage: Vec<Lineage>,
+    /// Who else is on the thread's job, where that's more than its own sub-agents.
+    team: Option<Others>,
     thread: Option<String>,
 }
 
@@ -446,9 +449,26 @@ fn model(ws: &Workspace, scope: &Scope, cx: &App) -> Option<Model> {
         (Some(t), Some(l)) => sources_kept(t, l),
         _ => Rc::from([]),
     };
+    let team = (thread.as_ref())
+        .and_then(|t| ws.team_count(&t.id))
+        .filter(|o| !(o.ids.iter()).all(|id| agents.iter().any(|a| a.thread.as_ref() == Some(id))));
+    // One row for everyone on the job: nobody it counts is listed again.
+    let on_job = |id: &str| team.as_ref().is_some_and(|o| o.ids.iter().any(|o| o == id));
+    let covered = |a: &HubAgent| a.thread.as_deref().is_some_and(on_job);
+    let agents = match agents.iter().all(covered) {
+        true => vec![],
+        false => agents,
+    };
     let lineage = thread
         .as_ref()
-        .map(|t| lineage(ws, t, live.map(|l| &l.items[..]).unwrap_or_default()))
+        .map(|t| {
+            lineage(
+                ws,
+                t,
+                live.map(|l| &l.items[..]).unwrap_or_default(),
+                &on_job,
+            )
+        })
         .unwrap_or_default();
     Some(Model {
         machine,
@@ -469,6 +489,7 @@ fn model(ws: &Workspace, scope: &Scope, cx: &App) -> Option<Model> {
         agents,
         sources,
         lineage,
+        team,
         thread: thread.map(|t| t.id),
     })
 }
@@ -722,8 +743,14 @@ fn fetched_page(detail: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-/// Threads `t` came from or started, and the agents it was handed between, in that order.
-fn lineage(ws: &Workspace, t: &Thread, items: &[Item]) -> Vec<Lineage> {
+/// Threads `t` came from or started, and the agents it was handed between, in that order. Those it
+/// started that are `on_job` are the Team row's.
+fn lineage(
+    ws: &Workspace,
+    t: &Thread,
+    items: &[Item],
+    on_job: &dyn Fn(&str) -> bool,
+) -> Vec<Lineage> {
     let title_of = |id: &str| {
         ws.thread(id)
             .map(|t| t.title.clone())
@@ -778,11 +805,14 @@ fn lineage(ws: &Workspace, t: &Thread, items: &[Item]) -> Vec<Lineage> {
         } else {
             Link::Started
         };
+        if link == Link::Started && on_job(&c.id) {
+            continue;
+        }
         out.push(Lineage {
             label: link.label().shown().into_owned(),
             title: c.title.clone(),
             open: Some(c.id.clone()),
-            state: Some(ws.thread_state(&c.id).label().shown().into_owned()),
+            state: Some(ws.thread_stands(&c.id).shown().into_owned()),
         });
     }
     out
@@ -1719,6 +1749,40 @@ fn card(
                     );
                 }
             }
+        }
+        // Everyone on the job, the threads its agent started too.
+        if let Some(others) = &m.team {
+            rows += 1;
+            let summary = [
+                (
+                    others.waiting,
+                    t!("hub-agents-waiting", count = others.waiting),
+                ),
+                (
+                    others.working,
+                    t!("hub-agents-running", count = others.working),
+                ),
+            ]
+            .into_iter()
+            .filter(|(n, _)| *n > 0)
+            .map(|(_, said)| said)
+            .collect::<Vec<_>>()
+            .join(" · ");
+            let (ws, pop) = (ws.clone(), pop.clone());
+            this = this.child(
+                look::row("hub-team", false, cx)
+                    .test_support()
+                    .child(icon(Lucide::SquareKanban, cx))
+                    .child(label(t!("hub-team", count = others.ids.len())))
+                    .child(trailing(summary, cx))
+                    .on_click(move |_, window, cx| {
+                        close(&pop, window, cx);
+                        ws.update(cx, |_, cx| {
+                            cx.emit(WorkspaceEvent::OpenTool(PanelTool::Team));
+                            activate(cx);
+                        });
+                    }),
+            );
         }
         if rows > 0 {
             sections.push(
