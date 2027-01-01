@@ -11,6 +11,7 @@ use crate::palette;
 use crate::scale::{height, radius, space, text, to_rems};
 use crate::ui::{self, Pill};
 use crate::ui::{FieldList as _, Tip as _};
+use crate::workspace::with_chosen;
 use crate::workspace::{
     Prefs, Route, Scope, SettingsPage, SettingsPlace, SettingsSection, Workspace, WorkspaceEvent,
 };
@@ -22,7 +23,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use trek_core::catalog::ModelInfo;
@@ -67,13 +68,20 @@ pub struct Pickers {
     pub picked: usize,
     /// The arrow keys put it there, since the last letter.
     stepped: bool,
-    /// The model the keyboard is on in the model list (↑ ↓, ↩ picks it).
-    model_cursor: usize,
+    /// The row the keyboard is on in the model list (↑ ↓, ↩ picks it). `None`: wherever it starts
+    /// (`Choices::start`).
+    model_cursor: Option<usize>,
     /// Whether ↑ ↓ put it there since the list came up: then a row whose name is cut shows the
     /// whole name beside it, as hovering it does.
     model_keyed: bool,
     /// The model list's scroll, kept on the row the keyboard is on.
     model_scroll: ScrollHandle,
+    /// "Older models" is open in the model list.
+    older_open: bool,
+    /// Claude Code's and Codex's models as the open menu first listed them, by agent: their own
+    /// list may come in while it's open (just after Trek starts), and the rows would change places
+    /// under the pointer. The next time the menu opens it has the new one.
+    model_lists: HashMap<String, Vec<ModelInfo>>,
     /// Project files for `@`: indexed per folder, and again once they're `INDEX_TTL` old
     /// (the agent creates and deletes files while the app is open).
     file_index: Option<(PathBuf, Arc<Vec<String>>)>,
@@ -93,7 +101,13 @@ pub struct Pickers {
 /// The gap the window keeps around a popup (the kit's own), and a little for the pill's.
 const MENU_MARGIN: f32 = 12.;
 /// The tallest a panel beside the model menu gets: the model list at its most, with its header.
-const PANEL_MOST: f32 = 440.;
+const PANEL_MOST: f32 = PANEL_CHROME + FOLDED_LIST_MOST;
+/// The tallest the model list gets.
+const LIST_MOST: f32 = 360.;
+/// The tallest it gets where older models fold: Claude Code's whole list, opened.
+const FOLDED_LIST_MOST: f32 = 440.;
+/// The tallest the rail beside it gets.
+const RAIL_MOST: f32 = 440.;
 /// The least room a panel is worth opening into: its header and a few rows.
 const PANEL_LEAST: f32 = 220.;
 /// A panel's header (where its models come from, the search box) and edges, around its list.
@@ -206,9 +220,11 @@ impl Pickers {
             trigger: None,
             picked: 0,
             stepped: false,
-            model_cursor: 0,
+            model_cursor: None,
             model_keyed: false,
             model_scroll: ScrollHandle::new(),
+            older_open: false,
+            model_lists: HashMap::new(),
             file_index: None,
             indexed_at: None,
             indexing: None,
@@ -227,6 +243,16 @@ impl Pickers {
     /// The model search field, so its host redraws as it's typed in.
     pub fn model_search(&self) -> &Entity<InputState> {
         &self.model_search
+    }
+
+    /// The model menu closed: it opens again as new.
+    fn model_menu_closed(&mut self) {
+        self.sub = None;
+        self.model_cursor = None;
+        self.model_keyed = false;
+        self.older_open = false;
+        self.model_lists.clear();
+        self.model_fetches.clear();
     }
 
     /// Enter just picked a row (so it doesn't also send).
@@ -332,7 +358,7 @@ pub fn model_pill<H: PickerHost>(
 ) -> AnyElement {
     let ws = host.workspace().read(cx);
     let prefs = shown_prefs(host, cx);
-    let models = ws.models_for_in(host.scope(), &prefs.agent);
+    let models = ws.models_with_in(host.scope(), &prefs.agent, prefs.model.as_deref());
     let model_label = prefs
         .model
         .as_deref()
@@ -377,9 +403,8 @@ pub fn model_pill<H: PickerHost>(
             let p = this.pickers();
             p.model_open = *open;
             if !*open {
-                p.sub = None;
                 p.rail = None;
-                p.model_fetches.clear();
+                p.model_menu_closed();
             }
             this.overlay_changed(cx);
             cx.notify();
@@ -488,10 +513,7 @@ pub fn open_model_menu<H: PickerHost>(host: &mut H, cx: &mut Context<H>) {
 fn close_model_menu<H: PickerHost>(this: &mut H, cx: &mut Context<H>) {
     let p = this.pickers();
     p.model_open = false;
-    p.sub = None;
-    p.model_cursor = 0;
-    p.model_keyed = false;
-    p.model_fetches.clear();
+    p.model_menu_closed();
     this.overlay_changed(cx);
     cx.notify();
 }
@@ -504,7 +526,7 @@ fn model_menu<H: PickerHost>(
 ) -> AnyElement {
     let prefs = shown_prefs(host, cx);
     let ws = host.workspace().read(cx);
-    let models = ws.models_for_in(host.scope(), &prefs.agent);
+    let models = ws.models_with_in(host.scope(), &prefs.agent, prefs.model.as_deref());
     let current = prefs.model.clone().or_else(|| {
         ws.default_model_in(host.scope(), &prefs.agent)
             .map(|m| m.id)
@@ -641,14 +663,7 @@ fn model_menu<H: PickerHost>(
 
     let panel = match sub {
         Some(Sub::Effort) => Some(effort_panel(&prefs, current_info.as_ref(), cx)),
-        Some(Sub::Model) => Some(model_panel(
-            host,
-            &prefs,
-            current.as_deref(),
-            fit.room,
-            window,
-            cx,
-        )),
+        Some(Sub::Model) => Some(model_panel(host, &prefs, fit.room, window, cx)),
         Some(Sub::Account) if !choices.is_empty() => {
             Some(account_panel(&prefs, choices, on_thread, cx))
         }
@@ -774,34 +789,135 @@ fn account_panel<H: PickerHost>(
 }
 
 /// The model panel's rail and what it lists for the search typed: the models (of the agent on the
-/// rail, or the favourites), and "Use <what was typed>" when no model has that exact id (an agent
-/// takes models its list doesn't know).
+/// rail, or the favourites), the row the older ones fold under, and "Use <what was typed>" when no
+/// model has that exact id (an agent takes models its list doesn't know).
 struct Choices {
     rail: Rail,
+    /// The models with a row of their own now, in the order the rows are in.
     list: Vec<(AgentId, ModelInfo)>,
+    /// Where the model in use is among them.
+    chosen: Option<usize>,
+    fold: Option<Fold>,
     custom: Option<(AgentId, String)>,
+    searching: bool,
+}
+
+/// The "Older models" row.
+#[derive(Clone, Copy)]
+struct Fold {
+    /// How many of `Choices::list` come before it; the rest are in it, when it's open.
+    at: usize,
+    count: usize,
+    open: bool,
+}
+
+/// A row of the model list.
+#[derive(Clone, Copy, PartialEq)]
+enum Line {
+    Model(usize),
+    Fold,
+    Custom,
+}
+
+impl Choices {
+    fn rows(&self) -> usize {
+        self.list.len() + usize::from(self.fold.is_some()) + usize::from(self.custom.is_some())
+    }
+
+    /// What row `row` is.
+    fn line(&self, row: usize) -> Line {
+        let row = match self.fold {
+            Some(f) if row == f.at => return Line::Fold,
+            Some(f) if row > f.at => row - 1,
+            _ => row,
+        };
+        if row < self.list.len() {
+            Line::Model(row)
+        } else {
+            Line::Custom
+        }
+    }
+
+    /// The row `list`'s model `i` is in.
+    fn row_of(&self, i: usize) -> usize {
+        i + usize::from(self.fold.is_some_and(|f| i >= f.at))
+    }
+
+    /// Where the keyboard starts: on the model in use, so that its row is the one lit, or on the
+    /// first one found.
+    fn start(&self) -> usize {
+        (self.chosen.filter(|_| !self.searching)).map_or(0, |i| self.row_of(i))
+    }
+
+    /// The row the keyboard is on.
+    fn cursor(&self, kept: Option<usize>) -> usize {
+        kept.unwrap_or_else(|| self.start())
+            .min(self.rows().saturating_sub(1))
+    }
+
+    /// Where row `row` is among the list's children, the providers' labels counted in.
+    fn child(&self, row: usize) -> usize {
+        let names: Vec<&str> = self.list.iter().map(|(_, m)| m.name.as_str()).collect();
+        match self.line(row) {
+            Line::Model(i) => model_names::child_index(&names, i) + (row - i),
+            Line::Fold | Line::Custom => match self.list[..self.list.len().min(row)].len() {
+                0 => row,
+                before => model_names::child_index(&names, before - 1) + (row + 1 - before),
+            },
+        }
+    }
+}
+
+/// `a` and `b` name one model, whichever of them has a snapshot's date.
+fn one_model(a: &str, b: &str) -> bool {
+    same_model(a, b) || same_model(b, a)
+}
+
+/// The models `agent` has in the menu, older ones and the one in use with them.
+fn listed_models<H: PickerHost>(
+    host: &H,
+    agent: &AgentId,
+    current: Option<&str>,
+    cx: &App,
+) -> Vec<ModelInfo> {
+    let ws = host.workspace().read(cx);
+    // A thread on another machine lists that machine's agents and models.
+    if ws.machine_in(host.scope()).is_some() {
+        return ws.models_for_in(host.scope(), agent);
+    }
+    let list = match host.pickers_ref().model_lists.get(&agent.key()) {
+        Some(kept) => kept.clone(),
+        None => menu_models(ws, agent),
+    };
+    with_chosen(agent, list, current)
+}
+
+/// This computer's models of `agent` for the menu: its own list, then the older ones it runs.
+fn menu_models(ws: &Workspace, agent: &AgentId) -> Vec<ModelInfo> {
+    let mut models = ws.models_for(agent);
+    models.extend(ws.older_models_for(agent));
+    models
 }
 
 fn model_choices<H: PickerHost>(host: &H, prefs: &Prefs, cx: &App) -> Choices {
     let ws = host.workspace().read(cx);
-    let rail = host
-        .pickers_ref()
+    let pickers = host.pickers_ref();
+    let rail = pickers
         .rail
         .clone()
         .unwrap_or_else(|| Rail::Agent(prefs.agent.clone()));
+    let current = prefs.model.clone().or_else(|| {
+        ws.default_model_in(host.scope(), &prefs.agent)
+            .map(|m| m.id)
+    });
+    let in_use = |a: &AgentId| current.as_deref().filter(|_| *a == prefs.agent);
+    let is_chosen = |(a, m): &(AgentId, ModelInfo)| in_use(a).is_some_and(|c| one_model(c, &m.id));
     let favorites = ws.favorite_models();
-    let query_clean = host
-        .pickers_ref()
-        .model_search
-        .read(cx)
-        .value()
-        .trim()
-        .to_string();
+    let query_clean = pickers.model_search.read(cx).value().trim().to_string();
     let query = query_clean.to_lowercase();
+    let searching = !query.is_empty();
     let list: Vec<(AgentId, ModelInfo)> = match &rail {
-        // A thread on another machine lists that machine's agents and models.
-        Rail::Agent(a) => ws
-            .models_for_in(host.scope(), a)
+        Rail::Agent(a) => listed_models(host, a, in_use(a), cx)
             .into_iter()
             .map(|m| (a.clone(), m))
             .collect(),
@@ -809,7 +925,7 @@ fn model_choices<H: PickerHost>(host: &H, prefs: &Prefs, cx: &App) -> Choices {
             .picker_agents_in(host.scope())
             .iter()
             .flat_map(|a| {
-                ws.models_for_in(host.scope(), a)
+                listed_models(host, a, None, cx)
                     .into_iter()
                     .map(move |m| (a.clone(), m))
             })
@@ -823,24 +939,83 @@ fn model_choices<H: PickerHost>(host: &H, prefs: &Prefs, cx: &App) -> Choices {
         .collect();
     // An agent that serves many providers' models ("Google/Gemini 3.1 Pro", OpenRouter's
     // "Google: …") has them under one label each; ↑ ↓ go through them in that order.
-    let list = model_names::group_by_provider(list, |(_, m)| m.name.as_str());
+    let mut list = model_names::group_by_provider(list, |(_, m)| m.name.as_str());
+    // The older ones go under a row of their own, but for the one in use, which stays in sight. A
+    // search looks through them all, and the favourites are what the user put there.
+    let mut fold = None;
+    if matches!(rail, Rail::Agent(_)) && !searching {
+        let (older, mut now): (Vec<_>, Vec<_>) = list.into_iter().partition(|(_, m)| m.older);
+        let (in_use, older): (Vec<_>, Vec<_>) = older.into_iter().partition(&is_chosen);
+        now.extend(in_use);
+        if !older.is_empty() {
+            let open = pickers.older_open;
+            fold = Some(Fold {
+                at: now.len(),
+                count: older.len(),
+                open,
+            });
+            if open {
+                now.extend(older);
+            }
+        }
+        list = now;
+    }
     let has_exact_match = list
         .iter()
         .any(|(_, m)| m.id.eq_ignore_ascii_case(&query_clean));
     let custom = match &rail {
-        Rail::Agent(a) if !query_clean.is_empty() && !has_exact_match => {
-            Some((a.clone(), query_clean))
-        }
+        Rail::Agent(a) if searching && !has_exact_match => Some((a.clone(), query_clean)),
         _ => None,
     };
-    Choices { rail, list, custom }
+    Choices {
+        chosen: list.iter().position(is_chosen),
+        rail,
+        list,
+        fold,
+        custom,
+        searching,
+    }
+}
+
+/// Open "Older models", or close it. The row itself comes to the top of a list too long for the
+/// window, so that what it opened is in sight.
+fn toggle_older<H: PickerHost>(host: &mut H, cx: &mut Context<H>) {
+    let prefs = shown_prefs(host, cx);
+    let choices = model_choices(host, &prefs, cx);
+    let Some(fold) = choices.fold else { return };
+    let child = choices.child(fold.at);
+    let p = host.pickers();
+    p.older_open = !fold.open;
+    // A keyboard that was among the rows that go is on the row that took them.
+    if p.model_cursor.is_some() {
+        p.model_cursor = Some(fold.at);
+    }
+    if p.older_open {
+        p.model_scroll.scroll_to_top_of_item(child);
+    } else {
+        p.model_scroll.scroll_to_item(child);
+    }
+    cx.notify();
 }
 
 /// The Model panel opens beside the menu, and the keyboard goes to its search field.
 fn show_model_panel<H: PickerHost>(host: &mut H, window: &mut Window, cx: &mut Context<H>) {
-    let p = host.pickers();
-    p.sub = Some(Sub::Model);
-    let search = p.model_search.clone();
+    if host.pickers_ref().sub != Some(Sub::Model) {
+        let ws = host.workspace().read(cx);
+        let lists = [AgentId::ClaudeCode, AgentId::Codex].map(|a| (a.key(), menu_models(ws, &a)));
+        for (agent, models) in lists {
+            host.pickers().model_lists.entry(agent).or_insert(models);
+        }
+        host.pickers().sub = Some(Sub::Model);
+        // A long list opens on the model in use.
+        let prefs = shown_prefs(host, cx);
+        let choices = model_choices(host, &prefs, cx);
+        if let Some(i) = choices.chosen {
+            let child = choices.child(choices.row_of(i));
+            host.pickers_ref().model_scroll.scroll_to_item(child);
+        }
+    }
+    let search = host.pickers_ref().model_search.clone();
     crate::ui::keep_placeholder(&search, t!("composer-model-search"), window, cx);
     if !search.read(cx).focus_handle(cx).is_focused(window) {
         search.update(cx, |s, cx| s.focus(window, cx));
@@ -890,26 +1065,31 @@ fn model_key<H: PickerHost>(
     }
     let prefs = shown_prefs(host, cx);
     let choices = model_choices(host, &prefs, cx);
-    let n = choices.list.len() + usize::from(choices.custom.is_some());
+    let n = choices.rows();
     if n == 0 {
         return key != "enter";
     }
-    let at = host.pickers_ref().model_cursor.min(n - 1);
-    let names: Vec<&str> = choices.list.iter().map(|(_, m)| m.name.as_str()).collect();
+    let at = choices.cursor(host.pickers_ref().model_cursor);
     let keep_in_view = |host: &mut H, to: usize| {
         let p = host.pickers();
-        p.model_cursor = to;
+        p.model_cursor = Some(to);
         p.model_keyed = true;
-        p.model_scroll
-            .scroll_to_item(model_names::child_index(&names, to));
+        p.model_scroll.scroll_to_item(choices.child(to));
     };
     match key {
         "up" => keep_in_view(host, (at + n - 1) % n),
         "down" => keep_in_view(host, (at + 1) % n),
         _ => {
-            let chosen = match choices.list.get(at) {
-                Some((agent, m)) => Some((agent.clone(), m.id.clone())),
-                None => choices.custom.clone(),
+            let chosen = match choices.line(at) {
+                Line::Model(i) => {
+                    let (agent, m) = &choices.list[i];
+                    Some((agent.clone(), m.id.clone()))
+                }
+                Line::Fold => {
+                    toggle_older(host, cx);
+                    None
+                }
+                Line::Custom => choices.custom.clone(),
             };
             if let Some((agent, id)) = chosen {
                 pick_model(host, agent, id, cx);
@@ -920,15 +1100,69 @@ fn model_key<H: PickerHost>(
     true
 }
 
+/// "Older models" and how many, over the ones it opens in place.
+fn older_row<H: PickerHost>(
+    fold: Fold,
+    rows: usize,
+    lit: bool,
+    read: bool,
+    cx: &mut Context<H>,
+) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    let label = t!("composer-models-older");
+    look::picked_row("models-older", false, cx)
+        .test_support()
+        .flex_none()
+        .text_color(muted)
+        .row_beside_field(format!("{label}, {}", fold.count), fold.at, rows, read)
+        .aria_expanded(fold.open)
+        .when(lit, |el| el.bg(look::chip_fill(cx)))
+        .child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .gap(px(6.))
+                .child(div().min_w_0().truncate().child(label))
+                .child(
+                    div()
+                        .flex_none()
+                        .text_size(px(text::LABEL))
+                        .child(fold.count.to_string()),
+                ),
+        )
+        .child(
+            Icon::new(if fold.open {
+                IconName::ChevronUp
+            } else {
+                IconName::ChevronDown
+            })
+            .size(px(13.))
+            .text_color(muted),
+        )
+        .on_click(cx.listener(|this: &mut H, _, _, cx| toggle_older(this, cx)))
+        .into_any_element()
+}
+
 fn model_panel<H: PickerHost>(
     host: &mut H,
     prefs: &Prefs,
-    current: Option<&str>,
     room: f32,
     window: &Window,
     cx: &mut Context<H>,
 ) -> AnyElement {
-    let Choices { rail, list, custom } = model_choices(host, prefs, cx);
+    let choices = model_choices(host, prefs, cx);
+    let cursor = choices.cursor(host.pickers_ref().model_cursor);
+    let rows_in_all = choices.rows();
+    let on_line = choices.line(cursor);
+    let row_of: Vec<usize> = (0..choices.list.len()).map(|i| choices.row_of(i)).collect();
+    let Choices {
+        rail,
+        list,
+        chosen,
+        fold,
+        custom,
+        searching,
+    } = choices;
     // On another machine: its list is what it sent; nothing is fetched from here.
     let on_machine = host.workspace().read(cx).machine_in(host.scope()).is_some();
     if let Rail::Agent(AgentId::Direct(ref p)) = rail
@@ -973,17 +1207,6 @@ fn model_panel<H: PickerHost>(
         ws.unready_agents()
     };
     let favorites = ws.favorite_models();
-    let searching = !host
-        .pickers_ref()
-        .model_search
-        .read(cx)
-        .value()
-        .trim()
-        .is_empty();
-    let cursor = host
-        .pickers_ref()
-        .model_cursor
-        .min((list.len() + usize::from(custom.is_some())).saturating_sub(1));
     let theme = cx.theme().clone();
     // The rail names the agent that runs a model, not necessarily its maker. GitHub Copilot,
     // Devin and routed Codex setups can each offer models from several providers, so say
@@ -1008,8 +1231,8 @@ fn model_panel<H: PickerHost>(
 
     let keyed = host.pickers_ref().model_keyed;
     let on_row = keyed && has_keyboard(host, window, cx);
-    let rows_in_all = list.len() + usize::from(custom.is_some());
     let custom_row = custom.map(|(agent, custom_id)| {
+        let lit = on_line == Line::Custom;
         let agent2 = agent.clone();
         let id2 = custom_id.clone();
         look::picked_row(
@@ -1018,14 +1241,15 @@ fn model_panel<H: PickerHost>(
             cx,
         )
         .test_support()
+        .flex_none()
         .group("model-row")
         .row_beside_field(
             t!("composer-model-use", model = &custom_id),
-            list.len(),
+            rows_in_all - 1,
             rows_in_all,
-            on_row && cursor == list.len(),
+            on_row && lit,
         )
-        .when(cursor == list.len(), |el| el.bg(look::chip_fill(cx)))
+        .when(lit, |el| el.bg(look::chip_fill(cx)))
         .child(
             h_flex()
                 .gap(px(6.))
@@ -1072,8 +1296,9 @@ fn model_panel<H: PickerHost>(
             .on_click(cx.listener(move |this: &mut H, _, window, cx| {
                 let p = this.pickers();
                 p.rail = Some(target.clone());
-                p.model_cursor = 0;
+                p.model_cursor = None;
                 p.model_keyed = false;
+                p.older_open = false;
                 // The search keeps the keyboard when another agent's list comes up.
                 if !matches!(target, Rail::Unready(_)) {
                     show_model_panel(this, window, cx);
@@ -1085,7 +1310,7 @@ fn model_panel<H: PickerHost>(
     let mut rail_col = v_flex()
         .id("model-rail")
         .flex_none()
-        .max_h(px(room))
+        .max_h(px(room.min(RAIL_MOST)))
         .overflow_y_scroll()
         .gap(px(2.))
         .p(px(4.))
@@ -1129,19 +1354,19 @@ fn model_panel<H: PickerHost>(
 
     // What each row shows: its name without the provider its group's label says, cut in the
     // middle where it's still too long for the row, as the row's font measures it.
-    let selected_at: Vec<bool> = list
-        .iter()
-        .map(|(agent, m)| *agent == prefs.agent && current.is_some_and(|c| same_model(c, &m.id)))
-        .collect();
     let names: Vec<&str> = list.iter().map(|(_, m)| m.name.as_str()).collect();
     let labels: Vec<Option<String>> = (0..names.len())
         .map(|i| model_names::group_label_before(&names, i).map(String::from))
         .collect();
     let shown: Vec<(&str, f32)> = names
         .iter()
-        .zip(&selected_at)
-        .map(|(name, selected)| {
-            let tick = if *selected { MODEL_ROW_TICK } else { 0. };
+        .enumerate()
+        .map(|(i, name)| {
+            let tick = if chosen == Some(i) {
+                MODEL_ROW_TICK
+            } else {
+                0.
+            };
             let windows = look::PICKED_ROW_START - space::M;
             (
                 model_names::row_name(name),
@@ -1155,7 +1380,15 @@ fn model_panel<H: PickerHost>(
     let shown: Vec<String> = shown.into_iter().map(|(n, _)| n.to_string()).collect();
     let model_scroll = host.pickers_ref().model_scroll.clone();
     let mut rows: Vec<AnyElement> = Vec::with_capacity(list.len() + 8);
+    let mut fold_row = fold.map(|f| {
+        let lit = on_line == Line::Fold;
+        (f.at, older_row(f, rows_in_all, lit, on_row && lit, cx))
+    });
+    let older_open = fold.is_some_and(|f| f.open);
     for (i, (agent, m)) in list.into_iter().enumerate() {
+        if let Some((_, row)) = fold_row.take_if(|(at, _)| *at == i) {
+            rows.push(row);
+        }
         // A quiet label over each provider's rows, as "Models through …" over the panel.
         if let Some(label) = &labels[i] {
             rows.push(
@@ -1175,7 +1408,11 @@ fn model_panel<H: PickerHost>(
                     .into_any_element(),
             );
         }
-        let selected = selected_at[i];
+        let selected = chosen == Some(i);
+        let lit = on_line == Line::Model(i);
+        // What its maker says it's for. An older one's is about the one that took its place
+        // ("Previous generation…"), which the row it's under says already.
+        let about = m.about.clone().filter(|_| !m.older);
         let fav_key = format!("{}/{}", agent.key(), m.id);
         let is_fav = favorites.contains(&fav_key);
         let id = m.id.clone();
@@ -1187,7 +1424,7 @@ fn model_panel<H: PickerHost>(
         // Where the whole name fits before the tick (over the star's room, the star not shown),
         // it's simply the row's own text, on the row's own fill; past the row, a box.
         let fits_row = !is_fav && measure(&whole) <= shown_w[i] + MODEL_ROW_STAR;
-        let key_tip = (keyed && i == cursor && cut.is_some()).then(|| {
+        let key_tip = (keyed && lit && cut.is_some()).then(|| {
             let windows = look::PICKED_ROW_START - space::M;
             let full = h_flex()
                 .id("model-full-name")
@@ -1232,26 +1469,51 @@ fn model_panel<H: PickerHost>(
                 cx,
             )
             .test_support()
+            // The list scrolls where there's no room for them all, rather than press them together.
+            .flex_none()
             .group("model-row")
             // The whole name, provider and all, as a screen reader says it.
             .row_beside_field(
                 model_names::spoken_name(&m.name),
-                i,
+                row_of[i],
                 rows_in_all,
-                on_row && i == cursor,
+                on_row && lit,
             )
             .aria_selected(selected)
-            .when(i == cursor, |el| el.bg(look::chip_fill(cx)))
+            .when_some(about.clone(), |el, about| {
+                el.py(px(4.)).aria_description(about)
+            })
+            .when(lit, |el| el.bg(look::chip_fill(cx)))
             .when(cut.is_some(), |el| el.tip(whole.clone()))
             .child(
-                div()
+                v_flex()
                     .flex_1()
                     .min_w_0()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    // Should the measure be off by a hair, the middle goes here too, not the end.
-                    .text_ellipsis_middle()
-                    .child(cut.unwrap_or(whole)),
+                    .child(
+                        div()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            // Should the measure be off by a hair, the middle goes here too, not
+                            // the end.
+                            .text_ellipsis_middle()
+                            .child(cut.unwrap_or(whole)),
+                    )
+                    .when_some(about, |el, about| {
+                        el.child(
+                            div()
+                                .id(SharedString::from(format!(
+                                    "about-{}-{}",
+                                    agent.key(),
+                                    m.id
+                                )))
+                                .test_support()
+                                .text_size(px(text::LABEL))
+                                .line_height(px(16.))
+                                .text_color(theme.muted_foreground)
+                                .line_clamp(2)
+                                .child(about),
+                        )
+                    }),
             )
             .children(key_tip)
             .child(
@@ -1281,12 +1543,18 @@ fn model_panel<H: PickerHost>(
             .when(selected, |el| {
                 el.child(Icon::new(IconName::Check).size(px(13.)))
             })
-            .on_click(cx.listener(move |this: &mut H, _, _, cx| {
+            .on_click(cx.listener(move |this: &mut H, ev: &ClickEvent, _, cx| {
+                // The second click of a double one on "Older models": the list opened upward, and
+                // this row came under the pointer between the two.
+                if older_open && ev.click_count() > 1 {
+                    return;
+                }
                 pick_model(this, agent2.clone(), id.clone(), cx);
             }))
             .into_any_element(),
         );
     }
+    rows.extend(fold_row.map(|(_, row)| row));
 
     let search = host.pickers_ref().model_search.clone();
     // What an empty list says, and where to put it right: a provider that gave no models (not
@@ -1373,11 +1641,16 @@ fn model_panel<H: PickerHost>(
                     .child(
                         v_flex()
                             .id("model-list")
+                            .test_support()
                             .role(Role::ListBox)
                             .aria_label(t!("settings-page-models"))
                             .track_scroll(&model_scroll)
                             .p(px(4.))
-                            .max_h(px((room - PANEL_CHROME).min(360.)))
+                            .max_h(px((room - PANEL_CHROME).min(if fold.is_some() {
+                                FOLDED_LIST_MOST
+                            } else {
+                                LIST_MOST
+                            })))
                             .overflow_y_scroll()
                             .children(rows)
                             .when_some(custom_row, |el, row| el.child(row))
@@ -2001,7 +2274,7 @@ pub fn picker_key<H: PickerHost>(
             return;
         }
         if !ks.modifiers.secondary() && !ks.modifiers.alt && !ks.modifiers.control {
-            host.pickers().model_cursor = 0;
+            host.pickers().model_cursor = None;
             host.pickers().model_keyed = false;
             if let Some(typed) = ks
                 .key_char

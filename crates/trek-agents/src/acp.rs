@@ -1281,6 +1281,8 @@ fn controls(result: &Value) -> Controls {
                         fast: None,
                         context: None,
                         caps: None,
+                        about: None,
+                        older: false,
                     })
                 })
                 .collect();
@@ -1303,6 +1305,8 @@ fn controls(result: &Value) -> Controls {
                     fast: None,
                     context: None,
                     caps: None,
+                    about: None,
+                    older: false,
                 })
                 .collect();
             let switch = o["id"]
@@ -5582,6 +5586,8 @@ mod tests {
             fast: None,
             context: None,
             caps: None,
+            about: None,
+            older: false,
         };
         let info = AcpInfo {
             models: vec![model("a")],
@@ -5831,6 +5837,8 @@ fn parse_copilot_models(help: &str) -> Vec<ModelInfo> {
         fast: None,
         context: None,
         caps: None,
+        about: None,
+        older: false,
     }];
     for line in help.lines() {
         if line.trim_start().starts_with("`model`:") {
@@ -5851,6 +5859,8 @@ fn parse_copilot_models(help: &str) -> Vec<ModelInfo> {
                     fast: None,
                     context: None,
                     caps: None,
+                    about: None,
+                    older: false,
                 }),
                 None if line.trim().is_empty() || line.trim_start().starts_with('-') => {}
                 None => break,

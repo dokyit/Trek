@@ -384,6 +384,8 @@ fn a_models_own_efforts_replace_the_shared_ones() {
                 fast: None,
                 context: None,
                 caps: None,
+                about: None,
+                older: false,
             };
             ws.acp_info.insert(
                 "opencode".into(),
@@ -2630,6 +2632,8 @@ fn a_running_ollama_with_no_models_is_on_the_rail_and_a_pulled_model_shows() {
                     fast: None,
                     context: None,
                     caps: None,
+                    about: None,
+                    older: false,
                 }],
             );
             cx.notify();
@@ -2682,6 +2686,8 @@ fn a_local_model_has_no_effort_to_pick() {
                     fast: None,
                     context: None,
                     caps: None,
+                    about: None,
+                    older: false,
                 }],
             );
             ws.settings.api_providers.push("ollama".into());
