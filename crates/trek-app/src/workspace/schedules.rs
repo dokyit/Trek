@@ -1016,6 +1016,9 @@ impl Workspace {
                 self.schedules_shut_out(&s.host, cx);
             }
             self.schedule_step(&s.key(), cx);
+            if s.step == Step::There && !s.pause.unwrap_or(s.paused) && s.times.just_due(now) {
+                self.look_for_machine(&s.host);
+            }
         }
         // Those whose snapshot came before this computer's own bots were read.
         let hosts: Vec<String> = (self.machines.list.iter())

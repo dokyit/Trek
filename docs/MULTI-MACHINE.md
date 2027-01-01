@@ -262,7 +262,9 @@ it's still dialled.
 
 B's `awake` can't arrive once the old connection is gone. So A looks for B once, for 20 seconds, when
 that connection ends, and when Trek's window comes to the front with the connection ended or silent
-for five minutes (`Client::look`; one such look in five minutes at most). A B that's only half awake
+for five minutes (`Client::look`; one such look in five minutes at most). The same look comes when an agent here
+asks for B (starts a thread there, or reads or writes to one it started) and when a bot's schedule that runs on B
+comes due: with Trek in the background nothing else would find B up. A B that's only half awake
 answers, says that it's going to sleep, and is left alone again.
 
 **The phones** don't leave a sleeping computer alone yet: in front, they go on dialling it. A Mac on a cable is

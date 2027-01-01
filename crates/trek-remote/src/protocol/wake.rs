@@ -144,6 +144,9 @@ impl ClientMessage {
             | Self::WorktreeRemove(_)
             | Self::CloneProject(_)
             | Self::PutFiles(_)
+            | Self::UploadPart(_)
+            | Self::AddNoteImage(_)
+            | Self::CarryPiece(_)
             | Self::CarryTake(_)
             | Self::Search(_)
             | Self::CreateNote { .. }

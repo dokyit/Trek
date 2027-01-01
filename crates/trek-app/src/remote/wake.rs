@@ -56,6 +56,8 @@ pub struct WakeHost {
     sent: HashMap<String, Instant>,
     /// When each device last asked.
     asked: HashMap<String, Vec<Instant>>,
+    /// The last introduction each device made: one that took longer to meet doesn't undo it.
+    introduced: HashMap<String, u64>,
     naps: wake::Naps,
     /// The devices connected. One from before a sleep may be gone without anyone having noticed.
     here: HashSet<String>,
@@ -76,7 +78,7 @@ pub struct WakeHost {
 }
 
 impl WakeHost {
-    /// With the cards kept before, of the devices still `paired`.
+    /// With the cards kept before, of the devices still `paired` (held ones too).
     pub(super) fn load(paired: &[tr::DeviceInfo]) -> Self {
         let file = super::mobile_dir().join("wake.json");
         let cards = std::fs::read(&file)
@@ -108,6 +110,17 @@ impl WakeHost {
         if let Err(e) = saved {
             tracing::warn!("save wake.json: {e}");
         }
+    }
+
+    /// Device `from` introduces computers: the number to ask `is_latest` of once they've been met.
+    fn introduces(&mut self, from: &str) -> u64 {
+        let n = self.introduced.entry(from.to_string()).or_default();
+        *n += 1;
+        *n
+    }
+
+    fn is_latest(&self, from: &str, n: u64) -> bool {
+        self.introduced.get(from) == Some(&n)
     }
 
     /// What device `from` introduced, met just now: replaces what it introduced before, but for a
@@ -297,6 +310,9 @@ impl Workspace {
                 peers.push(peer);
             }
         }
+        let Some(n) = self.remote.as_mut().map(|r| r.wake.introduces(&from)) else {
+            return;
+        };
         let asker = from.clone();
         let meeting = trek_core::runtime().spawn(async move {
             let here = tokio::task::spawn_blocking(wake::here)
@@ -320,9 +336,10 @@ impl Workspace {
             };
             let can = this.update(cx, |ws, _| {
                 let remote = ws.remote.as_mut()?;
-                // Unpaired while they met: nothing is kept for it.
-                (remote.devices.iter().any(|d| d.device_id == from))
-                    .then(|| remote.wake.met(&from, met, &here))
+                // Unpaired while they met, or it introduced others since: nothing is kept of this.
+                (remote.devices.iter().any(|d| d.device_id == from)
+                    && remote.wake.is_latest(&from, n))
+                .then(|| remote.wake.met(&from, met, &here))
             });
             let _ = reply.send(Ok(can.ok().flatten().unwrap_or_default()));
         })
@@ -427,6 +444,15 @@ impl Workspace {
         self.stay_for_devices(true, cx);
     }
 
+    /// The sleep the system announced hasn't come for so long that it won't.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn sleep_didnt_come(&mut self, cx: &mut Context<Self>) {
+        if let Some(remote) = self.remote.as_mut() {
+            remote.wake.said_at = Instant::now().checked_sub(STAYED_UP);
+        }
+        self.stay_for_devices(false, cx);
+    }
+
     /// Every tick while the server runs.
     pub(super) fn wake_tick(&mut self, cx: &mut Context<Self>) {
         let slept = (self.remote.as_mut()).is_some_and(|r| r.wake.naps.slept());
@@ -476,6 +502,11 @@ impl Workspace {
         }
         let awake = remote.wake.halfway && wake::wide_awake() == Some(true);
         if let Some(says) = remote.wake.says(slept, awake, now) {
+            // The sleep it announced is over, or didn't come: unplugging it later says nothing of
+            // one. (A PC that pauses may still be held up through its sleep: `power_is`.)
+            if says == Says::Awake && !self.power.is_some_and(|p| p.pauses) {
+                self.asleep = false;
+            }
             self.tell_devices(says);
         }
     }
@@ -554,6 +585,15 @@ mod tests {
             h.met("a", vec![(peer("studio"), Met::Refused)], &here)
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn an_introduction_that_took_longer_doesnt_undo_a_later_one() {
+        let mut h = WakeHost::default();
+        let (first, other) = (h.introduces("a"), h.introduces("b"));
+        let second = h.introduces("a");
+        assert!(!h.is_latest("a", first) && h.is_latest("a", second));
+        assert!(h.is_latest("b", other), "another device's is its own");
     }
 
     #[test]

@@ -5530,6 +5530,13 @@ fn a_turns_changed_files_on_machine_b_open_their_diff_here() {
 struct Way {
     route: String,
     up: tokio::sync::watch::Sender<bool>,
+    dials: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl Way {
+    fn dials(&self) -> usize {
+        self.dials.load(std::sync::atomic::Ordering::SeqCst)
+    }
 }
 
 fn way_to(target: String) -> Way {
@@ -5538,8 +5545,11 @@ fn way_to(target: String) -> Way {
         .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
         .unwrap();
     let route = listener.local_addr().unwrap().to_string();
+    let dials = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let dialled = dials.clone();
     trek_core::runtime().spawn(async move {
         while let Ok((mut from, _)) = listener.accept().await {
+            dialled.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             if !*seen.borrow_and_update() {
                 continue;
             }
@@ -5555,7 +5565,85 @@ fn way_to(target: String) -> Way {
             });
         }
     });
-    Way { route, up }
+    Way { route, up, dials }
+}
+
+/// Machine `host`, which sleeps, with a client that looks for it for a moment only, and again soon
+/// after. `asks` has it looked for, if `waits`: for a moment while it's gone, and it's reached once
+/// it's up. Otherwise it's left alone.
+async fn looked_for_if_something_waits(
+    trek: &Trek,
+    cx: &mut TestAppContext,
+    host: &str,
+    waits: bool,
+    mut asks: impl AsyncFnMut(&mut TestAppContext),
+) {
+    use tr::client::{Client, ClientOptions, State};
+    async fn later(cx: &mut TestAppContext, ms: u64) {
+        cx.run_until_parked();
+        trek_core::runtime()
+            .spawn(tokio::time::sleep(Duration::from_millis(ms)))
+            .await
+            .unwrap();
+        cx.run_until_parked();
+    }
+    let paired = trek.read(cx, |ws, _| {
+        ws.machines.get(host).unwrap().entry.paired.clone()
+    });
+    let way = way_to(paired.routes[0].clone());
+    let options = ClientOptions {
+        backoff_first: Duration::from_millis(50),
+        backoff_max: Duration::from_millis(50),
+        look: Duration::from_millis(200),
+        look_again: Duration::from_millis(600),
+        ..ClientOptions::default()
+    };
+    let client = Client::connect_with(
+        vec![way.route.clone()],
+        &paired.fingerprint,
+        paired.auth(),
+        options,
+    )
+    .unwrap();
+    let up = |c: &Client| matches!(*c.state().borrow(), State::Connected);
+    let reached = async |cx: &mut TestAppContext, c: &Client| {
+        for _ in 0..200 {
+            if up(c) {
+                return true;
+            }
+            later(cx, 50).await;
+        }
+        false
+    };
+    assert!(reached(cx, &client).await);
+    client.rest();
+    let client = Arc::new(client);
+    trek.update(cx, |ws, _| {
+        let m = (ws.machines.list.iter_mut()).find(|m| m.id() == host);
+        m.unwrap().client = Some(client.clone());
+    });
+    // It's gone: that has it looked for too, and is over before anything asks.
+    later(cx, 200).await;
+    way.up.send(false).unwrap();
+    later(cx, 2000).await;
+    let before = way.dials();
+    asks(cx).await;
+    later(cx, 2000).await;
+    let after = way.dials();
+    assert_eq!(after > before, waits, "{before} {after}");
+    later(cx, 1000).await;
+    assert_eq!(way.dials(), after, "left alone again");
+
+    way.up.send(true).unwrap();
+    later(cx, 1000).await;
+    assert!(!up(&client), "nothing asked since");
+    asks(cx).await;
+    if waits {
+        assert!(reached(cx, &client).await);
+    } else {
+        later(cx, 1000).await;
+        assert!(!up(&client));
+    }
 }
 
 /// A and B are both this Trek, on the loopback, which in tests is the one network a computer is
@@ -5727,6 +5815,106 @@ fn a_computer_woken_halfway_gets_the_message_and_stays_up() {
         let on = cx.read(|cx| trek.root.read(cx).composer.read(cx).on_machine(cx));
         let (_, reachable, doing) = on.unwrap();
         assert_eq!((reachable, doing.as_deref()), (false, Some("asleep")));
+    });
+}
+
+/// It was woken, answered and went again before the message could go: that one isn't sent
+/// whenever the computer is back, it's asked about again.
+#[test]
+fn a_computer_that_goes_again_before_the_message_went_isnt_sent_it_later() {
+    run(async |cx| {
+        let trek = open(cx);
+        let mut link = serve_as_machine_b(&trek, cx);
+        let way = way_to(link.routes[0].clone());
+        link.routes = vec![way.route.clone()];
+        pair(&trek, cx, link).await;
+        trek.wait(cx, "how to wake B", |ws| {
+            (ws.machines.get("machine-b")).is_some_and(|m| m.entry.wake.is_some())
+        })
+        .await;
+        trek.update(cx, |ws, _| ws.system_sleeps());
+        way.up.send(false).unwrap();
+        trek.update(cx, |ws, _| ws.machines.nets = trek_app::wake::here());
+        trek.wait(cx, "Wake offered", |ws| ws.can_wake("machine-b"))
+            .await;
+        let project = trek.project.clone();
+        trek.update(cx, |ws, cx| {
+            ws.set_draft_machine(Some(&project), Some("machine-b".into()), cx);
+            let project = Some(project.clone());
+            ws.navigate(Route::Draft { project }, cx);
+        });
+        trek.render(cx);
+        trek.type_text(cx, "mock:say hello");
+        trek.press(cx, "enter");
+        trek.render(cx);
+        trek.click(cx, "machine-wake-go");
+        trek.render(cx);
+
+        // It answers for a moment, without its list.
+        let paired = trek.read(cx, |ws, _| {
+            ws.machines.get("machine-b").unwrap().entry.paired.clone()
+        });
+        let comes = tr::client::Event::Connected {
+            route: paired.routes[0].clone(),
+            paired,
+            newly_paired: false,
+        };
+        trek.update(cx, |ws, cx| ws.machine_event("machine-b", comes, cx));
+        trek.render(cx);
+        let goes = tr::client::Event::Disconnected {
+            reason: "gone".into(),
+        };
+        trek.update(cx, |ws, cx| ws.machine_event("machine-b", goes, cx));
+        trek.render(cx);
+        assert!(trek.visible(cx, "machine-wake"), "it's asked about again");
+
+        // Back by itself, later.
+        way.up.send(true).unwrap();
+        trek.update(cx, |ws, cx| {
+            let here = ws.machines.here.clone();
+            ws.machines_network(here, true, cx);
+            ws.look_from_the_front();
+        });
+        trek.wait(cx, "B back", |ws| {
+            let m = ws.machines.get("machine-b").unwrap();
+            m.reachable() && m.wake.ready
+        })
+        .await;
+        trek.render(cx);
+        assert_eq!(trek.composer_text(cx), "mock:say hello");
+        assert!(trek.read(cx, |ws, _| matches!(ws.route, Route::Draft { .. })));
+    });
+}
+
+/// Once an announced sleep didn't come, unplugging this computer isn't another.
+#[test]
+fn a_computer_that_stayed_up_and_is_unplugged_isnt_asleep() {
+    use trek_app::power::Power;
+    run(async |cx| {
+        let trek = open(cx);
+        let link = serve_as_machine_b(&trek, cx);
+        pair(&trek, cx, link).await;
+        let plugged = |plugged_in| Power {
+            plugged_in,
+            pauses: false,
+        };
+        trek.update(cx, |ws, cx| {
+            ws.power_is(plugged(true), cx);
+            ws.system_sleeps();
+        });
+        let slept = |ws: &trek_app::workspace::Workspace| {
+            (ws.machines.get("machine-b")).is_some_and(|m| m.wake.slept_at.is_some())
+        };
+        trek.wait(cx, "its word that it sleeps", slept).await;
+        trek.update(cx, |ws, cx| ws.sleep_didnt_come(cx));
+        trek.wait(cx, "its word that it's awake", move |ws| !slept(ws))
+            .await;
+        trek.update(cx, |ws, cx| ws.power_is(plugged(false), cx));
+        for _ in 0..10 {
+            std::thread::sleep(Duration::from_millis(50));
+            trek.render(cx);
+            assert!(!trek.read(cx, |ws, _| slept(ws)));
+        }
     });
 }
 

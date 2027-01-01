@@ -458,3 +458,27 @@ fn a_machine_that_takes_its_sleep_back_stays_as_it_was() {
         assert_eq!(note(&trek, cx), None);
     });
 }
+
+/// Trek stays in the background, and an agent wants a computer that sleeps.
+#[test]
+fn an_agent_that_asks_for_a_sleeping_machine_has_it_looked_for() {
+    run(async |cx| {
+        let trek = open(cx);
+        let machine = paired_wakes(&trek, cx).await;
+        let caller = trek.quiet_thread(cx);
+        machine.push(tr::HostEvent::GoingToSleep { power: None });
+        trek.wait(cx, "it asleep", |ws| ws.can_wake(M)).await;
+        looked_for_if_something_waits(&trek, cx, M, true, async |cx| {
+            let asked = serde_json::json!({ "prompt": "mock:say hi", "machine": "Studio" });
+            let refused = agent_call(&trek, cx, &caller, "start_thread", asked).await;
+            assert!(refused.unwrap_err().contains("is offline"));
+        })
+        .await;
+        // What other computers there are is no question to this one.
+        looked_for_if_something_waits(&trek, cx, M, false, async |cx| {
+            let all = serde_json::json!({});
+            (agent_call(&trek, cx, &caller, "list_threads", all).await).unwrap();
+        })
+        .await;
+    });
+}

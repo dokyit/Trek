@@ -1756,6 +1756,11 @@ fn what_a_device_does_by_itself_isnt_use() {
     ] {
         assert!(!by_itself.is_use(true), "{}", by_itself.kind());
     }
+    // A long upload, or a thread's work on its way, is somebody's all the while.
+    let part = serde_json::from_value::<ClientMessage>(serde_json::json!({
+        "type": "upload_part", "upload_id": "u", "name": "a.mov", "total": 9, "offset": 0, "data": "",
+    }));
+    assert!(part.unwrap().is_use(false));
 }
 
 #[tokio::test]

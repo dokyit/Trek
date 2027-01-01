@@ -68,6 +68,8 @@ pub struct Wake {
     pub failed: Option<Said>,
     /// The computers it says it could wake, by host id: for asking it while it's connected.
     can: Vec<String>,
+    /// The last time it was introduced to the others: an answer to one before is out of date.
+    introduced: u64,
     /// Its threads and projects came since it connected: a message can start there.
     pub ready: bool,
 }
@@ -81,6 +83,7 @@ impl Default for Wake {
             waking: None,
             failed: None,
             can: vec![],
+            introduced: 0,
             ready: false,
         }
     }
@@ -269,15 +272,23 @@ impl Workspace {
     }
 
     /// Trek came to the front: a computer that sleeps, and whose word that it's awake may not reach
-    /// here, is looked for (`Client::look`: once, at most every few minutes).
+    /// here, is looked for.
     pub fn look_from_the_front(&self) {
         for m in &self.machines.list {
-            if m.sleeps()
-                && !m.waking()
-                && let Some(client) = &m.client
-            {
-                client.look();
-            }
+            self.look_for_machine(m.id());
+        }
+    }
+
+    /// Something here waits for machine `host` (an agent asks for it, or a schedule there is due):
+    /// one that sleeps is looked for once, at most every few minutes (`Client::look`). Nothing is
+    /// sent to wake it.
+    pub(crate) fn look_for_machine(&self, host: &str) {
+        if let Some(m) = self.machines.get(host)
+            && m.sleeps()
+            && !m.waking()
+            && let Some(client) = &m.client
+        {
+            client.look();
         }
     }
 
@@ -479,7 +490,7 @@ impl Workspace {
                 asleep: m.sleeps(),
             })
             .collect();
-        for m in self.machines.list.iter().filter(|m| m.reachable()) {
+        for m in self.machines.list.iter_mut().filter(|m| m.reachable()) {
             let Some(client) = m
                 .client
                 .clone()
@@ -487,6 +498,8 @@ impl Workspace {
             else {
                 continue;
             };
+            m.wake.introduced += 1;
+            let n = m.wake.introduced;
             let host = m.id().to_string();
             let others: Vec<tr::WakePeer> = (peers.iter())
                 .filter(|p| p.id != host)
@@ -497,7 +510,9 @@ impl Workspace {
                 let can = client.wake_peers(others).await;
                 let _ = this.update(cx, |ws, cx| match can {
                     Ok(can) => {
-                        if let Some(m) = ws.machines.get_mut(&host).filter(|m| m.reachable()) {
+                        if let Some(m) = (ws.machines.get_mut(&host))
+                            .filter(|m| m.reachable() && m.wake.introduced == n)
+                        {
                             m.wake.can = can;
                             cx.notify();
                         }

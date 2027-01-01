@@ -1408,3 +1408,33 @@ fn asked_again_with_more_than_it_takes_it_still_says_that_it_has_it() {
         assert!(said[1].is_err(), "a new one is refused");
     });
 }
+
+/// Trek stays in the background, and B sleeps: a run that's due there has it looked for, one that
+/// was missed long ago doesn't.
+#[test]
+fn a_sleeping_computer_is_looked_for_when_a_schedule_there_is_due() {
+    use chrono::Timelike;
+    for due in [true, false] {
+        run(async |cx| {
+            let trek = paired(cx).await;
+            let id = daily(&trek, cx, "Quill");
+            let ago = chrono::Duration::hours(if due { 0 } else { 12 });
+            let time = chrono::Local::now() - ago;
+            trek.update(cx, |ws, _| {
+                let bot = ws.bots.bots.iter_mut().find(|b| b.id == id).unwrap();
+                bot.trek.as_mut().unwrap().schedule = Some(Schedule::Day {
+                    hour: time.hour() as _,
+                    minute: time.minute() as _,
+                });
+            });
+            gone(&trek, cx, &id).await;
+            trek.update(cx, |ws, _| ws.system_sleeps());
+            trek.wait(cx, "B asleep", |ws| {
+                let b = ws.machines.get(B).unwrap();
+                !b.reachable() && b.wake.slept_at.is_some()
+            })
+            .await;
+            looked_for_if_something_waits(&trek, cx, B, due, async |cx| tick(&trek, cx)).await;
+        });
+    }
+}

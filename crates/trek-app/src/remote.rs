@@ -171,7 +171,8 @@ impl Remote {
         let devices = handle.devices();
         let held = handle.held_devices();
         let connected = handle.connected_devices().into_iter().collect();
-        let wake = wake::WakeHost::load(&devices);
+        // One that's held is still paired.
+        let wake = wake::WakeHost::load(&[&devices[..], &held[..]].concat());
         Remote {
             handle,
             offer: None,
@@ -1333,7 +1334,8 @@ impl Workspace {
             remote.handle.revoke(device_id);
             remote.read_devices();
             remote.connected.remove(device_id);
-            remote.wake.keep_paired(&remote.devices);
+            let paired = [&remote.devices[..], &remote.held[..]].concat();
+            remote.wake.keep_paired(&paired);
             cx.notify();
             return;
         }
