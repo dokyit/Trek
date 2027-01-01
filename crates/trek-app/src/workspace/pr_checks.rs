@@ -492,6 +492,12 @@ impl PrChecks {
         })
     }
 
+    /// `id`'s open pull request, the newest: its number, and where it stands ("Ready to merge").
+    pub fn open_pr(&self, id: &str) -> Option<(Option<u64>, Said)> {
+        let card = &self.watched.get(id)?.last()?.card;
+        Some((card.number, card.phase.label()))
+    }
+
     /// Whether anything is being watched for a thread (for the verify driver and tests).
     pub fn watching(&self, id: &str) -> Vec<&Watched> {
         self.watched

@@ -190,6 +190,10 @@ ci-still-failing = CI still failing
 
 sidebar-only-this-project = Show only this project
 sidebar-copy-path = Copy path
+sidebar-archive-finished = { $count ->
+    [one] Archive 1 finished thread
+   *[other] Archive { $count } finished threads
+}
 sidebar-remove-project-ask = Remove project…
 sidebar-remove-project-title = Remove “{ $name }” from Trek?
 sidebar-remove-project-note = Its threads are archived (the sidebar's Archived list brings them back) and it leaves the sidebar. Files on disk and your agents' own history are not touched.

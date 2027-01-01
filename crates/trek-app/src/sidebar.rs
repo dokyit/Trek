@@ -77,6 +77,9 @@ pub struct Sidebar {
     /// Which threads have sub-agents, wait on them, or have one waiting on the user: worked out
     /// once as the list is drawn, not for each of its rows (each answer reads every thread).
     graph: Graph,
+    /// What "Archive finished" would take in each project, as of the last render: worked out only
+    /// while the pointer is over the sidebar, where its button shows.
+    finished: HashMap<String, Vec<String>>,
     /// Why each thread that needs the user does, as of the last render (`Workspace::needing_you`).
     why: HashMap<String, Why>,
     /// The pointer is over the sidebar: the live rows hold still while it's in use there (see
@@ -259,6 +262,7 @@ impl Sidebar {
             agent_updates_open: std::env::var_os("TREK_OPEN_AGENT_UPDATES").is_some(),
             _clock: None,
             graph: Graph::default(),
+            finished: HashMap::new(),
             why: HashMap::new(),
             hovered: false,
             moved_at: None,
@@ -352,7 +356,10 @@ impl Sidebar {
     /// The pointer came onto the sidebar or left it. Leaving shows what changed while it was there.
     fn hover_changed(&mut self, hovered: bool, cx: &mut Context<Self>) {
         self.hovered = hovered;
-        if !hovered {
+        if hovered {
+            // The headers' "Archive finished" is worked out from here on.
+            cx.notify();
+        } else {
             self.moved_at = None;
             if self.deferred {
                 cx.notify();
@@ -1666,6 +1673,11 @@ impl Sidebar {
         let group = SharedString::from(format!("{prefix}-proj-group-{pid}"));
         // What "New thread here" takes from the name while it's on show (it lies over the count).
         let hover_room = if here.is_some() { HOVER_BUTTON } else { 0. };
+        // "Archive finished", to the pointer, beside the +: only with something to take.
+        let finished = (self.finished.get(pid))
+            .filter(|_| !settled)
+            .map_or(0, Vec::len);
+        let both_room = hover_room + if finished > 0 { HOVER_BUTTON + 2. } else { 0. };
         // An open project of the live list shows its + all the time, faint, where its count
         // would be; folded, its count, with the + over it on hover. Settled history's, as folded.
         let always = !settled && fold == Some(false) && here.is_some();
@@ -1695,8 +1707,8 @@ impl Sidebar {
                     .gap(px(look::MARK_GAP))
                     .cursor_pointer()
                     .when(always && !keep, |el| el.pr(px(hover_room)))
-                    .when(!always && !keep, |el| {
-                        el.group_hover(group.clone(), |s| s.pr(px(hover_room)))
+                    .when(!keep, |el| {
+                        el.group_hover(group.clone(), |s| s.pr(px(both_room)))
                     })
                     .child(
                         h_flex()
@@ -1812,12 +1824,40 @@ impl Sidebar {
                         .bottom_0()
                         .right(px(HOVER_BUTTON_RIGHT))
                         .items_center()
+                        .gap(px(2.))
                         .when(always, |el| {
                             el.opacity(QUIET_NEW)
                                 .group_hover(group.clone(), |s| s.opacity(1.))
                         })
                         .when(!always, |el| {
                             el.invisible().group_hover(group.clone(), |s| s.visible())
+                        })
+                        .when(finished > 0, |el| {
+                            let id = pid.to_string();
+                            el.child(
+                                div()
+                                    .invisible()
+                                    .group_hover(group.clone(), |s| s.visible())
+                                    .child(
+                                        ui::icon_button(
+                                            SharedString::from(format!(
+                                                "{prefix}-proj-archive-{pid}"
+                                            )),
+                                            Icon::new(crate::assets::Lucide::Archive),
+                                            t!("sidebar-archive-finished", count = finished),
+                                        )
+                                        .xsmall()
+                                        .on_click(
+                                            cx.listener(move |this, _, _, cx| {
+                                                cx.stop_propagation();
+                                                this.workspace.update(cx, |ws, cx| {
+                                                    ws.archive_finished(&id, cx)
+                                                });
+                                                this.thaw(cx);
+                                            }),
+                                        ),
+                                    ),
+                            )
                         })
                         .child(
                             ui::icon_button(
@@ -1979,8 +2019,11 @@ impl Sidebar {
         path: std::path::PathBuf,
     ) -> impl IntoElement {
         let ws = self.workspace.downgrade();
-        row.context_menu(move |menu, window, _| {
+        row.context_menu(move |menu, window, cx| {
             let _ = &window;
+            // Counted as the menu opens, and again as it's chosen.
+            let finished = (ws.upgrade())
+                .and_then(|ws| Some(ws.read(cx).finished_threads().get(&id)?.len()));
             let act = |label: String, f: fn(&mut Workspace, &str, &std::path::Path, &mut Context<Workspace>)| {
                 let (ws, id, path) = (ws.clone(), id.clone(), path.clone());
                 PopupMenuItem::new(label).on_click(move |_, _, cx| {
@@ -2000,6 +2043,10 @@ impl Sidebar {
                 .item(PopupMenuItem::new(t!("sidebar-copy-path")).on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(p2.display().to_string()))))
                 .item(act(t!("sidebar-project-settings"), |ws, id, _, cx| ws.open_project_settings(Some(id.to_string()), cx)))
                 .separator()
+                .when_some(finished, |menu, count| {
+                    menu.item(act(t!("sidebar-archive-finished", count = count), |ws, id, _, cx| ws.archive_finished(id, cx)))
+                        .separator()
+                })
                 .item(PopupMenuItem::new(t!("sidebar-remove-project-ask")).icon(crate::assets::Lucide::Trash).on_click(move |_, window, cx| {
                     let (ws, id, name) = (ws2.clone(), id2.clone(), name2.clone());
                     window.open_alert_dialog(cx, move |alert, _, _| {
@@ -3377,6 +3424,11 @@ impl Render for Sidebar {
             .into_iter()
             .map(|(t, why)| (t.clone(), why))
             .collect();
+        self.finished = if self.hovered {
+            ws.finished_threads()
+        } else {
+            HashMap::new()
+        };
         self.why = needing
             .iter()
             .map(|(t, why)| (t.id.clone(), why.clone()))

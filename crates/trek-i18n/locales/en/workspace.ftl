@@ -459,6 +459,15 @@ thread-snoozed-until-time = Snoozed until { $time }
 thread-snoozed-until-day = Snoozed until { $weekday } { $time }
 thread-snoozed-unsettled = { $snoozed }. It's out of Settled.
 thread-archived = Archived
+threads-archived = { $count ->
+    [one] Archived 1 finished thread
+   *[other] Archived { $count } finished threads
+}
+# { $archived } is threads-archived
+threads-archived-some-kept = { $archived }. { $kept ->
+    [one] 1 kept: its pull request is open
+   *[other] { $kept } kept: their pull requests are open
+}
 title-no-claude = Titles are written with Claude Code, which isn't available. Used the first message instead.
 title-failed = Couldn't write a title: { $error }
 ## Alerts about a thread: a toast, a banner and a phone's notification

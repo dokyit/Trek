@@ -8,6 +8,7 @@ mod common;
 
 use common::{Trek, mock, open, open_with, run};
 use gpui_kit::{AppContext as _, TestAppContext};
+use trek_app::pr_card::{Card, Check, CheckState, Kind, Phase};
 use trek_app::workspace::{Route, Scope};
 use trek_core::store::now_ms;
 use trek_core::{Effort, HandHolding, RunState};
@@ -1935,6 +1936,150 @@ fn a_pinned_thread_stays_on_top_of_its_project_with_its_pin() {
         // And on show past the three quiet ones.
         assert!(trek.visible(cx, format!("live-line-{}", ids[2])));
         assert!(!trek.visible(cx, format!("live-line-{}", ids[3])));
+    });
+}
+
+/// "Archive finished" on a project takes its read, quiet threads and nothing else, and its Undo
+/// brings them all back.
+#[test]
+fn archive_finished_takes_only_what_is_done_and_undo_brings_it_back() {
+    use std::collections::BTreeSet;
+    use trek_app::workspace::UndoAction;
+    run(async |cx| {
+        let trek = open(cx);
+        let done: Vec<String> = (0..4)
+            .map(|i| quiet(&trek, cx, &format!("Done {i}"), 60_000 * (i + 1)))
+            .collect();
+        let pid = project_of(&trek, cx, &done[0]);
+        let mut stay: Vec<(&str, String)> = vec![];
+        let mut keep = |what: &'static str, id: String| {
+            stay.push((what, id.clone()));
+            id
+        };
+        let working = keep("working", quiet(&trek, cx, "Working", 1_000));
+        let asking = keep("waiting on the user", quiet(&trek, cx, "Asking", 1_000));
+        let failed = keep("failed", quiet(&trek, cx, "Failed", 1_000));
+        let unread = keep("unread", quiet(&trek, cx, "Unread", 1_000));
+        let pinned = keep("pinned", quiet(&trek, cx, "Pinned", 1_000));
+        let snoozed = keep("snoozed", quiet(&trek, cx, "Snoozed", 1_000));
+        let paused = keep("paused at a limit", quiet(&trek, cx, "Paused", 1_000));
+        let draft = keep("a message not sent", quiet(&trek, cx, "Draft", 1_000));
+        let parent = keep("a sub-agent at work", quiet(&trek, cx, "Parent", 1_000));
+        let open_now = keep("on screen", quiet(&trek, cx, "Open", 1_000));
+        let never = keep("never settle", quiet(&trek, cx, "Never", 1_000));
+        let handed = keep("a message handed back", quiet(&trek, cx, "Handed", 1_000));
+        let pull = keep("an open pull request", quiet(&trek, cx, "Pull", 1_000));
+        let checks = keep("failing checks", quiet(&trek, cx, "Checks", 1_000));
+        set_state(&trek, cx, &working, RunState::Working, false);
+        set_state(&trek, cx, &asking, RunState::NeedsYou, false);
+        set_state(&trek, cx, &failed, RunState::Failed, false);
+        set_state(&trek, cx, &unread, RunState::Idle, true);
+        leave_unsent(&trek, cx, &draft, "left here");
+        trek.update(cx, |ws, cx| {
+            let message = trek_core::queue::Queued::new("and the tests", vec![]);
+            ws.queue_put(&handed, 0, message, cx);
+            assert_eq!(ws.queued(&handed), 0, "kept for when it's shown again");
+        });
+        open_pull_request(&trek, cx, &pull, CheckState::Pass);
+        open_pull_request(&trek, cx, &checks, CheckState::Fail);
+        trek.update(cx, |ws, cx| {
+            let set = |id: &str, f: &dyn Fn(&mut trek_core::store::Thread)| {
+                ws.store.update_thread(id, f).unwrap();
+            };
+            set(&pinned, &|t| t.pinned_at = Some(now_ms()));
+            set(&snoozed, &|t| t.snoozed_until = Some(now_ms() + 3_600_000));
+            set(&never, &|t| t.never_settle = true);
+            set(&paused, &|t| {
+                t.paused = Some(trek_core::limit::Pause::new(
+                    "Limit reached".into(),
+                    Some(now_ms() + 3_600_000),
+                    Default::default(),
+                    now_ms(),
+                    true,
+                ));
+            });
+            ws.reload(cx);
+            assert!(ws.workers_demo(&parent, "one", cx));
+            ws.navigate(Route::Thread(open_now.clone()), cx);
+        });
+        trek.render(cx);
+        let said = toasts(&trek, cx);
+        // The pointer on the project's header: the button is there, and takes them.
+        let head = trek.bounds(cx, format!("live-proj-head-{pid}")).unwrap();
+        assert!(!trek.visible(cx, format!("live-proj-archive-{pid}")));
+        move_pointer(&trek, cx, head.center());
+        trek.render(cx);
+        trek.click(cx, format!("live-proj-archive-{pid}"));
+        trek.render(cx);
+        let archived = |cx: &TestAppContext, id: &str| {
+            let stored = trek.read(cx, |ws, _| ws.store.thread(id).unwrap().unwrap());
+            stored.archived_at.is_some()
+        };
+        for id in &done {
+            assert!(archived(cx, id), "{id} is done");
+        }
+        for (what, id) in &stay {
+            assert!(!archived(cx, id), "{what} stays");
+        }
+        // Nothing left to take: no button.
+        assert!(!trek.visible(cx, format!("live-proj-archive-{pid}")));
+        let (words, undo) = said.borrow_mut().pop().expect("a toast");
+        assert_eq!(
+            words,
+            "Archived 4 finished threads. 2 kept: their pull requests are open"
+        );
+        let undo = undo.expect("an Undo");
+        let UndoAction::UnarchiveAll(ids) = &undo else {
+            panic!("one Undo for them all");
+        };
+        assert_eq!(
+            ids.iter().collect::<BTreeSet<_>>(),
+            done.iter().collect::<BTreeSet<_>>()
+        );
+        trek.update(cx, |ws, cx| ws.undo(undo, cx));
+        for id in &done {
+            assert!(!archived(cx, id), "{id} is back");
+        }
+        // One at a time, an open pull request doesn't hold a thread back. One is left to tell of.
+        trek.update(cx, |ws, cx| ws.archive(&pull, cx));
+        assert!(archived(cx, &pull));
+        trek.update(cx, |ws, cx| ws.archive_finished(&pid, cx));
+        let (words, undo) = said.borrow_mut().pop().expect("a toast");
+        assert_eq!(
+            words,
+            "Archived 4 finished threads. 1 kept: its pull request is open"
+        );
+        trek.update(cx, |ws, cx| ws.undo(undo.unwrap(), cx));
+        // A search shows some of them: no button that would take them all.
+        trek.render(cx);
+        assert!(trek.visible(cx, format!("live-proj-archive-{pid}")));
+        trek.update(cx, |ws, cx| {
+            ws.search = "Done".into();
+            cx.notify();
+        });
+        trek.render(cx);
+        assert!(!trek.visible(cx, format!("live-proj-archive-{pid}")));
+    });
+}
+
+/// A pull request of `id`'s own, open, with one check.
+fn open_pull_request(trek: &Trek, cx: &mut TestAppContext, id: &str, state: CheckState) {
+    let card = Card {
+        kind: Kind::Pr,
+        url: Some("https://github.com/example/harbour/pull/128".into()),
+        number: Some(128),
+        phase: Phase::Open,
+        opened: true,
+        checks: vec![Check {
+            name: "tests".into(),
+            state,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    trek.update(cx, |ws, cx| {
+        ws.pr_checks_saw(id, "", &card, cx);
+        assert!(ws.pr_checks.open_pr(id).is_some());
     });
 }
 

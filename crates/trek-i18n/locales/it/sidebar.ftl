@@ -209,6 +209,10 @@ ci-still-failing = CI ancora non riuscita
 
 sidebar-only-this-project = Mostra solo questo progetto
 sidebar-copy-path = Copia percorso
+sidebar-archive-finished = { $count ->
+    [one] Archivia 1 thread concluso
+   *[other] Archivia { $count } thread conclusi
+}
 sidebar-remove-project-ask = Rimuovi progetto…
 sidebar-remove-project-title = Rimuovere «{ $name }» da Trek?
 sidebar-remove-project-note = Il progetto esce dalla sidebar e i suoi thread vengono archiviati. Puoi ripristinarli dall’elenco Archiviati. I file su disco e la cronologia degli agenti restano intatti.

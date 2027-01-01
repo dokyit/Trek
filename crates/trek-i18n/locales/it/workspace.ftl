@@ -455,6 +455,15 @@ thread-snoozed-until-time = Rimandato alle { $time }
 thread-snoozed-until-day = Rimandato a { $weekday } alle { $time }
 thread-snoozed-unsettled = { $snoozed }. Non è più tra i conclusi.
 thread-archived = Archiviato
+threads-archived = { $count ->
+    [one] Archiviato 1 thread concluso
+   *[other] Archiviati { $count } thread conclusi
+}
+# { $archived } is threads-archived
+threads-archived-some-kept = { $archived }. { $kept ->
+    [one] 1 resta qui: la sua pull request è aperta
+   *[other] { $kept } restano qui: le loro pull request sono aperte
+}
 title-no-claude = Claude Code non è disponibile per generare il titolo. Trek usa il primo messaggio.
 title-failed = Impossibile scrivere un titolo: { $error }
 ## Alerts about a thread: a toast, a banner and a phone's notification
