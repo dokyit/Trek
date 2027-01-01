@@ -5,6 +5,7 @@ use super::{call, team_of};
 use gpui_kit::TestAppContext;
 use serde_json::json;
 use trek_app::workspace::team::{Ask, Stands, Took};
+use trek_core::RunState;
 use trek_core::store::now_ms;
 use trek_core::types::TokenUsage;
 
@@ -74,7 +75,12 @@ fn a_job_ended_once_everyone_is_done_and_read_again() {
         let trek = open(cx);
         let (lead, _) = team_of(&trek, cx, &["Parser", "Writer"]).await;
         let team = |cx: &TestAppContext| trek.read(cx, |ws, _| ws.team_of(&lead).unwrap());
+        trek.update(cx, |ws, cx| {
+            ws.send_to(&lead, "mock:say They're at it.".into(), vec![], cx)
+        });
+        trek.wait_done(cx, &lead, RunState::Idle).await;
         let before = took(&trek, cx, &lead);
+        assert!(before.turns.contains_key(&lead));
         assert_eq!(before.ended(&team(cx)), None);
         trek.update(cx, |ws, cx| ws.stop_team(&lead, cx));
         let at = lead.clone();
