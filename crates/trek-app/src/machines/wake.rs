@@ -474,7 +474,7 @@ impl Workspace {
         .detach();
     }
 
-    /// Machine `host` says it's awake, before it was left alone.
+    /// Machine `host` says it's awake.
     pub(super) fn machine_stayed_up(&mut self, host: &str) {
         if let Some(m) = self.machines.get_mut(host) {
             m.wake.slept_at = None;
