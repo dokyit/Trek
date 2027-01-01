@@ -129,8 +129,7 @@ fn main() {
     let work = cwd.unwrap_or_else(|| scratch.join("work"));
     std::fs::create_dir_all(&work).unwrap();
     std::fs::create_dir_all(scratch.join("data")).unwrap();
-    // SAFETY: before any other thread of this process has started.
-    unsafe { std::env::set_var("TREK_DATA_DIR", scratch.join("data")) };
+    trek_core::paths::isolate(scratch.join("data"));
     let agent = match which.as_str() {
         "claude" => AgentId::ClaudeCode,
         "codex" => AgentId::Codex,
@@ -211,8 +210,13 @@ fn main() {
                 ready();
                 let h = start(config(), which.starts_with("http"));
                 tokio::time::sleep(Duration::from_millis(typing)).await;
-                say("warm", ask(&h, "Reply with just the word: two").await);
-                say("next", ask(&h, "Reply with just the word: three").await);
+                let warm = ask(&h, "Reply with just the word: two").await;
+                if wants("warm") {
+                    say("warm", warm);
+                }
+                if wants("next") {
+                    say("next", ask(&h, "Reply with just the word: three").await);
+                }
                 end(h).await;
             }
         }

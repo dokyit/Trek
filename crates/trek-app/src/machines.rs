@@ -2536,7 +2536,9 @@ impl Workspace {
         let Some((host, tid)) = split_id(id) else {
             return;
         };
-        let Some(client) = self.machines.get(host).and_then(|m| m.client.clone()) else {
+        // Out of reach, it would be told once it's back, when nobody may be typing any more.
+        let machine = self.machines.get(host).filter(|m| m.reachable());
+        let Some(client) = machine.and_then(|m| m.client.clone()) else {
             return;
         };
         let thread_id = tid.to_string();

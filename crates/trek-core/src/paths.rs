@@ -309,12 +309,19 @@ pub fn chats_dir() -> PathBuf {
 /// A new folder for a thread without a project: a git repository of its own, so Trek's file
 /// checkpoints (and rewinding a turn) work there as in a project.
 pub fn new_chat_dir() -> std::io::Result<PathBuf> {
-    let dir = chats_dir().join(
-        chrono::Local::now()
-            .format("%Y-%m-%d-%H%M%S-%3f")
-            .to_string(),
-    );
-    std::fs::create_dir_all(&dir)?;
+    std::fs::create_dir_all(chats_dir())?;
+    let dir = loop {
+        let name = chrono::Local::now().format("%Y-%m-%d-%H%M%S-%3f");
+        let dir = chats_dir().join(name.to_string());
+        match std::fs::create_dir(&dir) {
+            Ok(()) => break dir,
+            // Another thread's, made in the same millisecond: each has its own.
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            Err(e) => return Err(e),
+        }
+    };
     let _ = crate::procs::command(crate::git::git_program())
         .args(["init", "-q"])
         .current_dir(&dir)
@@ -548,6 +555,21 @@ fn move_to_trash(path: &std::path::Path) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    /// One made as a message is typed and one made as it's sent are never the same folder.
+    #[test]
+    fn chat_folders_made_at_once_are_each_their_own() {
+        let made: Vec<_> = (0..8)
+            .map(|_| std::thread::spawn(|| super::new_chat_dir().unwrap()))
+            .collect();
+        let mut dirs: Vec<_> = made.into_iter().map(|t| t.join().unwrap()).collect();
+        dirs.sort();
+        dirs.dedup();
+        assert_eq!(dirs.len(), 8);
+        for dir in dirs {
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
     #[test]
     fn only_a_chat_folder_nothing_was_put_in_is_taken_away() {
         let unused = super::new_chat_dir().unwrap();

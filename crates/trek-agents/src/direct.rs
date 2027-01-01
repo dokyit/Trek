@@ -954,7 +954,7 @@ const STUCK_PROMPT: &str = "You've been repeating the same calls with the same r
 /// A session with `provider`, its requests sent to `url` (the messages endpoint for Anthropic,
 /// the base URL for the OpenAI wire).
 async fn session(
-    config: SessionConfig,
+    mut config: SessionConfig,
     provider: &DirectProvider,
     url: &str,
     key: Option<String>,
@@ -2322,6 +2322,8 @@ async fn session(
                         error.get_or_insert(err);
                     }
 
+                    // The model that answered: one picked meanwhile comes into use below.
+                    head_start.used(&model);
                     let stopped = why == Stop::Error(INTERRUPTED.into());
                     while let Some(cmd) = kept.pop_front() {
                         match cmd {
@@ -2367,6 +2369,7 @@ async fn session(
                                 plan = p;
                             }
                             Command::SetHandHolding(h) => hand_holding = h,
+                            Command::Transcript(path) => config.transcript = Some(path),
                             Command::Shutdown => {
                                 shutdown = true;
                                 break;
@@ -2388,7 +2391,6 @@ async fn session(
                         break;
                     }
                 }
-                head_start.used(&model);
                 events.send(AgentEvent::TurnComplete { error }).await?;
                 if shutdown {
                     break;
@@ -2411,6 +2413,7 @@ async fn session(
                 plan = p;
             }
             Command::SetHandHolding(h) => hand_holding = h,
+            Command::Transcript(path) => config.transcript = Some(path),
             Command::Answer { .. } => {}
             Command::Shutdown => break,
             Command::Warm if history.is_empty() => {
@@ -9237,6 +9240,27 @@ mod tests {
         assert!(!ready.to_string().contains("hello"));
         let loads = all.iter().filter(|h| h.head.contains("/api/show")).count();
         assert_eq!(loads, 1);
+        s.finish().await;
+    }
+
+    /// A model picked while another answers hasn't been used yet: typing loads it.
+    #[tokio::test]
+    async fn a_model_picked_mid_answer_is_loaded_as_the_next_message_is_typed() {
+        let (url, all) = keeping_server().await;
+        let s = typing_session("ollama", url, None);
+        had(&all, 2).await;
+        s.prompt("hello").await;
+        s.send(Command::SetModel {
+            model: "other".into(),
+            effort: Effort::Off,
+        })
+        .await;
+        assert_eq!(s.turn_complete().await, None);
+        let before = all.lock().unwrap().len();
+        s.send(Command::Warm).await;
+        let all = had(&all, before + 1).await;
+        assert!(all[before].head.starts_with("post /api/show"), "{all:?}");
+        assert_eq!(all[before].body["model"], "other");
         s.finish().await;
     }
 

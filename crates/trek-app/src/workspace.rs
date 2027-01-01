@@ -658,7 +658,7 @@ pub struct LiveThread {
     /// When a session last ended by itself between turns: typing on doesn't start the next at once.
     warm_failed: Option<Instant>,
     /// When its session was last told the user is typing (`Command::Warm`).
-    pub(crate) told_typing: Option<Instant>,
+    pub told_typing: Option<Instant>,
     /// Its session is one started again after `reaped`: the notes an agent gives as a session
     /// starts (an MCP server left out, say) are in the transcript already.
     revived: bool,
@@ -6996,6 +6996,12 @@ impl Workspace {
                     self.attach(&id, handle, cx);
                     let ipc = self.warm_ipc.take();
                     self.adopt_ipc_session(&id, ipc);
+                    // It started with no thread, so with no transcript to search later on.
+                    if let Some((path, _)) = self.transcript_log(&id, cx)
+                        && let Some(tx) = self.live.get(&id).and_then(|l| l.commands.as_ref())
+                    {
+                        let _ = tx.try_send(Command::Transcript(path));
+                    }
                 }
                 // It doesn't fit (or there's none): its tools' key goes with it.
                 _ => {

@@ -22,6 +22,9 @@ static TURN: Mutex<()> = Mutex::new(());
 /// What the stand-in server was asked: each request's line and its `Authorization` header.
 type Seen = Arc<Mutex<Vec<(String, Option<String>)>>>;
 
+/// What the last chat request carried.
+static LAST_CHAT: Mutex<String> = Mutex::new(String::new());
+
 /// A server on this computer that lists two models and answers a chat as a streamed reply.
 fn stand_in() -> (u16, Seen) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -68,6 +71,7 @@ fn answer(mut stream: TcpStream, log: &Seen) {
             r#"{"data":[{"id":"m1"},{"id":"m2"}]}"#.to_string(),
         )
     } else if line.starts_with("POST /v1/chat/completions") {
+        *LAST_CHAT.lock().unwrap() = String::from_utf8_lossy(&body).into_owned();
         let chunk = |delta: &str, finish: &str| {
             format!(
                 "data: {}\n\n",
@@ -432,6 +436,18 @@ fn a_chats_session_and_folder_are_ready_before_its_message_goes() {
                 .contains("Hello from the stand-in.")
         );
         assert_eq!(asked("POST /v1/chat/completions"), 1);
+
+        // Compacted, it can search what was said, as a session started with its thread can.
+        for text in ["/compact", "and then?"] {
+            trek.update(cx, |ws, cx| ws.send_to(&thread, text.into(), vec![], cx));
+            trek.wait_done(cx, &thread, RunState::Idle).await;
+        }
+        let last = LAST_CHAT.lock().unwrap().clone();
+        assert!(last.contains("and then?"));
+        let last: serde_json::Value = serde_json::from_str(&last).unwrap();
+        let tools = last["tools"].as_array().unwrap();
+        let has = |name: &str| tools.iter().any(|t| t["function"]["name"] == name);
+        assert!(has("bash") && has("transcript_search"), "{tools:?}");
 
         // A key saved while a message is typed: what was started without it goes.
         trek.update(cx, |ws, cx| ws.navigate(Route::Draft { project: None }, cx));

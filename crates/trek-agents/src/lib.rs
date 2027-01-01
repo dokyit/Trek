@@ -759,6 +759,10 @@ pub enum Command {
     /// cold is made ready (Trek's own loop: `direct::head_start`). It carries nothing of theirs.
     /// A vendor's agent is ready as long as its process is up.
     Warm,
+    /// Where the thread's transcript is (`SessionConfig::transcript`), for a session that was
+    /// started before it had a thread. Comes ahead of the first message; only Trek's own loop
+    /// reads it.
+    Transcript(PathBuf),
     SetHandHolding(HandHolding),
     SetModel {
         model: String,

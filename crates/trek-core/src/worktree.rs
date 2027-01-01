@@ -1592,7 +1592,9 @@ mod tests {
         }
         git(&r, &["add", "."]).unwrap();
         git(&r, &["commit", "-qm", "many"]).unwrap();
-        assert!(checkout_workers(&r).is_some());
+        // (Whoever runs this may have set it for all their repositories.)
+        let theirs = ok(&r, &["config", "--get", "checkout.workers"]);
+        assert_eq!(checkout_workers(&r).is_none(), theirs);
         let wt = create(&r, "many", &[]).unwrap();
         assert_eq!(git(&wt.path, &["status", "--porcelain"]).unwrap(), "");
         assert_eq!(

@@ -118,7 +118,8 @@ impl Session {
     /// The user types for a moment: the session is there, and is told so (`Command::Warm`).
     async fn typing(&self) {
         let started = tokio::time::timeout(Duration::from_secs(20), async {
-            while !matches!(self.events.recv().await, Ok(AgentEvent::Started { .. })) {}
+            let next = async || self.events.recv().await.expect("the session is running");
+            while !matches!(next().await, AgentEvent::Started { .. }) {}
         });
         started.await.expect("a session started");
         for _ in 0..3 {
