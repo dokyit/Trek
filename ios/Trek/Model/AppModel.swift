@@ -1104,6 +1104,7 @@ final class AppModel {
             return
         }
         if Perf.enabled { openStarts[tid] = Perf.navigated ?? Perf.now; Perf.navigated = nil }
+        HangWatch.shared.openedThread()
         if !s.loaded,
            let cached = Perf.measure("cache load", tid, { TranscriptCache.load(host: s.hostId, thread: s.bareId) }) {
             s.restore(items: cached.items, seq: cached.seq, more: cached.more)

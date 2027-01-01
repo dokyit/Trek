@@ -437,6 +437,12 @@ struct SettingsView: View {
             NavigationLink(value: SettingsRoute.feedback) {
                 SettingsLabel(title: "Send feedback…", subtitle: "A bug, an idea or anything else, to Trek's developer", symbol: TrekSymbol.feedback)
             }
+            // Only once there is one, and only shared by hand.
+            if let freeze = HangWatch.shared.latest {
+                ShareLink(item: freeze) {
+                    SettingsLabel(title: "Share the last freeze", subtitle: "Where Trek was when it stopped answering. Nothing from your threads.", symbol: TrekSymbol.feedback)
+                }
+            }
             Link(destination: SharingConsent.policy) {
                 HStack {
                     SettingsLabel(title: "Privacy policy", subtitle: "What Trek sends, and what it never does", symbol: TrekSymbol.privacy)

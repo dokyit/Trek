@@ -130,6 +130,11 @@ struct TrekApp: App {
                 }
                 .onChange(of: model.links.count) { Task { await setUpCloudPush() } }
                 .onChange(of: phase) { if phase == .active { Task { await setUpCloudPush() } } }
+                // (Not in unit tests, which hold the main thread up as they please.)
+                .onChange(of: phase, initial: true) {
+                    guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+                    if phase == .active { HangWatch.shared.start() } else { HangWatch.shared.stop() }
+                }
                 .onOpenURL { url in
                     // A notification from a Mac: open its thread, on the machine it names.
                     if model.openNotification(url) { return }

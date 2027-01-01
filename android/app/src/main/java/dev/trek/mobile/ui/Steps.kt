@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.layout.Layout
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -307,6 +309,9 @@ fun FileChip(path: String, added: Int, removed: Int, modifier: Modifier = Modifi
  * FILES (3) · +54 / −5" with Collapse all and View diff, then the files grouped by folder, each
  * with its type's icon and the lines it gained and lost. With [onOpen], a file's row opens its
  * diff, and View diff the list of them (null).
+ *
+ * Past the first few comes "Show 12 more". The card is one row of the transcript, so it keeps to a
+ * few rows of its own: with more files than [CHANGES_IN_CARD], the rest are in the list.
  */
 @Composable
 fun ChangesCard(files: List<ChangedFile>, project: String? = null, onOpen: ((String?) -> Unit)? = null) {
@@ -319,6 +324,11 @@ fun ChangesCard(files: List<ChangedFile>, project: String? = null, onOpen: ((Str
     val rootName = project ?: "Project"
     var folded by remember { mutableStateOf(setOf<String>()) }
     val allFolded = groups.all { it.first in folded }
+    var showsAll by rememberSaveable { mutableStateOf(false) }
+    val fits = files.size <= CHANGES_IN_CARD
+    val shown = if (showsAll && fits) groups.map { ListedFolder(it.first, it.second.size, if (it.first in folded) emptyList() else it.second) }
+        else firstChanges(groups, folded)
+    val hidden = files.size - shown.sumOf { if (it.dir in folded) it.count else it.files.size }
     Column(
         Modifier.fillMaxWidth().clip(shape).background(c.text.copy(alpha = 0.025f)).border(0.75.dp, c.text.copy(alpha = 0.10f), shape).testTag("changes"),
     ) {
@@ -343,14 +353,14 @@ fun ChangesCard(files: List<ChangedFile>, project: String? = null, onOpen: ((Str
         }
         HorizontalDivider(thickness = 0.5.dp, color = c.text.copy(alpha = 0.07f))
         Column(Modifier.padding(4.dp)) {
-            for ((dir, list) in groups) {
+            for ((dir, count, list) in shown) {
                 val open = dir !in folded
                 val label = dir.ifEmpty { rootName }
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 32.dp)
                         .clickable(role = Role.Button) { folded = if (open) folded + dir else folded - dir }
                         .clearAndSetSemantics {
-                            contentDescription = "$label, ${list.size} file${if (list.size == 1) "" else "s"}, ${if (open) "open" else "folded"}"
+                            contentDescription = "$label, $count file${if (count == 1) "" else "s"}, ${if (open) "open" else "folded"}"
                             role = Role.Button
                         }
                         .padding(horizontal = 8.dp),
@@ -367,12 +377,46 @@ fun ChangesCard(files: List<ChangedFile>, project: String? = null, onOpen: ((Str
                         label, style = TrekType.footnote, color = c.muted, maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
-                    if (!open) Text("${list.size}", style = TrekType.footnote, color = c.muted.copy(alpha = 0.7f))
+                    if (!open) Text("$count", style = TrekType.footnote, color = c.muted.copy(alpha = 0.7f))
                 }
-                if (open) for (f in list) ChangedRow(f, onOpen)
+                for (f in list) ChangedRow(f, onOpen)
             }
+            if (hidden > 0 || (showsAll && fits && files.size > CHANGES_SHOWN)) Text(
+                if (hidden > 0) "Show $hidden more" else "Show less", style = TrekType.footnote, color = c.muted, maxLines = 1,
+                modifier = Modifier.fillMaxWidth().testTag("changes-more")
+                    .then(
+                        when {
+                            fits -> Modifier.clickable(role = Role.Button) { showsAll = !showsAll }
+                            onOpen != null -> Modifier.clickable(onClickLabel = "View diff", role = Role.Button) { onOpen(null) }
+                            else -> Modifier
+                        },
+                    )
+                    .heightIn(min = 32.dp).wrapContentHeight().padding(horizontal = 8.dp),
+            )
         }
     }
+}
+
+/** Files, and folders, a changes card lists before "Show N more" (the Mac's `changes_card::SHOWN`). */
+internal const val CHANGES_SHOWN = 8
+
+/** The most files a changes card draws when asked for the rest. */
+internal const val CHANGES_IN_CARD = 60
+
+/** A folder as a changes card lists it: how many files it holds, and the ones drawn under it. */
+internal data class ListedFolder(val dir: String, val count: Int, val files: List<ChangedFile>)
+
+/** The first few files in the card's order, under their folders, and no more folders than that either. */
+internal fun firstChanges(groups: List<Pair<String, List<ChangedFile>>>, folded: Set<String>): List<ListedFolder> {
+    val out = mutableListOf<ListedFolder>()
+    var room = CHANGES_SHOWN
+    for ((dir, files) in groups.take(CHANGES_SHOWN)) {
+        if (room == 0) break
+        val drawn = if (dir in folded) emptyList() else files.take(room)
+        room -= drawn.size
+        out.add(ListedFolder(dir, files.size, drawn))
+    }
+    return out
 }
 
 /** The top folder's own files first, then the folders by path (`changes_card::folders`). */

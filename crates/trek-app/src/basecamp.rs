@@ -3890,6 +3890,10 @@ pub fn summit_label(recap: &Recap, i: usize) -> String {
 /// The profile's axis labels, as fractions of its width: the hours of a day, the days of a few,
 /// else five dates spread across it ("Sep 14", or "Sep 2025" when it reaches back past this year).
 pub fn ticks(w: &basecamp::Window) -> Vec<(f32, String)> {
+    ticks_at(w, chrono::Local::now())
+}
+
+fn ticks_at(w: &basecamp::Window, now: chrono::DateTime<chrono::Local>) -> Vec<(f32, String)> {
     let span = (w.end - w.start).max(1) as f32;
     if w.bucket_ms < 3 * HOUR {
         return [(6, "6 AM"), (12, "Noon"), (18, "6 PM")]
@@ -3909,7 +3913,11 @@ pub fn ticks(w: &basecamp::Window) -> Vec<(f32, String)> {
             .collect();
     }
     let n = w.buckets();
-    let years = local(w.start + DAY / 2).year() != chrono::Local::now().year();
+    // The year, for weeks that began in an earlier one, or a stretch that was over by then: a few
+    // weeks up to today say their days, in January too.
+    let long = w.bucket_ms >= 7 * DAY;
+    let from = if long { w.start + DAY / 2 } else { w.end - 1 };
+    let years = local(from.min(now.timestamp_millis())).year() != now.year();
     let mut out: Vec<(f32, String)> = vec![];
     for f in [0.1, 0.3, 0.5, 0.7, 0.9] {
         let i = ((f * n as f32) as usize).min(n - 1);
@@ -4029,7 +4037,8 @@ pub fn tokens_note(recap: &basecamp::Recap, when: impl Into<Said>) -> Said {
 
 #[cfg(test)]
 mod tests {
-    use super::{DAY, failure_rate, stretch_label, summit_label, ticks, tokens_note};
+    use super::{DAY, failure_rate, stretch_label, summit_label, ticks, ticks_at, tokens_note};
+    use chrono::TimeZone as _;
     use trek_core::basecamp::{Range, Recap, ThreadActivity};
     use trek_core::store::{Activity, Store, UsageRow};
     use trek_core::{AgentId, Effort, HandHolding, TokenUsage, UsageCost};
@@ -4163,6 +4172,27 @@ mod tests {
         let r = Recap::compute(window, at + 5_000, &[free]);
         assert_eq!(super::cost(&r.spend), "free");
         assert_eq!(tokens_note(&r, "today"), "As your agents reported them");
+    }
+
+    #[test]
+    fn a_few_weeks_say_their_days_in_january_too() {
+        for (year, month, day) in [(2027, 1, 1), (2027, 1, 20), (2026, 7, 15)] {
+            let now = chrono::Local
+                .with_ymd_and_hms(year, month, day, 12, 0, 0)
+                .unwrap();
+            let all = |days: i64| {
+                let first = now - chrono::Duration::days(days);
+                let w = Range::All.window_from(&now, Some(first.timestamp_millis()));
+                ticks_at(&w, now)
+            };
+            // Six weeks: a day each, without the year, though some were in the last one.
+            let weeks = all(41);
+            assert_eq!(weeks.len(), 5, "{weeks:?}");
+            assert!(weeks.iter().all(|(_, l)| !l.contains("202")), "{weeks:?}");
+            // Over a year: the year with each.
+            let year = all(400);
+            assert!(year.iter().all(|(_, l)| l.contains(" 202")), "{year:?}");
+        }
     }
 
     #[test]

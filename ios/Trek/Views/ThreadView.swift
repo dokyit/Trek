@@ -990,7 +990,7 @@ enum TranscriptRow: View, nonisolated Equatable, Identifiable {
         case .error(let text): return "error \(text.prefix(48))"
         case .limit(let text, _): return "limit \(text.prefix(48))"
         case .handoff(let from, let to): return "handoff \(from) \(to)"
-        case .changes(let c): return "changes \(c.files.map(\.path).joined(separator: " ").prefix(200))"
+        case .changes(let c): return "changes \(c.files.prefix(8).map(\.path).joined(separator: " ").prefix(200))"
         case .threadLink(let link): return "link \(link.threadId)"
         case .card(let card): return "card \(card.key)"
         case .unsupported: return "unsupported"
@@ -1078,7 +1078,7 @@ enum TranscriptRow: View, nonisolated Equatable, Identifiable {
             case .error(let text), .limit(let text, _): h = 24 + 20 * lines(text, per: perLine)
             case .threadLink: h = 44
             case .subAgent: h = 52
-            case .changes(let c): h = 54 + 30 * CGFloat(min(c.files.count, 8))
+            case .changes(let c): h = 54 + 30 * CGFloat(min(c.files.count, ChangesCard.shownAtFirst))
             case .card(let c): h = 150 + 34 * CGFloat(c.stages.count + c.checks.count + min(c.history.count, 3))
             }
             if row.endsTurn, !row.block.isTurnEnd { h += 30 }
@@ -1403,7 +1403,8 @@ struct BlockRow: View, nonisolated Equatable {
             SubAgentCallRow(call: call, threadID: threadID)
         case .changes(let changes):
             ChangesCard(changes: changes, threadID: threadID, itemID: block.id, rootName: projectName,
-                        folded: Binding(get: { folded }, set: { fold($0) }))
+                        folded: Binding(get: { folded }, set: { fold($0) }),
+                        showsAll: Binding(get: { expanded }, set: { if $0 != expanded { toggle() } }))
         case .card(let card):
             TranscriptCard(card: card, threadID: threadID)
         }

@@ -645,14 +645,18 @@ internal fun Section(
         header?.let { Box(Modifier.padding(start = 32.dp, end = 36.dp, bottom = 10.dp)) { it() } }
         if (bare) Column(content = rows)
         else Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Trek.colors.rowGround), content = rows)
-        footer?.let {
-            // Lines broken as the iPhone's are: no word left alone on the last.
-            Text(
-                it, style = TrekType.footnote.copy(lineBreak = LineBreak.Paragraph), color = Trek.colors.sectionName,
-                modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 9.dp),
-            )
-        }
+        footer?.let { SectionFooter(it) }
     }
+}
+
+/** A line of help under a section. */
+@Composable
+internal fun SectionFooter(text: String) {
+    // Lines broken as the iPhone's are: no word left alone on the last.
+    Text(
+        text, style = TrekType.footnote.copy(lineBreak = LineBreak.Paragraph), color = Trek.colors.sectionName,
+        modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 9.dp),
+    )
 }
 
 /** A row of a section: grey under the finger, and a hairline under it from [textStart] unless it's the last. */
