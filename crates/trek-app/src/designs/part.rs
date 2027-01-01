@@ -9,7 +9,8 @@ use super::live::{self, Asks};
 use super::said_by;
 use super::work::{Came, Job, keep, off_board, tall, trek_closed, turn_over, was_stopped};
 use super::{Area, DesignsView};
-use gpui_kit::component::ActiveTheme as _;
+use crate::scale::{radius, space, text, to_rems};
+use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex};
 use gpui_kit::*;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -26,6 +27,8 @@ const REPAIRS: usize = 2;
 /// From a part's edge to the line round it, how thick that is, and its corners.
 const CLEAR: f32 = 5.;
 const LINE: f32 = 2.;
+/// The name of who's at a part, under it.
+const TAG: f32 = 20.;
 
 /// The parts of the open page, one of them pointed at.
 pub(super) struct Pointing {
@@ -62,13 +65,31 @@ pub(super) struct OnPart {
     /// Its number in each page it was on: the frame's id then. Another part's change can move it
     /// up or down the page's text, and an undo brings an earlier page back.
     at: Vec<(String, usize)>,
+    /// Where it was in the page it was pointed at in, from that page's corner. In a later one it
+    /// may be elsewhere, and isn't said to be anywhere.
+    spot: Option<(String, Area)>,
 }
 
 impl OnPart {
-    pub fn new(frame: &str, n: usize) -> OnPart {
+    pub fn new(f: &Frame, part: &Part) -> OnPart {
+        let at = area_of(part, f);
         OnPart {
-            at: vec![(frame.to_string(), n)],
+            at: vec![(f.id.clone(), part.n)],
+            spot: Some((
+                f.id.clone(),
+                Area {
+                    x: at.x - f.x,
+                    y: at.y - f.y,
+                    ..at
+                },
+            )),
         }
+    }
+
+    /// Where it is in the page `frame`, as far as that's known.
+    pub fn spot(&self, frame: &str) -> Option<Area> {
+        let (of, at) = self.spot.as_ref()?;
+        (of == frame).then_some(*at)
     }
 
     /// As it's kept (`chat::Left::on`), and from there.
@@ -77,7 +98,7 @@ impl OnPart {
     }
 
     pub fn from_kept(at: Vec<(String, usize)>) -> Option<OnPart> {
-        (!at.is_empty()).then_some(OnPart { at })
+        (!at.is_empty()).then_some(OnPart { at, spot: None })
     }
 
     pub fn n(&self, frame: &str) -> Option<usize> {
@@ -202,7 +223,7 @@ impl DesignsView {
             return;
         };
         self.say(part, cx);
-        let to = self.heading().reveal(area, self.room);
+        let to = self.reveal_from(self.heading(), area);
         if to != self.heading() {
             self.go(to, cx);
         }
@@ -387,7 +408,9 @@ impl DesignsView {
             self.tell(t!("designs-worked-on-whole", screen = name), cx);
             return false;
         }
-        let on = OnPart::new(&frame, part.n);
+        let Some(on) = self.frame(&frame).map(|f| OnPart::new(f, &part)) else {
+            return false;
+        };
         let ask = Ask::Part {
             name: part.name(),
             size: (part.w, part.h),
@@ -438,6 +461,69 @@ impl DesignsView {
             window.paint_quad(ring(place.dilate(px(1.)), LINE + 2., ground));
             window.paint_quad(ring(place, LINE, ink));
         }
+    }
+
+    /// On the board, a box round each part that's being changed, with who's at it: the part that was
+    /// pointed at, in the page it was in then. Where only the page is known, only that is said.
+    pub(super) fn parts_at_work(&self, cx: &App) -> Vec<AnyElement> {
+        if self.open.is_some() || self.fading.is_some() || self.choosing.is_some() {
+            return vec![];
+        }
+        /// Smaller than this it's a speck, and its name would hide the page.
+        const LEAST: f32 = 24.;
+        let accent = crate::palette::working(cx);
+        let pane = self.pane();
+        let boxes = self.jobs.iter().filter_map(|job| {
+            let f = self.frame(&job.frame)?;
+            let spot = job.on.as_ref()?.spot(&f.id)?;
+            let spot = Area {
+                x: f.x + spot.x,
+                y: f.y + spot.y,
+                ..spot
+            };
+            let of = self.on_screen(Area::of(f), pane);
+            // What of it is on the page: a part can reach past the page's foot.
+            let at = self.on_screen(spot, pane).intersect(&of);
+            if at.size.width < px(LEAST) || !at.intersects(&pane) {
+                return None;
+            }
+            let who = (job.thread.as_ref())
+                .and_then(|id| Some(self.workspace.read(cx).thread(id)?.agent.clone()));
+            let ink = cx.theme().primary_foreground;
+            let tag = who.map(|agent| {
+                h_flex()
+                    .absolute()
+                    .left(px(-LINE))
+                    .top(at.size.height)
+                    .h(px(TAG))
+                    .px(px(space::S))
+                    .gap(px(space::XS))
+                    .rounded_b(px(radius::TAG))
+                    .bg(accent)
+                    .text_size(to_rems(text::LABEL))
+                    .font_medium()
+                    .text_color(ink)
+                    .child(crate::ui::agent_logo(&agent, px(12.), cx))
+                    .child(job.agent.clone())
+            });
+            Some(
+                div()
+                    .id(ElementId::Name(
+                        format!("designs-part-of-{}", job.id).into(),
+                    ))
+                    .test_support()
+                    .absolute()
+                    .left(at.left() - pane.left())
+                    .top(at.top() - pane.top())
+                    .w(at.size.width)
+                    .h(at.size.height)
+                    .border(px(LINE))
+                    .border_color(accent)
+                    .children(tag)
+                    .into_any_element(),
+            )
+        });
+        boxes.collect()
     }
 
     /// The part of the job `id` is in the page: the frame is that page from now on, as a step of
@@ -715,11 +801,22 @@ pub(super) async fn drive(
 
 #[cfg(test)]
 mod tests {
-    use super::OnPart;
+    use super::{Area, OnPart};
 
     #[test]
     fn a_part_is_found_again_after_others_were_changed() {
-        let mut on = OnPart::new("a", 7);
+        let there = Area {
+            x: 5.,
+            y: 6.,
+            w: 70.,
+            h: 80.,
+        };
+        let mut on = OnPart {
+            at: vec![("a".into(), 7)],
+            spot: Some(("a".into(), there)),
+        };
+        assert_eq!(on.spot("a"), Some(there));
+        assert_eq!(on.spot("b"), None, "in a later page it may be elsewhere");
         // One before it is two elements longer now, one after it changed too.
         on.moved(("a", "b"), 3, 2);
         on.moved(("b", "c"), 20, -4);

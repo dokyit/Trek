@@ -658,6 +658,8 @@ pub struct LiveThread {
     warming: Option<Vec<Said>>,
     /// When a session last ended by itself between turns: typing on doesn't start the next at once.
     warm_failed: Option<Instant>,
+    /// When its session was last told the user is typing (`Command::Warm`).
+    pub told_typing: Option<Instant>,
     /// Its session is one started again after `reaped`: the notes an agent gives as a session
     /// starts (an MCP server left out, say) are in the transcript already.
     revived: bool,
@@ -2375,6 +2377,18 @@ const WOKE_ALERT_GAP: Duration = Duration::from_secs(10 * 60);
 /// (`Workspace::warm_thread`).
 const WARM_AGAIN: Duration = Duration::from_secs(30);
 
+/// How often a session is told the user is typing (`Command::Warm`), however many keys they press.
+pub(crate) const TELL_TYPING: Duration = Duration::from_secs(20);
+
+/// The folder for a new thread in no project, made as its message is typed.
+#[derive(Debug, Default, Clone, PartialEq)]
+enum SpareChat {
+    #[default]
+    None,
+    Making,
+    Ready(PathBuf),
+}
+
 /// How long an agent has to act on a stop before Trek ends the turn itself (`force_stop`):
 /// longer than any of them takes to wind a tool down.
 pub const STOP_GRACE: Duration = Duration::from_secs(20);
@@ -2671,6 +2685,10 @@ pub struct Workspace {
     /// The agent CLIs' versions and updates asked for.
     pub agent_updates: crate::agent_updates::AgentUpdates,
     pub sidebar_collapsed: bool,
+    /// The sidebar was brought out beside a board of designs, which has the window to itself
+    /// until it's asked for. Only while the board is open: `sidebar_collapsed` is how it is
+    /// everywhere else, and a board never touches that (`put_sidebar`).
+    pub board_sidebar: bool,
     /// The sidebar's edge is in hand (`root`'s drag): its width follows the pointer, not a spring.
     pub sidebar_dragging: bool,
     /// The threads open as tabs in the main window, by id, in order (see `tabs`).
@@ -3018,6 +3036,8 @@ pub struct Workspace {
     awaited: HashMap<String, Option<String>>,
     /// The orchestration key of the pre-warmed draft session (`warm`), until it has a thread.
     warm_ipc: Option<String>,
+    /// The folder the thread being typed gets, when it's in no project (`warm_chat`).
+    spare_chat: SpareChat,
     /// The thread the main window's draft last became as it was sent: the terminal dock hands
     /// the draft's shells on to it.
     pub draft_became: Option<String>,
@@ -3400,6 +3420,7 @@ impl Workspace {
             updater: Default::default(),
             agent_updates: Default::default(),
             sidebar_collapsed: false,
+            board_sidebar: false,
             sidebar_dragging: false,
             tabs: if cfg!(any(test, feature = "test-support")) {
                 vec![]
@@ -3564,6 +3585,7 @@ impl Workspace {
             thread_waiters: HashMap::new(),
             awaited: HashMap::new(),
             warm_ipc: None,
+            spare_chat: SpareChat::None,
             draft_became: None,
             draft_machine_unfiled: None,
             ready_said: None,
@@ -4106,6 +4128,23 @@ impl Workspace {
             self.settings.layout.sidebar_width,
             crate::root::sidebar_room(window_width),
         )
+    }
+
+    /// Whether the sidebar is folded where the window is now: a board of designs keeps its own
+    /// (`board_sidebar`).
+    pub fn sidebar_folded(&self) -> bool {
+        match self.route {
+            Route::Designs => !self.board_sidebar,
+            _ => self.sidebar_collapsed,
+        }
+    }
+
+    /// Fold the sidebar, or bring it out, where the window is now.
+    pub fn put_sidebar(&mut self, folded: bool) {
+        match self.route {
+            Route::Designs => self.board_sidebar = !folded,
+            _ => self.sidebar_collapsed = folded,
+        }
     }
 
     /// Whether the sidebar's opening or folding is animated: not while the pointer is bringing it
@@ -4770,6 +4809,9 @@ impl Workspace {
         if matches!(route, Route::Settings(_)) && !matches!(self.route, Route::Settings(_)) {
             self.settings_back = Some(self.route.clone())
                 .filter(|r| matches!(r, Route::Thread(_) | Route::Draft { .. }));
+        }
+        if route == Route::Designs && self.route != route {
+            self.board_sidebar = false;
         }
         if matches!(route, Route::Editor { .. }) && !matches!(self.route, Route::Editor { .. }) {
             self.editor_back = Some(self.route.clone()).filter(|r| !matches!(r, Route::Onboarding));
@@ -6434,6 +6476,7 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             write.await?;
             this.update(cx, |this, cx| {
+                this.key_changed(&id);
                 this.api_key_added(&id, cx);
                 this.check_api_key(&id, &key, cx);
             })
@@ -6552,6 +6595,7 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             let (left, from_env) = delete.await?;
             this.update(cx, |this, cx| {
+                this.key_changed(&id);
                 if !from_env {
                     this.keyed_providers.retain(|p| *p != id);
                 }
@@ -6899,8 +6943,15 @@ impl Workspace {
         let chat = project.is_none();
         let cwd = match project {
             Some(cwd) => cwd,
-            None => trek_core::paths::new_chat_dir()
-                .map_err(|e| MakeThreadError::Folder(e.to_string()))?,
+            // The one made while the message was typed, which its session is already in.
+            None => match std::mem::take(&mut self.spare_chat) {
+                SpareChat::Ready(dir) if warm && dir.is_dir() => dir,
+                other => {
+                    self.spare_chat = other;
+                    trek_core::paths::new_chat_dir()
+                        .map_err(|e| MakeThreadError::Folder(e.to_string()))?
+                }
+            },
         };
         let p = self.with_opencode_model(prefs);
         // A worktree of its own: its branch and folder are picked now, and it's made in
@@ -6921,16 +6972,23 @@ impl Workspace {
             None => None,
         };
         let key = self.draft_key_with(&p, &cwd);
-        let mut thread = self
-            .store
-            .create_thread(
-                (!chat).then_some(cwd.as_path()),
-                p.agent,
-                p.model,
-                p.effort,
-                p.hand_holding,
-            )
-            .map_err(|e| MakeThreadError::Create(e.to_string()))?;
+        let made = self.store.create_thread(
+            (!chat).then_some(cwd.as_path()),
+            p.agent,
+            p.model,
+            p.effort,
+            p.hand_holding,
+        );
+        let mut thread = match made {
+            Ok(thread) => thread,
+            Err(e) => {
+                // The folder waits for the next try, or goes with the session.
+                if chat && self.spare_chat == SpareChat::None {
+                    self.spare_chat = SpareChat::Ready(cwd);
+                }
+                return Err(MakeThreadError::Create(e.to_string()));
+            }
+        };
         thread.account = key.8.clone();
         thread.title = trek_core::import_title(text);
         if chat {
@@ -6966,6 +7024,12 @@ impl Workspace {
                     self.attach(&id, handle, cx);
                     let ipc = self.warm_ipc.take();
                     self.adopt_ipc_session(&id, ipc);
+                    // It started with no thread, so with no transcript to search later on.
+                    if let Some((path, _)) = self.transcript_log(&id, cx)
+                        && let Some(tx) = self.live.get(&id).and_then(|l| l.commands.as_ref())
+                    {
+                        let _ = tx.try_send(Command::Transcript(path));
+                    }
                 }
                 // It doesn't fit (or there's none): its tools' key goes with it.
                 _ => {
@@ -7864,7 +7928,86 @@ impl Workspace {
                 let prefs = self.draft_prefs.clone();
                 self.warm_draft(cwd, prefs, cx);
             }
+            Route::Draft { project: None } if self.draft_machine(None).is_none() => {
+                self.warm_chat(cx)
+            }
             _ => {}
+        }
+    }
+
+    /// `warm_up` for a new thread in no project. The folder it will have is made first, off the
+    /// main thread, and is the thread's if the message goes (`make_thread`); if it doesn't, it's
+    /// taken away with the session (`drop_spare_chat`).
+    fn warm_chat(&mut self, cx: &mut Context<Self>) {
+        match &self.spare_chat {
+            SpareChat::Ready(dir) if dir.is_dir() => {
+                let (cwd, mut prefs) = (dir.clone(), self.draft_prefs.clone());
+                // There's no project to have a worktree of.
+                prefs.worktree = false;
+                self.warm_draft(cwd, prefs, cx);
+            }
+            SpareChat::Making => {}
+            SpareChat::None | SpareChat::Ready(_) => {
+                self.spare_chat = SpareChat::Making;
+                let made = cx.background_spawn(async { trek_core::paths::new_chat_dir() });
+                let task = cx.spawn(async move |this, cx| {
+                    let made = made.await;
+                    let _ = this.update(cx, |this, cx| {
+                        let Ok(dir) = made else {
+                            // The message says why, if it goes; the next letter tries again.
+                            this.spare_chat = SpareChat::None;
+                            return;
+                        };
+                        this.spare_chat = SpareChat::Ready(dir);
+                        if this.route == (Route::Draft { project: None }) {
+                            this.warm_up(cx);
+                        } else {
+                            this.drop_spare_chat();
+                        }
+                    });
+                });
+                self.keep(task);
+            }
+        }
+    }
+
+    /// The folder made for a chat that wasn't sent goes, if nothing was put in it.
+    pub(crate) fn drop_spare_chat(&mut self) {
+        let SpareChat::Ready(dir) = &self.spare_chat else {
+            return;
+        };
+        let dir = dir.clone();
+        self.spare_chat = SpareChat::None;
+        // Windows keeps a folder while a process is in it: the session's is just ending.
+        if trek_core::paths::remove_unused_chat_dir(&dir) {
+            std::thread::spawn(move || {
+                for _ in 0..20 {
+                    std::thread::sleep(Duration::from_millis(500));
+                    if !trek_core::paths::remove_unused_chat_dir(&dir) {
+                        break;
+                    }
+                }
+            });
+        }
+    }
+
+    /// Provider `id`'s key was saved or removed: a session started by typing (a draft's, or a
+    /// thread's) read the one before. Those with no turn running and no work in the background
+    /// end; the next message starts them with the key there is then.
+    pub(crate) fn key_changed(&mut self, id: &str) {
+        self.drop_warm();
+        let agent = AgentId::Direct(id.to_string());
+        let on_it = (self.threads.iter()).filter(|t| t.agent == agent);
+        let ids: Vec<String> = on_it.map(|t| t.id.clone()).collect();
+        for id in ids {
+            if let Some(live) = self.live.get_mut(&id)
+                && live.turn_started.is_none()
+                && live.free_to_relaunch()
+                && let Some(tx) = live.commands.take()
+            {
+                live.reaped = true;
+                let _ = tx.try_send(Command::Shutdown);
+            }
         }
     }
 
@@ -7873,8 +8016,9 @@ impl Workspace {
     fn warm_draft(&mut self, cwd: PathBuf, p: Prefs, cx: &mut Context<Self>) {
         // As `make_thread` names it, so the session warmed up is the one the thread wants.
         let p = self.with_opencode_model(p);
-        // A thread in a worktree starts its agent there, once the worktree is made.
-        if matches!(p.agent, AgentId::Direct(_))
+        // A thread in a worktree starts its agent there, once the worktree is made. The mock starts
+        // with the message, as its tests expect.
+        if matches!(&p.agent, AgentId::Direct(d) if catalog::is_mock(d))
             || p.worktree
             || self.agent_updating(&p.agent.key())
         {
@@ -7923,7 +8067,7 @@ impl Workspace {
     }
 
     /// End the session kept warm for a new thread: it was started before its agent was set up.
-    fn drop_warm(&mut self) {
+    pub(crate) fn drop_warm(&mut self) {
         self.warm = None;
         if let (Some(key), Some(ipc)) = (self.warm_ipc.take(), &self.ipc) {
             ipc.close_session(&key);
@@ -7965,27 +8109,42 @@ impl Workspace {
         }
     }
 
-    /// Start an existing thread's session ahead of its next message (direct providers have no
-    /// process to start; the mock plays an agent that has), one ended for being idle included.
+    /// Start an existing thread's session ahead of its next message, one ended for being idle
+    /// included. Trek's own loop, already running, is told of the typing: what it had ready may
+    /// have gone cold (`Command::Warm`).
     /// One already running isn't idle while its next message is being typed
     /// (`reap_idle_sessions`).
-    fn warm_thread(&mut self, id: &str, cx: &mut Context<Self>) {
+    pub(crate) fn warm_thread(&mut self, id: &str, cx: &mut Context<Self>) {
+        if crate::machines::is_remote(id) {
+            return self.machine_typing(id, cx);
+        }
         // The mock plays an agent with a process only as far as idle stops go: it's kept, or
         // started again after one, and otherwise starts with the message (as its tests expect).
-        let direct = self.thread(id).is_some_and(|t| match &t.agent {
-            AgentId::Direct(p) if catalog::is_mock(p) => self
-                .live
-                .get(id)
-                .is_none_or(|l| l.commands.is_none() && !l.reaped),
-            AgentId::Direct(_) => true,
-            _ => false,
-        });
-        if direct {
+        let Some(agent) = self.thread(id).map(|t| t.agent.clone()) else {
+            return;
+        };
+        let mock = matches!(&agent, AgentId::Direct(p) if catalog::is_mock(p));
+        let unstarted = (self.live.get(id)).is_none_or(|l| l.commands.is_none() && !l.reaped);
+        if mock && unstarted {
             return;
         }
         let now = cx.background_executor().now();
         match self.live.get_mut(id).filter(|l| l.commands.is_some()) {
-            Some(live) => live.last_active = Some(now),
+            Some(live) => {
+                live.last_active = Some(now);
+                let told = live
+                    .told_typing
+                    .is_some_and(|at| now.saturating_duration_since(at) < TELL_TYPING);
+                if matches!(agent, AgentId::Direct(_))
+                    && !mock
+                    && !told
+                    && live.turn_started.is_none()
+                    && let Some(tx) = &live.commands
+                {
+                    let _ = tx.try_send(Command::Warm);
+                    live.told_typing = Some(now);
+                }
+            }
             None => {
                 // This runs for every key pressed. Whatever kept the last one from starting is
                 // likely still so, and each try costs a process and its servers' connections: a
@@ -12504,6 +12663,9 @@ impl Workspace {
                 ipc.close_session(&key);
             }
         }
+        if self.warm.is_none() {
+            self.drop_spare_chat();
+        }
     }
 
     /// What `id`'s session is doing, as far as ending it for being idle goes.
@@ -14252,6 +14414,8 @@ impl Workspace {
                 let _ = tx.try_send(Command::Shutdown);
             }
         }
+        self.drop_warm();
+        self.drop_spare_chat();
     }
 }
 

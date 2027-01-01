@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 import UIKit
 @testable import Trek
@@ -12,6 +13,9 @@ private final class ScriptedProvider: PhoneProvider, @unchecked Sendable {
     private(set) var asked: [[PhoneMessage]] = []
     private(set) var toolsAsked: [[PhoneToolSpec]] = []
     private(set) var told: [String] = []
+    private(set) var readied: [String] = []
+
+    func getReady(system: String) { readied.append(system) }
 
     init(_ events: [PhoneEvent], failure: Error? = nil) {
         self.events = events
@@ -120,6 +124,80 @@ private final class Harness {
 
 @MainActor
 struct PhoneHostTests {
+    /// Typing gets the model ready with the instructions the message will come with, once however
+    /// much is typed, and asks it nothing.
+    @Test func typingGetsTheModelReadyWithTheMessagesOwnInstructions() async throws {
+        let h = Harness()
+        let tid = try await h.start("explain closures")
+        let asked = h.provider.asked.count
+        h.host.mayShare = { _ in false }
+        h.host.send(.typing(threadId: tid), id: nil)
+        #expect(h.provider.readied.isEmpty, "not where the user hasn't agreed to send")
+        h.host.mayShare = { _ in true }
+        h.host.send(.typing(threadId: tid), id: nil)
+        h.host.send(.typing(threadId: tid), id: nil)
+        #expect(h.provider.readied.count == 1)
+        #expect(h.provider.asked.count == asked)
+        #expect(h.provider.readied.first == h.provider.told.last)
+        #expect(h.provider.readied.allSatisfy { !$0.contains("closures") })
+    }
+
+    /// A server the user added may start a machine they pay for when it's reached.
+    @Test func aServerTheUserAddedHearsNothingWhileTheyType() {
+        let h = Harness()
+        h.host.mayShare = { _ in true }
+        let s = CustomServer(name: "Lab", baseURL: "https://models.example.com/v1", typed: ["m"])
+        CustomServers.save(s)
+        defer { _ = CustomServers.remove(s) }
+        h.host.getReady(s.agentKey)
+        #expect(h.provider.readied.isEmpty)
+        h.host.getReady(agent.key)
+        #expect(h.provider.readied.count == 1)
+    }
+
+    /// What opens a provider's connection early: no key, no words, nothing asked for.
+    @Test func theEarlyConnectionCarriesNoKeyAndNoWords() async throws {
+        let host = "early-\(UUID().uuidString.lowercased()).example.com"
+        let key = "made-up-\(UUID().uuidString)", system = "the instructions"
+        let got = OSAllocatedUnfairLock<[URLRequest]>(initialState: [])
+        StubWeb.on(host) { req, web in
+            got.withLock { $0.append(req) }
+            web.respond(body: "")
+        }
+        let web = StubWeb.session(), url = URL(string: "https://\(host)/v1")!
+        var openAI = PhoneCatalog.provider("deepseek")!
+        openAI.baseURL = url.absoluteString
+        let all: [PhoneProvider] = [
+            AnthropicProvider(key: key, endpoint: url, session: web),
+            OpenAIChatProvider(provider: openAI, key: key, session: web),
+            ResponsesProvider(account: "made-up", endpoint: url, token: { _ in key }, session: web),
+        ]
+        for (i, provider) in all.enumerated() {
+            provider.getReady(system: system)
+            for _ in 0..<200 where got.withLock({ $0.count }) <= i { try await Task.sleep(for: .milliseconds(20)) }
+        }
+        let requests = got.withLock { $0 }
+        #expect(requests.count == all.count)
+        for r in requests {
+            #expect(r.httpMethod == "HEAD" && r.httpBody == nil && r.httpBodyStream == nil)
+            let said = "\(r.url!) \(r.allHTTPHeaderFields ?? [:])"
+            #expect(!said.contains(key) && !said.contains(system) && !said.lowercased().contains("authorization"), "\(said)")
+        }
+        // Without TLS there's nothing to get ready.
+        web.connect(to: URL(string: "http://\(host)/v1")!)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(got.withLock { $0.count } == all.count)
+    }
+
+    @Test func onlyAMessageCountsAsTypingAndOnlyNowAndThen() {
+        #expect(!TypingPace.counts("h") && !TypingPace.counts("  ") && !TypingPace.counts("/model"))
+        #expect(TypingPace.counts("hi"))
+        var pace = TypingPace()
+        let now = Date()
+        #expect(pace.due("a", now: now) && !pace.due("a", now: now.addingTimeInterval(19)))
+        #expect(pace.due("b", now: now) && pace.due("a", now: now.addingTimeInterval(21)))
+    }
+
     @Test func aThreadStartedOnThePhoneStreamsItsAnswerAndEndsTheTurn() async throws {
         let h = Harness()
         let tid = try await h.start("explain closures in swift please")
@@ -598,7 +676,7 @@ struct PhoneHostTests {
 
     @Test func whatThePhoneCantDoIsntOffered() {
         // Its welcome lists only what it serves, so git, basecamp, uploads and the rest aren't drawn.
-        #expect(PhoneHost.features == ["delete", "limit_actions", "continue_on_account", "queue_action", "queue_send"])
+        #expect(PhoneHost.features == ["delete", "limit_actions", "continue_on_account", "queue_action", "queue_send", "typing"])
     }
 }
 

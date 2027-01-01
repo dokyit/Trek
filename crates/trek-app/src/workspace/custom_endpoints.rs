@@ -158,7 +158,10 @@ impl Workspace {
                 return;
             }
             let _ = this.update(cx, |this, cx| match saved {
-                Ok(()) => this.check_custom_endpoint(&id, Some(key), cx),
+                Ok(()) => {
+                    this.key_changed(&id);
+                    this.check_custom_endpoint(&id, Some(key), cx)
+                }
                 Err(e) => {
                     this.custom_status.insert(
                         id,
@@ -189,6 +192,8 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             let left = delete.await;
             let _ = this.update(cx, |this, cx| {
+                // One started by typing while the key was still there.
+                this.key_changed(&id);
                 cx.emit(WorkspaceEvent::Toast {
                     message: match &left {
                         Ok(()) => t!("endpoint-key-removed"),

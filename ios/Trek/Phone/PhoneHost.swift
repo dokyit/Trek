@@ -11,7 +11,7 @@ final class PhoneHost: Backend {
 
     static let hostId = "phone"
     /// The optional requests it serves (`MacFeature`).
-    static let features: [String] = [MacFeature.delete, .limitActions, .continueOnAccount, .queueAction, .queueSend].map(\.rawValue)
+    static let features: [String] = [MacFeature.delete, .limitActions, .continueOnAccount, .queueAction, .queueSend, .typing].map(\.rawValue)
 
     private let store: PhoneStore
     private var threads: [String: PhoneThread] = [:]
@@ -38,6 +38,8 @@ final class PhoneHost: Backend {
         return await (chatGPT, keys) != (false, false)
     }
     private var refreshing: Task<Void, Never>?
+    /// Which agents were told of typing, and when.
+    private var readyTold = TypingPace()
     /// Stopped: turns still wind down, but nothing more is written (a new host may own the store).
     private var retired = false
     private var keysObserver: NSObjectProtocol?
@@ -177,6 +179,8 @@ final class PhoneHost: Backend {
             deliver(.transcriptPage(re: id, threadId: tid, items: Array(all[start..<i]), more: start > 0))
         case .unsubscribe(let tid):
             subscribed.remove(tid)
+        case .typing(let tid):
+            if let t = threads[tid] { getReady(t.summary.agent.key, since: Self.began(t)) }
         case .markSeen(let tid):
             edit(tid) { $0.summary.unseen = false }
         case .newThread(_, let agentKey, let model, let text, _, let effort, _, _, let images, _, _, _):
@@ -468,6 +472,15 @@ final class PhoneHost: Backend {
         deliver(.ack(re: id, threadId: tid))
         deliver(.thread(summary))
         begin(tid, text: text, images: images)
+    }
+
+    /// A message for `agentKey` is being typed: what answers it gets ready (`PhoneProvider.getReady`),
+    /// where the user has agreed to send to it.
+    func getReady(_ agentKey: String, since: Date = Date()) {
+        let key = pinned(agentKey)
+        // A server the user added hears nothing early: whatever reaches it may start a machine they pay for.
+        guard CustomServers.server(agent: key) == nil, mayShare(key), readyTold.due(key), let provider = provider(key) else { return }
+        provider.getReady(system: Self.system(tools: key == PhoneAgents.onDevice ? [] : tools(), since: since))
     }
 
     private func begin(_ tid: String, text: String, images: [ImageUpload] = [], keeping kept: [String] = []) {

@@ -45,7 +45,6 @@ designs-drawing = Disegno in corso
 designs-changing = Modifica in corso
 designs-pages-of = { $here } di { $all } pagine
 designs-versions-of = { $here } di { $all } versioni
-designs-ready = Pronta
 # $time is a length of time: "2 min 5 s".
 designs-drawn-in = disegnata in { $time }
 designs-not-done = Non completata
@@ -137,8 +136,8 @@ designs-unlock-access = Sblocca nelle Impostazioni
 designs-say-what = Descrivi cosa disegnare
 designs-whole-board = Tutta la lavagna
 designs-selection = Selezione
-designs-new-screen = Nuova schermata
-designs-find = Cerca una schermata
+designs-new-screen = Nuova pagina
+designs-find = Cerca una pagina
 # Beside the board that's open: how it stands, not what a click does.
 designs-board-open = Aperta
 designs-new-board = Nuova lavagna
@@ -195,12 +194,11 @@ designs-press-hold = tieni { $key }
 
 ## A board with nothing on it: what to begin with. The first three are sent to the agent as they are
 
-designs-start-web = La home page di un panificio, con il pane di oggi
-designs-start-phone = Una schermata mobile per iscriversi alla corsa di sabato
-designs-start-three = Tre proposte per il listino prezzi di un’app di fatturazione
-designs-start-three-kind = Web, 3 pagine
-designs-start-lead = Inizia da una di queste idee, o scrivi la tua qui sotto
-designs-pictures = Immagini
+designs-start-web = La home page di chi vende bulbi per posta, con un solo tulipano
+designs-start-phone = La marea, su un telefono
+designs-start-three = Il programma di un museo, in tre versioni
+designs-start-three-kind = Telefono, 3 pagine
+designs-start-lead = Inizia da una di queste idee, o scrivi la tua
 
 ## The message box: what it's about, and why nothing can be sent
 
@@ -492,3 +490,42 @@ designs-picture-hint-version = Descrivi come modificare questa versione per crea
 designs-picture-hint-page = Descrivi come modificare questa pagina per crearne un’altra
 designs-point-page = Indica (serve una pagina)
 designs-point-picture = { $name } è un’immagine, quindi non ha parti da indicare. Prima migliorala: la copia è una pagina.
+
+## Designs: the list of pages, the tools and the counts in the title bar
+
+designs-start-others = Oppure trascina un’immagine, incolla un indirizzo o porta una pagina dal Browser.
+designs-pages = Pagine
+designs-pages-show = Mostra le pagine
+designs-pages-fold = Riduci le pagine
+designs-group-open = { $group }, { $count ->
+    [one] 1 pagina
+   *[other] { $count } pagine
+}, aperto
+designs-group-folded = { $group }, { $count ->
+    [one] 1 pagina
+   *[other] { $count } pagine
+}, chiuso
+designs-group-spoken = { $group }, { $count ->
+    [one] 1 pagina
+   *[other] { $count } pagine
+}
+designs-to-group = Raggruppa…
+designs-name-group = Un nome per il gruppo, o niente per toglierle
+designs-tools = Strumenti
+designs-select = Seleziona
+designs-hand = Sposta la vista
+designs-space = Spazio
+designs-undo = Annulla
+designs-keys-list = L’elenco delle pagine
+designs-new = Nuova
+designs-pick-one = Scegline una
+designs-n-working = { $count } in corso
+designs-n-need-you = { $count ->
+    [one] 1 ti aspetta
+   *[other] { $count } ti aspettano
+}
+designs-n-new = { $count ->
+    [one] 1 nuova
+   *[other] { $count } nuove
+}
+designs-to-next = Vai alla prossima

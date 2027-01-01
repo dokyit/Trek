@@ -2,6 +2,7 @@ import Foundation
 #if canImport(FoundationModels)
 import FoundationModels
 #endif
+import os
 
 // The models this phone calls itself (docs/PHONE_STANDALONE.md, "Providers"). Each turns a
 // conversation into a stream of events; `PhoneHost` turns those into transcript items.
@@ -59,6 +60,9 @@ nonisolated protocol PhoneProvider: Sendable {
     func answer(model: String, effort: String?, system: String, messages: [PhoneMessage], tools: [PhoneToolSpec], final: Bool) -> AsyncThrowingStream<PhoneEvent, Error>
     /// The most a tool's answer may hold, in characters: small for small windows.
     var toolOutputLimit: Int { get }
+    /// The user is typing: whatever can be ready before the message is. Never sent a word of theirs,
+    /// and never a request that's billed.
+    func getReady(system: String)
 }
 
 nonisolated extension PhoneProvider {
@@ -69,6 +73,7 @@ nonisolated extension PhoneProvider {
         answer(model: model, effort: effort, system: system, messages: messages, tools: final ? [] : tools)
     }
     var toolOutputLimit: Int { 40_000 }
+    func getReady(system: String) {}
 }
 
 /// The agents this phone offers, as the new-thread sheet and model picker list them.
@@ -211,6 +216,8 @@ nonisolated struct AnthropicProvider: PhoneProvider {
     var key: String
     var endpoint = URL(string: "https://api.anthropic.com/v1/messages")!
     var session: URLSession = .accounts
+
+    func getReady(system: String) { session.connect(to: endpoint) }
 
     static let fallbackBeta = "server-side-fallback-2026-07-01"
     /// Lets a request say what happens to thinking that no longer matches what came before it.
@@ -508,6 +515,31 @@ nonisolated struct OnDeviceProvider: PhoneProvider {
     /// What fits beside the reply in its window, in characters (about 4 to a token).
     static let budget = 9_000
 
+    /// A session made while the user typed, for the message that comes with the same instructions.
+    #if canImport(FoundationModels)
+    private static let ready = OSAllocatedUnfairLock<(system: String, session: LanguageModelSession)?>(uncheckedState: nil)
+
+    static func session(_ system: String) -> LanguageModelSession {
+        let made = ready.withLockUnchecked { kept in
+            defer { kept = nil }
+            return kept
+        }
+        if let made, made.system == system { return made.session }
+        return LanguageModelSession(instructions: system)
+    }
+    #endif
+
+    /// Apple's own `prewarm`, which it asks for as someone begins typing: the model comes into
+    /// memory and reads the instructions.
+    func getReady(system: String) {
+        #if canImport(FoundationModels)
+        guard Self.isAvailable else { return }
+        let session = LanguageModelSession(instructions: system)
+        session.prewarm()
+        Self.ready.withLockUnchecked { $0 = (system, session) }
+        #endif
+    }
+
     static var isAvailable: Bool {
         #if canImport(FoundationModels)
         if case .available = SystemLanguageModel.default.availability { return true }
@@ -535,7 +567,7 @@ nonisolated struct OnDeviceProvider: PhoneProvider {
             #if canImport(FoundationModels)
             let task = Task {
                 do {
-                    let session = LanguageModelSession(instructions: system)
+                    let session = Self.session(system)
                     var sent = ""
                     for try await snapshot in session.streamResponse(to: Self.prompt(messages)) {
                         let now = snapshot.content

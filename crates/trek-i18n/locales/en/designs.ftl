@@ -44,7 +44,6 @@ designs-drawing = Drawing
 designs-changing = Changing
 designs-pages-of = { $here } of { $all } pages
 designs-versions-of = { $here } of { $all } versions
-designs-ready = Ready
 # $time is a length of time: "2 min 5 s".
 designs-drawn-in = drawn in { $time }
 designs-not-done = Not done
@@ -127,8 +126,8 @@ designs-unlock-access = Unlock in Settings
 designs-say-what = Say what to design
 designs-whole-board = Whole board
 designs-selection = Selection
-designs-new-screen = New screen
-designs-find = Find a screen
+designs-new-screen = New page
+designs-find = Find a page
 # Beside the board that's open: how it stands, not what a click does.
 designs-board-open = Open
 designs-new-board = New board
@@ -182,12 +181,11 @@ designs-press-hold = hold { $key }
 
 ## A board with nothing on it: what to begin with. The first three are sent to the agent as they are
 
-designs-start-web = A bakery’s home page, with today’s bread
-designs-start-phone = A phone screen to sign up for Saturday’s run
-designs-start-three = Prices for an invoice tool, as three designs
-designs-start-three-kind = Web, 3 pages
-designs-start-lead = Start with one of these, or say your own below
-designs-pictures = Pictures
+designs-start-web = A home page for bulbs by post, with one tulip
+designs-start-phone = The tide, on a phone
+designs-start-three = What’s on at a museum, three ways
+designs-start-three-kind = Phone, 3 pages
+designs-start-lead = Start with one of these, or say your own
 
 ## The message box: what it's about, and why nothing can be sent
 
@@ -473,3 +471,46 @@ designs-picture-hint-version = Say what to change, and a page is drawn from this
 designs-picture-hint-page = Say what to change, and a page is drawn from this page
 designs-point-page = Point (needs a page)
 designs-point-picture = { $name } is a picture, so it has no parts to point at. Improve it first: the copy is a page.
+
+## Designs: the list of pages, the tools and the counts in the title bar
+
+designs-start-others = Or drop a picture, paste an address, or bring a page from the Browser.
+# The heading of the list of a board's pages, with their number after it.
+designs-pages = Pages
+designs-pages-show = Show the pages
+designs-pages-fold = Fold the pages away
+designs-group-open = { $group }, { $count ->
+    [one] 1 page
+   *[other] { $count } pages
+}, unfolded
+designs-group-folded = { $group }, { $count ->
+    [one] 1 page
+   *[other] { $count } pages
+}, folded
+designs-group-spoken = { $group }, { $count ->
+    [one] 1 page
+   *[other] { $count } pages
+}
+# Opens a field for the name of the group the picked pages go in.
+designs-to-group = Group…
+designs-name-group = A name for the group, or none to take them out
+designs-tools = Tools
+# The arrow, which picks pages, and the hand, which moves the view.
+designs-select = Select
+designs-hand = Move the view
+# The space bar, in "hold Space".
+designs-space = Space
+designs-undo = Undo
+designs-keys-list = The list of pages
+# How a page stands: drawn, and not looked at yet.
+designs-new = New
+# How a page stands: it has versions to choose from.
+designs-pick-one = Pick one
+# Counts of pages in the title bar, each a button.
+designs-n-working = { $count } working
+designs-n-need-you = { $count ->
+    [one] 1 needs you
+   *[other] { $count } need you
+}
+designs-n-new = { $count } new
+designs-to-next = Go to the next one

@@ -750,7 +750,7 @@ impl DesignsView {
                     w: b.x + b.w - a.x,
                     h: b.h,
                 };
-                self.go(Cam::fit(area, self.room, super::WHOLE, 1.), cx);
+                self.go(self.fit_to(area, super::WHOLE), cx);
             }
         } else if let Some((was, now)) = was.zip(self.frame(before).map(|f| f.x)) {
             self.moved_along(was, now - was);
