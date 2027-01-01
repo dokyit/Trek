@@ -19,6 +19,8 @@ nonisolated struct OpenAIChatProvider: PhoneProvider {
 
     var endpoint: URL { URL(string: provider.baseURL + "/chat/completions")! }
 
+    func getReady(system: String) { session.connect(to: endpoint) }
+
     func request(model: String, effort: String?, system: String, messages: [PhoneMessage], tools: [PhoneToolSpec], final: Bool = false) throws -> URLRequest {
         var req = URLRequest(url: endpoint)
         req.httpMethod = "POST"

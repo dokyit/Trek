@@ -1430,7 +1430,7 @@ impl Session {
                 self.prompt(user_input(&text, &images), false, &mut out)
             }
             // Codex makes way by itself: a message ends the wait it's in, and the command goes on.
-            Command::MakeWay => {}
+            Command::MakeWay | Command::Warm | Command::Transcript(_) => {}
             Command::ReadNow => {
                 if let Turn::Running(id) = self.turn.clone()
                     && self.stopped.as_ref() != Some(&id)

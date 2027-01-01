@@ -79,6 +79,7 @@ struct ReplyTimeoutTests {
         #expect(ReplyTimeout.read < ReplyTimeout.action && ReplyTimeout.action < ReplyTimeout.slow)
         // Nothing is awaited for these.
         #expect(ReplyTimeout.seconds(for: .markSeen(threadId: "t")) == nil)
+        #expect(ReplyTimeout.seconds(for: .typing(threadId: "t")) == nil)
         #expect(ReplyTimeout.seconds(for: .unsubscribe(threadId: "t")) == nil)
         // Something done says it may have gone through; something read doesn't.
         #expect(ReplyTimeout.words(for: .send(threadId: "t", text: "hi", mode: nil, images: []), machine: "Studio")

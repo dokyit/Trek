@@ -2995,6 +2995,7 @@ pub async fn run(
                             }
                         }
                     }
+                    Command::Warm | Command::Transcript(_) => {}
                     Command::MakeWay => {
                         for msg in turns.make_way(&mut ctl, &pending) {
                             write_line(&mut cli.stdin, &msg).await?;

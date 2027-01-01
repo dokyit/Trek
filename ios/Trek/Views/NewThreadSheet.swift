@@ -276,6 +276,8 @@ struct NewThreadSheet: View {
             model.drafts.set(DraftBook.newThread, text)
             // Typed here, not a draft coming back as the pane appears (its machine may not be connected yet).
             if !text.isEmpty, focused { hold() }
+            // A thread on this phone: what will answer gets ready. (A computer has no thread to do it for yet.)
+            if focused, TypingPace.counts(text), let phone = link?.backend as? PhoneHost, let agent { phone.getReady(agent.key) }
         }
     }
 
