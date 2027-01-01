@@ -462,6 +462,7 @@ impl DesignsView {
             (this.workspace).update(cx, |ws, _| ws.board_works(vec![]));
         })
         .detach();
+        let focus = cx.focus_handle();
         let subscriptions = vec![
             cx.subscribe_in(
                 &workspace,
@@ -491,6 +492,12 @@ impl DesignsView {
                     cx.notify();
                 }
             }),
+            // Nor in a field beside the board.
+            cx.on_focus_out(&focus, window, |this, _, _, cx| {
+                if std::mem::take(&mut this.held_hand) {
+                    cx.notify();
+                }
+            }),
             // Left for another page: the pictures go, and come back with the board.
             cx.observe(&workspace, |this, _, cx| {
                 let shown = this.shown(cx);
@@ -506,7 +513,7 @@ impl DesignsView {
         ];
         DesignsView {
             workspace,
-            focus: cx.focus_handle(),
+            focus,
             kept: None,
             trouble: None,
             picked: vec![],
@@ -1932,7 +1939,12 @@ impl DesignsView {
             let pages = of
                 .filter(|g| g.name.as_ref() == Some(&name))
                 .flat_map(|g| g.frames);
-            self.picked = pages.collect();
+            let pages: Vec<String> = pages.collect();
+            match ev.modifiers.shift || ev.modifiers.secondary() {
+                true => self.picked.retain(|id| !pages.contains(id)),
+                false => self.picked.clear(),
+            }
+            self.picked.extend(pages);
             self.walk = None;
             self.arrived(cx);
             return self.drag_picked(ev.position, true, cx);
@@ -2242,6 +2254,8 @@ impl DesignsView {
             "escape" => {
                 if self.open.is_some() {
                     self.close_frame(cx)
+                } else if self.asking == Some(Asking::Find) {
+                    self.stop_asking(window, cx)
                 } else if self.picked.len() > 1 {
                     self.picked.drain(..self.picked.len() - 1);
                     self.arrived(cx);

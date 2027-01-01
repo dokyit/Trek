@@ -908,7 +908,7 @@ impl DesignsView {
     }
 
     fn counts(&self) -> [usize; 3] {
-        match self.choosing.is_some() {
+        match self.choosing.is_some() || self.open.is_some() {
             true => [0; 3],
             false => self.standing().map(|ids| ids.len()),
         }

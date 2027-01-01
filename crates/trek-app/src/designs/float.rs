@@ -76,6 +76,8 @@ enum Row {
         open: bool,
         pages: usize,
         at: bool,
+        /// Not while words are written to find a page by.
+        folds: bool,
     },
     Page {
         id: SharedString,
@@ -158,10 +160,23 @@ impl DesignsView {
         cx.notify();
     }
 
+    /// Words are written to find a page by: every group is unfolded for them.
+    fn has_words(&self, cx: &App) -> bool {
+        self.asking == Some(Asking::Find) && !self.input.read(cx).value().trim().is_empty()
+    }
+
+    /// The group the keyboard is at in the list: gone to, or folded over the page that's picked.
+    fn list_at(&self, cx: &App) -> Option<String> {
+        self.list.at.clone().or_else(|| {
+            let group = self.at()?.group.clone()?;
+            (self.list.folded.contains(&group) && !self.has_words(cx)).then_some(group)
+        })
+    }
+
     /// The pages of the board, as the list has them now.
     fn rows(&self, cx: &App) -> Seen {
         let finding = self.asking == Some(Asking::Find);
-        let words = finding && !self.input.read(cx).value().trim().is_empty();
+        let (words, at) = (self.has_words(cx), self.list_at(cx));
         let found: Option<HashSet<String>> = words.then(|| self.found(cx).into_iter().collect());
         let picked: HashSet<&str> = self.picked.iter().map(String::as_str).collect();
         let last = self.picked.last().map(String::as_str);
@@ -178,7 +193,8 @@ impl DesignsView {
                     name: name.clone().into(),
                     open,
                     pages: group.frames.len(),
-                    at: self.list.at.as_ref() == Some(name),
+                    at: at.as_ref() == Some(name),
+                    folds: !words,
                 });
                 if !open {
                     continue;
@@ -190,7 +206,7 @@ impl DesignsView {
                     name: f.name.clone().into(),
                     inside: group.name.is_some(),
                     picked: picked.contains(f.id.as_str()),
-                    at: self.list.at.is_none() && last == Some(&f.id),
+                    at: at.is_none() && last == Some(&f.id),
                     mark: self.status(f).and_then(|s| Some((mark(&s)?, s.words()))),
                 });
             }
@@ -460,7 +476,40 @@ impl DesignsView {
         self.held_hand || (self.hand && self.has_floats())
     }
 
-    /// A key while the list has the keyboard. False: not the list's.
+    /// Something is over the board that the arrows, Return and Esc are for.
+    fn has_keys_over(&self) -> bool {
+        let asks = self.menu.is_some() || self.building.is_some() || self.pointing.is_some();
+        self.sheet || asks || !self.lists_pages()
+    }
+
+    /// A key while the list, with the focus `list`, has the keyboard: what isn't the list's is
+    /// the board's. False: neither's.
+    fn key_in_list(
+        &mut self,
+        ev: &KeyDownEvent,
+        list: &FocusHandle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.has_keys_over() {
+            self.focus.focus(window, cx);
+            return self.key(ev, window, cx);
+        }
+        if self.list_key(&ev.keystroke, window, cx) {
+            return true;
+        }
+        // At a group, what's picked isn't where the keyboard is.
+        if self.list_at(cx).is_some() && !is_for_the_board(&ev.keystroke) {
+            return false;
+        }
+        let used = self.key(ev, window, cx);
+        if used && self.has_keys_over() && list.is_focused(window) {
+            self.focus.focus(window, cx);
+        }
+        used
+    }
+
+    /// A key the list has for itself. False: not the list's.
     fn list_key(&mut self, k: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if k.modifiers.modified() {
             return false;
@@ -468,7 +517,7 @@ impl DesignsView {
         let rows = self.rows(cx).rows;
         let here = |r: &Row| matches!(r, Row::Page { at: true, .. } | Row::Group { at: true, .. });
         let at = rows.iter().position(here);
-        let group = self.list.at.clone();
+        let group = self.list_at(cx);
         match k.key.as_str() {
             "down" | "up" => {
                 let to = match (at, k.key == "down") {
@@ -509,6 +558,7 @@ impl DesignsView {
                 let folded = self.list.folded.contains(&name);
                 self.fold_group(&name, !folded, cx);
             }
+            "escape" if self.asking == Some(Asking::Find) => self.stop_asking(window, cx),
             "enter" | "escape" | "l" => {
                 self.list.at = None;
                 self.focus.focus(window, cx);
@@ -520,6 +570,9 @@ impl DesignsView {
     }
 
     fn fold_group(&mut self, name: &str, fold: bool, cx: &mut Context<Self>) {
+        if self.has_words(cx) {
+            return;
+        }
         match fold {
             true => self.list.folded.insert(name.to_string()),
             false => self.list.folded.remove(name),
@@ -537,6 +590,21 @@ impl DesignsView {
         self.pick(id.to_string(), false, cx);
         self.follow(cx);
     }
+}
+
+/// Whether `k` is for the whole board, whatever is picked.
+fn is_for_the_board(k: &Keystroke) -> bool {
+    let (m, key) = (k.modifiers, k.key.as_str());
+    if m.secondary() && !m.alt {
+        return matches!(key, "f" | "z" | "y" | "v" | "a");
+    }
+    let plain = !(m.platform || m.control || m.alt || m.function);
+    plain
+        && (matches!(k.key_char.as_deref(), Some("?" | "+"))
+            || matches!(
+                key,
+                "?" | "+" | "=" | "-" | "0" | "1" | "n" | "z" | "g" | "v" | "h"
+            ))
 }
 
 /// The mark for how a page stands; one that goes on by itself later has none.
@@ -734,6 +802,7 @@ impl Pages {
                 open,
                 pages,
                 at,
+                folds,
             } => {
                 let (group, fold) = (name.to_string(), *open);
                 let arrow = match open {
@@ -755,7 +824,12 @@ impl Pages {
                     .pl(px(space::S))
                     .when(*at, |el| el.bg(on))
                     .hover(move |s| s.bg(over))
-                    .child(Icon::new(arrow).size(px(12.)).text_color(muted))
+                    .child(match folds {
+                        true => {
+                            (Icon::new(arrow).size(px(12.)).text_color(muted)).into_any_element()
+                        }
+                        false => div().size(px(12.)).into_any_element(),
+                    })
                     .child(
                         div()
                             .flex_1()
@@ -851,11 +925,9 @@ impl Render for Pages {
                     .track_scroll(&self.scroll)
                     .pb(px(space::S))
                     .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
-                        // What isn't the list's is the board's: its keys are for what's picked.
-                        let used = (this.designs).update(cx, |d, cx| {
-                            d.list_key(&ev.keystroke, window, cx)
-                                || (d.list.at.is_none() && d.key(ev, window, cx))
-                        });
+                        let list = this.focus.clone();
+                        let used =
+                            (this.designs).update(cx, |d, cx| d.key_in_list(ev, &list, window, cx));
                         if matches!(used, Ok(true)) {
                             cx.stop_propagation();
                         }
