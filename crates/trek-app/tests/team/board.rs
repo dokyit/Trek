@@ -251,6 +251,39 @@ fn an_agent_with_less_access_interrupts_none_with_more() {
     });
 }
 
+#[test]
+fn a_question_stands_in_the_view_until_it_is_answered() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (lead, ids) = team_of(&trek, cx, &["Parser", "Writer", "Tests"]).await;
+        let asks = |cx: &mut TestAppContext, id: &str| {
+            let team = trek.read(cx, |ws, _| ws.team_of(&lead).unwrap());
+            let m = team.members.iter().find(|m| m.id == id).unwrap();
+            m.said.as_ref().is_some_and(|w| w.asks)
+        };
+        let found = json!({ "kind": "found", "text": "Dates are in UTC." });
+        for to in [Some(&ids[1]), None] {
+            let ask = json!({ "kind": "needs", "text": "Which format?", "to": to });
+            call(&trek, cx, &ids[0], "team_post", ask).await.unwrap();
+            assert!(asks(cx, &ids[0]));
+            // What it says itself isn't an answer.
+            let mine = json!({ "kind": "found", "text": format!("Half of it {to:?}") });
+            call(&trek, cx, &ids[0], "team_post", mine).await.unwrap();
+            assert!(asks(cx, &ids[0]));
+            if to.is_some() {
+                // Nor what one says who wasn't asked.
+                call(&trek, cx, &ids[2], "team_post", found.clone())
+                    .await
+                    .unwrap();
+                assert!(asks(cx, &ids[0]));
+            }
+            let answer = json!({ "kind": "found", "text": format!("ISO 8601 {to:?}") });
+            call(&trek, cx, &ids[1], "team_post", answer).await.unwrap();
+            assert!(!asks(cx, &ids[0]), "to {to:?}");
+        }
+    });
+}
+
 /// One rule for a post and a message: what `send_to_thread` refuses, a post doesn't do either.
 #[test]
 fn a_post_reaches_a_turn_only_where_a_message_might() {

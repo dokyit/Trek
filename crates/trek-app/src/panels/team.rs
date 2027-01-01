@@ -358,7 +358,14 @@ impl TeamPanel {
             return Some(
                 block("team-asks")
                     .text_size(to_rems(text::BODY))
-                    .child(div().flex_1().min_w_0().line_clamp(4).child(asks?))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .line_clamp(4)
+                            .text_ellipsis()
+                            .child(asks?),
+                    )
                     .child(div().flex_none().child(ui::ember_button(answer, cx)))
                     .into_any_element(),
             );
@@ -376,7 +383,14 @@ impl TeamPanel {
             block("team-said")
                 .text_size(to_rems(text::LABEL))
                 .text_color(theme.foreground.opacity(0.72))
-                .child(div().flex_1().min_w_0().line_clamp(3).child(said))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .line_clamp(3)
+                        .text_ellipsis()
+                        .child(said),
+                )
                 .into_any_element(),
         )
     }

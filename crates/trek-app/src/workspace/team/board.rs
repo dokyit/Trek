@@ -169,7 +169,8 @@ impl Workspace {
     }
 
     /// What `board` says of each of `members`: what it does in its own words, until it takes a
-    /// step, what was last said between it and another, and the files it changes that others at
+    /// step, what was last said between it and another (a question until it's answered there), and
+    /// the files it changes that others at
     /// work change too. Nothing once the user has turned the board off, nor of what one is doing
     /// from before its turn.
     pub(super) fn as_posted(&self, board: &Board, members: &mut [Member]) {
@@ -182,6 +183,13 @@ impl Workspace {
         let (mut doing, mut files) = (HashMap::new(), HashMap::new());
         let mut words: HashMap<&str, &Post> = HashMap::new();
         for p in board.posts.iter() {
+            if p.kind == Kind::Found {
+                // Who was asked has answered, or whoever could.
+                words.retain(|_, w| {
+                    let asked = w.to.as_ref().is_none_or(|to| *to == p.from);
+                    w.kind != Kind::Needs || w.from == p.from || !asked
+                });
+            }
             let between = (p.to.as_deref()).or((p.kind == Kind::Needs).then_some(""));
             for id in between.into_iter().chain(between.map(|_| p.from.as_str())) {
                 words.insert(id, p);
