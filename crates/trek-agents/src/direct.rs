@@ -538,10 +538,10 @@ async fn transcript_tool(name: &str, args_json: &str, path: &Path) -> (String, b
     let name = name.to_string();
     let ran = tokio::task::spawn_blocking(move || match name.as_str() {
         "transcript_search" => trek_core::session_log::Query::from_args(&args)
-            .and_then(|q| trek_core::session_log::search(&path, &q)),
+            .and_then(|q| trek_core::session_log::search(&path, &q, false)),
         _ => {
             let n = |k: &str| args[k].as_u64().map(|v| v as usize);
-            trek_core::session_log::read(&path, n("start"), n("end"))
+            trek_core::session_log::read(&path, n("start"), n("end"), false)
         }
     })
     .await

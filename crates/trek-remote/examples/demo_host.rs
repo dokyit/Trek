@@ -492,6 +492,7 @@ impl DemoHost {
                         aside: false,
                         videos: vec![],
                         image_paths: vec![],
+                        from: None,
                     },
                 );
             }
@@ -696,6 +697,7 @@ impl RemoteHost for DemoHost {
                             aside: false,
                             videos: vec![],
                             image_paths: vec![],
+                            from: None,
                         },
                     );
                     let reply = match cmd {
@@ -727,6 +729,7 @@ impl RemoteHost for DemoHost {
                 aside: false,
                 videos: vec![],
                 image_paths: vec![],
+                from: None,
             },
         );
         self.update(&req.thread_id, |t| t.unseen = false);
@@ -821,6 +824,7 @@ impl RemoteHost for DemoHost {
                 aside: false,
                 videos: vec![],
                 image_paths: vec![],
+                from: None,
             },
         );
         tokio::spawn(self.clone().echo_turn(id.clone(), req.text));
@@ -952,6 +956,7 @@ impl RemoteHost for DemoHost {
                     aside: false,
                     videos: vec![],
                     image_paths: vec![],
+                    from: None,
                 },
             );
             tokio::spawn(self.clone().echo_turn(req.thread_id, text));
@@ -1086,6 +1091,7 @@ impl RemoteHost for DemoHost {
                             aside: false,
                             videos: vec![],
                             image_paths: vec![],
+                            from: None,
                         },
                     );
                 }
@@ -2008,6 +2014,7 @@ fn user(text: &str) -> ItemBody {
         aside: false,
         videos: vec![],
         image_paths: vec![],
+        from: None,
     }
 }
 

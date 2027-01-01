@@ -223,9 +223,12 @@ impl Workspace {
             None => fresh,
         };
         // What the resume sent of the user's met the limit too: it goes again, first.
-        pause
-            .queued
-            .extend(resuming.as_ref().and_then(|r| r.sent.clone()));
+        pause.queued.extend(
+            resuming
+                .as_ref()
+                .and_then(|r| r.sent.clone())
+                .map(|q| Queued { went: true, ..q }),
+        );
         pause.queued.extend(queued);
         if muse_stopped {
             (pause.queued)
@@ -852,11 +855,16 @@ impl Workspace {
             let mut unsent = pause.take_unsent();
             unsent.extend(self.live.get_mut(id).and_then(|l| l.carry.take()));
             unsent.sort_by_key(|u| u.order);
-            let mut back = self.lost(unsent.into_iter().flat_map(|u| u.said).collect());
+            let sent = (unsent.into_iter().flat_map(|u| u.said))
+                .map(|q| Queued { went: true, ..q })
+                .collect();
+            let mut back = self.lost(sent);
             back.extend(pause.queued);
             // As rows they've nobody waiting for their answer until the user sends them.
-            for by in back.iter().flat_map(|q| &q.awaited_by) {
-                self.stop_awaiting_for(id, by);
+            for q in &mut back {
+                if std::mem::take(&mut q.went) {
+                    (q.awaited_by.iter()).for_each(|by| self.stop_awaiting_for(id, by));
+                }
             }
             self.hand_back(id, back, cx);
         }

@@ -25,6 +25,7 @@ use super::follow_ups::When;
 use super::orchestrate::TaskState;
 use super::{Prefs, Route, UndoAction, Workspace, WorkspaceEvent};
 use crate::ipc::{Call, Reply};
+use crate::share::render::redact_secrets;
 use gpui_kit::Context;
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -1175,7 +1176,7 @@ impl Workspace {
             // For another thread's agent, maybe another vendor's: as its transcript
             // (`transcript_log`), and before it's cut, which could leave half a secret.
             v["answer"] = json!(orch::cap(
-                &crate::share::render::redact_secrets(&a),
+                &redact_secrets(&a),
                 orch::RESULT_CAP,
                 "Open the thread for the rest."
             ));
@@ -1500,21 +1501,19 @@ impl Workspace {
                     l.items.iter().rev().find_map(|i| match i {
                         Item::Tool {
                             id, title, detail, ..
-                        } if lineage::of_row(id).is_none() => {
-                            Some(orch::preview(&format!("{title} {detail}"), 120))
-                        }
+                        } if lineage::of_row(id).is_none() => Some(format!("{title} {detail}")),
                         _ => None,
                     })
                 });
                 // On a machine, what its row says it does now when its transcript doesn't.
                 let step = step.or_else(|| self.machine_step(id));
                 if let Some(s) = step {
-                    v["latest_step"] = json!(s);
+                    v["latest_step"] = json!(orch::preview(&redact_secrets(&s), 120));
                 }
             }
             _ => {
                 if let Some(a) = self.thread_answer(id) {
-                    v["preview"] = json!(orch::preview(&a, orch::PREVIEW_CAP));
+                    v["preview"] = json!(orch::preview(&redact_secrets(&a), orch::PREVIEW_CAP));
                 }
             }
         }
@@ -1640,7 +1639,7 @@ impl Workspace {
         whose: impl Fn(&str) -> bool,
         cx: &mut Context<Self>,
     ) -> HashSet<String> {
-        let mut told = HashSet::new();
+        let (mut told, mut read) = (HashSet::new(), HashSet::new());
         let waiters = self.thread_waiters.remove(id).unwrap_or_default();
         let (now, later): (Vec<_>, Vec<_>) = waiters.into_iter().partition(|(by, _)| whose(by));
         if !later.is_empty() {
@@ -1651,11 +1650,23 @@ impl Workspace {
         }
         let answer = self.thread_json_in(id, state, true);
         for (by, w) in now {
-            if w.try_send(Reply::Done(Ok(answer.clone()))).is_ok() {
-                told.insert(by);
+            // The user may have put the thread out of its reach since it called. (One that's gone
+            // has nothing in its answer but that.)
+            let here = !crate::machines::is_remote(id) && self.thread(id).is_some();
+            let reply = match here.then(|| self.reach(&by, id).err()).flatten() {
+                Some(why) => Err(why),
+                None => Ok(answer.clone()),
+            };
+            let has_it = reply.is_ok();
+            if w.try_send(Reply::Done(reply)).is_ok() {
+                // Told that it may not read it is told: no wake-up with the answer follows.
+                told.insert(by.clone());
+                if has_it {
+                    read.insert(by);
+                }
             }
         }
-        for by in &told {
+        for by in &read {
             self.heard(by, id);
             self.keep_from_muse_too(id, by, cx);
         }
@@ -1800,7 +1811,8 @@ impl Workspace {
         })
     }
 
-    /// What there is to say of `id`, being in `state`.
+    /// What there is to say of `id`, being in `state`: for another thread's agent, so without what
+    /// looks like a secret, as `thread_json`'s answer.
     fn report_of(&self, id: &str, state: &str) -> Option<Report> {
         let t = self.thread(id)?;
         // A thread on another computer says which: "Opus 5.5 on Studio PC".
@@ -1812,7 +1824,11 @@ impl Workspace {
             id: id.to_string(),
             title: t.title.clone(),
             model,
-            outcome: self.wake_outcome(id, state),
+            outcome: match self.wake_outcome(id, state) {
+                Outcome::Done(text) => Outcome::Done(redact_secrets(&text)),
+                Outcome::Failed(why) => Outcome::Failed(redact_secrets(&why)),
+                Outcome::Cancelled => Outcome::Cancelled,
+            },
             thread: Some(state.into()),
         })
     }

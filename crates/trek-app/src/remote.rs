@@ -3953,29 +3953,35 @@ fn item_body(
             images,
             aside,
             ..
-        } => tr::ItemBody::User {
-            text: clip_text(&match trek_core::queue::said_by_peer(text) {
-                Some(peer) => format!(
-                    "{}:\n\n{}",
-                    t!("composer-queued-from", name = peer.thread),
-                    peer.words
-                ),
-                None => trek_core::bots::muse_control::to_compose(text),
-            }),
-            images: images.len() as u32,
-            aside: *aside,
-            // What the Mac plays under the message (`video::AttachedVideos`).
-            videos: if text.contains('@') {
-                trek_core::media::mentioned_videos(text, cwd)
-                    .iter()
-                    .map(|p| p.display().to_string())
-                    .collect()
-            } else {
-                vec![]
-            },
-            // Where they are here: another Trek that sent them shows its own copies.
-            image_paths: images.clone(),
-        },
+        } => {
+            let peer = trek_core::queue::said_by_peer(text);
+            // Only the user attaches one by naming it (`thread_view::said`).
+            let own = peer.is_none() && trek_core::bots::muse_control::said_by_muse(text).is_none();
+            tr::ItemBody::User {
+                text: clip_text(&match peer {
+                    Some(peer) => format!(
+                        "{}:\n\n{}",
+                        t!("composer-queued-from", name = peer.thread),
+                        peer.words
+                    ),
+                    None => trek_core::bots::muse_control::to_compose(text),
+                }),
+                images: images.len() as u32,
+                aside: *aside,
+                // What the Mac plays under the message (`video::AttachedVideos`).
+                videos: if own && text.contains('@') {
+                    trek_core::media::mentioned_videos(text, cwd)
+                        .iter()
+                        .map(|p| p.display().to_string())
+                        .collect()
+                } else {
+                    vec![]
+                },
+                // Where they are here: another Trek that sent them shows its own copies.
+                image_paths: images.clone(),
+                from: peer.map(|p| p.thread.to_string()),
+            }
+        }
         Item::Assistant { text } => tr::ItemBody::Assistant {
             text: clip_text(text),
             streaming: live.streaming == Some(ix),

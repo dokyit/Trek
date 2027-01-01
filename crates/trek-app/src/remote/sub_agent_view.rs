@@ -190,6 +190,7 @@ fn body(item: &Item, cwd: Option<&std::path::Path>) -> Option<tr::ItemBody> {
             aside: false,
             videos: vec![],
             image_paths: vec![],
+            from: None,
         },
         Item::Assistant { text } => tr::ItemBody::Assistant {
             text: clip_text(text),

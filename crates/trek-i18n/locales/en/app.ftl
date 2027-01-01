@@ -541,6 +541,11 @@ seal-phone-sessions = The phone may allow for a whole session: { $on ->
     [yes] on
    *[no] off
 }
+seal-other-threads = The other threads agents can list, read and message: { $to ->
+    [off] none
+    [project] those of the same project
+   *[all] those of all projects
+}
 seal-new-threads = New threads start at { $level }
 seal-new-threads-in = New threads in { $project } start at { $level }
 seal-chats-go-on = Chats cut off by a quit go on by themselves, with “{ $message }”
