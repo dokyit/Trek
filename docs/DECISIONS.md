@@ -240,6 +240,11 @@ the results of what was typed.
   doesn't stop the others; the toast names it, and the checkpoints a failed restore would have dropped are
   kept. Untracked files over 8 MB are left out (a dataset or a video missing from `.gitignore` would
   otherwise be copied into the user's `.git` on the next turn), and a restore leaves them as they are.
+- **A turn's changes are counted without the commits it brought in.** When HEAD moved during a turn, the
+  card, its diff and the phone's compare with `Repo::turn_base`: the checkpoint's files with the commits
+  that aren't the turn's (older than it, or someone else's) merged in by `git merge-tree`, in no working
+  tree. Git before 2.38 can't do that, and those turns show the edit tools' own count, marked as an
+  estimate. Undo and rewind never use it: they restore the checkpoint.
 - **Every restore can be undone.** Before it writes anything, a restore commits the files as they are to
   `refs/trek/undo/<thread>`; the "Restored N files" toast's Undo restores that. Edit & resend restores by
   default (as the popover does) and shows the count, with the files in its tooltip, before it's sent.

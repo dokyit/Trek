@@ -200,6 +200,69 @@ fn a_turns_count_stops_where_it_ended() {
     });
 }
 
+/// The card, the diff behind it and what the phone is sent are counted from one place; what Undo
+/// puts back is the turn's checkpoint, as it always was.
+#[test]
+fn commits_a_turn_brought_in_are_not_its_changes() {
+    run(async |cx| {
+        let trek = open(cx);
+        make_repo(&trek, cx);
+        let dir = trek.project.clone();
+        // Another branch is ahead, by an older commit of someone else's.
+        git(&dir, &["switch", "-qc", "ahead"]);
+        std::fs::create_dir_all(dir.join("up")).unwrap();
+        for i in 0..12 {
+            std::fs::write(dir.join(format!("up/{i}.txt")), "theirs\n").unwrap();
+        }
+        git(&dir, &["add", "-A"]);
+        let out = Command::new("git")
+            .args(["commit", "-qm", "theirs"])
+            .env("GIT_COMMITTER_DATE", "2026-01-02T03:04:05Z")
+            .current_dir(&dir)
+            .output()
+            .expect("git");
+        assert!(out.status.success(), "{out:?}");
+        git(&dir, &["switch", "-q", "main"]);
+
+        let id = trek.send(cx, "mock:long 8s");
+        trek.wait(cx, "the turn to start", |ws| {
+            ws.live
+                .get(&id)
+                .is_some_and(|l| l.items.iter().any(|i| matches!(i, Item::Tool { .. })))
+        })
+        .await;
+        git(&dir, &["reset", "-q", "--hard", "ahead"]);
+        std::fs::write(dir.join("mine.txt"), "mine\n").unwrap();
+        trek.wait_done(cx, &id, RunState::Idle).await;
+        settled(&trek, cx, &id).await;
+        assert_eq!(
+            change_rows(&trek, cx),
+            ["changes (1): +1 −0", "  mine.txt new +1 −0"]
+        );
+        let end = ends(&trek, cx, &id)[0];
+        assert_eq!(counted(&trek, cx, &id, end), Some(Counted::Checkpoints));
+        let (item, range) = trek.read(cx, |ws, _| {
+            let item = ws.live[&id].items.id_at(end).unwrap().to_string();
+            let (range, _) = ws.turn_range(&id, &item).expect("its diff");
+            (item, range)
+        });
+        let repo = trek_core::checkpoint::Repo::find(&dir).unwrap();
+        let listed = repo.diff_stat(&range.from, &range.to).unwrap();
+        assert_eq!(
+            listed.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(),
+            ["mine.txt"],
+            "the diff lists what the card does"
+        );
+
+        trek.update(cx, |ws, cx| _ = ws.undo_turn(&id, &item, true, cx));
+        git_done(&trek, cx, &id).await;
+        assert!(
+            !dir.join("mine.txt").exists() && !dir.join("up/0.txt").exists(),
+            "Undo puts the files back as they were before the turn, all of them"
+        );
+    });
+}
+
 #[test]
 fn outside_git_the_agents_edits_are_counted() {
     run(async |cx| {
