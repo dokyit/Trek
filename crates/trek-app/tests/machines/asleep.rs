@@ -362,3 +362,97 @@ fn one_that_pauses_is_never_offered_wake() {
         assert!(!advised(&trek, cx, on_battery()));
     });
 }
+
+/// The scripted machine M, which a packet can wake, paired here.
+async fn paired_wakes(trek: &Trek, cx: &mut TestAppContext) -> tr::RemoteHandle {
+    let (link, machine) = scripted_with(
+        "Studio",
+        &[tr::feature::MACHINES, tr::feature::WAKE],
+        |req, _| match req {
+            tr::HostRequest::WakeInfo { reply } => {
+                let _ = reply.send(Ok(trek_app::wake::info()));
+            }
+            tr::HostRequest::WakePeers { reply, .. } => {
+                let _ = reply.send(Ok(vec![]));
+            }
+            _ => {}
+        },
+    );
+    pair_scripted(trek, cx, M, link).await;
+    trek.wait(cx, "how to wake it", |ws| {
+        ws.machines.get(M).is_some_and(|m| m.entry.wake.is_some())
+    })
+    .await;
+    trek.update(cx, |ws, _| ws.machines.nets = trek_app::wake::here());
+    machine
+}
+
+/// A Mac on Wi-Fi goes on answering from half-wakes. It's asleep here all the same, from its word
+/// that it goes to sleep until its word that it's awake, or until somebody wants it.
+#[test]
+fn a_machine_that_answers_from_its_sleep_is_asleep_until_it_says_otherwise() {
+    run(async |cx| {
+        let trek = open(cx);
+        let machine = paired_wakes(&trek, cx).await;
+        let sleeps = tr::HostEvent::GoingToSleep { power: None };
+        machine.push(sleeps.clone());
+        trek.wait(cx, "Wake offered", |ws| ws.can_wake(M)).await;
+        let asleep = note(&trek, cx).unwrap();
+        assert!(asleep.starts_with("Went to sleep at "), "{asleep}");
+
+        // It says more in a half-wake, and this computer's network changes.
+        machine.push(tr::HostEvent::Snapshot(tr::Snapshot::default()));
+        machine.push(sleeps.clone());
+        trek.update(cx, |ws, cx| {
+            let here = ws.machines.here.clone();
+            ws.machines_network(here, true, cx);
+        });
+        for _ in 0..10 {
+            std::thread::sleep(Duration::from_millis(100));
+            pass(cx, 5);
+            assert!(!reachable(&trek, cx));
+        }
+        assert_eq!(note(&trek, cx), Some(asleep));
+        assert!(trek.read(cx, |ws, _| ws.can_wake(M)));
+
+        machine.push(tr::HostEvent::Awake);
+        trek.wait(cx, "it back by its own word", |ws| {
+            ws.machines.get(M).unwrap().reachable()
+        })
+        .await;
+        assert_eq!(note(&trek, cx), None);
+
+        // Opening a thread of it is asking for it.
+        machine.push(sleeps);
+        trek.wait(cx, "it asleep again", |ws| ws.can_wake(M)).await;
+        trek.update(cx, |ws, cx| {
+            ws.navigate(Route::Thread(machines::local_id(M, "t1")), cx)
+        });
+        trek.wait(cx, "it back", |ws| ws.machines.get(M).unwrap().reachable())
+            .await;
+    });
+}
+
+/// It said it would sleep and then didn't, before it was left alone.
+#[test]
+fn a_machine_that_takes_its_sleep_back_stays_as_it_was() {
+    run(async |cx| {
+        let trek = open(cx);
+        let machine = paired_wakes(&trek, cx).await;
+        machine.push(tr::HostEvent::GoingToSleep { power: None });
+        machine.push(tr::HostEvent::Awake);
+        machine.push(tr::HostEvent::Snapshot(tr::Snapshot {
+            full_access: true,
+            ..Default::default()
+        }));
+        trek.wait(cx, "what it said after that", |ws| {
+            ws.machines.get(M).unwrap().full_access
+        })
+        .await;
+        pass(cx, 5);
+        std::thread::sleep(Duration::from_millis(200));
+        pass(cx, 1);
+        assert!(reachable(&trek, cx));
+        assert_eq!(note(&trek, cx), None);
+    });
+}

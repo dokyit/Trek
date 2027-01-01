@@ -120,6 +120,9 @@ impl Workspace {
         }
         self.asleep = true;
         self.say_it_sleeps();
+        if let Some(remote) = self.remote.as_mut() {
+            remote.wake.going_to_sleep(std::time::Instant::now());
+        }
     }
 
     /// The system woke. What it was asked before may have ended with the sleep (Windows drops it
@@ -130,7 +133,7 @@ impl Workspace {
         self.system_woke(cx);
     }
 
-    fn say_it_sleeps(&self) {
+    pub(crate) fn say_it_sleeps(&self) {
         if let Some(remote) = &self.remote {
             let power = self.power.and_then(Power::told);
             (remote.handle).push(trek_remote::HostEvent::GoingToSleep { power });

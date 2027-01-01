@@ -63,6 +63,11 @@ class Waking(
             // It's there, whether or not it lets this phone in: nothing is left to say of waking it.
             is ConnectionState.Connected, is ConnectionState.Refused, is ConnectionState.Unauthorized, is ConnectionState.IdentityChanged -> {
                 sleepSaid.remove(hostId)
+                val h = host(hostId)
+                // It was woken for somebody here: it stays up for them. A connection alone doesn't say so.
+                if (state is ConnectionState.Connected && h?.waking != null && Feature.WAKE in h.features) scope.launch {
+                    try { ask(hostId, ClientMessage.InUse, 20_000) } catch (_: RequestFailed) { }
+                }
                 change(hostId) { it.copy(waking = null, wakingSince = null, wakeFailed = null, sleptAt = it.sleptAt.takeIf { _ -> it.pauses }, lost = false, offlineSince = null) }
             }
             is ConnectionState.Searching, ConnectionState.Stopped -> {
@@ -102,11 +107,12 @@ class Waking(
 
     @Synchronized
     private fun introduce() {
+        val asleep = hosts().filter { it.sleptAt != null && !it.connected }.map { it.hostId }.toSet()
         val all = pairings()
         // The ticket is a secret: only over an encrypted link.
         for (h in hosts()) if (h.connected && h.encrypted && !h.isPhone && Feature.WAKE in h.features) {
             val n = introduced.merge(h.hostId, 1, Int::plus)
-            val peers = all.filter { it.hostId != h.hostId }.mapNotNull { it.introduction() }.take(WakePeer.MOST)
+            val peers = all.filter { it.hostId != h.hostId }.mapNotNull { it.introduction()?.copy(asleep = it.hostId in asleep) }.take(WakePeer.MOST)
             // With none left it's told so too: it forgets the ones this phone has forgotten.
             // It may take seconds (it meets each of them first): nothing waits on it.
             scope.launch {

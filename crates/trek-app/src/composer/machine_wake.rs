@@ -53,6 +53,8 @@ impl Composer {
         };
         let waking = ws.machines.get(&host).is_some_and(|m| m.waking());
         if !waking && !ws.can_wake(&host) {
+            // Nobody can send the packet. It's looked for all the same.
+            (self.workspace).update(cx, |ws, _| ws.ask_for_machine(&host));
             return false;
         }
         let draft = self.draft_now(cx);

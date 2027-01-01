@@ -275,7 +275,7 @@ listed, so an older Mac (no list) simply doesn't show them. The protocol version
 | `agent_threads` | `agent_thread` and `agent_send`: threads another Trek's agents start and message here (0.4.84; see "Threads another computer's agents start"). Not for phones |
 | `turn_diff` | `turn_diff`: what a turn did to one of its files (0.4.84; see "The rest of a turn") |
 | `tool_output` | `tool_output`: a call's output whole, when its row has only the end of it (0.4.84; see "The rest of a turn") |
-| `wake` | `wake_info`, `wake_peers`, `wake`, `wake_card`: a computer that's asleep woken by another on its network (see "Waking a computer") |
+| `wake` | `wake_info`, `wake_peers`, `wake`, `in_use`, `wake_card`, and the pushed `awake`: a computer that's asleep woken by another on its network (see "Waking a computer") |
 | `carry` | `carry_ask`, `carry_take`, `carry_state`, `carry_back`, `carry_piece`, `carry_done`, `carry_stay`, `carry_apart`: a thread's work moved from another Trek to this one, and back (see "Carrying a thread"). Not for phones |
 | `schedules` | `schedule`: a bot's schedule run by another Trek (see "A bot's schedule on another computer"). Not for phones |
 | `agent_sign_in` | `agent_sign_in`: an agent's own sign-in opened on this computer, asked for from a phone (see "Signing in to an agent from the phone") |
@@ -453,6 +453,10 @@ it's plugged in or unplugged; others leave it out. The phone keeps it with the p
 "Went to sleep at 8:54 PM. Windows pauses Trek while it sleeps on battery. Press a key on it to go
 on." where it would say it can't reach the computer, without "on battery" for one that's plugged in
 ([MULTI-MACHINE.md](MULTI-MACHINE.md), "Asleep, or paused"). Older phones ignore both.
+
+`{"type":"awake"}` (feature `wake`) goes to those same connections once the system is fully awake, or
+has stayed up after all. It isn't sent from the short spells in which a sleeping Mac answers the
+network. A phone needn't act on it: it dials while it's in front.
 
 #### The Mac's look
 
@@ -1554,8 +1558,16 @@ the packet, so it asks a computer that's connected to wake one that isn't.
   → {"type":"wake_peers","re":"2","can":["<host id>"]}
 {"type":"wake","id":"3","host_id":"<host id>"}
   → {"type":"ack","re":"3"}
+{"type":"in_use","id":"4"}
+  → {"type":"ack","re":"4"}
 ```
 
+- `in_use` goes to the computer that was woken, once, as it connects after somebody here chose to
+  wake it. It holds off that computer's own sleep; being connected doesn't. Don't send it for a
+  connection that came by itself.
+- A peer in `wake_peers` has `"asleep":true` when it said it was going to sleep and hasn't been heard
+  from since. The computer asked then doesn't dial it (a dial half-wakes a Mac on Wi-Fi) and answers
+  from what it knew. Left out otherwise.
 - `wake_peers` names the other computers the sender is paired with (16 at most, 8 routes each), in
   place of those it named before. `ticket` is SHA-256, in lowercase hex, of `trek-wake:` followed by
   the lowercase hex SHA-256 of the sender's token for **that** computer. The answer, which can take

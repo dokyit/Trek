@@ -390,6 +390,11 @@ sealed interface ClientMessage {
         override fun encode(id: String?) = obj("wake", id) { put("host_id", hostId) }
     }
 
+    /** Somebody here woke this computer to use it: it stays up for them. */
+    data object InUse : ClientMessage {
+        override fun encode(id: String?) = obj("in_use", id) {}
+    }
+
     data object Ping : ClientMessage {
         override fun encode(id: String?) = obj("ping", id) {}
     }
@@ -416,6 +421,8 @@ data class WakePeer(
     val routes: List<String>,
     /** What shows it that this phone is paired with it. A secret: never logged. */
     val ticket: String,
+    /** It said it was going to sleep, and hasn't been heard from since: the other leaves it alone. */
+    val asleep: Boolean = false,
 ) {
     fun json(): JsonObject = buildJsonObject {
         put("id", id)
@@ -423,6 +430,7 @@ data class WakePeer(
         put("fingerprint", fingerprint)
         put("routes", buildJsonArray { routes.forEach { add(JsonPrimitive(it)) } })
         put("ticket", ticket)
+        if (asleep) put("asleep", true)
     }
 
     override fun toString() = "WakePeer($id)"

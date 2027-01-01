@@ -800,6 +800,8 @@ pub enum HostEvent {
     PhoneUpdate(PhoneUpdate),
     /// The system is about to sleep, as `going_to_sleep` (to every authenticated phone).
     GoingToSleep { power: Option<Power> },
+    /// It's awake after all, or again, as `awake` (to every authenticated phone).
+    Awake,
 }
 
 // ---------------------------------------------------------------------------------------------

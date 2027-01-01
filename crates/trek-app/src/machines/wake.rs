@@ -26,6 +26,14 @@ const AWAY: Duration = if cfg!(any(test, feature = "test-support")) {
     Duration::from_secs(5)
 };
 
+/// A computer that says it's going to sleep is left alone this long after: what it had under way
+/// still comes.
+const LEAVE: Duration = Duration::from_secs(2);
+
+/// How long one that sleeps is looked for when this computer wakes up or somebody opens a thread
+/// of that one, before it's left alone again.
+const LOOK: Duration = Duration::from_secs(20);
+
 /// A computer that says it's going to sleep has by now.
 const SLEEPS_WITHIN: Duration = Duration::from_secs(5);
 
@@ -51,6 +59,9 @@ pub struct Wake {
     away: Option<Instant>,
     /// When it said its system was going to sleep (ms), if that's the last it said.
     pub slept_at: Option<i64>,
+    /// Somebody here asked for it while it slept (woke it, opened a thread of it): it's told so as
+    /// it answers, to stay up.
+    asked: bool,
     /// Being woken now.
     waking: Option<Task<()>>,
     /// Why the last try didn't wake it, until it's back or tried again.
@@ -66,6 +77,7 @@ impl Default for Wake {
         Self {
             away: Some(Instant::now()),
             slept_at: None,
+            asked: false,
             waking: None,
             failed: None,
             can: vec![],
@@ -88,6 +100,11 @@ impl Wake {
 impl Machine {
     pub fn waking(&self) -> bool {
         self.wake.waking.is_some()
+    }
+
+    /// It said it sleeps, and is left alone since.
+    fn sleeps(&self) -> bool {
+        self.reach == Reach::Connecting && self.wake.slept_at.is_some()
     }
 
     /// Out of reach for longer than a dropped connection takes to come back.
@@ -168,6 +185,7 @@ impl Workspace {
             "wake: waking it"
         );
         m.wake.failed = None;
+        m.wake.asked = true;
         m.wake.waking = Some(cx.spawn(async move |this, cx| {
             let started = Instant::now();
             let mut asks = tokio::task::JoinSet::new();
@@ -207,8 +225,8 @@ impl Workspace {
             asks.detach_all();
             let failed = if sent {
                 while started.elapsed() < WAIT {
-                    client.network_changed();
                     let left = WAIT.saturating_sub(started.elapsed());
+                    client.rouse(left);
                     cx.background_executor().timer(REDIAL.min(left)).await;
                 }
                 said!("wake-no-answer", computer = name)
@@ -219,6 +237,35 @@ impl Workspace {
             let _ = this.update(cx, |ws, cx| ws.machine_not_woken(&host_id, failed, cx));
         }));
         cx.notify();
+    }
+
+    /// Somebody here wants machine `host` (they open a thread of it, or write to it): one that's
+    /// left alone as it sleeps is looked for again. On some networks that alone wakes it.
+    pub fn ask_for_machine(&mut self, host: &str) {
+        if let Some(m) = self
+            .machines
+            .get_mut(host)
+            .filter(|m| m.sleeps() && !m.waking())
+            && let Some(client) = &m.client
+        {
+            m.wake.asked = true;
+            client.rouse(LOOK);
+        }
+    }
+
+    /// This computer is awake again: those that slept may have woken meanwhile without their word
+    /// reaching it. Each is looked for once.
+    pub(crate) fn look_for_machines(&self) {
+        for m in self
+            .machines
+            .list
+            .iter()
+            .filter(|m| m.sleeps() && !m.waking())
+        {
+            if let Some(client) = &m.client {
+                client.rouse(LOOK);
+            }
+        }
     }
 
     /// `pair-self sleep` and `wont-wake`: what the machine says of being woken. A runner's own
@@ -289,7 +336,8 @@ impl Workspace {
         };
         m.wake.away = None;
         m.wake.slept_at = None;
-        let woken = m.wake.waking.take().is_some();
+        m.wake.waking = None;
+        let asked = std::mem::take(&mut m.wake.asked);
         m.wake.failed = None;
         self.introduce_machines(cx);
         let Some(m) = self.machines.get(host) else {
@@ -305,7 +353,7 @@ impl Workspace {
         let host = host.to_string();
         cx.spawn(async move |this, cx| {
             // First: woken by a packet, it goes back to sleep within seconds.
-            if woken && let Err(e) = client.in_use().await {
+            if asked && let Err(e) = client.in_use().await {
                 tracing::info!("machine {host}: in_use: {e}");
             }
             let info = client.wake_info().await;
@@ -340,6 +388,24 @@ impl Workspace {
             return;
         };
         let host = host.to_string();
+        // It says when it's awake: until then nothing is sent to it, which could wake it, or keep
+        // it from sleeping. (What it sends in a half-wake doesn't count: `Client::rest`.)
+        if m.entry.paired.serves(tr::feature::WAKE) {
+            m.wake.asked = false;
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(LEAVE).await;
+                let _ =
+                    this.update(cx, |ws, _| {
+                        if ws.machines.get(&host).is_some_and(|m| {
+                            m.wake.slept_at.is_some() && !m.waking() && !m.wake.asked
+                        }) {
+                            client.rest();
+                        }
+                    });
+            })
+            .detach();
+            return;
+        }
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SLEEPS_WITHIN).await;
             client.network_changed();
@@ -352,6 +418,13 @@ impl Workspace {
             });
         })
         .detach();
+    }
+
+    /// Machine `host` says it's awake, before it was left alone.
+    pub(super) fn machine_stayed_up(&mut self, host: &str) {
+        if let Some(m) = self.machines.get_mut(host) {
+            m.wake.slept_at = None;
+        }
     }
 
     /// Machine `host` stopped answering: Wake is offered in a moment, if it stays away.
@@ -390,6 +463,7 @@ impl Workspace {
                     .cloned()
                     .collect(),
                 ticket: m.entry.paired.wake_ticket(),
+                asleep: m.sleeps(),
             })
             .collect();
         for m in self.machines.list.iter().filter(|m| m.reachable()) {

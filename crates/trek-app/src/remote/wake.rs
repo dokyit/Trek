@@ -21,6 +21,21 @@ const A_MINUTE: usize = 6;
 /// How long this computer stays up after it was last used from a device, whether or not a turn runs.
 const STAY: Duration = Duration::from_secs(120);
 
+/// A Mac that woke halfway tells a device that's connected that it's asleep, unless it's used within
+/// this long: it may sleep again after ten seconds, and the device's pings alone would wake it anew.
+const HALF_AWAKE: Duration = Duration::from_secs(3);
+/// It said it's going to sleep, and hasn't after this long awake: it won't.
+const STAYED_UP: Duration = Duration::from_secs(30);
+/// macOS wakes halfway, says nothing of it, and nothing of the sleep after it either.
+const WAKES_HALFWAY: bool = cfg!(any(target_os = "macos", test, feature = "test-support"));
+
+/// What this computer tells the devices connected of its sleep.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Says {
+    Asleep,
+    Awake,
+}
+
 /// A computer met: how to wake it, for the device that introduced it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Card {
@@ -49,6 +64,12 @@ pub struct WakeHost {
     /// It slept and woke, and hasn't gone unused for long since.
     woke: Option<Instant>,
     staying: bool,
+    /// It slept, and isn't known to be awake for somebody at it (`wake::wide_awake`).
+    halfway: bool,
+    /// Halfway awake: when to tell the devices that it's asleep, unless it's used by then.
+    tell_at: Option<Instant>,
+    /// When it said it's going to sleep, until it has, or stayed up.
+    said_at: Option<Instant>,
     #[cfg(target_os = "macos")]
     serving: Option<wake::Serving>,
 }
@@ -187,11 +208,53 @@ impl WakeHost {
     }
 
     /// Device `id` connected, or left.
-    pub(super) fn device(&mut self, id: &str, connected: bool) {
+    pub(super) fn device(&mut self, id: &str, connected: bool, now: Instant) {
         match connected {
-            true => self.here.insert(id.to_string()),
-            false => self.here.remove(id),
+            true => {
+                self.here.insert(id.to_string());
+                if self.halfway {
+                    self.tell_at = Some(now + HALF_AWAKE);
+                }
+            }
+            false => {
+                self.here.remove(id);
+            }
         };
+    }
+
+    /// The system says it's going to sleep, and the devices were told.
+    pub(super) fn going_to_sleep(&mut self, now: Instant) {
+        self.said_at = Some(now);
+    }
+
+    /// What to tell the devices now, after `stay`. `slept` as there; `awake`: it's awake for
+    /// somebody at it.
+    fn says(&mut self, slept: bool, awake: bool, now: Instant) -> Option<Says> {
+        if slept {
+            self.said_at = None;
+            if WAKES_HALFWAY {
+                self.halfway = true;
+                self.tell_at = Some(now + HALF_AWAKE);
+            }
+        }
+        if self.halfway && awake {
+            self.halfway = false;
+            self.tell_at = None;
+            return Some(Says::Awake);
+        }
+        if (self.said_at).is_some_and(|at| now.duration_since(at) >= STAYED_UP) {
+            self.said_at = None;
+            return Some(Says::Awake);
+        }
+        if !self.halfway {
+            return None;
+        }
+        // Said as soon as it lets go: it sleeps within seconds of that.
+        if self.staying {
+            self.tell_at = Some(now);
+            return None;
+        }
+        (self.tell_at.take_if(|at| *at <= now)).map(|_| Says::Asleep)
     }
 
     /// Somebody used this computer from device `id`: it's connected, whenever it did that.
@@ -317,10 +380,47 @@ impl Workspace {
         .detach();
     }
 
-    /// The system says it woke. That's no news by itself: it also says so well after the wake was
-    /// noticed, and as a Modern Standby begins (Windows). What `naps` sees counts.
+    /// The system says it woke. Whether it slept is what `naps` sees: it also says so well after the
+    /// wake was noticed, and as a Modern Standby begins (Windows).
     pub fn system_woke(&mut self, cx: &mut Context<Self>) {
         self.wake_tick(cx);
+        // Only halfway, as a Mac can tell.
+        if wake::wide_awake() == Some(false) {
+            return;
+        }
+        if let Some(remote) = self.remote.as_mut() {
+            remote.wake.halfway = false;
+            remote.wake.tell_at = None;
+            remote.wake.said_at = None;
+        }
+        self.tell_devices(Says::Awake);
+    }
+
+    /// Tell the devices connected. Windows pauses Trek as some PCs sleep: what's said of that is
+    /// `power`'s.
+    fn tell_devices(&self, says: Says) {
+        // Awake again, this one looks for those it left alone, too.
+        if says == Says::Awake {
+            self.look_for_machines();
+        }
+        if self.power.is_some_and(|p| p.pauses) {
+            return;
+        }
+        tracing::info!(?says, "wake: told the devices connected");
+        match says {
+            Says::Asleep => self.say_it_sleeps(),
+            Says::Awake => {
+                if let Some(remote) = &self.remote {
+                    remote.handle.push(tr::HostEvent::Awake);
+                }
+            }
+        }
+    }
+
+    /// The network woke this computer just now, as `naps` would see.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn woken_halfway(&mut self, cx: &mut Context<Self>) {
+        self.stay_for_devices(true, cx);
     }
 
     /// Every tick while the server runs.
@@ -352,13 +452,27 @@ impl Workspace {
             // A Mac the network woke isn't told that it did.
             self.asleep = false;
         }
-        if remote.wake.stay(slept, running, Instant::now()) {
+        let now = Instant::now();
+        if remote.wake.stay(slept, running, now) {
             tracing::info!(staying = remote.wake.staying, "wake: up for a device");
             #[cfg(target_os = "macos")]
             {
+                let held = remote.wake.serving.take();
                 remote.wake.serving = remote.wake.staying.then(wake::Serving::start).flatten();
+                // Let go a moment later: the devices hear that it sleeps first.
+                if let Some(held) = held {
+                    cx.spawn(async move |_, cx| {
+                        cx.background_executor().timer(Duration::from_secs(1)).await;
+                        drop(held);
+                    })
+                    .detach();
+                }
             }
             cx.notify();
+        }
+        let awake = remote.wake.halfway && wake::wide_awake() == Some(true);
+        if let Some(says) = remote.wake.says(slept, awake, now) {
+            self.tell_devices(says);
         }
     }
 
@@ -380,6 +494,7 @@ mod tests {
             fingerprint: "ab".into(),
             routes: vec![],
             ticket: String::new(),
+            asleep: false,
         }
     }
 
@@ -463,7 +578,7 @@ mod tests {
         let mut h = WakeHost::default();
         let t = Instant::now();
         let at = |s| t + Duration::from_secs(s);
-        h.device("a", true);
+        h.device("a", true, t);
         h.uses("a", at(0));
         assert!(!h.stay(false, true, at(0)), "never slept");
         // The connection survives the sleep.
@@ -481,9 +596,9 @@ mod tests {
         h.stay(true, false, at(600));
         h.uses("a", at(601));
         assert!(h.stay(false, false, at(601)) && h.staying());
-        h.device("a", false);
+        h.device("a", false, t);
         assert!(h.stay(false, true, at(602)) && !h.staying(), "it left");
-        h.device("a", true);
+        h.device("a", true, t);
         assert!(h.stay(false, true, at(603)) && h.staying(), "for a moment");
     }
 
@@ -492,7 +607,7 @@ mod tests {
         let mut h = WakeHost::default();
         let t = Instant::now();
         h.stay(true, true, t);
-        h.device("a", true);
+        h.device("a", true, t);
         assert!(!h.stay(false, true, t + Duration::from_secs(1)) && !h.staying());
     }
 
@@ -507,5 +622,58 @@ mod tests {
             h.stay(true, false, t) && !h.staying(),
             "somebody chose Sleep"
         );
+    }
+
+    #[test]
+    fn half_awake_and_unused_it_says_it_sleeps_and_once_only() {
+        let mut h = WakeHost::default();
+        let t = Instant::now();
+        let at = |s| t + Duration::from_secs(s);
+        h.device("a", true, at(0));
+        assert_eq!(h.says(false, false, at(1)), None, "it never slept");
+        assert_eq!(h.says(true, false, at(10)), None, "somebody may want it");
+        assert_eq!(h.says(false, false, at(13)), Some(Says::Asleep));
+        assert_eq!(h.says(false, false, at(20)), None, "said");
+        // One that connects meanwhile hears it too.
+        h.device("b", true, at(21));
+        assert_eq!(h.says(false, false, at(22)), None);
+        assert_eq!(h.says(false, false, at(24)), Some(Says::Asleep));
+        // Somebody at the Mac.
+        assert_eq!(h.says(false, true, at(30)), Some(Says::Awake));
+        assert_eq!(h.says(false, true, at(31)), None);
+        h.device("a", true, at(32));
+        assert_eq!(h.says(false, true, at(40)), None, "awake as any other");
+    }
+
+    #[test]
+    fn used_after_a_half_wake_it_says_it_sleeps_as_it_lets_go() {
+        let mut h = WakeHost::default();
+        let t = Instant::now();
+        let at = |s| t + Duration::from_secs(s);
+        h.stay(true, false, at(0));
+        assert_eq!(h.says(true, false, at(0)), None);
+        h.uses("a", at(1));
+        for s in [1, 5, 60, 120] {
+            h.stay(false, false, at(s));
+            assert_eq!(h.says(false, false, at(s)), None, "{s}: in use");
+        }
+        assert!(h.stay(false, false, at(121)) && !h.staying());
+        assert_eq!(h.says(false, false, at(121)), Some(Says::Asleep));
+    }
+
+    #[test]
+    fn a_sleep_that_doesnt_come_is_taken_back() {
+        let mut h = WakeHost::default();
+        let t = Instant::now();
+        let at = |s| t + Duration::from_secs(s);
+        h.going_to_sleep(at(0));
+        assert_eq!(h.says(false, false, at(10)), None);
+        assert_eq!(h.says(false, false, at(30)), Some(Says::Awake));
+        assert_eq!(h.says(false, false, at(70)), None);
+        // One that does come isn't.
+        h.going_to_sleep(at(100));
+        assert_eq!(h.says(true, false, at(101)), None);
+        assert_eq!(h.says(false, false, at(104)), Some(Says::Asleep));
+        assert_eq!(h.says(false, false, at(140)), None);
     }
 }

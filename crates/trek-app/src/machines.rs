@@ -1999,6 +1999,9 @@ impl Workspace {
         if let tr::ServerMessage::GoingToSleep { power } = msg {
             return self.machine_sleeps(host, power, cx);
         }
+        if let tr::ServerMessage::Awake = msg {
+            return self.machine_stayed_up(host);
+        }
         let Some(m) = self.machines.get_mut(host) else {
             return;
         };

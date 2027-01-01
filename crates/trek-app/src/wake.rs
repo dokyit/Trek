@@ -634,6 +634,66 @@ impl Naps {
     }
 }
 
+/// Whether a Mac is awake for somebody at it, and not in the half-wake a packet or its own upkeep
+/// brings, with the screen off (`IOPMrootDomain`'s "System Capabilities" lack its graphics then).
+/// `None`: it can't be told, or it's no Mac.
+#[cfg(all(target_os = "macos", not(any(test, feature = "test-support"))))]
+pub fn wide_awake() -> Option<bool> {
+    use objc2::rc::Retained;
+    use objc2_foundation::NSString;
+    use std::ffi::{c_char, c_void};
+    #[link(name = "IOKit", kind = "framework")]
+    unsafe extern "C" {
+        fn IOServiceMatching(name: *const c_char) -> *const c_void;
+        fn IOServiceGetMatchingService(port: u32, matching: *const c_void) -> u32;
+        fn IORegistryEntryCreateCFProperty(
+            entry: u32,
+            key: *const c_void,
+            allocator: *const c_void,
+            options: u32,
+        ) -> *const c_void;
+        fn IOObjectRelease(object: u32) -> i32;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFGetTypeID(cf: *const c_void) -> usize;
+        fn CFNumberGetTypeID() -> usize;
+        fn CFNumberGetValue(number: *const c_void, kind: isize, value: *mut c_void) -> u8;
+        fn CFRelease(cf: *const c_void);
+    }
+    const GRAPHICS: i64 = 2;
+    const SINT64: isize = 4;
+    let key = NSString::from_str("System Capabilities");
+    // SAFETY: the matching dictionary is consumed by the call that takes it; the service and the
+    // property are ours to release, and the property is read only as the number it says it is.
+    unsafe {
+        let root = IOServiceGetMatchingService(0, IOServiceMatching(c"IOPMrootDomain".as_ptr()));
+        if root == 0 {
+            return None;
+        }
+        let said = IORegistryEntryCreateCFProperty(
+            root,
+            Retained::as_ptr(&key).cast(),
+            std::ptr::null(),
+            0,
+        );
+        IOObjectRelease(root);
+        if said.is_null() {
+            return None;
+        }
+        let mut can = 0i64;
+        let read = CFGetTypeID(said) == CFNumberGetTypeID()
+            && CFNumberGetValue(said, SINT64, (&raw mut can).cast()) != 0;
+        CFRelease(said);
+        read.then_some(can & GRAPHICS != 0)
+    }
+}
+
+#[cfg(not(all(target_os = "macos", not(any(test, feature = "test-support")))))]
+pub fn wide_awake() -> Option<bool> {
+    None
+}
+
 /// Keeps a Mac the network woke from going back to sleep, while held: macOS's own assertion for a
 /// computer serving another over the network, which on mains power holds a wake with the screen off
 /// too. On battery it only holds off idle sleep.

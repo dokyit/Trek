@@ -340,6 +340,10 @@ enum Cmd {
     NetworkChanged,
     /// More `host:port`s that may reach the machine.
     AlsoTry(Vec<String>),
+    /// The machine sleeps: say nothing to it.
+    Rest,
+    /// Look for the machine for this long, resting or not.
+    Rouse(Duration),
     Close,
 }
 
@@ -425,6 +429,8 @@ impl Client {
             waiting: VecDeque::new(),
             open: HashMap::new(),
             next_id: 0,
+            resting: false,
+            look_until: None,
         };
         spawn(driver.run());
         Ok(Self {
@@ -498,6 +504,22 @@ impl Client {
     /// for gone if nothing answers within [`ClientOptions::probe`].
     pub fn network_changed(&self) {
         let _ = self.cmds.send(Cmd::NetworkChanged);
+    }
+
+    /// The machine said it's going to sleep, and anything sent to it could wake it, or keep it
+    /// from sleeping: from here on it isn't pinged or dialled, whatever this computer's network
+    /// does. The caller hears [`Event::Disconnected`], and what's asked meanwhile waits. The old
+    /// connection is only listened to, for the machine's `awake`, which ends the rest, as
+    /// [`Client::rouse`] does.
+    pub fn rest(&self) {
+        let _ = self.cmds.send(Cmd::Rest);
+    }
+
+    /// End a rest and dial now, and again with the usual backoff for `long`; a machine that hasn't
+    /// answered by then is left to rest again. A client that wasn't resting does as for
+    /// [`Client::network_changed`], and never rests for it.
+    pub fn rouse(&self, long: Duration) {
+        let _ = self.cmds.send(Cmd::Rouse(long));
     }
 
     /// More `host:port`s that may reach the machine (its tailnet address, as this computer's
@@ -1076,6 +1098,17 @@ fn answers(text: &str, id: &str) -> bool {
     )
 }
 
+/// Whether `text` is the machine's word that it's awake.
+fn says_awake(text: &str) -> bool {
+    matches!(
+        serde_json::from_str::<ServerEnvelope>(text),
+        Ok(ServerEnvelope {
+            msg: ServerMessage::Awake,
+            ..
+        })
+    )
+}
+
 async fn write(ws: &mut Ws, message: Message) -> Result<(), String> {
     match tokio::time::timeout(WRITE_TIMEOUT, ws.send(message)).await {
         Ok(Ok(())) => Ok(()),
@@ -1106,6 +1139,8 @@ struct Pending {
 
 enum Ended {
     Dropped(String),
+    /// [`Client::rest`].
+    Rest,
     Stop(StopReason),
 }
 
@@ -1122,8 +1157,10 @@ const MAX_ROUTES: usize = 8;
 /// What the connection heard from its [`Client`] while it wasn't serving one.
 enum Heard {
     Nothing,
-    /// The network changed: dial now.
+    /// The network changed, or the machine is wanted: dial now.
     Now,
+    /// [`Client::rest`]: don't.
+    Rest,
     Close,
 }
 
@@ -1145,6 +1182,10 @@ struct Driver {
     waiting: VecDeque<(ClientMessage, Responder)>,
     open: HashMap<String, OpenThread>,
     next_id: u64,
+    /// The machine sleeps ([`Client::rest`]).
+    resting: bool,
+    /// Roused from a rest: until when to look for the machine before resting again.
+    look_until: Option<Instant>,
 }
 
 impl Driver {
@@ -1178,9 +1219,50 @@ impl Driver {
                 self.also_try(routes);
                 Heard::Nothing
             }
+            Some(Cmd::NetworkChanged) if self.resting => Heard::Nothing,
             Some(Cmd::NetworkChanged) => Heard::Now,
+            Some(Cmd::Rouse(long)) => {
+                if self.resting || self.look_until.is_some() {
+                    self.look_until = Some(Instant::now() + long);
+                    self.resting = false;
+                }
+                Heard::Now
+            }
+            Some(Cmd::Rest) => {
+                self.resting = true;
+                self.look_until = None;
+                Heard::Rest
+            }
             Some(Cmd::Close) | None => Heard::Close,
         }
+    }
+
+    /// Say nothing to the machine until it's wanted or says it's awake, on the connection it had
+    /// (`ws`), if that's still there. True when the client is closed.
+    async fn rest(&mut self, mut ws: Option<Ws>) -> bool {
+        tracing::info!("trek-remote client: the machine sleeps; resting");
+        while self.resting {
+            tokio::select! {
+                // Its own pings are answered as they're read: it sends them only while it's up.
+                frame = async {
+                    match ws.as_mut() {
+                        Some(ws) => ws.next().await,
+                        None => std::future::pending().await,
+                    }
+                } => match frame {
+                    Some(Ok(Message::Text(text))) if says_awake(&text) => {
+                        tracing::info!("trek-remote client: the machine is awake; dialling now");
+                        self.resting = false;
+                    }
+                    Some(Ok(Message::Close(_)) | Err(_)) | None => ws = None,
+                    Some(Ok(_)) => {}
+                },
+                cmd = self.cmds.recv() => if let Heard::Close = self.heard(cmd) {
+                    return true;
+                },
+            }
+        }
+        false
     }
 
     /// [`Client::also_try`]: these in place of the ones suggested before.
@@ -1215,7 +1297,19 @@ impl Driver {
 
     async fn connect_loop(&mut self) -> StopReason {
         let mut failures: u32 = 0;
+        // The connection to a machine that sleeps.
+        let mut kept: Option<Ws> = None;
         loop {
+            if failures > 0 && self.look_until.is_some_and(|until| Instant::now() >= until) {
+                self.look_until = None;
+                self.resting = true;
+            }
+            if self.resting {
+                if self.rest(kept.take()).await {
+                    return StopReason::Closed;
+                }
+                failures = 0;
+            }
             if failures > 0 {
                 let shift = (failures - 1).min(16);
                 let delay = self
@@ -1235,10 +1329,14 @@ impl Driver {
                                 failures = 0;
                                 break;
                             }
+                            Heard::Rest => break,
                             Heard::Close => return StopReason::Closed,
                         },
                     }
                 }
+            }
+            if self.resting {
+                continue;
             }
             self.state.send_replace(State::Connecting);
             let candidates: Vec<String> = self.routes.iter().chain(&self.hints).cloned().collect();
@@ -1256,7 +1354,7 @@ impl Driver {
                         cmd = self.cmds.recv() => match self.heard(cmd) {
                             Heard::Nothing => {}
                             // What it was dialling may have gone with the old network.
-                            Heard::Now => break None,
+                            Heard::Now | Heard::Rest => break None,
                             Heard::Close => return StopReason::Closed,
                         },
                     }
@@ -1264,7 +1362,11 @@ impl Driver {
                 match done {
                     Some(done) => done,
                     None => {
-                        tracing::info!("trek-remote client: the network changed; dialling again");
+                        if !self.resting {
+                            tracing::info!(
+                                "trek-remote client: the network changed; dialling again"
+                            );
+                        }
                         failures = 0;
                         continue;
                     }
@@ -1380,6 +1482,7 @@ impl Driver {
                 features,
             };
             tracing::info!(route, "trek-remote client connected");
+            self.look_until = None;
             self.emit(Event::Connected {
                 route,
                 paired,
@@ -1389,6 +1492,13 @@ impl Driver {
 
             match self.session(&mut ws).await {
                 Ended::Stop(reason) => return reason,
+                Ended::Rest => {
+                    self.emit(Event::Disconnected {
+                        reason: "the machine went to sleep".into(),
+                    });
+                    self.state.send_replace(State::Connecting);
+                    kept = Some(ws);
+                }
                 Ended::Dropped(reason) => {
                     tracing::info!(reason, "trek-remote client: connection dropped");
                     self.emit(Event::Disconnected { reason });
@@ -1410,7 +1520,7 @@ impl Driver {
             if let Some(reply) = p.reply {
                 reply.fail(match &ended {
                     Ended::Stop(reason) => ClientError::Stopped(reason.clone()),
-                    Ended::Dropped(_) => ClientError::Disconnected,
+                    Ended::Dropped(_) | Ended::Rest => ClientError::Disconnected,
                 });
             }
         }
@@ -1488,7 +1598,11 @@ impl Driver {
                     Some(Cmd::AlsoTry(routes)) => self.also_try(routes),
                     // The connection may have left with the old network, and a dead one is
                     // otherwise only noticed after `silence`: it has `probe` to answer a ping.
-                    Some(Cmd::NetworkChanged) => {
+                    Some(Cmd::Rest) => {
+                        self.resting = true;
+                        return Ended::Rest;
+                    }
+                    Some(Cmd::NetworkChanged | Cmd::Rouse(_)) => {
                         if probe.is_none() {
                             probe = Some(Instant::now() + self.options.probe);
                             probes += 1;

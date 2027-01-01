@@ -588,4 +588,4 @@ val ClientMessage.carriesSecret: Boolean
 val ClientMessage.onlyReads: Boolean
     get() = this is GetBots || this is GetBotKinds || this is GetGitStatus || this is GetGitDiff || this is TurnDiff || this is GetToolOutput || this is GetGitBranches || this is GetConnections || this is GetConnectionCatalog || (this is CheckBot && platform == null) ||
         this is ClientMessage.TurnPreview || this is ClientMessage.BackgroundOutput ||
-        this is ClientMessage.WakePeers || this is ClientMessage.Wake
+        this is ClientMessage.WakePeers || this is ClientMessage.Wake || this is ClientMessage.InUse

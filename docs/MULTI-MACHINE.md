@@ -170,7 +170,7 @@ used to be offered and change nothing).
 - `put_files {project_id, files: [{path, bytes_b64, mode}]}` → `ack`: writes under the project
   folder only (no `..`, no absolute paths, no symlink targets), total under the 8 MiB frame limit;
   A sends several messages for more.
-- `wake_info`, `wake_peers`, `wake` and `wake_card` (feature `wake`): see "Waking a computer".
+- `wake_info`, `wake_peers`, `wake`, `in_use`, `wake_card` and the pushed `awake` (feature `wake`): see "Waking a computer".
 - `welcome.features` has `pair_again` when A says it's a computer and paired before devices said
   what they are (before Trek 0.4.21, and not connected since): B serves it as a phone. Both say so
   in Settings › Phone & Machines, and what to do: pair again, which replaces the old pairing.
@@ -250,13 +250,30 @@ On Wi-Fi a computer often can't be woken, and a laptop often only while it's plu
 that's shut down usually can't be. Only IPv4 networks are used. Two networks with the same private
 addresses can't be told apart, so Wake may show on the wrong one and do nothing.
 
-**Staying awake.** A computer the network woke may go back to sleep within a minute. Once a
-paired device connects after the wake, Trek holds that off for the first two minutes, and through a
-turn that runs then (`remote/wake.rs`). A connection from before the sleep doesn't count, so a Mac
-that wakes by itself for upkeep goes back to sleep as it would. A system may not say it woke, so
-Trek also notices by its clocks (`wake::Naps`); on Windows, where they count sleep, by its own tick
-having stopped for more than 20 seconds. Windows' own word that it woke isn't enough: it also comes as
-a standby begins. None of this goes for a PC that Windows pauses, which no packet wakes.
+**Left alone while it sleeps.** On Wi-Fi any packet for a sleeping Mac wakes it halfway: it answers
+for some ten seconds with its screen off, and sleeps again. So once B said it's going to sleep, A
+sends it nothing: no pings and no dials, also when A's network changes. A keeps the old connection open
+only to listen on (`Client::rest`), shows B as asleep and offers Wake, whatever B says from a half-wake.
+That ends when B says it's `awake`, when somebody asks for B (Wake, or opening one of its threads:
+`Client::rouse` dials, and rests again if nothing answers), or when A itself wakes, which has it look
+for 20 seconds. C leaves B alone too when it's introduced as `asleep`. If the old connection died
+meanwhile, B's `awake` can't arrive, and A finds out only in the other two ways. A Trek without `wake`
+never says it's awake, so it's still dialled.
+
+**Staying awake.** A computer the network woke goes back to sleep within seconds. When it's used
+after a sleep, however short, Trek holds that off for two minutes after the last use, and through a
+turn that runs then (`remote/wake.rs`). Use is what somebody did: a message, an answer, a change, a
+thread opened, or `in_use`, which a device sends once when it connects to a computer that somebody
+there chose to wake (`ClientMessage::is_use` is the list). Being connected isn't use, nor are pings,
+introductions, or a computer following again the threads it had open, so a Mac that wakes for upkeep
+goes back to sleep as it would. The hold only stops the sleep a system chooses for being idle, not a
+closed lid or somebody choosing Sleep.
+
+A system may not say that it woke halfway, so Trek notices by its clocks (`wake::Naps`): the
+system's own count of time asleep on macOS and Linux, which a change of the time of day doesn't move;
+on Windows, its own tick having stopped for more than 20 seconds. Windows' own word that it woke isn't
+enough: it also comes as a standby begins. None of this goes for a PC that Windows pauses, which no
+packet wakes.
 
 ## Asleep, or paused
 

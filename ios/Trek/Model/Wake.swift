@@ -20,9 +20,13 @@ nonisolated struct WakePeer: Equatable, CustomStringConvertible, CustomDebugStri
     var routes: [String]
     /// What shows it that this phone is paired with it. A secret: never logged.
     var ticket: String
+    /// It said it was going to sleep, and hasn't been heard from since: the other leaves it alone.
+    var asleep = false
 
     var json: [String: Any] {
-        ["id": id, "name": name, "fingerprint": fingerprint, "routes": routes, "ticket": ticket]
+        var o: [String: Any] = ["id": id, "name": name, "fingerprint": fingerprint, "routes": routes, "ticket": ticket]
+        if asleep { o["asleep"] = true }
+        return o
     }
 
     var description: String { "WakePeer(\(id))" }
@@ -58,7 +62,7 @@ extension HostLink {
         let client = backend as? TrekClient
         let routes = client.map { [$0.address] + $0.routes + $0.known } ?? [paired.address] + paired.routes + paired.known
         return WakePeer(id: id, name: name, fingerprint: fingerprint, routes: WakePeer.routes(routes),
-                        ticket: WakePeer.ticket(token: paired.token))
+                        ticket: WakePeer.ticket(token: paired.token), asleep: sleptAt != nil && connection != .connected)
     }
 
     /// How long after "going to sleep" a computer may still be heard from before it slept: a word
@@ -81,6 +85,8 @@ extension HostLink {
     func wakeMoved(from was: ConnectionState, watched: Bool = true) {
         switch connection {
         case .connected, .unauthorized, .identityChanged:
+            // It was woken for somebody here: it stays up for them. A connection alone doesn't say so.
+            if connection == .connected, waking != nil, serves(.wake) { request(.inUse) }
             answered()
         case .idle, .connecting, .offline:
             // It answered, though it won't let this phone in yet.

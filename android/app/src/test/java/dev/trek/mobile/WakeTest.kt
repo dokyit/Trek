@@ -149,6 +149,8 @@ class WakeTest {
             ClientMessage.WakePeers(listOf(peer)), "1",
         )
         same("""{"type":"wake","id":"3","host_id":"studio-id"}""", ClientMessage.Wake("studio-id"), "3")
+        same("{\"type\":\"in_use\",\"id\":\"4\"}", ClientMessage.InUse, "4")
+        assertTrue("\"asleep\":true" in ClientMessage.WakePeers(listOf(peer.copy(asleep = true))).encode("5"))
         assertFalse("the ticket is never logged", "cd" in ClientMessage.WakePeers(listOf(peer)).toString())
         assertEquals(ServerMessage.WakePeers("1", listOf("studio-id")), ServerMessage.decode("""{"type":"wake_peers","re":"1","can":["studio-id"]}"""))
         assertEquals(ServerMessage.GoingToSleep(), ServerMessage.decode("""{"type":"going_to_sleep"}"""))
@@ -267,6 +269,8 @@ class WakeTest {
         assertEquals("Waking Studio…", w.words("studio"))
         assertFalse(w.host("studio").unreachable)
         w.connect("studio")
+        runCurrent()
+        assertEquals("it stays up for whoever woke it", listOf("studio"), w.asked.filter { it.second == ClientMessage.InUse }.map { it.first })
         assertNull(w.host("studio").waking)
         w.run(120.0)
         assertEquals("nothing more once it's there", 2, w.dials.size)
@@ -345,7 +349,14 @@ class WakeTest {
         w.run(1.5)
         w.says("laptop", "studio")
         assertTrue(w.offers("studio"))
+        // Whoever is asked to wake it is told, and doesn't dial it meanwhile.
+        w.connect("laptop")
+        w.run(1.5)
+        assertTrue(w.introductions("laptop").last().single { it.id == "studio" }.asleep)
         w.connect("studio")
+        w.run(1.5)
+        assertFalse(w.introductions("laptop").last().single { it.id == "studio" }.asleep)
+        assertTrue("connecting by itself isn't use", w.asked.none { it.second == ClientMessage.InUse })
         assertNull(w.host("studio").sleptAt)
         // The next time it goes without a word: the usual ones.
         w.state("studio", waiting)

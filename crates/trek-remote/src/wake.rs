@@ -220,6 +220,9 @@ pub enum Met {
 /// Meet `peer`, which device `device_id` introduced: ask it, over a connection pinned to its
 /// certificate on a network this computer is on, what its adapters are.
 pub async fn meet(peer: &WakePeer, device_id: &str, here: &[Here]) -> Met {
+    if peer.asleep {
+        return Met::Away;
+    }
     let fingerprint = peer.fingerprint.to_ascii_lowercase();
     for route in near(&peer.routes, here) {
         let asked = tokio::time::timeout(MEET_WAIT, ask(&route, &fingerprint, peer, device_id));

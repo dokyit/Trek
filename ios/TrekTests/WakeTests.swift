@@ -33,6 +33,8 @@ struct WakeTests {
         var wakes: [(hostId: String, id: String?)] {
             sent.compactMap { if case .wake(let host) = $0.message { (host, $0.id) } else { nil } }
         }
+        /// How often it was told that it's in use.
+        var uses: Int { sent.count { if case .inUse = $0.message { true } else { false } } }
         func says(can: [String]) { onMessage?(.wakePeers(re: introductions.last?.id, can: can)) }
         func refuses(_ text: String, code: ErrorCode = .conflict) { onMessage?(.error(re: wakes.last?.id, code: code, message: text)) }
         func acks() { onMessage?(.ack(re: wakes.last?.id, threadId: nil)) }
@@ -104,6 +106,10 @@ struct WakeTests {
         }
         #expect(try json(.wakePeers([peer]), "1") == object(#"{"type":"wake_peers","id":"1","peers":[{"id":"studio-id","name":"Studio","fingerprint":"ab","routes":["192.168.1.20:7420"],"ticket":"cd"}]}"#))
         #expect(try json(.wake(hostId: "studio-id"), "3") == object(#"{"type":"wake","id":"3","host_id":"studio-id"}"#))
+        var slept = peer
+        slept.asleep = true
+        #expect(slept.json["asleep"] as? Bool == true)
+        #expect(try json(.inUse, "4") == object(#"{"type":"in_use","id":"4"}"#))
         #expect(!"\(ClientMessage.wakePeers([peer]))".contains("cd"), "the ticket is never logged")
         guard case .wakePeers("1", let can) = try ServerMessage.decode(Data(#"{"type":"wake_peers","re":"1","can":["studio-id"]}"#.utf8)) else {
             Issue.record("not wake_peers"); return
@@ -250,7 +256,9 @@ struct WakeTests {
         #expect(studio.link.bannerWords == "Waking Studio…" && studio.link.bannerState == .connecting)
         run(8)
         #expect(studio.computer.dials == 3)
+        #expect(studio.computer.uses == 0)
         connect(studio.link, studio.computer)
+        #expect(studio.computer.uses == 1, "it stays up for whoever woke it")
         #expect(studio.link.waking == nil && studio.link.wakeFailed == nil)
         run(120)
         #expect(studio.computer.dials == 3, "nothing more once it's there")
@@ -331,10 +339,13 @@ struct WakeTests {
         studio.computer.onState?(.offline("Studio isn't answering."))
         #expect(studio.link.bannerWords == "Went to sleep \(at)")
         #expect(model.wakeAction(studio.link) != nil)
+        // Whoever is asked to wake it is told, and doesn't dial it meanwhile.
+        #expect(studio.link.introduction?.asleep == true)
+        #expect(studio.computer.uses == 0, "connecting by itself isn't use")
         model.wake(studio.link)
         #expect(studio.link.bannerWords == "Waking Studio…")
         connect(studio.link, studio.computer)
-        #expect(studio.link.sleptAt == nil)
+        #expect(studio.link.sleptAt == nil && studio.link.introduction?.asleep == false)
         // The next time it goes without a word: the usual ones.
         studio.computer.onState?(.offline("Studio isn't answering."))
         #expect(studio.link.bannerWords == "Studio isn't answering.")

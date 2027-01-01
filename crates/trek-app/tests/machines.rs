@@ -5669,6 +5669,53 @@ fn a_computer_that_went_to_sleep_is_woken_and_the_message_waiting_for_it_goes() 
     });
 }
 
+/// The computer goes on answering, as a Mac on Wi-Fi does from half-wakes. A message waits for it to
+/// be woken, goes by itself, and that computer stays up for whoever woke it.
+#[test]
+fn a_computer_woken_halfway_gets_the_message_and_stays_up() {
+    run(async |cx| {
+        let trek = open(cx);
+        let link = serve_as_machine_b(&trek, cx);
+        pair(&trek, cx, link).await;
+        trek.wait(cx, "how to wake B", |ws| {
+            (ws.machines.get("machine-b")).is_some_and(|m| m.entry.wake.is_some())
+        })
+        .await;
+        trek.update(cx, |ws, cx| {
+            ws.machines.nets = trek_app::wake::here();
+            ws.system_sleeps();
+            cx.notify();
+        });
+        trek.wait(cx, "Wake offered", |ws| ws.can_wake("machine-b"))
+            .await;
+        trek.update(cx, |ws, cx| ws.woken_halfway(cx));
+        assert!(!trek.read(cx, |ws, _| ws.stays_for_devices()));
+
+        let project = trek.project.clone();
+        trek.update(cx, |ws, cx| {
+            ws.set_draft_machine(Some(&project), Some("machine-b".into()), cx);
+            let project = Some(project.clone());
+            ws.navigate(Route::Draft { project }, cx);
+        });
+        trek.render(cx);
+        trek.type_text(cx, "mock:say hello");
+        trek.press(cx, "enter");
+        trek.render(cx);
+        assert!(trek.visible(cx, "machine-wake"), "it waits");
+        trek.click(cx, "machine-wake-go");
+        trek.wait(cx, "B up for whoever woke it", |ws| ws.stays_for_devices())
+            .await;
+        trek.wait(
+            cx,
+            "the thread on B",
+            |ws| matches!(&ws.route, Route::Thread(id) if is_remote(id)),
+        )
+        .await;
+        trek.render(cx);
+        assert_eq!(trek.composer_text(cx), "");
+    });
+}
+
 #[test]
 fn a_computer_that_cant_be_woken_says_what_to_turn_on_there() {
     run(async |cx| {

@@ -1322,6 +1322,8 @@ nonisolated enum ClientMessage {
     case wakePeers([WakePeer])
     /// Wake one of those: acked once the packet has gone out.
     case wake(hostId: String)
+    /// Somebody here woke this computer to use it: it stays up for them.
+    case inUse
 
     static let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"
     /// What this app can do that an older one couldn't, where the Mac has to know: show one of
@@ -1466,6 +1468,8 @@ nonisolated enum ClientMessage {
             o = ["type": "wake_peers", "peers": peers.map(\.json)]
         case .wake(let hostId):
             o = ["type": "wake", "host_id": hostId]
+        case .inUse:
+            o = ["type": "in_use"]
         }
         if let id { o["id"] = id }
         return o

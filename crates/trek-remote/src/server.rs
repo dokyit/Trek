@@ -2587,6 +2587,7 @@ impl Session {
             },
             HostEvent::PhoneUpdate(update) => ServerMessage::PhoneUpdate(update),
             HostEvent::GoingToSleep { power } => ServerMessage::GoingToSleep { power },
+            HostEvent::Awake => ServerMessage::Awake,
         };
         vec![ServerEnvelope::push(msg)]
     }

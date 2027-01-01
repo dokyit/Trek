@@ -1327,6 +1327,7 @@ fn introduces(b: &Machine, a: &Paired) -> WakePeer {
         fingerprint: b.identity.fingerprint.clone(),
         routes: b.routes(),
         ticket: a.wake_ticket(),
+        asleep: false,
     }
 }
 
@@ -1602,4 +1603,196 @@ async fn a_phone_cant_move_work() {
         assert!(phone.schedule(ScheduleWhat::List).await.is_err());
     }
     assert_eq!(b.host.calls(), Vec::<String>::new());
+}
+
+/// A route to `to` that counts the connections made through it, and what the client sent on them.
+async fn counted(to: SocketAddr) -> (String, Arc<Mutex<(usize, usize)>>) {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let route = listener.local_addr().unwrap().to_string();
+    let seen: Arc<Mutex<(usize, usize)>> = Arc::default();
+    let counts = seen.clone();
+    tokio::spawn(async move {
+        while let Ok((inbound, _)) = listener.accept().await {
+            counts.lock().unwrap().0 += 1;
+            let counts = counts.clone();
+            tokio::spawn(async move {
+                let Ok(outbound) = tokio::net::TcpStream::connect(to).await else {
+                    return;
+                };
+                let (mut ir, mut iw) = inbound.into_split();
+                let (mut or, mut ow) = outbound.into_split();
+                let up = async move {
+                    let mut buf = [0u8; 8192];
+                    while let Ok(n @ 1..) = ir.read(&mut buf).await {
+                        counts.lock().unwrap().1 += n;
+                        if ow.write_all(&buf[..n]).await.is_err() {
+                            break;
+                        }
+                    }
+                };
+                tokio::select! {
+                    _ = up => {}
+                    _ = tokio::io::copy(&mut or, &mut iw) => {}
+                }
+            });
+        }
+    });
+    (route, seen)
+}
+
+#[tokio::test]
+async fn a_machine_that_sleeps_is_sent_nothing_until_its_wanted_or_says_its_awake() {
+    let m = machine().await;
+    let (route, seen) = counted(m.handle.local_addr()).await;
+    let options = ClientOptions {
+        ping_every: Duration::from_millis(50),
+        ..quick()
+    };
+    let auth = m.pair_auth("machine-a");
+    let client = Client::connect_with(vec![route], &m.identity.fingerprint, auth, options).unwrap();
+    let mut events = client.events().unwrap();
+    connected(&mut events).await;
+
+    let gone = |e| matches!(e, Event::Disconnected { .. }).then_some(());
+    client.rest();
+    next(&mut events, gone).await;
+    assert_eq!(*client.state().borrow(), State::Connecting);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let before = *seen.lock().unwrap();
+    // It answers from a half-wake, and this computer's network changes: neither ends the rest.
+    m.handle.push(HostEvent::GoingToSleep { power: None });
+    m.handle.push(HostEvent::ThreadRemoved("t1".into()));
+    client.network_changed();
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert_eq!(*seen.lock().unwrap(), before, "not a byte, nor a dial");
+
+    // Its word that it's awake.
+    m.handle.push(HostEvent::Awake);
+    connected(&mut events).await;
+    // Somebody wants it; what was asked meanwhile goes then.
+    client.rest();
+    next(&mut events, gone).await;
+    let (info, ()) = tokio::join!(client.machine_info(), async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        client.rouse(Duration::from_secs(5));
+    });
+    assert_eq!(info.unwrap().name, "Studio");
+    connected(&mut events).await;
+}
+
+#[tokio::test]
+async fn one_that_doesnt_answer_while_its_looked_for_is_left_alone_again() {
+    let m = machine().await;
+    let (route, seen) = counted(m.handle.local_addr()).await;
+    let auth = m.pair_auth("machine-a");
+    let client = Client::connect_with(vec![route], &m.identity.fingerprint, auth, quick()).unwrap();
+    let mut events = client.events().unwrap();
+    connected(&mut events).await;
+    client.rest();
+    next(&mut events, |e| {
+        matches!(e, Event::Disconnected { .. }).then_some(())
+    })
+    .await;
+    m.handle.shutdown();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let before = seen.lock().unwrap().0;
+    client.rouse(Duration::from_millis(600));
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let looked = seen.lock().unwrap().0;
+    assert!(looked > before + 1, "again and again: {before} {looked}");
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert_eq!(seen.lock().unwrap().0, looked, "then no more");
+}
+
+#[tokio::test]
+async fn a_computer_hears_of_use_and_not_of_a_connection() {
+    let m = machine().await;
+    let mut notices = m.handle.notices();
+    let (client, _events, _) = paired_client(&m, "machine-a").await;
+    client.machine_info().await.unwrap();
+    client.wake_info().await.unwrap();
+    client.in_use().await.unwrap();
+    client.subscribe("t1", None).await.unwrap();
+    let mut heard = vec![];
+    while let Ok(Ok(n)) = tokio::time::timeout(Duration::from_millis(500), notices.recv()).await {
+        heard.push(n);
+    }
+    let id = || "machine-a".to_string();
+    let used = ServerNotice::InUse { device_id: id() };
+    assert!(heard.contains(&ServerNotice::Connected { device_id: id() }));
+    assert_eq!(heard.iter().filter(|n| **n == used).count(), 2, "{heard:?}");
+}
+
+#[test]
+fn what_a_device_does_by_itself_isnt_use() {
+    let again = |after_seq| ClientMessage::Subscribe {
+        thread_id: "t".into(),
+        after_seq,
+        limit: None,
+    };
+    assert!(again(None).is_use(false), "opened");
+    assert!(!again(Some(3)).is_use(false), "followed again");
+    assert!(
+        again(Some(3)).is_use(true),
+        "a phone's is in front of somebody"
+    );
+    for by_itself in [
+        ClientMessage::Ping,
+        ClientMessage::WakeInfo,
+        ClientMessage::WakePeers(Default::default()),
+        ClientMessage::MachineInfo,
+        ClientMessage::Settings,
+        ClientMessage::Usage,
+    ] {
+        assert!(!by_itself.is_use(true), "{}", by_itself.kind());
+    }
+}
+
+#[tokio::test]
+async fn a_phone_has_one_of_its_computers_wake_another() {
+    let (b, c) = (machine().await, machine().await);
+    for platform in [Some("ios"), Some("android"), None] {
+        let device = format!("phone-{}", platform.unwrap_or("old"));
+        let options = || ClientOptions {
+            platform: platform.map(str::to_string),
+            ..quick()
+        };
+        let paired = async |m: &Machine| {
+            let auth = m.pair_auth(&device);
+            let client =
+                Client::connect_with(m.routes(), &m.identity.fingerprint, auth, options()).unwrap();
+            let (with, _) = connected(&mut client.events().unwrap()).await;
+            (client, with)
+        };
+        let ((to_b, with_b), (to_c, _)) = (paired(&b).await, paired(&c).await);
+        let studio = introduces(&b, &with_b);
+        assert_eq!(to_c.wake_peers(vec![studio]).await.unwrap(), ["studio-id"]);
+        to_c.wake("studio-id").await.unwrap();
+        let asked = format!("wake studio-id for {device}");
+        assert_eq!(c.host.calls().last().unwrap(), &asked);
+        to_b.in_use().await.unwrap();
+    }
+}
+
+/// A dial would half-wake it: one introduced as asleep isn't met.
+#[tokio::test]
+async fn a_computer_introduced_as_asleep_isnt_dialled() {
+    let (b, c) = (machine().await, machine().await);
+    let (_to_b, _events_b, with_b) = paired_client(&b, "machine-a").await;
+    let (to_c, _events_c, _) = paired_client(&c, "machine-a").await;
+    let (route, seen) = counted(b.handle.local_addr()).await;
+    let mut studio = introduces(&b, &with_b);
+    studio.routes = vec![route];
+    studio.asleep = true;
+    assert!(
+        to_c.wake_peers(vec![studio.clone()])
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(seen.lock().unwrap().0, 0);
+    studio.asleep = false;
+    assert_eq!(to_c.wake_peers(vec![studio]).await.unwrap(), ["studio-id"]);
+    assert_eq!(seen.lock().unwrap().0, 1);
 }

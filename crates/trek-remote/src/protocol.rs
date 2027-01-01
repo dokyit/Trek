@@ -1499,6 +1499,9 @@ pub enum ServerMessage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         power: Option<Power>,
     },
+    /// The system is awake, after `going_to_sleep` (feature `wake`). Not said of a wake the network
+    /// or the system's upkeep brought, which ends by itself.
+    Awake,
     /// The reply to `media`.
     Media(Media),
     /// The reply to `context_card`.

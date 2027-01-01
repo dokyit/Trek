@@ -72,6 +72,9 @@ pub struct WakePeer {
     pub routes: Vec<String>,
     /// What shows it that the sender is paired with it (`crate::wake::ticket`).
     pub ticket: String,
+    /// It said it's asleep: not to be dialled now, which could wake it. What's known of it stays.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asleep: bool,
 }
 
 impl std::fmt::Debug for WakePeer {

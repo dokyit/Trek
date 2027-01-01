@@ -255,7 +255,7 @@ final class HostLink: Identifiable, Equatable {
         // Nor a yes to a server: it's for the thing as it stood on the card.
         case .answer(_, _, .server): false
         // Nor waking another computer: the next connection introduces them afresh.
-        case .wakePeers, .wake: false
+        case .wakePeers, .wake, .inUse: false
         default: true
         }
     }
