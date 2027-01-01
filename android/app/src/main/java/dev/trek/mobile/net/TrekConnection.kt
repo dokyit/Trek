@@ -63,6 +63,11 @@ data class Timings(
     val probeMs: Long = 4_000,
     val backoffMs: List<Long> = listOf(1_000, 2_000, 4_000, 8_000, 10_000),
     val redialAfterDropMs: Long = 500,
+    /**
+     * A connection that lasted this long worked. One that ended sooner, after another that did, is
+     * made again after a longer and longer wait ([backoffMs]).
+     */
+    val worksAfterMs: Long = 10_000,
 )
 
 /** The decisions a round of dials comes to, as plain values (tested apart from sockets). */
@@ -111,6 +116,8 @@ class RequestFailed(message: String, val code: String? = null) : Exception(messa
         const val UNSURE = "unsure"
         /** An answer came that this app can't read: asking again gets the same. */
         const val UNREADABLE = "unreadable"
+        /** There was no connection to send it on. */
+        const val NOT_SENT = "not_sent"
     }
 }
 
@@ -163,6 +170,9 @@ class TrekConnection(
     private var stopped = true
     private var attempt = 0
     private var lastHeard = 0L
+    /** When the computer last said welcome, and how many connections in a row ended soon after it. */
+    private var welcomedAt = 0L
+    private var soonOver = 0
     private var retry: Job? = null
     private var heartbeat: Job? = null
     private var generation = 0
@@ -217,6 +227,9 @@ class TrekConnection(
 
     private fun rouse() {
         if (stopped) return
+        // Connections that ended soon until now, and this one if it goes, don't make the next wait.
+        soonOver = 0
+        welcomedAt = 0
         val link = live
         if (link != null && authenticated) {
             probe(link)
@@ -248,7 +261,7 @@ class TrekConnection(
         }
         if (!sent) {
             kotlinx.coroutines.withContext(serial) { waiting.remove(id) }
-            throw RequestFailed("${name()} isn't connected.")
+            throw RequestFailed("${name()} isn't connected.", RequestFailed.NOT_SENT)
         }
         val got = withTimeoutOrNull(timeoutMs) { reply.await() }
         kotlinx.coroutines.withContext(serial) { waiting.remove(id) }
@@ -433,6 +446,7 @@ class TrekConnection(
     private fun welcomed() {
         authenticated = true
         attempt = 0
+        welcomedAt = System.currentTimeMillis()
         startHeartbeat()
     }
 
@@ -499,8 +513,12 @@ class TrekConnection(
         }
         setState(ConnectionState.Searching("Reconnecting to ${name()}…"))
         retry?.cancel()
+        // A welcome alone isn't a connection that works: one that keeps going right after it is
+        // made again less and less often.
+        soonOver = if (System.currentTimeMillis() - welcomedAt < timings.worksAfterMs) soonOver + 1 else 0
+        val wait = if (soonOver < 2) timings.redialAfterDropMs else timings.backoffMs[minOf(soonOver - 2, timings.backoffMs.size - 1)]
         retry = scope.launch {
-            delay(timings.redialAfterDropMs)
+            delay(wait)
             search()
         }
     }

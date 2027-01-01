@@ -221,6 +221,13 @@ final class TrekClient: Backend {
     private var links: [String: MacLink] = [:]
     private(set) var round: DialRound?
     private var backoff = Backoff()
+    /// When the Mac last said welcome, and the waits while its connections keep ending soon after:
+    /// a welcome alone isn't a connection that works.
+    private var welcomedAt: TimeInterval = 0
+    private var soonOver = 0
+    private var redial = Backoff()
+    /// Until then a sighting of the Mac is only noted: it isn't what the phone is waiting for.
+    private var holdUntil: TimeInterval = 0
     private var heartbeat: Heartbeat?
     private var finder: MacBrowsing?
     /// Addresses Bonjour found the Mac at on this network (and its service on each interface it
@@ -273,6 +280,9 @@ final class TrekClient: Backend {
     /// How long after a working connection dropped the Mac is dialled again (where it answered
     /// first: a blip doesn't send the phone round its tailnet address).
     static let redialAfter: TimeInterval = 0.5
+    /// A connection that lasted this long worked. One that ended sooner, after another that did,
+    /// is made again after a longer and longer wait.
+    static let worksAfter: TimeInterval = 10
     /// The longest a pairing may take, all told (dials, Bonjour, the Mac's answer): after it the
     /// pairing ends as "Couldn't reach that Mac", with Try again, however the round is going.
     static let pairDeadline: TimeInterval = 20
@@ -357,6 +367,7 @@ final class TrekClient: Backend {
     /// next retry.
     func wake() {
         guard !stopped else { return }
+        startOver()
         if authenticated { probe() } else { beginSearch() }
     }
 
@@ -364,6 +375,7 @@ final class TrekClient: Backend {
     /// connection and find the Mac afresh now.
     func reconnect() {
         guard !stopped else { return }
+        startOver()
         if authenticated {
             silent()
             return
@@ -387,6 +399,7 @@ final class TrekClient: Backend {
         // Another network: what Bonjour found was on the old one.
         found = []
         foundVia = [:]
+        startOver()
         if authenticated {
             if p.up { probe() }
             return
@@ -457,8 +470,17 @@ final class TrekClient: Backend {
         abandonRound()
         search = Search(started: timeline.now())
         backoff.reset()
+        holdUntil = 0
         startFinder()
         dialRound()
+    }
+
+    /// The user is back, asked, or the network changed: connections that ended soon until now, and
+    /// this one if it goes, don't make the next one wait.
+    private func startOver() {
+        welcomedAt = -.infinity
+        soonOver = 0
+        holdUntil = 0
     }
 
     /// Dial every candidate (those leading at once, the rest a moment later); a round under way
@@ -695,7 +717,7 @@ final class TrekClient: Backend {
                     abandonRound()
                     dialRound()
                 }
-            } else {
+            } else if timeline.now() >= holdUntil {
                 backoff.reset()
                 dialRound()
             }
@@ -766,6 +788,7 @@ final class TrekClient: Backend {
     private func welcomed(routes named: [String]) {
         guard let link = live else { return }
         authenticated = true
+        welcomedAt = timeline.now()
         refusal = nil
         round = nil
         epoch += 1
@@ -791,7 +814,8 @@ final class TrekClient: Backend {
     }
 
     /// A working connection went (the phone slept, the Wi-Fi blinked, Trek on the Mac
-    /// restarted): look again, where it answered first.
+    /// restarted): look again, where it answered first. One that keeps going right after the
+    /// welcome is made again less and less often.
     private func dropped() {
         authenticated = false
         beat += 1
@@ -801,9 +825,13 @@ final class TrekClient: Backend {
         backoff.reset()
         setDetail(ReachStatus.reconnecting(macName))
         setState(.connecting)
+        soonOver = timeline.now() - welcomedAt < Self.worksAfter ? soonOver + 1 : 0
+        if soonOver < 2 { redial.reset() }
+        let wait = soonOver < 2 ? Self.redialAfter : redial.next()
+        holdUntil = soonOver < 2 ? 0 : timeline.now() + wait
         startFinder()
         let e = epoch
-        timeline.after(Self.redialAfter) { [weak self] in
+        timeline.after(wait) { [weak self] in
             guard let self, self.epoch == e else { return }
             self.dialRound()
         }
@@ -981,8 +1009,8 @@ final class SocketLink: MacLink {
         var request = URLRequest(url: url)
         request.timeoutInterval = timeout
         let task = session.webSocketTask(with: request)
-        // Above anything the Mac sends (it clips an item's text well under this): a frame over
-        // the limit ends the connection, and reconnecting would only meet it again.
+        // Above anything the Mac sends (`MAX_ANSWER`, crates/trek-remote): a frame over the limit
+        // ends the connection.
         task.maximumMessageSize = 16 << 20
         self.task = task
         task.resume()

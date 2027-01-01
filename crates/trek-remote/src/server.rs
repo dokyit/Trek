@@ -33,7 +33,7 @@ use crate::protocol::{
     CarryMove, ClientEnvelope, ClientMessage, ErrorCode, HostInfo, Item, MAX_PAGE,
     MAX_UPLOADS_IN_FLIGHT, PROTOCOL_VERSION, ServerEnvelope, ServerMessage, Snapshot, ThreadAction,
     ThreadActionRequest, Transcript, WebPushRequest, WebPushState, features_for_a_phone,
-    refused_for_a_phone,
+    last_that_fit, refused_for_a_phone, too_much_to_catch_up,
 };
 use crate::web::{self, WebCerts, WebConfig};
 
@@ -1912,7 +1912,18 @@ async fn worker<H: RemoteHost>(
                 limit,
                 generation,
             } => {
-                let result = host.transcript_for(&thread_id, after_seq, limit).await;
+                let (mut after_seq, mut limit) = (after_seq, limit);
+                let mut result = host.transcript_for(&thread_id, after_seq, limit).await;
+                // More is new than one answer carries: the thread's end instead, whole.
+                if let (Some(after), Ok(t)) = (after_seq, &result)
+                    && t.base <= after
+                    && after <= t.seq
+                    && too_much_to_catch_up(t.items.iter().filter(|i| i.seq > after))
+                {
+                    after_seq = None;
+                    limit = limit.or(Some(MAX_PAGE));
+                    result = host.transcript_for(&thread_id, after_seq, limit).await;
+                }
                 Done::Transcript {
                     re,
                     thread_id,
@@ -2006,10 +2017,13 @@ async fn call<H: RemoteHost>(
         } => host
             .transcript_before(&thread_id, &before, limit.min(MAX_PAGE))
             .await
-            .map(|page| ServerMessage::TranscriptPage {
-                thread_id,
-                items: page.items,
-                more: page.more,
+            .map(|page| {
+                let (items, cut) = last_that_fit(page.items);
+                ServerMessage::TranscriptPage {
+                    thread_id,
+                    items,
+                    more: page.more || cut,
+                }
             }),
         ClientMessage::TurnAction(req) => {
             host.turn_action(req).await.map(|done| ServerMessage::Ack {
@@ -2256,9 +2270,11 @@ enum Sub {
         generation: u64,
         held: Vec<Item>,
         reset: bool,
+        /// As far as a change of very many items reached meanwhile ([`HostEvent::ManyItems`]).
+        many: u64,
     },
-    /// Items are forwarded as they come.
-    Active,
+    /// Items are forwarded as they come. `answered`: the seq its transcript reached.
+    Active { answered: u64 },
 }
 
 /// Queries the host works on at once for one connection.
@@ -2311,6 +2327,7 @@ impl Session {
                     generation,
                     held: Vec::new(),
                     reset: false,
+                    many: 0,
                 };
                 if self.subs.insert(thread_id.clone(), sub).is_none() {
                     watchers.add(&thread_id);
@@ -2489,8 +2506,11 @@ impl Session {
                 let reply = transcript_message(thread_id.clone(), after_seq, limit, transcript);
                 let mut out = vec![ServerEnvelope::reply(re, reply)];
                 if current
-                    && let Some(Sub::Pending { held, reset, .. }) =
-                        self.subs.insert(thread_id.clone(), Sub::Active)
+                    && let Some(Sub::Pending {
+                        held, reset, many, ..
+                    }) = self
+                        .subs
+                        .insert(thread_id.clone(), Sub::Active { answered: seq })
                 {
                     for item in held.into_iter().filter(|item| item.seq > seq) {
                         out.push(ServerEnvelope::push(ServerMessage::Item {
@@ -2498,7 +2518,7 @@ impl Session {
                             item,
                         }));
                     }
-                    if reset {
+                    if reset || many > seq {
                         out.push(ServerEnvelope::push(ServerMessage::TranscriptReset {
                             thread_id,
                         }));
@@ -2525,7 +2545,7 @@ impl Session {
             HostEvent::Unlisted(thread) => ServerMessage::Unlisted { thread },
             HostEvent::ThreadRemoved(thread_id) => ServerMessage::ThreadRemoved { thread_id },
             HostEvent::Item { thread_id, item } => match self.subs.get_mut(&thread_id) {
-                Some(Sub::Active) => ServerMessage::Item { thread_id, item },
+                Some(Sub::Active { .. }) => ServerMessage::Item { thread_id, item },
                 Some(Sub::Pending { held, .. }) => {
                     held.push(item);
                     return Vec::new();
@@ -2533,12 +2553,23 @@ impl Session {
                 None => return Vec::new(),
             },
             HostEvent::TranscriptReset(thread_id) => match self.subs.get_mut(&thread_id) {
-                Some(Sub::Active) => ServerMessage::TranscriptReset { thread_id },
+                Some(Sub::Active { .. }) => ServerMessage::TranscriptReset { thread_id },
                 Some(Sub::Pending { reset, .. }) => {
                     *reset = true;
                     return Vec::new();
                 }
                 None => return Vec::new(),
+            },
+            HostEvent::ManyItems { thread_id, seq } => match self.subs.get_mut(&thread_id) {
+                Some(Sub::Active { answered }) if *answered < seq => {
+                    ServerMessage::TranscriptReset { thread_id }
+                }
+                Some(Sub::Pending { many, .. }) => {
+                    *many = seq.max(*many);
+                    return Vec::new();
+                }
+                // The answer it had holds them: the change was found as it was made.
+                Some(Sub::Active { .. }) | None => return Vec::new(),
             },
             HostEvent::PhoneUpdate(update) => ServerMessage::PhoneUpdate(update),
             HostEvent::GoingToSleep { power } => ServerMessage::GoingToSleep { power },
@@ -2552,9 +2583,11 @@ impl Session {
         let mut out = Vec::new();
         for (thread_id, sub) in &mut self.subs {
             match sub {
-                Sub::Active => out.push(ServerEnvelope::push(ServerMessage::TranscriptReset {
-                    thread_id: thread_id.clone(),
-                })),
+                Sub::Active { .. } => {
+                    out.push(ServerEnvelope::push(ServerMessage::TranscriptReset {
+                        thread_id: thread_id.clone(),
+                    }))
+                }
                 Sub::Pending { reset, .. } => *reset = true,
             }
         }
@@ -2563,7 +2596,8 @@ impl Session {
 }
 
 /// The reply to `subscribe`: only what's after `after_seq` when the host can serve it, else all
-/// (or, with a `limit`, the last `limit` items with what follows them, and every open request).
+/// (or, with a `limit`, the last `limit` items with what follows them, and every open request), as
+/// far back as one answer goes ([`last_that_fit`]).
 fn transcript_message(
     thread_id: String,
     after_seq: Option<u64>,
@@ -2586,12 +2620,13 @@ fn transcript_message(
         },
         _ => {
             let (items, cut) = last_items(items, limit);
+            let (items, large) = last_that_fit(items);
             ServerMessage::Transcript {
                 thread_id,
                 reset: true,
                 seq,
                 items,
-                more: more || cut,
+                more: more || cut || large,
             }
         }
     }
