@@ -24,7 +24,6 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::time::Duration;
-use trek_core::store::now_ms;
 use trek_core::team::{Kind, Post, Steps};
 use trek_core::types::AgentId;
 use trek_i18n::t;
