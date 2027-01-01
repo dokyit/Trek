@@ -2227,9 +2227,11 @@ pub enum WorkspaceEvent {
     SetupFinished {
         command: String,
     },
-    /// Stop was pressed on `id` between turns with several sub-agents out: its composer asks which.
+    /// Stop was pressed on `id` between turns with several sub-agents out: its composer asks which,
+    /// the one in the thread's own window or the main window's.
     ChooseStop {
         id: String,
+        own_window: bool,
     },
     /// `RunInTerminal` for one of the user's project actions, which the shell they chose runs.
     RunProjectAction {
@@ -2582,7 +2584,7 @@ pub struct Workspace {
     typed_reply: bool,
     /// The message being sent is the user's own by another way than typing it in a composer: a
     /// retry, an edit, a word to a bot or a board (`send_own`).
-    own_words: bool,
+    own_words: Option<i64>,
     /// The message being sent is from a phone, for `deliver` to take: it may show no row for one
     /// that waits (`steers`).
     pub(crate) from_phone: bool,
@@ -3357,7 +3359,7 @@ impl Workspace {
         let store_for_loads = store.clone();
         let mut this = Self {
             typed_reply: false,
-            own_words: false,
+            own_words: None,
             from_phone: false,
             muse_asks: false,
             quiet_prompt: None,
@@ -7085,9 +7087,10 @@ impl Workspace {
         follow: Option<FollowUp>,
         cx: &mut Context<Self>,
     ) {
-        let own = std::mem::take(&mut self.own_words) || self.typed_reply || self.from_phone;
+        let said = self.own_words.take();
+        let own = self.typed_reply || self.from_phone;
         let message = Queued {
-            said: own.then(trek_core::queue::stamp),
+            said: said.or_else(|| own.then(trek_core::queue::stamp)),
             ..Queued::new(text, images)
         };
         self.deliver(id, message, follow, true, cx);
@@ -7102,7 +7105,21 @@ impl Workspace {
         follow: Option<FollowUp>,
         cx: &mut Context<Self>,
     ) {
-        self.own_words = true;
+        self.send_said(id, text, images, follow, trek_core::queue::stamp(), cx);
+    }
+
+    /// `send_own` for words written at `said` (`queue::stamp`) that had to wait to go out: a Stop
+    /// pressed on the computer meanwhile came after them.
+    pub fn send_said(
+        &mut self,
+        id: &str,
+        text: String,
+        images: Vec<PathBuf>,
+        follow: Option<FollowUp>,
+        said: i64,
+        cx: &mut Context<Self>,
+    ) {
+        self.own_words = Some(said);
         self.send_as(id, text, images, follow, cx);
     }
 
@@ -10626,12 +10643,16 @@ impl Workspace {
 
     /// The user's Stop on `id`. A turn running, it ends, and its agent's own sub-agents out in the
     /// background work on: each has a Stop of its own. None running, they're what there is to stop:
-    /// one goes at once, and of several the composer asks which (`ChooseStop`).
-    pub fn stop_pressed(&mut self, id: &str, cx: &mut Context<Self>) {
+    /// one goes at once, and of several the composer it was pressed at (`from`) asks which
+    /// (`ChooseStop`).
+    pub fn stop_pressed(&mut self, id: &str, from: &Scope, cx: &mut Context<Self>) {
         let turn = self.live.get(id).is_some_and(|l| l.turn_started.is_some());
         let here = !crate::machines::is_remote(id);
         if here && !turn && self.helpers_out(id).len() > 1 {
-            cx.emit(WorkspaceEvent::ChooseStop { id: id.to_string() });
+            cx.emit(WorkspaceEvent::ChooseStop {
+                id: id.to_string(),
+                own_window: matches!(from, Scope::Thread(_)),
+            });
         } else {
             self.stop_here(id, cx);
         }

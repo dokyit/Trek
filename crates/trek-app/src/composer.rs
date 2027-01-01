@@ -128,6 +128,8 @@ pub struct Composer {
     consult_open: bool,
     /// Stop asks which of the sub-agents out to stop (`stop_menu`).
     stop_open: bool,
+    /// The thread it was opened on: the menu goes when the composer moves to another.
+    stop_for: Option<String>,
     /// The press now down on Stop shut its menu, so letting go doesn't open it again.
     stop_shut: bool,
     /// The menu was shut by the event being handled.
@@ -442,7 +444,10 @@ impl Composer {
                 },
             ),
             cx.subscribe(&workspace, |this, ws, event: &WorkspaceEvent, cx| {
-                if let WorkspaceEvent::ChooseStop { id } = event
+                // The same thread can be in a window of its own and in the main one: only where
+                // Stop was pressed asks.
+                if let WorkspaceEvent::ChooseStop { id, own_window } = event
+                    && matches!(this.scope, Scope::Thread(_)) == *own_window
                     && ws.read(cx).thread_id_in(&this.scope) == Some(id.as_str())
                 {
                     this.open_stop(true, cx);
@@ -450,7 +455,10 @@ impl Composer {
             }),
             cx.observe_in(&workspace, window, |this, ws, window, cx| {
                 // Nothing left to ask about: they ended, or the user is on another thread.
-                if this.stop_open && this.stoppable_helpers(cx).len() < 2 {
+                if this.stop_open
+                    && (this.stoppable_helpers(cx).len() < 2
+                        || ws.read(cx).thread_id_in(&this.scope) != this.stop_for.as_deref())
+                {
                     this.open_stop(false, cx);
                 }
                 let cmd_enter = ws.read(cx).settings.general.send_with_cmd_enter;
@@ -584,6 +592,7 @@ impl Composer {
             consult_pinned: false,
             consult_open: false,
             stop_open: false,
+            stop_for: None,
             stop_shut: false,
             stop_shutting: false,
             consult_rail: None,
@@ -4848,6 +4857,9 @@ impl Composer {
 
     fn open_stop(&mut self, open: bool, cx: &mut Context<Self>) {
         self.stop_open = open;
+        self.stop_for = (open.then(|| self.workspace.read(cx).thread_id_in(&self.scope)))
+            .flatten()
+            .map(str::to_string);
         self.sync_overlay(cx);
         cx.notify();
     }
@@ -6344,7 +6356,9 @@ impl Render for Composer {
                     if this.stop_open {
                         this.open_stop(false, cx);
                     } else if let Some(id) = by_key.clone() {
-                        this.workspace.update(cx, |ws, cx| ws.stop_pressed(&id, cx));
+                        let scope = this.scope.clone();
+                        this.workspace
+                            .update(cx, |ws, cx| ws.stop_pressed(&id, &scope, cx));
                     }
                 }))
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -6352,7 +6366,9 @@ impl Render for Composer {
                         return;
                     }
                     if let Some(id) = thread_id.clone() {
-                        this.workspace.update(cx, |ws, cx| ws.stop_pressed(&id, cx));
+                        let scope = this.scope.clone();
+                        this.workspace
+                            .update(cx, |ws, cx| ws.stop_pressed(&id, &scope, cx));
                     }
                 }))
                 .into_any_element()

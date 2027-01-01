@@ -265,6 +265,19 @@ fn the_picture_s_stop_takes_the_computer_back_and_the_thread_works_on() {
             ws.send_own(&id, "go on".into(), vec![], None, cx)
         });
         assert!(!stopped(&trek, cx));
+        // Words from before Stop that only now were ready to go (what's with them was being copied)
+        // don't.
+        report(&trek, cx, &id, step("click", "Clicking", Some((20., 30.))));
+        let before = trek_core::queue::stamp();
+        cx.update(|cx| trek_app::background_use::BackgroundUse::stop_current(&b, cx));
+        trek.update(cx, |ws, cx| {
+            ws.send_said(&id, "and this".into(), vec![], None, before, cx)
+        });
+        assert!(stopped(&trek, cx));
+        trek.update(cx, |ws, cx| {
+            ws.send_own(&id, "go on".into(), vec![], None, cx)
+        });
+        assert!(!stopped(&trek, cx));
         // What waits in the queue from before Stop doesn't lift it once it goes; what's queued
         // after does.
         report(&trek, cx, &id, step("click", "Clicking", Some((20., 30.))));

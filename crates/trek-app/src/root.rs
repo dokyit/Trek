@@ -3201,7 +3201,7 @@ impl Render for TrekWindow {
                         // The editor's side bar has no menu to ask with.
                         match ws.ide() {
                             true => ws.stop_here(&id, cx),
-                            false => ws.stop_pressed(&id, cx),
+                            false => ws.stop_pressed(&id, &Scope::Main, cx),
                         }
                     }
                 })

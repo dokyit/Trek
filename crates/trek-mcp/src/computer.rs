@@ -7080,6 +7080,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(300));
         c.call("click", &json!({"x": 100, "y": 50})).unwrap();
         let told = trek.join().unwrap();
+        assert!(told.iter().all(|(m, _)| m == trek_ipc::COMPUTER_ACTIVITY));
         assert_eq!(told[0].1["action"], "screenshot");
         let click = &told[1].1;
         assert_eq!(

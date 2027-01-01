@@ -2511,6 +2511,19 @@ impl Workspace {
         {
             t.stopped = true;
         }
+        // Still out `STOP_WAIT` later, the agent wouldn't stop it, so how it ends is its own doing.
+        let (id, row) = (thread.to_string(), row.to_string());
+        let kept_on = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(super::STOP_WAIT).await;
+            let _ = this.update(cx, |ws, _| {
+                if let Some(t) = (ws.live.get_mut(&id))
+                    .and_then(|l| l.tasks.iter_mut().find(|t| t.id == row && t.done.is_none()))
+                {
+                    t.stopped = false;
+                }
+            });
+        });
+        self.keep(kept_on);
         Ok(())
     }
 
