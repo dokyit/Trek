@@ -5,9 +5,11 @@ import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -38,6 +40,13 @@ class ChangesCardTest {
 
     private fun show(files: List<ChangedFile>, opened: (String?) -> Unit = {}) = compose.setContent {
         TrekTheme { Box(Modifier.requiredHeight(800.dp).verticalScroll(rememberScrollState())) { ChangesCard(files, "trek", opened) } }
+    }
+
+    /** What the computer sends for a run GitHub hasn't named yet. */
+    @Test fun aListOfNoFilesDrawsNothing() {
+        compose.setContent { TrekTheme { Box(Modifier.testTag("row")) { ChangesCard(emptyList(), "trek") } } }
+        compose.onNodeWithTag("changes").assertDoesNotExist()
+        compose.onNodeWithTag("row").assertHeightIsEqualTo(0.dp)
     }
 
     @Test fun aLongListDrawsItsFirstFilesAndTheRestAreInTheList() {

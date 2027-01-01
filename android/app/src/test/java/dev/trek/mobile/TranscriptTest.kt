@@ -2,6 +2,7 @@ package dev.trek.mobile
 
 import dev.trek.mobile.model.Block
 import dev.trek.mobile.model.StepWords
+import dev.trek.mobile.model.TurnRows
 import dev.trek.mobile.proto.AgentRef
 import dev.trek.mobile.proto.Item
 import dev.trek.mobile.proto.SubAgentLink
@@ -40,6 +41,16 @@ class TranscriptTest {
         val sent = Item(id = "s", kind = "tool", tool = "agent", sub_agent = SubAgentLink(AgentRef("codex"), "Check the tests"))
         val blocks = Block.build(listOf(tool("t1", "read", "a"), sent, tool("t2", "read", "b")))
         assertEquals(listOf("g-t1", "s", "g-t2"), blocks.map { it.id })
+    }
+
+    /** What the computer sends for a run GitHub hasn't named yet: no step, and no turn's end. */
+    @Test fun aListOfNoChangedFilesIsNoStep() {
+        val none = Item(id = "i2", kind = "changes", files = emptyList())
+        val blocks = Block.build(listOf(tool("i1", "command", "ls"), none, tool("i3", "command", "ls")))
+        assertEquals(listOf("g-i1", "i2", "g-i3"), blocks.map { it.id })
+        assertEquals("Ran 1 command", (blocks[0] as Block.Steps).summary)
+        assertEquals("Ran 1 command", (blocks[2] as Block.Steps).summary)
+        assertEquals(emptyList<String>(), TurnRows.ends(Block.build(listOf(none)), open = false))
     }
 
     @Test fun aRunIsSummedUpInTheIphonesWordsAndOrder() {

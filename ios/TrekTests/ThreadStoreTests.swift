@@ -215,6 +215,15 @@ struct ThreadStoreTests {
 
     private func strange(_ id: String, seq: Int64) -> TItem { TItem(id: id, seq: seq, body: .unknown("hologram")) }
 
+    /// What the Mac sends for a run GitHub hasn't named yet: no row, and no step.
+    @Test func aListOfNoChangedFilesMakesNoRow() {
+        let none = TItem(id: "i2", seq: 2, body: .changes(TurnChanges(files: [], added: 0, removed: 0)))
+        let blocks = Block.build([tool("i1", seq: 1, call: "a"), none, tool("i3", seq: 3, call: "b")]).blocks
+        #expect(blocks.map(\.id) == ["g-i1", "g-i3"])
+        #expect(blocks.map(\.count) == [1, 1])
+        #expect(Block.build([none]).blocks.isEmpty)
+    }
+
     /// One muted row for a run of them, where there was nothing; the tool groups around it stay
     /// two groups, with the row between saying why.
     @Test func itemsOfAnUnknownKindGetOneRow() {

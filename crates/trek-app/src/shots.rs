@@ -7235,7 +7235,7 @@ fn accounts_demo(ws: &Entity<Workspace>, cx: &mut App) {
 /// screen (`pr_card::demo`), so its states can be shot without a real `gh`. States: open,
 /// creating, pushing, opening, fetching, checking, conflicted, resolving, resolved, ready,
 /// cancelled (its checks were), merging, merged, closed, failed, release, release-published, release-failed, run,
-/// run-running, run-passed, run-failed, and a workspace's 40 checks at work: checks-running,
+/// run-running, run-passed, run-failed, run-nameless (nothing shows), and a workspace's 40 checks at work: checks-running,
 /// checks-failed (one, while others run), checks-waiting (none begun), checks-passed, checks-five, checks-one.
 fn pr_demo(ws: &Entity<Workspace>, arg: &str, cx: &mut App) {
     ws.update(cx, |ws, cx| {
