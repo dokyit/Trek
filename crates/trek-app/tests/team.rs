@@ -106,6 +106,15 @@ fn the_team_tool_shows_everyone_and_stops_them() {
         .await;
         trek.render(cx);
         assert!(!trek.visible(cx, "team-stop"), "nothing is left to stop");
+        // Nor to read: with nobody at work it isn't drawn again and again.
+        pass(cx, Duration::from_secs(30));
+        trek_app::test_support::take_renders();
+        for _ in 0..12 {
+            pass(cx, Duration::from_secs(5));
+        }
+        let renders = trek_app::test_support::take_renders();
+        let drawn = renders.get("TeamPanel").copied().unwrap_or(0);
+        assert!(drawn <= 2, "drawn {drawn} times in a minute");
     });
 }
 

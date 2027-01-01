@@ -65,7 +65,7 @@ pub struct TeamPanel {
     /// What the job took, and the read under way.
     took: Option<Took>,
     _read: Option<Task<()>>,
-    /// How many were at work as that read began, and whether the job moved since.
+    /// How many were at work as that read began, and whether the workspace changed since.
     at_work: usize,
     moved: bool,
     _sub: Subscription,
@@ -75,7 +75,10 @@ impl EventEmitter<Went> for TeamPanel {}
 
 impl TeamPanel {
     pub fn new(workspace: Entity<Workspace>, cx: &mut Context<Self>) -> Self {
-        let _sub = cx.observe(&workspace, |_, _, cx| cx.notify());
+        let _sub = cx.observe(&workspace, |this, _, cx| {
+            this.moved = true;
+            cx.notify();
+        });
         Self {
             workspace,
             thread: None,
@@ -110,7 +113,6 @@ impl TeamPanel {
         let same = self.took.as_ref().is_some_and(|t| t.lead == team.lead);
         let at_work = team.count(Stands::live);
         if same && self._read.is_some() && at_work == self.at_work {
-            self.moved = true;
             return;
         }
         (self.at_work, self.moved) = (at_work, false);
