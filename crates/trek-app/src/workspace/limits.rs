@@ -90,6 +90,8 @@ fn due(windows: impl IntoIterator<Item = Window>) -> Option<Window> {
 pub struct Resuming {
     pub sent: Option<Queued>,
     pub tries: u32,
+    /// `Pause::for_peers`.
+    pub for_peers: bool,
 }
 
 /// Asks an agent for its usage windows before a resume, answering on the channel (`None`: it
@@ -171,6 +173,7 @@ impl Workspace {
             return;
         }
         let now = self.now();
+        self.look_again(id);
         let (resuming, queued) = match self.live.get_mut(id) {
             Some(l) => (l.resuming.take(), follow_ups::take_to_wait(l)),
             None => (None, vec![]),
@@ -192,7 +195,8 @@ impl Workspace {
         let muse_stopped = self.live.get(id).is_some_and(|l| l.muse_stopped.is_some());
         let auto = !held
             && !muse_stopped
-            && (self.settings.general.on_usage_limit == OnUsageLimit::Resume || resuming.is_some());
+            && (self.settings.general.on_usage_limit == OnUsageLimit::Resume
+                || resuming.as_ref().is_some_and(|r| !r.for_peers));
         // A limit that named no window is often one of those the agent's usage shows.
         let scope = match hit.scope {
             LimitScope::Other => self
@@ -234,7 +238,10 @@ impl Workspace {
         } else {
             vec![]
         };
+        let asked = pause.resume && !pause.for_peers;
         pause.resume |= !pause.queued.is_empty();
+        pause.for_peers =
+            pause.resume && !asked && pause.queued.iter().all(|q| !q.awaited_by.is_empty());
         let notice = match pause.resets_at {
             Some(at) if pause.resume => said!(
                 "limit-paused-until",
@@ -746,7 +753,7 @@ impl Workspace {
         if self.pause(id).is_some_and(|p| p.cleared) {
             return self.end_pause(id, true, cx);
         }
-        self.update_pause(id, cx, |p| p.resume = true);
+        self.update_pause(id, cx, |p| (p.resume, p.for_peers) = (true, false));
     }
 
     /// Whether `id` runs a Google agent on a personal plan, which no schedule may run.
@@ -847,6 +854,10 @@ impl Workspace {
             unsent.sort_by_key(|u| u.order);
             let mut back = self.lost(unsent.into_iter().flat_map(|u| u.said).collect());
             back.extend(pause.queued);
+            // As rows they've nobody waiting for their answer until the user sends them.
+            for by in back.iter().flat_map(|q| &q.awaited_by) {
+                self.stop_awaiting_for(id, by);
+            }
             self.hand_back(id, back, cx);
         }
         self.schedule_limits(cx);
@@ -868,6 +879,7 @@ impl Workspace {
         // waiting for the connection is the user trying again too.
         if pause.resets_at.is_some() && !pause.offline && !self.held_from_schedules(id) {
             self.update_pause(id, cx, |p| {
+                p.for_peers = (p.for_peers || !p.resume) && !message.awaited_by.is_empty();
                 p.queued.push(message);
                 p.resume = true;
             });
@@ -1038,7 +1050,7 @@ impl Workspace {
     /// The limit has reset: send what waited for it (or "continue"), in order, and say so (once:
     /// not again for each try after a resume that met the limit again).
     fn resume_now(&mut self, id: &str, cx: &mut Context<Self>) {
-        let Some(pause) = self.pause(id).cloned() else {
+        let Some(mut pause) = self.pause(id).cloned() else {
             return;
         };
         if self.staff_holds_back(id, cx) {
@@ -1055,6 +1067,15 @@ impl Workspace {
             t.paused = None;
             t.snoozed_until = None;
         });
+        self.keep_held(id, &mut pause);
+        // It was to go on for messages that are the user's to send now, and for nothing else.
+        if pause.for_peers && pause.queued.is_empty() {
+            self.keep_agents_queue();
+            self.queue_changed(id, cx);
+            // What reported while it was paused wakes it, as where a pause just ends.
+            self.deliver_wakes(id, cx);
+            return;
+        }
         self.send_resume(id, &pause, cx);
         let title = self.thread(id).map(|t| t.title.clone()).unwrap_or_default();
         if pause.tries == 0
@@ -1077,6 +1098,8 @@ impl Workspace {
         // A sub-agent takes its task back up, before its session starts (an advising one's is
         // read-only).
         self.task_resumed(id, cx);
+        let mut pause = pause.clone();
+        self.keep_held(id, &mut pause);
         let mut messages = pause.messages().into_iter();
         let Some(first) = messages.next() else { return };
         let running = self.turn_running(id);
@@ -1087,6 +1110,7 @@ impl Workspace {
             live.resuming = Some(Resuming {
                 sent: (!pause.queued.is_empty()).then(|| first.clone()),
                 tries: pause.tries,
+                for_peers: pause.for_peers,
             });
             self.deliver(id, first, None, true, cx);
         }

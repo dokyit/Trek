@@ -867,7 +867,7 @@ impl Workspace {
         };
         let thread = c.person.thread.clone();
         if heard || self.thread_gone(&thread) {
-            let _ = self.store.drop_report(&c.person.word_id());
+            let _ = self.store.drop_report(&thread, &c.person.word_id());
             return;
         }
         let (report, _) = self.hold_word(&c.person, &in_words(&answer));

@@ -1,6 +1,7 @@
 //! Threads an agent starts as the user's own (`start_thread`) and hands its work to (`handoff`).
 //! The mock agent calls Trek over the same socket `trek-mcp orchestrate` uses
-//! (`mock:start-thread`, `mock:handoff`); other tests call the tools directly.
+//! (`mock:start-thread`, `mock:handoff`); other tests call the tools directly. And the same tools
+//! on the user's other threads: which are in reach, and messages between agents there.
 
 mod common;
 
@@ -11,6 +12,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use trek_app::workspace::{Route, ThreadState, UndoAction, WorkspaceEvent};
 use trek_core::lineage::{self, Link};
+use trek_core::settings::OtherThreads;
 use trek_core::store::Item;
 use trek_core::{HandHolding, RunState, ThreadSource};
 
@@ -468,10 +470,7 @@ fn thread_tools_reach_only_threads_the_agent_started() {
                 ws.send_to_thread(&id, &new, Some("hi"), None, cx)
             })
             .unwrap_err();
-        assert!(
-            refused.contains("only message threads you started"),
-            "{refused}"
-        );
+        assert!(refused.contains("only the user can write"), "{refused}");
         // Nor over an approval only the user can give: the message would answer it.
         let asking = trek
             .update(cx, |ws, cx| {
@@ -1394,6 +1393,636 @@ async fn transcript_call(
     }
 }
 
+/// The ids `list_threads` answers `asked` with.
+fn ids_of(trek: &Trek, cx: &TestAppContext, caller: &str, asked: serde_json::Value) -> Vec<String> {
+    list_of(trek, cx, caller, asked)["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["id"].as_str().unwrap().to_string())
+        .collect()
+}
+
+fn allow(trek: &Trek, cx: &mut TestAppContext, others: OtherThreads) {
+    trek.update(cx, |ws, _| ws.settings.permissions.other_threads = others);
+}
+
+fn write_to(
+    trek: &Trek,
+    cx: &mut TestAppContext,
+    (from, to): (&str, &str),
+    text: &str,
+    when: Option<&str>,
+) -> Result<serde_json::Value, String> {
+    let sent = trek.update(cx, |ws, cx| {
+        ws.send_to_thread(from, to, Some(text), when, cx)
+    });
+    cx.run_until_parked();
+    sent
+}
+
+#[test]
+fn an_agent_reaches_its_projects_threads_and_every_ones_only_if_allowed() {
+    run(async |cx| {
+        let trek = open(cx);
+        let id = trek.quiet_thread(cx);
+        let other = trek.quiet_thread(cx);
+        let side = stored_thread(&trek, cx, |t| t.side_of = Some(other.clone()));
+        let kid = stored_thread(&trek, cx, |t| t.parent_id = Some(other.clone()));
+        let put_away = trek.quiet_thread(cx);
+        trek.update(cx, |ws, cx| ws.archive(&put_away, cx));
+        let elsewhere = common::new_project("elsewhere");
+        let theirs = stored_thread(&trek, cx, |t| {
+            let project = trek_core::store::Store::in_memory().unwrap();
+            let there = project
+                .create_thread(
+                    Some(&elsewhere),
+                    mock(),
+                    None,
+                    trek_core::Effort::Medium,
+                    HandHolding::Auto,
+                )
+                .unwrap();
+            (t.project_id, t.cwd) = (there.project_id, there.cwd);
+            t.hand_holding = HandHolding::Supervised;
+        });
+
+        // Nothing of the kind until the user allows it.
+        for asked in [
+            json!({ "scope": "project" }),
+            json!({ "scope": "all" }),
+            json!({ "archived": true }),
+        ] {
+            let why = trek
+                .read(cx, |ws, _| ws.list_threads(&id, &asked))
+                .unwrap_err();
+            assert!(why.contains("Settings › Permissions"), "{why}");
+        }
+        for asked in [
+            trek.read(cx, |ws, _| ws.thread_status(&id, &other)),
+            trek.read(cx, |ws, _| ws.read_thread(&id, &other)),
+            write_to(&trek, cx, (&id, &other), "hi", None),
+        ] {
+            let why = asked.unwrap_err();
+            assert!(why.contains("Settings › Permissions"), "{why}");
+        }
+        allow(&trek, cx, OtherThreads::Project);
+
+        // Its own by default, of which it has none; the project's as asked, itself aside, with no
+        // sub-agent, side chat or archived one.
+        assert!(ids_of(&trek, cx, &id, json!({})).is_empty());
+        let project = ids_of(&trek, cx, &id, json!({ "scope": "project" }));
+        assert_eq!(project, [other.clone()], "not {side} nor {kid}");
+        let archived = list_of(
+            &trek,
+            cx,
+            &id,
+            json!({ "scope": "project", "archived": true }),
+        );
+        assert_eq!(archived["threads"][0]["id"], put_away.as_str());
+        assert_eq!(archived["threads"][0]["status"], "archived");
+        assert_eq!(archived["counts"], json!({ "archived": 1 }));
+        trek.read(cx, |ws, _| ws.thread_status(&id, &other))
+            .expect("in reach");
+        for asked in [
+            trek.read(cx, |ws, _| ws.thread_status(&id, &theirs)),
+            trek.read(cx, |ws, _| ws.read_thread(&id, &theirs)),
+            write_to(&trek, cx, (&id, &theirs), "hi", None),
+            trek.read(cx, |ws, _| ws.list_threads(&id, &json!({ "scope": "all" }))),
+        ] {
+            let why = asked.unwrap_err();
+            assert!(why.contains("Settings › Permissions"), "{why}");
+        }
+
+        allow(&trek, cx, OtherThreads::All);
+        let mut all = ids_of(&trek, cx, &id, json!({ "scope": "all" }));
+        all.sort();
+        let mut both = vec![other.clone(), theirs.clone()];
+        both.sort();
+        assert_eq!(all, both);
+        assert_eq!(
+            ids_of(&trek, cx, &id, json!({ "scope": "project" })),
+            [other.clone()]
+        );
+        trek.read(cx, |ws, _| ws.read_thread(&id, &theirs))
+            .expect("in reach");
+        write_to(&trek, cx, (&id, &theirs), "explain the startup", None).expect("sent");
+
+        // Nobody writes to these, nor to itself, nor from a sub-agent or a side chat.
+        for (from, to, why) in [
+            (&id, &side, "side chat"),
+            (&id, &kid, "sub-agent"),
+            (&id, &put_away, "archived"),
+            (&id, &id, "this thread"),
+            (&kid, &id, "sub-agent"),
+            (&side, &id, "side chat"),
+        ] {
+            let refused = write_to(&trek, cx, (from, to), "hi", None).unwrap_err();
+            assert!(refused.contains(why), "{why}: {refused}");
+        }
+    });
+}
+
+/// A bot works within its own access, on what comes from outside, and Muse's threads are held to
+/// the same till the user lets them have more: no agent lists, follows or writes to them.
+#[test]
+fn bots_muses_and_editor_threads_are_out_of_reach() {
+    run(async |cx| {
+        use trek_core::bots::muse_control::from_muse;
+        let trek = open(cx);
+        allow(&trek, cx, OtherThreads::All);
+        let id = trek.quiet_thread(cx);
+        let muses = stored_thread(&trek, cx, |t| t.from_muse = true);
+        let editor = trek.editor_chat(cx);
+        let board = stored_thread(&trek, cx, |t| t.for_board = true);
+        let other = trek.quiet_thread(cx);
+        for scope in ["project", "all"] {
+            assert_eq!(
+                ids_of(&trek, cx, &id, json!({ "scope": scope })),
+                [other.clone()]
+            );
+        }
+        for asked in [
+            trek.read(cx, |ws, _| ws.thread_status(&id, &muses)),
+            trek.read(cx, |ws, _| ws.read_thread(&id, &muses)),
+            write_to(&trek, cx, (&id, &muses), "hi", None),
+        ] {
+            let why = asked.unwrap_err();
+            assert!(why.contains("a bot's"), "{why}");
+        }
+        for (from, to) in [(&id, &editor), (&editor, &id), (&id, &board), (&board, &id)] {
+            let refused = write_to(&trek, cx, (from, to), "hi", None).unwrap_err();
+            assert!(
+                refused.contains("editor") && refused.contains("design"),
+                "{refused}"
+            );
+        }
+
+        // What isn't Muse's to know of stays so where it's sent.
+        let kept = stored_thread(&trek, cx, |t| t.kept_from_muse = true);
+        write_to(&trek, cx, (&id, &other), "explain the startup", None).unwrap();
+        trek.wait_done(cx, &other, RunState::Idle).await;
+        assert!(!trek.read(cx, |ws, _| ws.thread(&other).unwrap().kept_from_muse));
+        write_to(&trek, cx, (&kept, &other), "explain the startup", None).unwrap();
+        assert!(trek.read(cx, |ws, _| ws.thread(&other).unwrap().kept_from_muse));
+        // And where it's answered or read.
+        let (asks, reads) = (trek.quiet_thread(cx), trek.quiet_thread(cx));
+        write_to(&trek, cx, (&asks, &kept), "explain the startup", None).unwrap();
+        let waits = asks.clone();
+        trek.wait(cx, "the wake-up", move |ws| wakes_in(ws, &waits) == 1)
+            .await;
+        transcript_call(&trek, cx, &reads, "read_thread", json!({ "id": kept }))
+            .await
+            .unwrap();
+        for id in [&asks, &reads] {
+            assert!(trek.read(cx, |ws, _| ws.thread(id).unwrap().kept_from_muse));
+        }
+
+        // Nor do Muse's words go on to another thread.
+        let told = trek.quiet_thread(cx);
+        trek.update(cx, |ws, cx| {
+            ws.send_to(&told, from_muse("mock:say Done"), vec![], cx)
+        });
+        trek.wait_done(cx, &told, RunState::Idle).await;
+        let refused = write_to(&trek, cx, (&told, &id), "hi", None).unwrap_err();
+        assert!(refused.contains("Muse had a say"), "{refused}");
+    });
+}
+
+/// What isn't Muse's to know of stays so in a thread whose agent looked it up, and in the one that
+/// hears of that.
+#[test]
+fn what_is_kept_from_muse_stays_so_where_its_transcript_is_read_and_news_of_it_goes() {
+    run(async |cx| {
+        let trek = common::open_with(cx, |s| s.tools.orchestration = true);
+        let kept = stored_thread(&trek, cx, |t| t.kept_from_muse = true);
+        let is_kept = |trek: &Trek, cx: &TestAppContext, id: &str| {
+            trek.read(cx, |ws, _| ws.thread(id).unwrap().kept_from_muse)
+        };
+        for (method, asked) in [
+            ("transcript_read", json!({ "thread": kept })),
+            ("transcript_search", json!({ "thread": kept, "query": "x" })),
+        ] {
+            let reads = trek.quiet_thread(cx);
+            let _ = transcript_call(&trek, cx, &reads, method, asked).await;
+            assert!(is_kept(&trek, cx, &reads), "{method}");
+        }
+        // How it stands and its last answer: nothing to it where it's out of reach.
+        for method in ["thread_status", "read_thread"] {
+            for others in [OtherThreads::Off, OtherThreads::Project] {
+                allow(&trek, cx, others);
+                let reads = trek.quiet_thread(cx);
+                let asked = json!({ "id": kept });
+                let told = transcript_call(&trek, cx, &reads, method, asked).await;
+                assert_eq!(told.is_ok(), others != OtherThreads::Off, "{method}");
+                assert_eq!(is_kept(&trek, cx, &reads), told.is_ok(), "{method}");
+            }
+        }
+        allow(&trek, cx, OtherThreads::Off);
+        // Nothing new to it in what its own sub-agent and side chat say, nor in an ordinary one.
+        let reads = trek.quiet_thread(cx);
+        let plain = trek.quiet_thread(cx);
+        let kid = stored_thread(&trek, cx, |t| t.parent_id = Some(reads.clone()));
+        let side = stored_thread(&trek, cx, |t| t.side_of = Some(reads.clone()));
+        for other in [&plain, &kid, &side] {
+            let asked = json!({ "thread": other });
+            let _ = transcript_call(&trek, cx, &reads, "transcript_read", asked).await;
+            assert!(!is_kept(&trek, cx, &reads));
+        }
+
+        // A thread it started, kept since: the news of it.
+        let starter = trek.quiet_thread(cx);
+        let new = trek
+            .update(cx, |ws, cx| {
+                ws.start_agent_thread(&starter, &json!({ "prompt": "mock:long 2s" }), cx)
+            })
+            .unwrap();
+        let asked = json!({ "thread": kept });
+        let _ = transcript_call(&trek, cx, &new, "transcript_read", asked).await;
+        assert!(is_kept(&trek, cx, &new) && !is_kept(&trek, cx, &starter));
+        let waits = starter.clone();
+        trek.wait(cx, "the wake-up", move |ws| wakes_in(ws, &waits) == 1)
+            .await;
+        assert!(is_kept(&trek, cx, &starter));
+    });
+}
+
+/// What `read_thread` gives of a thread, one its agent started or another in reach, has nothing in
+/// it that looks like a secret.
+#[test]
+fn a_thread_read_by_another_keeps_its_secrets() {
+    run(async |cx| {
+        let trek = open(cx);
+        allow(&trek, cx, OtherThreads::Project);
+        let id = trek.quiet_thread(cx);
+        let token = format!("ghp_{}", "a1B2".repeat(9));
+        let phrase = "correct horse battery staple";
+        // The second is cut for its length in the middle of what it gives away.
+        let most = trek_core::orchestrate::RESULT_CAP;
+        let long = "word ".repeat(most / 5 - 4);
+        for (said, kept, shown) in [
+            (
+                format!("The build used {token}."),
+                token.as_str(),
+                "The build used [redacted].",
+            ),
+            (
+                format!("{long}password=\"{phrase}\" and more"),
+                "correct",
+                "word",
+            ),
+        ] {
+            for starter in [None, Some(id.clone())] {
+                let other = stored_thread(&trek, cx, |t| t.started_by = starter.clone());
+                let item = Item::Assistant { text: said.clone() };
+                trek.update(cx, |ws, _| {
+                    ws.store.append_items(&other, [(&*other, &item)]).unwrap()
+                });
+                let asked = json!({ "id": other });
+                let read = transcript_call(&trek, cx, &id, "read_thread", asked)
+                    .await
+                    .unwrap();
+                let answer = read["answer"].as_str().unwrap();
+                assert!(answer.contains(shown) && !answer.contains(kept), "{read}");
+            }
+        }
+    });
+}
+
+/// In another project, a thread takes messages only from an agent that could start one like it
+/// there: one that asks first, unless the sender has Full access.
+#[test]
+fn an_agent_writes_in_another_project_only_as_it_may_start_a_thread_there() {
+    run(async |cx| {
+        let trek = open(cx);
+        allow(&trek, cx, OtherThreads::All);
+        let elsewhere = common::new_project("elsewhere");
+        let place = trek.read(cx, |ws, _| {
+            let level = HandHolding::Supervised;
+            let effort = trek_core::Effort::Medium;
+            let t = (ws.store).create_thread(Some(&elsewhere), mock(), None, effort, level);
+            let t = t.unwrap();
+            (t.project_id, t.cwd)
+        });
+        let there = |level: HandHolding| {
+            let (project, cwd) = place.clone();
+            move |t: &mut trek_core::store::Thread| {
+                (t.project_id, t.cwd, t.hand_holding) = (project, cwd, level);
+            }
+        };
+        let with =
+            |level: HandHolding| move |t: &mut trek_core::store::Thread| t.hand_holding = level;
+        use HandHolding::*;
+        for (mine, theirs, goes) in [
+            (Auto, Supervised, true),
+            (Auto, Auto, false),
+            (AutoAcceptEdits, AutoAcceptEdits, false),
+            (Supervised, Auto, false),
+            (FullAccess, Auto, true),
+            (FullAccess, FullAccess, true),
+        ] {
+            let from = stored_thread(&trek, cx, with(mine));
+            let to = stored_thread(&trek, cx, there(theirs));
+            let sent = write_to(&trek, cx, (&from, &to), "explain the startup", None);
+            assert_eq!(sent.is_ok(), goes, "{mine:?} to {theirs:?}: {sent:?}");
+            if let Err(why) = sent {
+                assert!(why.contains("more access"), "{why}");
+            }
+        }
+    });
+}
+
+#[test]
+fn an_agent_writes_only_where_nobody_has_more_access_than_it_has() {
+    run(async |cx| {
+        let trek = open(cx);
+        allow(&trek, cx, OtherThreads::Project);
+        let id = trek.quiet_thread(cx);
+        let freer = stored_thread(&trek, cx, |t| t.hand_holding = HandHolding::FullAccess);
+        let refused = write_to(&trek, cx, (&id, &freer), "hi", None).unwrap_err();
+        assert!(refused.contains("more access"), "{refused}");
+        write_to(&trek, cx, (&freer, &id), "explain the startup", None).expect("less is fine");
+        trek.wait_done(cx, &id, RunState::Idle).await;
+
+        // Planning, it writes only to one that plans too.
+        let other = trek.quiet_thread(cx);
+        let plan = |trek: &Trek, cx: &mut TestAppContext, id: &str| {
+            trek.update(cx, |ws, _| {
+                ws.live.entry(id.to_string()).or_default().plan = true
+            })
+        };
+        plan(&trek, cx, &id);
+        let refused = write_to(&trek, cx, (&id, &other), "hi", None).unwrap_err();
+        assert!(refused.contains("plan mode"), "{refused}");
+        plan(&trek, cx, &other);
+        write_to(&trek, cx, (&id, &other), "hi", None).expect("both plan");
+    });
+}
+
+#[test]
+fn an_agent_hears_the_answer_of_a_thread_it_wrote_to_without_having_started_it() {
+    run(async |cx| {
+        let trek = open(cx);
+        allow(&trek, cx, OtherThreads::Project);
+        let id = trek.quiet_thread(cx);
+        let third = trek.quiet_thread(cx);
+        let other = trek.quiet_thread(cx);
+        let sent = write_to(&trek, cx, (&id, &other), "mock:long 2s", None).unwrap();
+        assert_eq!(sent["delivery"], "started_turn", "{sent}");
+        assert!(sent["note"].as_str().unwrap().contains("wakes you"));
+        // It's told who wrote, and that isn't the user's word.
+        let first = trek.items(cx, &other).into_iter().find_map(|i| match i {
+            Item::User { text, .. } => Some(text),
+            _ => None,
+        });
+        let first = first.unwrap();
+        assert!(
+            trek_core::queue::is_from_peer(&first) && first.contains(&id),
+            "{first}"
+        );
+        // Another writes meanwhile: each hears, once.
+        write_to(&trek, cx, (&third, &other), "And the docs", None).unwrap();
+        for from in [&id, &third] {
+            let from = from.clone();
+            trek.wait(cx, "the wake-up", move |ws| wakes_in(ws, &from) == 1)
+                .await;
+        }
+        settle(cx).await;
+        for from in [&id, &third] {
+            assert_eq!(trek.read(cx, |ws, _| wakes_in(ws, from)), 1);
+            assert!(wakes(&trek, cx, from)[0].contains(&other));
+        }
+        assert_eq!(
+            trek.read(cx, |ws, _| wakes_in(ws, &other)),
+            0,
+            "their turns for the news are none to it"
+        );
+        let rest = trek.read(cx, |ws, _| {
+            (
+                ws.store.awaited_replies().unwrap(),
+                ws.store.held_reports().unwrap(),
+            )
+        });
+        assert!(rest.0.is_empty() && rest.1.is_empty(), "{rest:?}");
+
+        // The user's own turn there wakes nobody.
+        trek.update(cx, |ws, cx| {
+            ws.send_to(&other, "explain the startup".into(), vec![], cx)
+        });
+        trek.wait_done(cx, &other, RunState::Idle).await;
+        settle(cx).await;
+        assert_eq!(trek.read(cx, |ws, _| wakes_in(ws, &id)), 1);
+    });
+}
+
+/// The user's turn and the user's Stop are theirs: only the agent that started a thread stops a
+/// turn there, or sets it going again after a Stop.
+#[test]
+fn an_agent_neither_stops_nor_restarts_a_thread_it_didnt_start() {
+    run(async |cx| {
+        let trek = open(cx);
+        allow(&trek, cx, OtherThreads::Project);
+        let id = trek.quiet_thread(cx);
+        let other = trek.quiet_thread(cx);
+        // Stopped by the user: no news, and nothing more to it.
+        write_to(&trek, cx, (&id, &other), "mock:long 600s", None).unwrap();
+        let why = write_to(&trek, cx, (&id, &other), "Stop that", Some("stop_first")).unwrap_err();
+        assert!(why.contains("a thread you started"), "{why}");
+        assert_eq!(state(&trek, cx, &other), ThreadState::Working);
+        trek.update(cx, |ws, cx| ws.interrupt(&other, cx));
+        trek.wait_done(cx, &other, RunState::Idle).await;
+        settle(cx).await;
+        assert_eq!(trek.read(cx, |ws, _| wakes_in(ws, &id)), 0);
+        assert!(trek.read(cx, |ws, _| ws.store.awaited_replies().unwrap().is_empty()));
+        for when in [None, Some("after_turn")] {
+            let why = write_to(&trek, cx, (&id, &other), "Go on", when).unwrap_err();
+            assert!(why.contains("The user stopped that thread"), "{why}");
+        }
+        assert!(!trek.read(cx, |ws, _| ws.turn_running(&other)));
+        // Nor into a turn its agent takes on its own, as when something it sent out reports.
+        let news = trek_core::orchestrate::Report {
+            id: "scout".into(),
+            title: "Scout".into(),
+            model: "Mock Swift".into(),
+            outcome: trek_core::orchestrate::Outcome::Done("All done.".into()),
+            thread: None,
+        };
+        let why = trek.update(cx, |ws, cx| {
+            let text = trek_core::orchestrate::wake_text(&[news]);
+            ws.send_to(&other, text, vec![], cx);
+            assert!(ws.turn_running(&other));
+            ws.send_to_thread(&id, &other, Some("Go on"), None, cx)
+        });
+        let why = why.unwrap_err();
+        assert!(why.contains("The user stopped that thread"), "{why}");
+        trek.wait_done(cx, &other, RunState::Idle).await;
+        trek.update(cx, |ws, cx| {
+            ws.send_to(&other, "explain the startup".into(), vec![], cx)
+        });
+        trek.wait_done(cx, &other, RunState::Idle).await;
+        write_to(&trek, cx, (&id, &other), "Go on", None).expect("the user has gone on");
+    });
+}
+
+/// Stopped by its starter's agent for a message, a thread owes its answer to whoever else wrote
+/// there too.
+#[test]
+fn a_thread_its_starter_stops_for_a_message_answers_the_others_too() {
+    run(async |cx| {
+        let trek = open(cx);
+        allow(&trek, cx, OtherThreads::Project);
+        let id = trek.quiet_thread(cx);
+        let third = trek.quiet_thread(cx);
+        let new = trek
+            .update(cx, |ws, cx| {
+                ws.start_agent_thread(&id, &json!({ "prompt": "mock:long 600s" }), cx)
+            })
+            .unwrap();
+        wait_state(&trek, cx, &new, ThreadState::Working).await;
+        write_to(&trek, cx, (&third, &new), "And the docs", None).unwrap();
+        let sent = write_to(
+            &trek,
+            cx,
+            (&id, &new),
+            "explain the startup",
+            Some("stop_first"),
+        )
+        .unwrap();
+        assert_eq!(sent["delivery"], "stopped_then_sent", "{sent}");
+        for from in [&id, &third] {
+            let waits = from.clone();
+            trek.wait(cx, "the wake-up", move |ws| wakes_in(ws, &waits) == 1)
+                .await;
+            assert!(wakes(&trek, cx, from)[0].contains("How the app starts"));
+        }
+    });
+}
+
+/// `caller`'s agent calls `read_thread` on `id` and waits for its answer (`answered`).
+fn waiting_call(
+    trek: &Trek,
+    cx: &mut TestAppContext,
+    caller: &str,
+    id: &str,
+) -> async_channel::Receiver<trek_app::ipc::Reply> {
+    let (reply, answer) = async_channel::unbounded();
+    trek.update(cx, |ws, cx| {
+        ws.handle_call(
+            trek_app::ipc::Call {
+                thread: caller.to_string(),
+                method: "read_thread".into(),
+                params: json!({ "id": id, "wait": true }),
+                reply,
+            },
+            cx,
+        )
+    });
+    answer
+}
+
+async fn answered(answer: &async_channel::Receiver<trek_app::ipc::Reply>) -> serde_json::Value {
+    loop {
+        if let trek_app::ipc::Reply::Done(read) = answer.recv().await.unwrap() {
+            return read.unwrap();
+        }
+    }
+}
+
+/// The user's message waits behind the turn an agent's message started: the agent gets that turn's
+/// answer as it ends, in its call if one waits, whatever becomes of the user's.
+#[test]
+fn an_agent_hears_the_turn_its_message_went_to_not_the_users_next() {
+    run(async |cx| {
+        let trek = open(cx);
+        allow(&trek, cx, OtherThreads::Project);
+        for in_a_call in [false, true] {
+            let id = trek.quiet_thread(cx);
+            let other = trek.quiet_thread(cx);
+            write_to(&trek, cx, (&id, &other), "mock:long 2s", None).unwrap();
+            trek.update(cx, |ws, _| {
+                (ws.live.get_mut(&other).unwrap().queued)
+                    .push(trek_core::queue::Queued::new("mock:long 600s", vec![]))
+            });
+            if in_a_call {
+                let answer = waiting_call(&trek, cx, &id, &other);
+                let read = answered(&answer).await;
+                assert_eq!(read["status"], "finished", "{read}");
+                assert!(read["answer"].is_string(), "{read}");
+            } else {
+                let waits = id.clone();
+                trek.wait(cx, "the wake-up", move |ws| wakes_in(ws, &waits) == 1)
+                    .await;
+            }
+            assert_eq!(state(&trek, cx, &other), ThreadState::Working);
+            assert!(trek.read(cx, |ws, _| ws.store.awaited_replies().unwrap().is_empty()));
+            // The user's own turn stopped, there's nothing more to tell.
+            trek.update(cx, |ws, cx| ws.interrupt(&other, cx));
+            trek.wait_done(cx, &other, RunState::Idle).await;
+            settle(cx).await;
+            let heard = trek.read(cx, |ws, _| wakes_in(ws, &id));
+            assert_eq!(heard, usize::from(!in_a_call));
+        }
+    });
+}
+
+/// The thread's starter, another agent that wrote there and one whose call waits on it: a call's
+/// answer is news to its own caller only.
+#[test]
+fn a_call_that_waits_tells_only_the_agent_that_made_it() {
+    run(async |cx| {
+        let trek = open(cx);
+        allow(&trek, cx, OtherThreads::Project);
+        let id = trek.quiet_thread(cx);
+        let third = trek.quiet_thread(cx);
+        let new = trek
+            .update(cx, |ws, cx| {
+                ws.start_agent_thread(&id, &json!({ "prompt": "mock:long 2s" }), cx)
+            })
+            .unwrap();
+        wait_state(&trek, cx, &new, ThreadState::Working).await;
+        write_to(&trek, cx, (&third, &new), "And the docs", None).unwrap();
+        let answer = waiting_call(&trek, cx, &third, &new);
+        let read = answered(&answer).await;
+        assert_eq!(read["status"], "finished", "{read}");
+        let starter = id.clone();
+        trek.wait(cx, "the starter's wake-up", move |ws| {
+            wakes_in(ws, &starter) == 1
+        })
+        .await;
+        settle(cx).await;
+        assert_eq!(trek.read(cx, |ws, _| wakes_in(ws, &third)), 0);
+        assert!(trek.read(cx, |ws, _| ws.store.awaited_replies().unwrap().is_empty()));
+    });
+}
+
+#[test]
+fn an_agent_writes_to_other_threads_only_so_often_before_the_user_does() {
+    run(async |cx| {
+        let trek = open(cx);
+        allow(&trek, cx, OtherThreads::Project);
+        let id = trek.quiet_thread(cx);
+        let other = trek.quiet_thread(cx);
+        write_to(&trek, cx, (&id, &other), "mock:long 600s", None).unwrap();
+        for _ in 1..lineage::MAX_PER_REQUEST {
+            write_to(&trek, cx, (&id, &other), "more", Some("after_turn")).unwrap();
+        }
+        let refused = write_to(&trek, cx, (&id, &other), "more", None).unwrap_err();
+        assert!(
+            refused.contains("since the user's last message"),
+            "{refused}"
+        );
+        // Another agent's message isn't the user's.
+        write_to(&trek, cx, (&other, &id), "explain the startup", None).unwrap();
+        trek.wait_done(cx, &id, RunState::Idle).await;
+        write_to(&trek, cx, (&id, &other), "more", None).unwrap_err();
+        trek.update(cx, |ws, cx| {
+            ws.send_to(&id, "explain the startup".into(), vec![], cx)
+        });
+        trek.wait_done(cx, &id, RunState::Idle).await;
+        write_to(&trek, cx, (&id, &other), "more", None).expect("the user has written since");
+    });
+}
+
 #[test]
 fn every_agent_can_search_its_thread_s_transcript_word_for_word() {
     run(async |cx| {
@@ -1471,6 +2100,53 @@ fn every_agent_can_search_its_thread_s_transcript_word_for_word() {
         .await
         .unwrap_err();
         assert!(missing.contains("no thread"), "{missing}");
+        // What looks like a secret stays in the thread it's in, whatever the setting.
+        let token = format!("ghp_{}", "a1B2".repeat(9));
+        let near = stored_thread(&trek, cx, |_| {});
+        trek.update(cx, |ws, _| {
+            let said = Item::Assistant {
+                text: format!("The build used {token}."),
+            };
+            for (at, id) in [("near", &near), ("far", &id)] {
+                ws.store.append_items(id, [(at, &said)]).unwrap();
+            }
+        });
+        for (method, asked) in [
+            ("transcript_read", json!({ "thread": near })),
+            (
+                "transcript_search",
+                json!({ "thread": near, "query": "The build used" }),
+            ),
+        ] {
+            let read = transcript_call(&trek, cx, &id, method, asked)
+                .await
+                .unwrap();
+            let read = read.as_str().unwrap();
+            assert!(
+                read.contains("The build used [redacted]."),
+                "{method}: {read}"
+            );
+        }
+        let own = transcript_call(&trek, cx, &near, "transcript_read", json!({})).await;
+        assert!(own.unwrap().as_str().unwrap().contains(&token), "its own");
+        // Unless the user allows it. Without a start, the end is what's read.
+        trek.update(cx, |ws, _| {
+            ws.settings.permissions.other_threads = OtherThreads::All;
+            let said = Item::Assistant {
+                text: "Done elsewhere.".into(),
+            };
+            ws.store.append_items(&theirs, [("i1", &said)]).unwrap();
+        });
+        let read = transcript_call(
+            &trek,
+            cx,
+            &id,
+            "transcript_read",
+            json!({ "thread": theirs }),
+        )
+        .await
+        .unwrap();
+        assert!(read.as_str().unwrap().contains("Done elsewhere."), "{read}");
         // The notes every session gets say so.
         let notes = trek.read(cx, |ws, _| {
             ws.session_notes(None, std::path::Path::new("/"), false)

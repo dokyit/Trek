@@ -590,6 +590,9 @@ pub struct LiveThread {
     left_behind: bool,
     /// The running turn was told to stop for an agent's message, which goes as it has.
     stop_first: bool,
+    /// Messages its agent sent to threads it didn't start since the user last wrote here. Kept
+    /// over a restart (`unsent`).
+    sent_to_peers: usize,
     /// The turn running is a wake-up Trek sent while `queued` was left over from a turn that
     /// failed or stopped: those were written for that turn and don't follow this one out. They
     /// go back to the composer once the thread is on screen (`hand_back_queued`).
@@ -3075,13 +3078,16 @@ pub struct Workspace {
     parked: HashMap<String, Vec<trek_core::orchestrate::Report>>,
     /// Parents about to be woken: reports that come in meanwhile go in the same message.
     gathering: HashMap<String, Task<()>>,
-    /// Calls waiting on a thread an agent started to finish or need the user (`read_thread` with
-    /// `wait`), by that thread's id.
-    thread_waiters: HashMap<String, Vec<async_channel::Sender<crate::ipc::Reply>>>,
+    /// Calls waiting on a thread to finish or need the user (`read_thread` with `wait`), by that
+    /// thread's id: each with the thread whose agent made it.
+    thread_waiters: HashMap<String, Vec<(String, async_channel::Sender<crate::ipc::Reply>)>>,
     /// Threads an agent started whose current work it waits to hear about (`start_thread` with
     /// `notify`, and each `send_to_thread` since): their turn's end wakes it (`lineage`). With the
     /// state it was last told of short of that, so it isn't told twice. Kept in the store too.
     awaited: HashMap<String, Option<String>>,
+    /// By thread, the threads whose agents wrote there without having started it: each hears how
+    /// the turn that message went to ends. Kept in the store too.
+    awaited_by: HashMap<String, Vec<String>>,
     /// The orchestration key of the pre-warmed draft session (`warm`), until it has a thread.
     warm_ipc: Option<String>,
     /// The folder the thread being typed gets, when it's in no project (`warm_chat`).
@@ -3633,6 +3639,7 @@ impl Workspace {
             gathering: HashMap::new(),
             thread_waiters: HashMap::new(),
             awaited: HashMap::new(),
+            awaited_by: HashMap::new(),
             warm_ipc: None,
             spare_chat: SpareChat::None,
             draft_became: None,
@@ -7209,7 +7216,11 @@ impl Workspace {
             images,
             from,
             mixed,
-            said: by_hand,
+            awaited_by,
+            planned,
+            by_hand,
+            held: _,
+            said: said_at,
             row: _,
         } = message;
         // The user's own typing, not a message Trek or another agent is sending (`send_typed`).
@@ -7284,7 +7295,11 @@ impl Workspace {
                 images,
                 from,
                 mixed,
-                said: by_hand,
+                awaited_by,
+                planned,
+                by_hand,
+                held: false,
+                said: said_at,
                 row: None,
             };
             self.queue_push(&id, held, cx);
@@ -7319,7 +7334,7 @@ impl Workspace {
                 _ => None,
             });
         if let Some((request_id, questions)) = question {
-            if let Some(at) = by_hand {
+            if let Some(at) = said_at {
                 self.background_use.update(cx, |b, _| b.hand_back(&id, at));
             }
             let picks = self
@@ -7374,7 +7389,11 @@ impl Workspace {
             images,
             from,
             mixed,
-            said: by_hand,
+            awaited_by,
+            planned,
+            by_hand,
+            held: false,
+            said: said_at,
             row: None,
         };
         let message = match running {
@@ -7397,6 +7416,10 @@ impl Workspace {
         // What the turn is made of, should its agent never get it.
         let mut said: Vec<Queued> = waited.iter().cloned().collect();
         said.push(message.clone());
+        let awaits: Vec<String> = said.iter().flat_map(|q| q.awaited_by.clone()).collect();
+        for by in &awaits {
+            self.await_reply(&id, by);
+        }
         let Queued {
             text,
             images,
@@ -7406,9 +7429,10 @@ impl Workspace {
         let by_user = sender.is_none()
             && !trek_core::orchestrate::is_wake(&text)
             && trek_core::bots::muse_control::said_by_muse(&text).is_none();
+        let asked_anew = by_user && quiet.is_none() && !self.goes_on_with(&text);
         // The user carries on with the agent, which may use the computer again: from now, not
         // while what they wrote waited for the turn before to end.
-        if let Some(at) = by_hand.filter(|_| by_user) {
+        if let Some(at) = said_at.filter(|_| by_user) {
             self.background_use.update(cx, |b, _| b.hand_back(&id, at));
         }
         let resume = self.resume_point(&id);
@@ -7450,6 +7474,7 @@ impl Workspace {
         let live = self.live.entry(id.clone()).or_default();
         live.drop_after_turn();
         live.warmed();
+        let counted = asked_anew && std::mem::take(&mut live.sent_to_peers) > 0;
         // What was sent into the turn before and wasn't read goes ahead of this one.
         if !running
             && live.steers_turn_begins()
@@ -7528,7 +7553,7 @@ impl Workspace {
         }
         live.last_active = Some(cx.background_executor().now());
         live.revision += 1;
-        if was_stopped {
+        if was_stopped || counted {
             self.unsent_changed();
         }
         if let Some(folder) = gone {
@@ -7555,7 +7580,15 @@ impl Workspace {
         let carried = (self.live.get_mut(&id))
             .filter(|l| !running && quiet.is_none() && (by_user || !l.carry_left))
             .filter(|_| !text.starts_with('/'))
-            .and_then(|l| l.carry.take());
+            .and_then(|l| l.carry.take())
+            .and_then(|c| {
+                let goes = self.leave_held(&id, vec![c]).pop();
+                // An older message of a sender's may have stayed: this one's answer is due still.
+                for by in &awaits {
+                    self.await_reply(&id, by);
+                }
+                goes
+            });
         let text = match carried {
             Some(c) => {
                 images.splice(0..0, c.sent.images);
@@ -9570,7 +9603,13 @@ impl Workspace {
             if let Some(next) = next {
                 // The thread keeps going with a queued follow-up: not "finished" yet.
                 match next {
-                    Next::Message(message) => self.deliver(id, message, None, false, cx),
+                    Next::Message(message) => {
+                        // Stopped for an agent's message, it owes its answer once that's done.
+                        if continue_queue && recovery.is_none() {
+                            self.answer_before_next(id, cx);
+                        }
+                        self.deliver(id, message, None, false, cx)
+                    }
                     Next::CarryOn(unheard) => self.carry_on(id, unheard, cx),
                 }
             } else {
@@ -11557,6 +11596,11 @@ impl Workspace {
         });
         self.messages_taken_back(id, &taken_back, cx);
         self.run_git(id, cx);
+        // Another thread's agent's goes back as words for the user to send as theirs.
+        let text = match queue::said_by_peer(&text) {
+            Some(peer) => peer.words.to_string(),
+            None => text,
+        };
         Some((text, images.into_iter().map(PathBuf::from).collect()))
     }
 
@@ -11801,7 +11845,7 @@ impl Workspace {
                     pos,
                     Some(resume.clone()),
                     Some((
-                        trek_core::bots::muse_control::to_compose(text),
+                        queue::to_compose(text),
                         images.iter().map(PathBuf::from).collect::<Vec<_>>(),
                     )),
                 )
@@ -12219,7 +12263,7 @@ impl Workspace {
         }
         self.split_lost(id, cx);
         self.forget_interrupted(id);
-        // Its starter could do nothing with news of it.
+        // Whoever waits for it could do nothing with news of it.
         self.stop_awaiting(id);
         if let Some(starter) = &thread.started_by {
             self.heard(starter, id);

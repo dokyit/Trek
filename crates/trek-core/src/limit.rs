@@ -141,6 +141,10 @@ pub struct Pause {
     /// Send `queued` (or `CONTINUE`) once the limit has reset.
     #[serde(default)]
     pub resume: bool,
+    /// `resume` is only for messages from threads that didn't start this one (`Queued::from_peer`):
+    /// nobody asked for this one's own work to go on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub for_peers: bool,
     /// Messages sent while the thread was paused, oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub queued: Vec<Queued>,
@@ -196,6 +200,7 @@ impl Pause {
             scope,
             since,
             resume,
+            for_peers: false,
             queued: vec![],
             tries: 0,
             wrapped: false,
@@ -285,6 +290,7 @@ impl Pause {
     pub fn renewed(self, next: Pause) -> Pause {
         Pause {
             resume: self.resume || next.resume,
+            for_peers: self.for_peers && !next.resume,
             queued: self.queued,
             ..next
         }

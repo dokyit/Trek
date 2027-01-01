@@ -1079,6 +1079,15 @@ fn advising_stays_read_only_down_the_chain_and_starts_are_bounded() {
         let at = now_ms();
         trek.wait(cx, "a new millisecond", move |_| now_ms() > at)
             .await;
+        // Another agent's message isn't the user's.
+        let from = trek_core::queue::Sender {
+            thread: "another".into(),
+            name: "Ship the release".into(),
+        };
+        let theirs = trek_core::queue::Queued::from_peer(from, "and now?").text;
+        trek.update(cx, |ws, cx| ws.send_to(&q, theirs, vec![], cx));
+        trek.wait_done(cx, &q, RunState::Idle).await;
+        start(&trek, cx, &q).unwrap_err();
         trek.update(cx, |ws, cx| ws.send_to(&q, "and now?".into(), vec![], cx));
         trek.wait_done(cx, &q, RunState::Idle).await;
         start(&trek, cx, &q).expect("the user asked again: room again");

@@ -1,8 +1,11 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-/// How much the user supervises the agent. Mapped onto each backend's own permission model.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+/// How much the user supervises the agent, from the least access to the most. Mapped onto each
+/// backend's own permission model.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Default,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum HandHolding {
     /// Ask before edits and commands.
