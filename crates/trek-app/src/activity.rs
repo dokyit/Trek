@@ -145,12 +145,14 @@ pub enum Place {
     /// one (`trek_core::lineage`).
     Own,
     /// No row: the agent's call to `delegate_task` (or `start_thread`, `handoff`), which the
-    /// sub-agent's or thread's own row stands for (unless it failed: then it says why).
+    /// sub-agent's or thread's own row stands for (unless it failed: then it says why). And a run
+    /// GitHub hasn't named yet (`pr_card::nameless`).
     Hidden,
 }
 
 pub fn placement(item: &Item) -> Place {
     match item {
+        Item::Tool { id, detail, .. } if crate::pr_card::nameless_row(id, detail) => Place::Hidden,
         Item::Tool { id, title, .. }
             if orch::task_of_row(id).is_some()
                 || trek_core::lineage::of_row(id).is_some()

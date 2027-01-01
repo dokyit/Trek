@@ -801,6 +801,9 @@ pub enum HostEvent {
     Item { thread_id: String, item: Item },
     /// The thread was rewound or rewritten; subscribers re-subscribe (to phones subscribed to it).
     TranscriptReset(String),
+    /// More of the thread changed at once than is told item by item ([`crate::MAX_CATCH_UP`]), up to
+    /// `seq`: subscribers re-subscribe, unless they've had an answer that reaches that far.
+    ManyItems { thread_id: String, seq: u64 },
     /// How an iPhone update is going, as `phone_update` (to every authenticated phone).
     PhoneUpdate(PhoneUpdate),
     /// The system is about to sleep, as `going_to_sleep` (to every authenticated phone).

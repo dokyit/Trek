@@ -63,8 +63,8 @@ use crate::protocol::{
     ServerEnvelope, ServerMessage, WakeInfo, WakePeer, WakePeersRequest, WakeRequest,
 };
 
-/// The largest message taken from the machine (above anything it sends; one over it ends the
-/// connection, as reconnecting would only meet it again).
+/// The largest message taken from the machine: one over it ends the connection. It's above anything
+/// a machine sends ([`crate::MAX_ANSWER`]).
 pub const MAX_INBOUND: usize = 16 << 20;
 /// The largest message sent: the machine's own limit for what it takes.
 pub const MAX_OUTBOUND: usize = 8 << 20;
@@ -81,6 +81,9 @@ pub struct ClientOptions {
     /// The wait after the first failed attempt; it doubles with each one after, up to `backoff_max`.
     pub backoff_first: Duration,
     pub backoff_max: Duration,
+    /// A connection that lasted this long worked. One that ended sooner, after another that did,
+    /// is made again after a longer and longer wait, as after failed attempts.
+    pub works_after: Duration,
     /// How long a route has to answer (TCP, TLS and the WebSocket upgrade), and the machine to
     /// answer `pair` or `hello`.
     pub connect_timeout: Duration,
@@ -111,6 +114,7 @@ impl Default for ClientOptions {
             silence: Duration::from_secs(62),
             backoff_first: Duration::from_millis(500),
             backoff_max: Duration::from_secs(30),
+            works_after: Duration::from_secs(10),
             connect_timeout: Duration::from_secs(10),
             stagger: Duration::from_millis(300),
             probe: Duration::from_secs(5),
@@ -442,6 +446,8 @@ impl Client {
             looked_at: None,
             heard_at: Instant::now(),
             listening: false,
+            welcomed: None,
+            soon_over: 0,
         };
         spawn(driver.run());
         Ok(Self {
@@ -1210,6 +1216,10 @@ struct Driver {
     /// While it rests: when its old connection was last heard from, and whether that's still there.
     heard_at: Instant,
     listening: bool,
+    /// When the machine last said welcome; `None` once the network changed since.
+    welcomed: Option<Instant>,
+    /// Connections in a row that ended soon after the machine's welcome.
+    soon_over: u32,
 }
 
 impl Driver {
@@ -1357,7 +1367,7 @@ impl Driver {
                 if self.rest(kept.take()).await {
                     return StopReason::Closed;
                 }
-                failures = 0;
+                (failures, self.soon_over) = (0, 0);
             }
             if failures > 0 {
                 let shift = (failures - 1).min(16);
@@ -1375,7 +1385,7 @@ impl Driver {
                             Heard::Nothing => {}
                             Heard::Now => {
                                 tracing::info!("trek-remote client: the network changed; dialling now");
-                                failures = 0;
+                                (failures, self.soon_over) = (0, 0);
                                 break;
                             }
                             Heard::Rest => break,
@@ -1416,7 +1426,7 @@ impl Driver {
                                 "trek-remote client: the network changed; dialling again"
                             );
                         }
-                        failures = 0;
+                        (failures, self.soon_over) = (0, 0);
                         continue;
                     }
                 }
@@ -1539,6 +1549,7 @@ impl Driver {
             });
             self.state.send_replace(State::Connected);
 
+            self.welcomed = Some(Instant::now());
             match self.session(&mut ws).await {
                 Ended::Stop(reason) => return reason,
                 Ended::Rest => {
@@ -1553,9 +1564,17 @@ impl Driver {
                     self.emit(Event::Disconnected { reason });
                     // Not connected while it waits to dial again.
                     self.state.send_replace(State::Connecting);
-                    // Straight back, after a moment: a machine that drops every connection at
-                    // once isn't hammered.
-                    failures = 1;
+                    // Straight back, after a moment; less and less often while each connection
+                    // ends as soon as it's made.
+                    let soon = self
+                        .welcomed
+                        .is_some_and(|at| at.elapsed() < self.options.works_after);
+                    self.soon_over = if soon {
+                        self.soon_over.saturating_add(1)
+                    } else {
+                        0
+                    };
+                    failures = self.soon_over.max(1);
                 }
             }
         }
@@ -1566,6 +1585,15 @@ impl Driver {
         let mut pending: HashMap<String, Pending> = HashMap::new();
         let ended = self.serve(ws, &mut pending).await;
         for (_, p) in pending {
+            // A `subscribe` that was never answered: what's new since may be more than one message
+            // holds, so the next connection asks for the thread's end, whole.
+            // (One that went to sleep first is asked as before: whole, it would count as somebody
+            // opening the thread, and keep the machine up.)
+            if !matches!(ended, Ended::Rest)
+                && let Some(t) = p.subscribe.and_then(|id| self.open.get_mut(&id))
+            {
+                t.seq = None;
+            }
             if let Some(reply) = p.reply {
                 reply.fail(match &ended {
                     Ended::Stop(reason) => ClientError::Stopped(reason.clone()),
@@ -1578,7 +1606,7 @@ impl Driver {
 
     async fn serve(&mut self, ws: &mut Ws, pending: &mut HashMap<String, Pending>) -> Ended {
         // The threads open before, again: now, with `welcome` in (the machine refuses anything
-        // before it), and from where they were.
+        // before it), and from where they were (or whole: `session`).
         let again: Vec<ClientMessage> = self
             .open
             .iter()
@@ -1646,13 +1674,15 @@ impl Driver {
                     }
                     Some(Cmd::AlsoTry(routes)) => self.also_try(routes),
                     Some(Cmd::Look) => {}
-                    // The connection may have left with the old network, and a dead one is
-                    // otherwise only noticed after `silence`: it has `probe` to answer a ping.
                     Some(Cmd::Rest) => {
                         self.resting = true;
                         return Ended::Rest;
                     }
+                    // The connection may have left with the old network, and a dead one is
+                    // otherwise only noticed after `silence`: it has `probe` to answer a ping.
                     Some(Cmd::NetworkChanged | Cmd::Rouse(_)) => {
+                        // If it ends now, that's the network's doing: it isn't counted.
+                        self.welcomed = None;
                         if probe.is_none() {
                             probe = Some(Instant::now() + self.options.probe);
                             probes += 1;

@@ -17,7 +17,7 @@ fn shown(text: &str) -> String {
 
 fn row(q: &Queued, reset: bool) -> tr::QueuedMessage {
     tr::QueuedMessage {
-        text: shown(&q.text),
+        text: shown(q.words()),
         images: q.images.len() as u32,
         reset,
         from: q.from.as_ref().map(|f| f.name.clone()),
@@ -75,7 +75,7 @@ impl Workspace {
             false => self.live.get(id).and_then(|l| l.queued.get(ix)),
             true => self.pause(id).and_then(|p| p.queued.get(ix)),
         }
-        .filter(|q| shown(&q.text) == req.text)
+        .filter(|q| shown(q.words()) == req.text)
         .cloned()
         .ok_or_else(|| tr::HostError::conflict("That message isn't queued any more"))?;
         let edit = match req.action {

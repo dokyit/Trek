@@ -28,7 +28,9 @@ pub(super) struct Said {
     of: (usize, usize, u64, Option<PathBuf>),
     /// Muse's words, when it's Muse's message.
     pub muse: Option<String>,
-    /// Where the user's own words end in the text as sent.
+    /// The thread it's from, by its name then, when an agent there wrote it.
+    pub thread: Option<String>,
+    /// Where the words of whoever wrote it lie in the text as sent (not for Muse's).
     start: usize,
     end: usize,
     pub quotes: Vec<trek_core::quotes::Quote>,
@@ -52,6 +54,23 @@ impl Said {
                 end: said.len(),
                 quotes: vec![],
                 muse: Some(said),
+                thread: None,
+                consult: None,
+                restated: false,
+                videos: vec![],
+                plain: true,
+                cuts: OnceCell::new(),
+            };
+        }
+        // Nor is anything in what another thread's agent wrote.
+        if let Some(peer) = trek_core::queue::said_by_peer(full) {
+            return Said {
+                of,
+                start: full.len() - peer.words.len(),
+                end: full.len(),
+                quotes: vec![],
+                muse: None,
+                thread: Some(peer.thread.to_string()),
                 consult: None,
                 restated: false,
                 videos: vec![],
@@ -78,11 +97,17 @@ impl Said {
                 && trek_core::study::submission(said).is_none(),
             of,
             muse: None,
+            thread: None,
             end,
             consult,
             restated,
             cuts: OnceCell::new(),
         }
+    }
+
+    /// The user wrote it.
+    pub fn own(&self) -> bool {
+        self.muse.is_none() && self.thread.is_none()
     }
 
     /// The words of the message whose text as sent is `full`.
@@ -105,6 +130,9 @@ impl Said {
 /// A message as copied: its words, files and all, without what Trek added.
 pub(super) fn copied(full: &str) -> String {
     let said = Said::read(full, (0, 0, 0, None), true);
+    if said.thread.is_some() {
+        return said.words(full).to_string();
+    }
     said.muse
         .unwrap_or_else(|| trek_core::quotes::readable(&full[..said.end]).into_owned())
 }
@@ -334,6 +362,21 @@ mod tests {
     fn copied_messages_keep_old_and_new_quotes_and_omit_their_context() {
         let message = "<conversation-quote>\n> first\n</conversation-quote>\n\n<conversation-quote>\n>From: assistant\n>Before: earlier\n> second\n</conversation-quote>\n\nWhy?";
         assert_eq!(super::copied(message), "> first\n\n> second\n\nWhy?");
+    }
+
+    #[test]
+    fn a_message_from_another_thread_is_its_words_under_that_threads_name() {
+        let from = trek_core::queue::Sender {
+            thread: "p".into(),
+            name: "Parser".into(),
+        };
+        let sent = trek_core::queue::Queued::from_peer(from, "Rename @clip.mp4\nthen test").text;
+        let said = super::Said::read(&sent, (0, 0, 0, None), false);
+        assert!(!said.own() && said.videos.is_empty());
+        assert_eq!(said.thread.as_deref(), Some("Parser"));
+        assert_eq!(said.words(&sent), "Rename @clip.mp4\nthen test");
+        assert_eq!(super::copied(&sent), said.words(&sent));
+        assert!(super::Said::read("Rename it", (0, 0, 0, None), false).own());
     }
 
     // By name: with all of GPUI's, `#[test]` would be GPUI's own.

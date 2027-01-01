@@ -887,13 +887,31 @@ pub fn search(path: &Path, q: &Query) -> Result<String, String> {
     Ok(out)
 }
 
+/// Where to read from for as many lines up to `end` as one answer carries.
+fn start_before(lines: &[&str], end: usize) -> usize {
+    let mut size = 0;
+    let mut start = end;
+    while start > 1 && end - start + 1 < MAX_READ {
+        // As they're written: the number, a tab and the line's end besides.
+        size += lines[start - 1].len() + start.to_string().len() + 2;
+        if size + lines[start - 2].len() > MAX_ANSWER {
+            break;
+        }
+        start -= 1;
+    }
+    start
+}
+
 /// Lines `start` to `end` (1-based, inclusive; `end` defaults to `MAX_READ` lines on) of the
-/// transcript at `path`, numbered.
-pub fn read(path: &Path, start: usize, end: Option<usize>) -> Result<String, String> {
+/// transcript at `path`, numbered. Without `start`, the last ones up to `end`, or of all.
+pub fn read(path: &Path, start: Option<usize>, end: Option<usize>) -> Result<String, String> {
     let text = read_lines(path)?;
     let lines: Vec<&str> = text.lines().collect();
     let total = lines.len();
-    let start = start.max(1);
+    let start = match start {
+        Some(start) => start.max(1),
+        None => start_before(&lines, end.unwrap_or(total).min(total)).max(1),
+    };
     if start > total {
         return Err(format!(
             "The transcript has {total} lines: start at {total} or before."
@@ -1302,12 +1320,46 @@ mod tests {
         let out = search(&path, &q(json!({"query": "e", "max": 1, "context": 0}))).unwrap();
         assert!(out.contains("the latest 1 shown"), "{out}");
         // Reading lines back.
-        let lines = read(&path, 4, Some(6)).unwrap();
+        let lines = read(&path, Some(4), Some(6)).unwrap();
         assert!(lines.starts_with("Transcript lines 4-6 of"), "{lines}");
         assert!(lines.contains("4\t### #2"));
-        assert!(read(&path, 999, None).is_err());
+        assert!(read(&path, Some(999), None).is_err());
         assert!(Query::from_args(&json!({})).is_err());
         assert!(search(&d.join("none.log"), &q(json!({"query": "x"}))).is_err());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// Without a start, a read gives the latest lines, all that one answer carries.
+    #[test]
+    fn reading_without_a_start_gives_the_last_lines() {
+        let d = dir("tail");
+        std::fs::create_dir_all(&d).unwrap();
+        let path = d.join("t.log");
+        let write = |n: usize, line: &str| {
+            let text: String = (0..n).map(|_| format!("{line}\n")).collect();
+            std::fs::write(&path, text).unwrap();
+        };
+        let head = |start, end| {
+            let out = read(&path, start, end).unwrap();
+            out.lines().next().unwrap().to_string()
+        };
+        write(1000, "x");
+        assert_eq!(head(None, None), "Transcript lines 601-1000 of 1000:");
+        assert_eq!(
+            head(None, Some(600)),
+            "Transcript lines 201-600 of 1000; 400 more after it:"
+        );
+        assert_eq!(
+            head(None, Some(3)),
+            "Transcript lines 1-3 of 1000; 997 more after it:"
+        );
+        // Long lines: fewer of them, and still the last.
+        write(100, &"y".repeat(9_000));
+        assert_eq!(head(None, None), "Transcript lines 97-100 of 100:");
+        write(2, &"z".repeat(MAX_ANSWER + 1));
+        assert_eq!(head(None, None), "Transcript lines 2-2 of 2:");
+        write(0, "");
+        assert!(read(&path, None, None).is_err());
         let _ = std::fs::remove_dir_all(d);
     }
 

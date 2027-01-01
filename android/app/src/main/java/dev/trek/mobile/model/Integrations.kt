@@ -223,7 +223,7 @@ class Integrations(
     suspend fun poll(checkId: String): BotCheckReply? = try {
         read(ask(CheckBot(null, null, null, checkId), READ_MS))
     } catch (e: RequestFailed) {
-        if (e.code == null || e.code == RequestFailed.UNSURE) null else BotCheckReply(checkId, error = e.message)
+        if (e.code == null || e.code == RequestFailed.NOT_SENT || e.code == RequestFailed.UNSURE) null else BotCheckReply(checkId, error = e.message)
     }
 
     suspend fun act(action: ConnectionAction): ConnectionsList {

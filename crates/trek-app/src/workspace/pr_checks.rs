@@ -18,7 +18,9 @@
 //! look as it comes there and then less and less often ([`glance_ms`]), and one that a command may
 //! have moved (`pr_card::may_have_moved`) gets one as the command ends. That's about 14 calls in a
 //! card's first hour in front of the user and 12 an hour after, 5 and then 2 while another app is in
-//! front, and none out of sight; all within the same count as the rest ([`POLLS_PER_HOUR`]).
+//! front, and none out of sight; all within the same count as the rest ([`POLLS_PER_HOUR`]), of which
+//! a part is theirs and new cards' alone ([`ROUTINE_PER_HOUR`]). Cards followed closely are asked
+//! about less often as the count runs down, so it lasts the hour ([`PrChecks::spread_ms`]).
 
 use super::{Workspace, WorkspaceEvent};
 use crate::pr_card::{self, Card, CheckState, GhFailure, Kind, Phase};
@@ -26,7 +28,7 @@ use gpui_kit::{Context, EntityId, Task};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use trek_core::RunState;
 use trek_core::settings::FollowUp;
 use trek_core::store::{Item, Store, Thread, ToolStatus, now_ms};
@@ -40,6 +42,16 @@ const TICK: Duration = Duration::from_secs(30);
 /// Everything together, the cards' watchers too, per hour. GitHub allows 5000 requests an hour
 /// and other tools use the same token.
 const POLLS_PER_HOUR: u32 = 600;
+/// How many of them the routine looks get. The rest are kept for what can't wait: the first look at
+/// a card GitHub has said nothing about yet, and the cards in sight. Cards followed closely could
+/// use up the whole count within minutes, and then every card stood still for the rest of the hour,
+/// new ones at "Starting".
+const ROUTINE_PER_HOUR: u32 = 450;
+/// How many tries of a card's count as its first look (a dispatched run takes a few seconds to
+/// be listed).
+pub(super) const FIRST_LOOK_TRIES: u32 = 5;
+/// The most a card followed closely waits between looks.
+const SPREAD_MAX_MS: i64 = 5 * MINUTE_MS;
 const HOUR_MS: i64 = 3_600_000;
 const MINUTE_MS: i64 = 60_000;
 /// How often to ask GitHub how much of its limit is left (asking doesn't count against it).
@@ -103,13 +115,18 @@ impl Looked {
     }
 }
 
-/// What's been dealt with: this commit's failures, sent or dismissed. A new commit, or another
-/// check failing on this one, is news again.
+/// What's been dealt with, sent or dismissed: this commit. Its checks end minutes apart, so another
+/// one failing on it later isn't asked about again; a new commit that fails is.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Handled {
+    /// The commit the card was on, and what was failing on it: what sending by itself goes by
+    /// ([`Watched::auto_step`]).
     pub oid: String,
     pub checks: Vec<String>,
+    /// The commit that was sent, when the card was on another by then: reading the log takes a
+    /// while, and GitHub may be ahead of the card.
+    pub covers: Option<String>,
 }
 
 /// A pull request a thread opened, kept across restarts.
@@ -163,8 +180,16 @@ impl Watched {
             .count()
     }
 
-    /// Whether there's a failure the user hasn't dealt with.
+    /// Whether there's a failure to ask the user about: on a commit they haven't dealt with.
     pub fn open(&self) -> bool {
+        !pr_card::failing(&self.card).is_empty()
+            && !self.card.phase.terminal()
+            && (self.handled.as_ref())
+                .is_none_or(|h| *h.covers.as_ref().unwrap_or(&h.oid) != self.card.head_oid)
+    }
+
+    /// Whether a check is failing that wasn't when this commit was dealt with.
+    fn unsent(&self) -> bool {
         let failing = pr_card::failing(&self.card);
         !failing.is_empty()
             && !self.card.phase.terminal()
@@ -173,10 +198,12 @@ impl Watched {
             })
     }
 
-    /// Note that what's failing now has been dealt with.
-    fn deal_with(&mut self) {
+    /// Note that commit `oid` has been dealt with, sent or dismissed.
+    fn deal_with(&mut self, oid: &str) {
+        let on = self.card.head_oid.clone();
         self.handled = Some(Handled {
-            oid: self.card.head_oid.clone(),
+            covers: (on != oid).then(|| oid.to_string()),
+            oid: on,
             checks: pr_card::failing(&self.card),
         });
     }
@@ -201,9 +228,10 @@ impl Watched {
     }
 
     /// What a project that sends by itself does now. It waits for every check to finish, so one
-    /// try covers them all, and for the thread to be free.
+    /// try covers them all, and for the thread to be free. A check that fails after a send on the
+    /// same commit is still sent, though the user isn't asked about it.
     pub fn auto_step(&self, on: bool, idle: bool) -> AutoStep {
-        if !on || !self.open() || self.pending() > 0 {
+        if !on || !self.unsent() || self.pending() > 0 {
             return AutoStep::Nothing;
         }
         if self.tries >= AUTO_TRIES {
@@ -306,6 +334,9 @@ pub struct PrChecks {
     rate_looked_at: i64,
     /// (thread, url) whose log is being fetched to send.
     sending: HashSet<(String, String)>,
+    /// Threads sent a failure that have been at work since, and when it went
+    /// (`Workspace::pr_checks_on_it`). Not kept: what they had running ends with Trek.
+    sent: HashMap<String, Instant>,
     poller: Option<Task<()>>,
     /// The failure `gh` has been seen to have that the user was told about (no login, no `gh`):
     /// said once, again only after a look has worked in between.
@@ -344,6 +375,16 @@ impl PrChecks {
     /// Whether anything may be asked of GitHub now, counting it if so. The isolated app asks only
     /// a made-up `gh`: its pull requests are made up too.
     pub fn take_poll(&mut self, now: i64) -> bool {
+        self.take(now, ROUTINE_PER_HOUR)
+    }
+
+    /// [`take_poll`](Self::take_poll) for a look that goes ahead of the routine ones
+    /// ([`ROUTINE_PER_HOUR`]).
+    pub fn take_first(&mut self, now: i64) -> bool {
+        self.take(now, POLLS_PER_HOUR)
+    }
+
+    fn take(&mut self, now: i64, most: u32) -> bool {
         if cfg!(feature = "shots") && self.gh.is_none() {
             return false;
         }
@@ -356,11 +397,43 @@ impl PrChecks {
         if now - self.hour.0 >= HOUR_MS {
             self.hour = (now, 0);
         }
-        if self.hour.1 >= POLLS_PER_HOUR {
+        if self.hour.1 >= most {
             return false;
         }
         self.hour.1 += 1;
         true
+    }
+
+    /// A command is about `id`'s card `row`, which is followed already: its next look doesn't
+    /// wait for [`spread_ms`](Self::spread_ms).
+    pub(super) fn hurry(&mut self, id: &str, row: &str, now: i64) {
+        if self.spread_ms(now, 1) > 0 {
+            self.asked.insert((id.to_string(), row.to_string()));
+        }
+    }
+
+    /// Whether the next look at `id`'s card `row` goes ahead of the routine ones: it's an open pull
+    /// request on screen, or a command may have moved it.
+    pub(super) fn goes_first(&self, id: &str, row: &str) -> bool {
+        self.asked.contains(&(id.to_string(), row.to_string()))
+            || self
+                .shown
+                .values()
+                .any(|(thread, rows)| thread == id && rows.iter().any(|r| r == row))
+    }
+
+    /// The least time until a closely followed card's next look, of `following` in all: none for
+    /// the first half of the hour's count, then what spreads the rest over the rest of the hour.
+    /// Without it a few threads waiting on CI used up the hour's looks in minutes, and every card
+    /// stood still until the next.
+    pub fn spread_ms(&self, now: i64, following: usize) -> i64 {
+        let (began, used) = self.hour;
+        let left_ms = began + HOUR_MS - now;
+        if left_ms <= 0 || used < ROUTINE_PER_HOUR / 2 {
+            return 0;
+        }
+        let left = i64::from(ROUTINE_PER_HOUR.saturating_sub(used)).max(1);
+        (left_ms.saturating_mul(following as i64) / left).min(SPREAD_MAX_MS)
     }
 
     /// Whether the slow watch has anything to do: a PR to watch, or a pause to see the end of (the
@@ -370,6 +443,7 @@ impl PrChecks {
             || self.watched.values().any(|v| !v.is_empty())
             || self.shown.values().any(|(_, rows)| !rows.is_empty())
             || !self.asked.is_empty()
+            || !self.sent.is_empty()
     }
 
     /// Whether transcript `view` was last said to show just `rows` of `thread`.
@@ -490,6 +564,12 @@ impl PrChecks {
                 .sending
                 .contains(&(id.to_string(), w.url().to_string())),
         })
+    }
+
+    /// `id`'s open pull request, the newest: its number, and where it stands ("Ready to merge").
+    pub fn open_pr(&self, id: &str) -> Option<(Option<u64>, Said)> {
+        let card = &self.watched.get(id)?.last()?.card;
+        Some((card.number, card.phase.label()))
     }
 
     /// Whether anything is being watched for a thread (for the verify driver and tests).
@@ -670,17 +750,20 @@ pub fn failure_message(
     out
 }
 
-/// What's failing on `card`'s pull request now, with logs. `None`: `gh` couldn't say.
-pub fn failure_report(card: &Card, gh_path: Option<&Path>) -> Option<Vec<FailedCheck>> {
+/// What's failing on `card`'s pull request now, with logs, and the commit it's failing on. `None`:
+/// `gh` couldn't say.
+fn failure_report(card: &Card, gh_path: Option<&Path>) -> Option<(String, Vec<FailedCheck>)> {
     #[derive(Deserialize)]
     struct View {
+        #[serde(rename = "headRefOid", default)]
+        oid: String,
         #[serde(rename = "statusCheckRollup", default)]
         checks: Vec<pr_card::CheckJson>,
     }
     let dir = PathBuf::from(&card.repo_dir);
     let pr = card.url.clone()?;
     let out = pr_card::gh_with(gh_path, &dir)?
-        .args(["pr", "view", &pr, "--json", "statusCheckRollup"])
+        .args(["pr", "view", &pr, "--json", "headRefOid,statusCheckRollup"])
         .output()
         .ok()?;
     if !out.status.success() {
@@ -717,7 +800,8 @@ pub fn failure_report(card: &Card, gh_path: Option<&Path>) -> Option<Vec<FailedC
             log,
         });
     }
-    Some(failed)
+    let oid = Some(view.oid).filter(|oid| !oid.is_empty());
+    Some((oid.unwrap_or_else(|| card.head_oid.clone()), failed))
 }
 
 /// Whether a card's PR is the thread's to fix: it opened it (or, for a card from before Trek
@@ -822,6 +906,15 @@ impl Workspace {
         });
     }
 
+    /// Whether the followed card `row` of `id`, last looked at `waited_ms` ago, waits on, so the
+    /// hour's looks last the hour.
+    pub(super) fn pr_waits(&self, id: &str, row: &str, waited_ms: i64) -> bool {
+        let following = self.live.values().map(|l| l.pr_watching.len()).sum();
+        let asked = &self.pr_checks.asked;
+        waited_ms < self.pr_checks.spread_ms(now_ms(), following)
+            && !asked.contains(&(id.to_string(), row.to_string()))
+    }
+
     /// A command that just ended may have moved these cards of `thread`: a look now, or as soon as
     /// the last one is [`GAP_MS`] old.
     pub(super) fn pr_ask(&mut self, thread: &str, rows: Vec<String>, cx: &mut Context<Self>) {
@@ -918,7 +1011,7 @@ impl Workspace {
             return false;
         };
         let gh = self.pr_checks.gh_path().is_some() || trek_core::detect::which("gh").is_some();
-        if !gh || !self.pr_checks.take_poll(now) {
+        if !gh || !self.pr_checks.take_first(now) {
             return false;
         }
         let owed = self.pr_checks.asked.contains(&(id.clone(), row.clone()));
@@ -1037,6 +1130,9 @@ impl Workspace {
             }
             return;
         }
+        // What its rows say: the offer, and the pull request's number and where it stands.
+        let says = |this: &Self| (this.pr_checks.offer(id), this.pr_checks.open_pr(id));
+        let before = says(self);
         // A card just made has no url to be told apart by yet; `Creating` isn't a state to save.
         if !known {
             self.pr_checks
@@ -1045,7 +1141,6 @@ impl Workspace {
                 .or_default()
                 .push(Watched::new(card.clone(), row.to_string(), now));
         }
-        let before = self.pr_checks.offer(id);
         if let Some(w) = self.pr_checks.get_mut(id, &url) {
             if !row.is_empty() {
                 w.row = row.to_string();
@@ -1054,7 +1149,7 @@ impl Workspace {
         }
         self.pr_checks_save(id, &url);
         self.pr_checks_ensure_poller(cx);
-        if self.pr_checks.offer(id) != before {
+        if says(self) != before {
             cx.notify();
         }
         self.pr_checks_run_auto(cx);
@@ -1091,10 +1186,45 @@ impl Workspace {
         self.pr_checks_save(id, url);
     }
 
-    /// What `id`'s row and composer say, while it's listed.
-    pub fn pr_checks_offer(&self, id: &str) -> Option<ChecksOffer> {
+    /// Whether `id` is still at work since a failure was sent to it: in a turn, or between turns
+    /// while its sub-agents, or commands it has started since, go on. So is one that carries on by
+    /// itself after a limit, the connection or an agent update. A command counts for as long as it
+    /// would keep the computer awake, so a dev server, or one that hangs, hides nothing.
+    fn pr_checks_on_it(&self, id: &str) -> bool {
+        let (Some(sent), Some(t)) = (self.pr_checks.sent.get(id), self.thread(id)) else {
+            return false;
+        };
+        let now = Instant::now();
+        match t.run_state {
+            RunState::Working | RunState::NeedsYou => true,
+            RunState::Failed => false,
+            RunState::Idle => {
+                self.waiting(id)
+                    || t.paused.as_ref().is_some_and(|p| p.resume && !p.cleared)
+                    || self.agent_updates.held.contains_key(id)
+                    || self.live.get(id).is_some_and(|l| {
+                        l.turn_started.is_some()
+                            || l.loading
+                            || l.preparing
+                            || l.background_work()
+                                .any(|b| b.started >= *sent && l.works_until(b, now).is_some())
+                    })
+            }
+        }
+    }
+
+    /// The failing pull request to ask the user about for `id`, a thread of this computer's: one on
+    /// a commit not dealt with, and none while the thread is on a failure it was sent. The bar, the
+    /// rows, the card's button, Basecamp, phones and other computers all go by this.
+    fn pr_checks_ask(&self, id: &str) -> Option<ChecksOffer> {
         self.pr_checks
             .offer(id)
+            .filter(|_| !self.pr_checks_on_it(id))
+    }
+
+    /// What `id`'s row and composer say, while it's listed.
+    pub fn pr_checks_offer(&self, id: &str) -> Option<ChecksOffer> {
+        self.pr_checks_ask(id)
             .or_else(|| self.machine_checks(id).map(|(offer, _)| offer))
     }
 
@@ -1139,7 +1269,7 @@ impl Workspace {
     /// Inbox, the Dock badge and Basecamp alike (`attention::why_needed`). Not while it's at work
     /// or asking: it may be on it already, and what it's asking comes first.
     pub fn checks_failing(&self, t: &Thread) -> bool {
-        t.run_state == RunState::Idle && self.pr_checks.offer(&t.id).is_some()
+        t.run_state == RunState::Idle && self.pr_checks_ask(&t.id).is_some()
     }
 
     /// Whether `id`'s composer shows what's failing. Not while it's at work or asking: it may be on
@@ -1148,7 +1278,7 @@ impl Workspace {
         if let Some((_, bar)) = self.machine_checks(id) {
             return bar;
         }
-        self.pr_checks.offer(id).is_some()
+        self.pr_checks_ask(id).is_some()
             && self
                 .thread(id)
                 .is_some_and(|t| matches!(t.run_state, RunState::Idle | RunState::Failed))
@@ -1169,7 +1299,7 @@ impl Workspace {
             let what = said!("machine-do-send-failed-checks");
             return self.machine_checks_do(id, what, send, cx);
         }
-        let Some(offer) = self.pr_checks.offer(id) else {
+        let Some(offer) = self.pr_checks_ask(id) else {
             return;
         };
         self.pr_checks_send_url(id, &offer.url, false, cx);
@@ -1202,8 +1332,8 @@ impl Workspace {
             let _ = this.update(cx, |this, cx| {
                 this.pr_checks.sending.remove(&key);
                 cx.notify();
-                let failed = match report {
-                    Some(failed) if failed.is_empty() => {
+                let (oid, failed) = match report {
+                    Some((_, failed)) if failed.is_empty() => {
                         // Passing, running again or cancelled by now: what the row says catches up
                         // with the next look.
                         if !auto {
@@ -1217,23 +1347,28 @@ impl Workspace {
                         }
                         return;
                     }
-                    Some(failed) => failed,
+                    Some(report) => report,
                     None if auto => return,
-                    None => pr_card::failing(&card)
-                        .into_iter()
-                        .map(|name| FailedCheck {
+                    None => {
+                        let named = |name| FailedCheck {
                             name,
                             ..Default::default()
-                        })
-                        .collect(),
+                        };
+                        let failed = pr_card::failing(&card).into_iter().map(named);
+                        (card.head_oid.clone(), failed.collect())
+                    }
                 };
                 let auto_try = auto.then_some(tries + 1);
                 let message = failure_message(card.number, &card.head, &failed, auto_try);
                 if let Some(w) = this.pr_checks.get_mut(&id, &url) {
-                    w.deal_with();
+                    w.deal_with(&oid);
                     if auto {
                         w.tries += 1;
                     }
+                }
+                // Still on an earlier one: what it has started since that one counts too.
+                if !this.pr_checks_on_it(&id) {
+                    this.pr_checks.sent.insert(id.clone(), Instant::now());
                 }
                 this.pr_checks_save(&id, &url);
                 this.send_as(&id, message, vec![], Some(FollowUp::Queue), cx);
@@ -1242,18 +1377,19 @@ impl Workspace {
         self.keep(task);
     }
 
-    /// The user's "Dismiss": this failure stays quiet until a new commit fails, or another check.
+    /// The user's "Dismiss": this commit's failures stay quiet until a new commit fails.
     pub fn pr_checks_dismiss(&mut self, id: &str, cx: &mut Context<Self>) {
         if crate::machines::is_remote(id) {
             let dismiss = tr::ThreadAction::DismissFailedChecks;
             let what = said!("machine-do-dismiss-failed-checks");
             return self.machine_checks_do(id, what, dismiss, cx);
         }
-        let Some(offer) = self.pr_checks.offer(id) else {
+        let Some(offer) = self.pr_checks_ask(id) else {
             return;
         };
         if let Some(w) = self.pr_checks.get_mut(id, &offer.url) {
-            w.deal_with();
+            let oid = w.card.head_oid.clone();
+            w.deal_with(&oid);
         }
         self.pr_checks_save(id, &offer.url);
         cx.notify();
@@ -1314,6 +1450,25 @@ impl Workspace {
         }
     }
 
+    /// Threads done with what they were sent: what still fails may be asked about from here on.
+    fn pr_checks_free_again(&mut self, cx: &mut Context<Self>) {
+        let done: Vec<String> = (self.pr_checks.sent.keys())
+            .filter(|id| !self.pr_checks_on_it(id))
+            .cloned()
+            .collect();
+        if done.is_empty() {
+            return;
+        }
+        for id in done {
+            self.pr_checks.sent.remove(&id);
+            // Time alone may have brought it back: the card's button and phones go by this.
+            if let Some(live) = self.live.get_mut(&id) {
+                live.revision += 1;
+            }
+        }
+        cx.notify();
+    }
+
     /// Look at `url` at the next chance rather than when it's due, and take that chance now if the
     /// card isn't following it closely (the verify driver's `checks-demo`).
     pub fn pr_checks_look_now(&mut self, id: &str, url: &str, cx: &mut Context<Self>) {
@@ -1328,6 +1483,7 @@ impl Workspace {
     /// may be asked of GitHub at all.
     pub fn pr_checks_tick(&mut self, cx: &mut Context<Self>) {
         self.pr_checks_run_auto(cx);
+        self.pr_checks_free_again(cx);
         let now = now_ms();
         if matches!(self.pr_checks.pause, Some(Pause::Limited { until }) if until <= now) {
             self.pr_checks.pause = None;
@@ -1702,35 +1858,53 @@ mod tests {
     }
 
     #[test]
-    fn a_failure_dealt_with_stays_quiet_until_a_new_commit_or_another_check_fails() {
-        let mut w = watched(
-            "a",
-            vec![
-                check("test", CheckState::Fail),
-                check("lint", CheckState::Pass),
-            ],
-        );
+    fn a_failure_dealt_with_stays_quiet_until_a_new_commit_fails() {
+        let both = |lint| vec![check("test", CheckState::Fail), check("lint", lint)];
+        let mut w = watched("a", both(CheckState::Running));
         assert!(w.open());
-        w.deal_with();
+        w.deal_with("a");
         assert!(!w.open());
-        // Another check on the same commit is news.
-        w.saw(
-            card(
-                "a",
-                vec![
-                    check("test", CheckState::Fail),
-                    check("lint", CheckState::Fail),
-                ],
-            ),
-            2,
-        );
-        assert!(w.open());
-        w.deal_with();
+        // Checks end minutes apart: another one failing on the same commit doesn't ask again.
+        w.saw(card("a", both(CheckState::Fail)), 2);
         assert!(!w.open());
-        // Passing is nothing to say; a new commit failing is news again.
+        // A project that sends by itself still sends what hasn't gone, as one try.
+        assert_eq!(w.auto_step(true, true), AutoStep::Send);
+        w.deal_with("a");
+        assert_eq!(w.auto_step(true, true), AutoStep::Nothing);
+        // Passing is nothing to say; a new commit failing is news.
         w.saw(card("b", vec![check("test", CheckState::Pass)]), 3);
         assert!(!w.open());
         w.saw(card("b", vec![check("test", CheckState::Fail)]), 4);
+        assert!(w.open());
+    }
+
+    #[test]
+    fn only_the_commit_that_was_sent_is_dealt_with() {
+        // A commit that came, and failed, while the log of the one before was read.
+        let mut w = watched("b", vec![check("test", CheckState::Fail)]);
+        w.deal_with("a");
+        assert!(w.open());
+        // GitHub was on a newer commit than the card: that one went, and the card catches up.
+        let mut w = watched("a", vec![check("test", CheckState::Fail)]);
+        w.deal_with("b");
+        w.saw(card("b", vec![check("test", CheckState::Fail)]), 2);
+        assert!(!w.open());
+    }
+
+    #[test]
+    fn what_an_older_trek_saved_as_dealt_with_still_is() {
+        let mut saved = serde_json::to_value(watched(
+            "a",
+            vec![
+                check("test", CheckState::Fail),
+                check("lint", CheckState::Fail),
+            ],
+        ))
+        .unwrap();
+        saved["handled"] = serde_json::json!({"oid": "a", "checks": ["test"]});
+        let mut w: Watched = serde_json::from_value(saved).unwrap();
+        assert!(!w.open());
+        w.saw(card("b", vec![check("test", CheckState::Fail)]), 2);
         assert!(w.open());
     }
 
@@ -1785,13 +1959,13 @@ mod tests {
         );
 
         // First try.
-        w.deal_with();
+        w.deal_with("a");
         w.tries += 1;
         assert_eq!(w.auto_step(true, true), AutoStep::Nothing, "already sent");
         // Second, on a new commit.
         w.saw(card("b", fail.clone()), 2);
         assert_eq!(w.auto_step(true, true), AutoStep::Send);
-        w.deal_with();
+        w.deal_with("b");
         w.tries += 1;
         // A third failure: it says so, once, and sends nothing.
         w.saw(card("c", fail.clone()), 3);
@@ -1959,10 +2133,44 @@ mod tests {
         let mut p = PrChecks::default();
         let start = HOUR_MS * 10;
         for _ in 0..POLLS_PER_HOUR {
-            assert!(p.take_poll(start));
+            assert!(p.take_first(start));
         }
-        assert!(!p.take_poll(start + 1));
+        assert!(!p.take_first(start + 1) && !p.take_poll(start + 1));
         assert!(p.take_poll(start + HOUR_MS), "a new hour");
+    }
+
+    #[test]
+    fn routine_looks_leave_some_of_the_hours_count_for_what_cant_wait() {
+        let mut p = PrChecks::default();
+        let start = HOUR_MS * 10;
+        while p.take_poll(start) {}
+        for _ in ROUTINE_PER_HOUR..POLLS_PER_HOUR {
+            assert!(p.take_first(start + 1));
+        }
+        assert!(!p.take_first(start + 1), "the whole count is the most");
+        // Near GitHub's own limit they wait as the rest do.
+        assert!(p.take_first(start + HOUR_MS), "a new hour");
+        p.gh_failed(GhFailure::RateLimited, None, start + HOUR_MS);
+        assert!(!p.take_first(start + HOUR_MS + 1));
+    }
+
+    #[test]
+    fn close_looks_spread_out_so_the_hours_count_lasts_the_hour() {
+        let mut p = PrChecks::default();
+        let start = HOUR_MS * 10;
+        assert_eq!(p.spread_ms(start, 12), 0);
+        // Twelve cards followed, each as often as it may: the count is never used up.
+        let mut now = start;
+        let mut looks = 0;
+        while now < start + HOUR_MS {
+            for _ in 0..12 {
+                assert!(p.take_poll(now), "stood still after {looks} looks");
+                looks += 1;
+            }
+            now += p.spread_ms(now, 12).max(4_000);
+        }
+        assert!(looks <= ROUTINE_PER_HOUR, "{looks}");
+        assert!(p.spread_ms(now, 12) <= SPREAD_MAX_MS);
     }
 
     #[test]

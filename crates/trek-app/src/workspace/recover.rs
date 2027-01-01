@@ -162,6 +162,9 @@ impl Workspace {
             .thread(id)
             .map(|t| t.agent.display_name())
             .unwrap_or_default();
+        // Of what it was sent, what would go again.
+        let unheard = (self.live.get(id)).map(|l| [&l.left[..], &l.waits_there[..]].concat());
+        let nothing_else = self.only_held(id, &unheard.unwrap_or_default());
         let live = self.live.get_mut(id)?;
         let error = turn_end_reason(&live.items)?;
         let class = recover::classify(&error);
@@ -188,7 +191,7 @@ impl Workspace {
                         next,
                     })
             }
-            Failure::Crash if exited && !rec.restarted => {
+            Failure::Crash if exited && !rec.restarted && !nothing_else => {
                 rec.restarted = true;
                 Some(Plan::Restart {
                     error: error.clone(),
@@ -303,6 +306,7 @@ impl Workspace {
             unsent = old.take_unsent();
             pause.queued = old.queued;
         }
+        self.look_again(id);
         if let Some(l) = self.live.get_mut(id) {
             l.resuming = None;
             pause.served = l.recovery.as_ref().map_or(0, |r| r.served);
@@ -355,6 +359,7 @@ impl Workspace {
     /// `unsent` as one message to send again to `id`. A command among them goes by itself: after
     /// the rest, it's queued. Trek's own "continue" goes only if there's nothing else.
     fn to_send_again(&mut self, id: &str, unsent: Vec<Unheard>) -> Option<Unheard> {
+        let unsent = self.leave_held(id, unsent);
         let trek = |u: &Unheard| u.said.iter().all(|q| self.goes_on_with(&q.text));
         let (mut trek, others): (Vec<_>, Vec<_>) = unsent.into_iter().partition(trek);
         let (mut commands, others): (Vec<_>, Vec<_>) =
@@ -706,6 +711,15 @@ impl Workspace {
         // With what the last run left, if Trek was closed in the outage.
         let mut unsent = pause.take_unsent();
         unsent.extend(live.carry.take());
+        let nothing_else = self.only_held(id, &unsent);
+        self.keep_held(id, &mut pause);
+        if nothing_else && pause.queued.is_empty() {
+            self.leave_held(id, unsent);
+            self.recovery_over(id);
+            self.queue_changed(id, cx);
+            self.deliver_wakes(id, cx);
+            return;
+        }
         // What the user queued says more than a "continue" that never got there.
         let unheard =
             (self.to_send_again(id, unsent)).filter(|u| pause.queued.is_empty() || self.is_lost(u));

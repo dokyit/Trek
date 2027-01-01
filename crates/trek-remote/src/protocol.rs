@@ -605,6 +605,104 @@ impl ClientMessage {
 /// The most items one `transcript_before` returns.
 pub const MAX_PAGE: u32 = 500;
 
+/// The most items a device following a thread is told of one by one, at a time or catching up:
+/// past it, it reads the thread's end again (`transcript_reset`, or a `transcript` sent whole).
+/// Just under what the server holds for a slow connection (1,024 events), which would miss some.
+pub const MAX_CATCH_UP: usize = 1_000;
+
+/// About how many bytes of items one answer about a thread carries, whatever was asked for. A
+/// socket takes 16 MB in one message (`client::MAX_INBOUND`, and the phones' the same) and a write
+/// has ten seconds: a larger one ends the connection. What's left out is asked for as a page. A
+/// single item is sent whatever its size (the host cuts its text to about this much).
+pub const MAX_ANSWER: usize = 2 << 20;
+
+/// How far over [`MAX_ANSWER`] the requests waiting for an answer may take it: without them the
+/// user isn't asked.
+const MAX_ANSWER_WITH_REQUESTS: usize = 8 << 20;
+
+/// How many bytes `item` is on the wire.
+fn encoded_len(item: &Item) -> usize {
+    struct Count(usize);
+    impl std::io::Write for Count {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0 += buf.len();
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut count = Count(0);
+    // The comma after it too.
+    serde_json::to_writer(&mut count, item).map_or(0, |()| count.0 + 1)
+}
+
+/// `items` are more than a device is told of one by one when it catches up.
+pub(crate) fn too_much_to_catch_up<'a>(items: impl Iterator<Item = &'a Item>) -> bool {
+    let (mut count, mut bytes) = (0, 0);
+    for item in items {
+        count += 1;
+        bytes += encoded_len(item);
+        if count > MAX_CATCH_UP || bytes > MAX_ANSWER {
+            return true;
+        }
+    }
+    false
+}
+
+/// The last of `items` (a transcript's end or a page, in order) that one answer carries
+/// ([`MAX_ANSWER`]), and whether earlier ones were left out. Requests waiting for an answer come
+/// first, then whole items from the newest back, each with what's attached to it.
+pub(crate) fn last_that_fit(items: Vec<Item>) -> (Vec<Item>, bool) {
+    let sizes: Vec<usize> = items.iter().map(encoded_len).collect();
+    if sizes.iter().sum::<usize>() <= MAX_ANSWER {
+        return (items, false);
+    }
+    let mut keep = vec![false; items.len()];
+    let mut used = 0;
+    for ix in (0..items.len()).rev() {
+        if items[ix].body.is_open_request() && used + sizes[ix] <= MAX_ANSWER_WITH_REQUESTS {
+            keep[ix] = true;
+            used += sizes[ix];
+        }
+    }
+    let rest: Vec<usize> = (0..items.len())
+        .filter(|ix| !items[*ix].body.is_open_request())
+        .collect();
+    let (mut end, mut cut) = (rest.len(), false);
+    while end > 0 {
+        // An item, and what's attached to it after it.
+        let start = rest[..end]
+            .iter()
+            .rposition(|ix| !items[*ix].body.is_attached())
+            .unwrap_or(0);
+        let group = &rest[start..end];
+        let size: usize = group.iter().map(|ix| sizes[*ix]).sum();
+        if used + size <= MAX_ANSWER {
+            group.iter().for_each(|ix| keep[*ix] = true);
+            used += size;
+        } else if end == rest.len() {
+            // The newest goes however large it is, with what of its own there's room for.
+            for (n, ix) in group.iter().enumerate() {
+                if n == 0 || used + sizes[*ix] <= MAX_ANSWER_WITH_REQUESTS {
+                    keep[*ix] = true;
+                    used += sizes[*ix];
+                }
+            }
+        } else {
+            cut = true;
+            break;
+        }
+        end = start;
+    }
+    let mut keep = keep.into_iter();
+    let kept = items
+        .into_iter()
+        .filter(|_| keep.next().unwrap_or(false))
+        .collect();
+    (kept, cut)
+}
+
 /// `turn_action`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TurnActionRequest {
@@ -799,7 +897,7 @@ pub enum ThreadAction {
     /// "Send to agent": the failing checks and the useful end of their logs go to the thread, as
     /// a message queued behind a turn under way.
     SendFailedChecks,
-    /// "Dismiss": quiet until a new commit fails, or another check.
+    /// "Dismiss": quiet until a new commit fails.
     DismissFailedChecks,
     /// The limit bar's "Continue on <account>" (feature `continue_on_account`): the paused thread
     /// moves to `account` (`None`: the normal login) and carries on now, from a recap. `conflict`

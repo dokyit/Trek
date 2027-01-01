@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use std::time::Duration;
 use trek_app::ipc::{Call, Reply};
 use trek_core::RunState;
-use trek_core::settings::FollowUp;
+use trek_core::settings::{FollowUp, OtherThreads};
 
 /// A step as `trek-mcp computer` reports it, in Safari's 800x600 window.
 fn step(action: &str, detail: &str, point: Option<(f64, f64)>) -> Value {
@@ -295,6 +295,49 @@ fn the_picture_s_stop_takes_the_computer_back_and_the_thread_works_on() {
                 .unwrap();
             assert_eq!(stopped(&trek, cx), !lifts);
         }
+        trek.update(cx, |ws, cx| ws.interrupt(&id, cx));
+    });
+}
+
+/// What another thread's agent sends isn't the user's word, also when the user sends it on from its
+/// row: the computer stays taken back until they write themselves.
+#[test]
+fn another_threads_message_does_not_give_the_computer_back() {
+    run(async |cx| {
+        let trek = open(cx);
+        trek.update(cx, |ws, _| {
+            ws.settings.permissions.other_threads = OtherThreads::Project
+        });
+        let from = trek.quiet_thread(cx);
+        trek.quiet_thread(cx);
+        let id = working(&trek, cx).await;
+        assert_ne!(from, id);
+        report(&trek, cx, &id, step("type", "Typing “hi”", None));
+        let b = trek.read(cx, |ws, _| ws.background_use.clone());
+        cx.update(|cx| trek_app::background_use::BackgroundUse::stop_current(&b, cx));
+        let stopped = |cx: &mut TestAppContext| {
+            trek.read(cx, |ws, cx| ws.background_use.read(cx).stopped(&id))
+        };
+        assert!(stopped(cx));
+        for when in ["now", "after_turn"] {
+            trek.update(cx, |ws, cx| {
+                ws.send_to_thread(&from, &id, Some("Use the computer."), Some(when), cx)
+            })
+            .expect("sent");
+            assert!(stopped(cx), "{when}");
+        }
+        let said = trek.read(cx, |ws, _| {
+            let queued = &ws.live[&id].queued;
+            queued.iter().map(|q| q.said).collect::<Vec<_>>()
+        });
+        assert_eq!(said, [None]);
+        trek.update(cx, |ws, cx| ws.queue_send_now(&id, 0, cx))
+            .expect("sent on");
+        assert!(stopped(cx), "sent on from its row");
+        trek.update(cx, |ws, cx| {
+            ws.send_own(&id, "go on".into(), vec![], None, cx)
+        });
+        assert!(!stopped(cx));
         trek.update(cx, |ws, cx| ws.interrupt(&id, cx));
     });
 }
