@@ -567,6 +567,7 @@ impl DesignsView {
             let folder = self.workspace.read(cx).thread(&thread);
             let folder = folder.and_then(|t| t.cwd.clone());
             let workspace = self.workspace.clone();
+            let said = trek_core::queue::stamp();
             // What's attached goes in its folder, as with what was asked first.
             let lent = cx.background_spawn(async move {
                 match folder {
@@ -577,7 +578,7 @@ impl DesignsView {
             cx.spawn(async move |_, cx| {
                 let words = lent.await;
                 workspace.update(cx, |ws, cx| {
-                    ws.send_as(&thread, words, with, Some(FollowUp::Steer), cx)
+                    ws.send_said(&thread, words, with, Some(FollowUp::Steer), said, cx)
                 })
             })
             .detach();

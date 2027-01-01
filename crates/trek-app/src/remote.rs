@@ -1505,7 +1505,7 @@ impl Workspace {
                     let _ = reply.send(Err(tr::HostError::not_found("No such thread")));
                     return;
                 }
-                self.interrupt(&thread_id, cx);
+                self.stop_here(&thread_id, cx);
                 let _ = reply.send(Ok(()));
             }
             tr::HostRequest::SetPrefs { req, reply } => {
@@ -2311,7 +2311,7 @@ impl Workspace {
                     (feedback.filter(|f| !f.trim().is_empty()), thread)
                     && let Ok(commands::Phone::Send(text)) = self.phone_command(&t, &feedback)
                 {
-                    self.send_to(&id, text, vec![], cx);
+                    self.send_own(&id, text, vec![], None, cx);
                 }
             }
             _ => {

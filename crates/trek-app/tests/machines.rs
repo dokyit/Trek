@@ -2575,6 +2575,25 @@ fn a_machines_thread_at_work_stays_on_its_machine_with_its_clock_and_sub_agents(
 }
 
 #[test]
+fn a_paired_machine_with_no_threads_is_in_devices_too() {
+    run(async |cx| {
+        let trek = open(cx);
+        pair_c(&trek, cx).await;
+        trek.render(cx);
+        assert!(trek.read(cx, |ws, _| ws.machines.list[0].listed().is_empty()));
+        assert!(trek.visible(cx, "machine-head-machine-c"));
+        assert!(!trek.visible(cx, "machine-count-machine-c"));
+        // A search is for threads, and it has none.
+        trek.update(cx, |ws, cx| {
+            ws.search = "tide".into();
+            cx.notify();
+        });
+        trek.render(cx);
+        assert!(!trek.visible(cx, "machine-head-machine-c"));
+    });
+}
+
+#[test]
 fn a_machine_in_devices_shows_three_quiet_threads_and_the_rest_behind_show_more() {
     run(async |cx| {
         let trek = open(cx);

@@ -21,6 +21,7 @@ use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde_json::Value;
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -160,6 +161,9 @@ pub struct BackgroundUse {
     /// The user brought the picture up by hand; with `tools.background_pip` off, the agent's next
     /// step leaves it be. Until they put it away, or the sessions end.
     asked: bool,
+    /// Threads the user took the computer back from (Stop), and when (`queue::stamp`), until they
+    /// write there again.
+    stopped: HashMap<String, i64>,
     window: Option<AnyWindowHandle>,
     /// It's about to open (`open`).
     opening: bool,
@@ -178,6 +182,7 @@ impl BackgroundUse {
             tucked: false,
             folded: false,
             asked: false,
+            stopped: HashMap::new(),
             window: None,
             opening: false,
             origin: None,
@@ -209,6 +214,10 @@ impl BackgroundUse {
         let Some((window, step)) = parse(params) else {
             return;
         };
+        // The end of a step that was under way at Stop.
+        if self.stopped.contains_key(thread) {
+            return;
+        }
         // A new window starts with no pointer on it.
         let kept = self
             .sessions
@@ -412,6 +421,12 @@ impl BackgroundUse {
         let ws = ws.read(cx);
         self.sessions
             .retain(|s| ws.thread(&s.thread).is_some() && s.ended.is_none_or(|e| now - e < LINGER));
+        self.settle(before, cx)
+    }
+
+    /// Some of the `before` sessions may have gone: with the last, the picture closes. Whether
+    /// none is left.
+    fn settle(&mut self, before: usize, cx: &mut Context<Self>) -> bool {
         if self
             .pinned
             .as_ref()
@@ -433,16 +448,32 @@ impl BackgroundUse {
         empty
     }
 
-    /// Stop the agent on show, as its thread's Stop does: the turn ends, so nothing more is
-    /// clicked or typed, and the picture closes with it.
+    /// Take the computer back from the agent on show: its next step there is refused
+    /// (`trek_ipc::COMPUTER_STOPPED`) and the picture goes. Its thread, and any sub-agents, work
+    /// on; the user stops those in Trek.
     pub fn stop_current(model: &Entity<Self>, cx: &mut App) {
-        let b = model.read(cx);
-        let (Some(ws), Some(thread)) =
-            (b.workspace.upgrade(), b.current().map(|s| s.thread.clone()))
-        else {
-            return;
-        };
-        ws.update(cx, |ws, cx| ws.interrupt(&thread, cx));
+        model.update(cx, |b, cx| {
+            let Some(thread) = b.current().map(|s| s.thread.clone()) else {
+                return;
+            };
+            let before = b.sessions.len();
+            b.sessions.retain(|s| s.thread != thread);
+            b.stopped.insert(thread, trek_core::queue::stamp());
+            b.settle(before, cx);
+        });
+    }
+
+    /// Whether the user has taken the computer back from `thread`.
+    pub fn stopped(&self, thread: &str) -> bool {
+        self.stopped.contains_key(thread)
+    }
+
+    /// `thread`'s agent has what the user wrote at `at`: it may use the computer again, unless
+    /// they took it back after writing that (it waited in the queue).
+    pub fn hand_back(&mut self, thread: &str, at: i64) {
+        if self.stopped.get(thread).is_some_and(|taken| at > *taken) {
+            self.stopped.remove(thread);
+        }
     }
 
     /// Open the session's thread in Trek.
@@ -660,8 +691,7 @@ impl Render for Pip {
                 .text_size(px(text::LABEL))
                 .text_color(muted)
                 .hover(|el| el.bg(fg.opacity(0.08)).text_color(fg))
-                // The user takes the computer back by stopping the agent's turn.
-                .tip(t!("keys-stop"))
+                .tip(t!("background-use-stop-tip"))
                 .child(Icon::new(Lucide::Square).xsmall())
                 .child(t!("composer-stop"))
                 .on_click(move |_, _, cx| BackgroundUse::stop_current(&model, cx))

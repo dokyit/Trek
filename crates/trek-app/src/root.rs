@@ -365,6 +365,8 @@ impl TrekWindow {
                     | WorkspaceEvent::OpenPalette => {}
                     // Settings' to hear (`manager_login_ended`).
                     WorkspaceEvent::SetupFinished { .. } => {}
+                    // Its composer's (`Composer::open_stop`).
+                    WorkspaceEvent::ChooseStop { .. } => {}
                     // The editor's AI side bar takes these (`ide::ai::AiPane`).
                     WorkspaceEvent::FocusAiInput
                     | WorkspaceEvent::ReviewChanged { .. }
@@ -3239,7 +3241,11 @@ impl Render for TrekWindow {
             .on_action(cx.listener(|this, _: &Interrupt, _, cx| {
                 this.workspace.update(cx, |ws, cx| {
                     if let Some(id) = ws.focused_thread().map(str::to_string) {
-                        ws.interrupt(&id, cx);
+                        // The editor's side bar has no menu to ask with.
+                        match ws.ide() {
+                            true => ws.stop_here(&id, cx),
+                            false => ws.stop_pressed(&id, &Scope::Main, cx),
+                        }
                     }
                 })
             }))

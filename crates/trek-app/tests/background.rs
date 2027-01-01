@@ -13,7 +13,7 @@ use serde_json::json;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
-use trek_app::workspace::{Route, Scope, TaskState, WorkspaceEvent};
+use trek_app::workspace::{Mode, Route, Scope, TaskState, WorkspaceEvent};
 use trek_core::orchestrate::{Outcome, Report};
 use trek_core::store::{Item, Section, Store, ToolStatus};
 use trek_core::{Effort, HandHolding, RunState};
@@ -1352,6 +1352,274 @@ fn sub_agents_never_get_inbox_cards() {
     });
 }
 
+/// Between turns with two sub-agents out, Stop asks which: the one picked stops, the other works on
+/// to its end. With one left, Stop is that one's.
+#[test]
+fn stop_between_turns_stops_the_sub_agent_picked_and_no_other() {
+    run(async |cx| {
+        let trek = open(cx);
+        let id = trek.send(cx, "send subagents 30s");
+        let p = id.clone();
+        trek.wait(cx, "the answer with agents out", move |ws| {
+            ws.live[&p].turn_started.is_none() && ws.live[&p].background.len() == 2
+        })
+        .await;
+        let out = |trek: &Trek, cx: &mut TestAppContext| {
+            trek.read(cx, |ws, _| {
+                ws.live[&id]
+                    .background
+                    .iter()
+                    .map(|b| b.task.id.clone())
+                    .collect::<Vec<_>>()
+            })
+        };
+        let both = out(&trek, cx);
+        trek.render(cx);
+        // By the button and by the key: nothing stops until one is picked.
+        trek.click(cx, "stop");
+        trek.render(cx);
+        assert!(trek.visible(cx, "stop-all"));
+        trek.update(cx, |ws, cx| ws.stop_pressed(&id, &Scope::Main, cx));
+        trek.render(cx);
+        assert_eq!(out(&trek, cx), both);
+        trek.click(cx, ("stop-one", 0usize));
+        let (p, first) = (id.clone(), both[0].clone());
+        trek.wait(cx, "the one picked to stop", move |ws| {
+            ws.live[&p].background.iter().all(|b| b.task.id != first)
+        })
+        .await;
+        trek.render(cx);
+        assert!(!trek.visible(cx, "stop-all"));
+        // The agent takes a turn to say so, and the other is still out after it.
+        trek.wait_done(cx, &id, RunState::Idle).await;
+        // Its row says it was stopped, not that it failed.
+        let ends = trek.read(cx, |ws, _| {
+            ws.live[&id]
+                .tasks
+                .iter()
+                .map(|t| t.state())
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(ends, [TaskState::Cancelled, TaskState::Running]);
+        // And what's kept of it says so too, once a later message has cleared the live one.
+        let kept = trek.read(cx, |ws, _| {
+            ws.live[&id].items.iter().find_map(|i| match i {
+                Item::Tool { id, status, .. } if *id == both[0] => Some(*status),
+                _ => None,
+            })
+        });
+        assert_eq!(kept, Some(ToolStatus::Interrupted));
+        assert_eq!(out(&trek, cx), both[1..]);
+        trek.render(cx);
+        trek.click(cx, "stop");
+        let p = id.clone();
+        trek.wait(cx, "the last one to stop", move |ws| {
+            ws.live[&p].background.is_empty()
+        })
+        .await;
+    });
+}
+
+/// Stop's menu is where it was pressed, not in the main window too, and is about the thread it was
+/// opened on: it goes when another comes on screen, though that one has sub-agents out as well.
+#[test]
+fn the_stop_menu_is_one_windows_and_one_threads() {
+    run(async |cx| {
+        let trek = open(cx);
+        let mut ids = vec![];
+        for _ in 0..2 {
+            trek.update(cx, |ws, cx| {
+                ws.navigate(
+                    Route::Draft {
+                        project: Some(trek.project.clone()),
+                    },
+                    cx,
+                )
+            });
+            let id = trek.send(cx, "send subagents 60s");
+            let p = id.clone();
+            trek.wait(cx, "the answer with agents out", move |ws| {
+                ws.live[&p].turn_started.is_none() && ws.live[&p].background.len() == 2
+            })
+            .await;
+            ids.push(id);
+        }
+        let (other, id) = (ids[0].clone(), ids[1].clone());
+        let own = trek.open_thread_window(cx, &id);
+        let asks = |trek: &Trek, cx: &mut TestAppContext| {
+            cx.run_until_parked();
+            trek.render(cx);
+            cx.update_window(own, |_, window, cx| window.render_frame(cx))
+                .unwrap();
+            (
+                trek.visible(cx, "stop-all"),
+                trek.visible_in(cx, own, "stop-all"),
+            )
+        };
+        trek.update(cx, |ws, cx| {
+            ws.stop_pressed(&id, &Scope::Thread(id.clone()), cx)
+        });
+        assert_eq!(asks(&trek, cx), (false, true));
+        trek.update(cx, |ws, cx| ws.stop_pressed(&id, &Scope::Main, cx));
+        assert!(asks(&trek, cx).0);
+        trek.update(cx, |ws, cx| ws.navigate(Route::Thread(other), cx));
+        assert!(!asks(&trek, cx).0, "it asks about the thread left");
+    });
+}
+
+/// Stop's menu goes with the main window's switch to the editor: left open out of sight, it would
+/// keep the editor's previews hidden as anything over the window does.
+#[test]
+fn the_stop_menu_goes_when_the_window_turns_to_the_editor() {
+    run(async |cx| {
+        let trek = open(cx);
+        let id = trek.send(cx, "send subagents 60s");
+        let p = id.clone();
+        trek.wait(cx, "the answer with agents out", move |ws| {
+            ws.live[&p].turn_started.is_none() && ws.live[&p].background.len() == 2
+        })
+        .await;
+        trek.update(cx, |ws, cx| ws.stop_pressed(&id, &Scope::Main, cx));
+        cx.run_until_parked();
+        trek.render(cx);
+        assert!(trek.visible(cx, "stop-all"));
+        assert!(trek.read(cx, |ws, _| ws.overlay_open));
+        trek.update(cx, |ws, cx| ws.set_mode(Mode::Editor, cx));
+        cx.run_until_parked();
+        assert!(!trek.read(cx, |ws, _| ws.overlay_open));
+        trek.update(cx, |ws, cx| ws.set_mode(Mode::Agents, cx));
+        cx.run_until_parked();
+        trek.render(cx);
+        assert!(
+            !trek.visible(cx, "stop-all"),
+            "it came back with the thread"
+        );
+    });
+}
+
+/// Tab to the control a screen reader calls `name`.
+fn tab_to(trek: &Trek, cx: &mut TestAppContext, name: &str) {
+    trek.window(cx, |window, _| window.activate_a11y());
+    let mut met = vec![];
+    for _ in 0..80 {
+        trek.press(cx, "tab");
+        trek.render(cx);
+        trek.render(cx);
+        let tree = trek
+            .window(cx, |window, _| window.last_a11y_tree())
+            .expect("a tree once assistive technology asks for one");
+        let node = tree.nodes.iter().find(|(id, _)| *id == tree.focus);
+        let label = node.and_then(|(_, n)| n.label()).unwrap_or_default();
+        if label.starts_with(name) {
+            return;
+        }
+        met.push(label.to_string());
+    }
+    panic!("Tab doesn't reach {name}: {met:?}");
+}
+
+/// Stop and its menu by keyboard and by a second click, and ⌘. with a draft typed, when Send is
+/// drawn where Stop was.
+#[test]
+fn the_stop_menu_works_by_keyboard_and_with_a_draft_typed() {
+    run(async |cx| {
+        let trek = open(cx);
+        let id = trek.send(cx, "send subagents 30s");
+        let p = id.clone();
+        trek.wait(cx, "the answer with agents out", move |ws| {
+            ws.live[&p].turn_started.is_none() && ws.live[&p].background.len() == 2
+        })
+        .await;
+        trek.render(cx);
+        let asks = |trek: &Trek, cx: &mut TestAppContext| {
+            trek.render(cx);
+            trek.visible(cx, "stop-all")
+        };
+        let out = |trek: &Trek, cx: &mut TestAppContext| {
+            trek.read(cx, |ws, _| ws.live[&id].background.len())
+        };
+
+        // A click opens it, and another shuts it.
+        trek.click(cx, "stop");
+        assert!(asks(&trek, cx));
+        trek.click(cx, "stop");
+        assert!(!asks(&trek, cx));
+        trek.click(cx, "stop");
+        assert!(asks(&trek, cx));
+        trek.press(cx, "escape");
+        assert!(!asks(&trek, cx));
+
+        // ⌘. over a draft.
+        trek.click(cx, "composer-text");
+        trek.type_text(cx, "and then");
+        trek.render(cx);
+        assert!(!trek.visible(cx, "stop"));
+        trek.update(cx, |ws, cx| ws.stop_pressed(&id, &Scope::Main, cx));
+        assert!(asks(&trek, cx), "asked over Send");
+        // The menu has the keyboard, not the draft under it.
+        trek.type_text(cx, "x");
+        let draft = |trek: &Trek, cx: &TestAppContext| {
+            cx.read(|cx| trek.root.read(cx).composer.read(cx).text(cx))
+        };
+        assert_eq!(draft(&trek, cx), "and then");
+        trek.press(cx, "escape");
+        assert!(!asks(&trek, cx));
+        assert!(!trek.read(cx, |ws, _| ws.overlay_open));
+        for _ in 0.."and then".len() {
+            trek.press(cx, "backspace");
+        }
+        assert_eq!(out(&trek, cx), 2);
+
+        // Return on Stop asks, and Return on a row stops that one.
+        tab_to(&trek, cx, "Stop");
+        trek.press(cx, "enter");
+        assert!(asks(&trek, cx));
+        assert_eq!(out(&trek, cx), 2);
+        tab_to(&trek, cx, "Stop all");
+        trek.press(cx, "up");
+        trek.press(cx, "enter");
+        let p = id.clone();
+        trek.wait(cx, "one to stop", move |ws| {
+            ws.live[&p].background.len() == 1
+        })
+        .await;
+        assert!(!asks(&trek, cx));
+    });
+}
+
+/// Stop while a turn runs is the turn's alone: sub-agents out in the background work on. Stopping
+/// the thread for good (`interrupt`) takes them too.
+#[test]
+fn stop_in_a_turn_leaves_the_sub_agents_at_work() {
+    run(async |cx| {
+        let trek = open(cx);
+        let id = trek.send(cx, "send subagents 30s");
+        for all in [false, true] {
+            let p = id.clone();
+            trek.wait(cx, "the turn to end with agents out", move |ws| {
+                ws.live[&p].turn_started.is_none() && ws.live[&p].background.len() == 2
+            })
+            .await;
+            trek.update(cx, |ws, cx| {
+                ws.send_to(&id, "mock:long 30s".into(), vec![], cx)
+            });
+            let p = id.clone();
+            trek.wait(cx, "a turn", move |ws| ws.live[&p].turn_started.is_some())
+                .await;
+            trek.update(cx, |ws, cx| match all {
+                true => ws.interrupt(&id, cx),
+                false => ws.stop_pressed(&id, &Scope::Main, cx),
+            });
+            let p = id.clone();
+            trek.wait(cx, "the turn to stop", move |ws| {
+                ws.live[&p].turn_started.is_none()
+                    && ws.live[&p].background.len() == if all { 0 } else { 2 }
+            })
+            .await;
+        }
+    });
+}
+
 #[test]
 fn stop_on_a_parent_waiting_on_its_agent_s_own_sub_agents_stops_them() {
     run(async |cx| {
@@ -1367,6 +1635,8 @@ fn stop_on_a_parent_waiting_on_its_agent_s_own_sub_agents_stops_them() {
         trek.render(cx);
         seen.borrow_mut().clear();
         trek.click(cx, "stop");
+        trek.render(cx);
+        trek.click(cx, "stop-all");
         let p = id.clone();
         trek.wait(cx, "the agents to stop", move |ws| {
             ws.live[&p].background.is_empty()

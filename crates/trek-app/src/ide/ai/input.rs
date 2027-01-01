@@ -662,7 +662,7 @@ impl AiInput {
         let (thread, running, pending) = self.state(cx);
         let Some(id) = thread else { return };
         if running {
-            self.workspace.update(cx, |ws, cx| ws.interrupt(&id, cx));
+            self.workspace.update(cx, |ws, cx| ws.stop_here(&id, cx));
         } else if pending && self.is_empty(cx) {
             self.workspace
                 .update(cx, |ws, cx| ws.undo_files(&id, None, cx));
@@ -1188,7 +1188,7 @@ impl Render for AiInput {
                 .child(div().size(px(8.)).rounded(px(1.5)).bg(theme.background))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(id) = thread.clone() {
-                        this.workspace.update(cx, |ws, cx| ws.interrupt(&id, cx));
+                        this.workspace.update(cx, |ws, cx| ws.stop_here(&id, cx));
                     }
                 }))
                 .into_any_element()

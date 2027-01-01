@@ -2061,7 +2061,7 @@ impl DesignsView {
         let agent = self.workspace.update(cx, |ws, cx| {
             let agent = ws.thread(&from.thread)?.agent.display_name();
             if let Some(told) = &from.told {
-                ws.send_to(&from.thread, told.clone(), with, cx);
+                ws.send_own(&from.thread, told.clone(), with, None, cx);
             }
             Some(agent)
         });

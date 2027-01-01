@@ -4399,7 +4399,17 @@ for finding your way.",
         if name != "elements" {
             self.finish_looking();
         }
-        let result = if sent_with && takes_a_window {
+        let taken = match self.mode {
+            Mode::Background => self.user.took_computer(),
+            _ => Some(false),
+        };
+        let result = if taken != Some(false) {
+            Err(match taken {
+                Some(_) => trek_ipc::COMPUTER_TAKEN_BACK,
+                None => trek_ipc::COMPUTER_UNKNOWN,
+            }
+            .into())
+        } else if sent_with && takes_a_window {
             Err(SENT_WITH.into())
         } else {
             self.dispatch(name, args)
@@ -7061,13 +7071,69 @@ mod tests {
 
     #[test]
     fn each_step_in_the_background_is_told_to_trek() {
+        let (path, trek) = a_trek(false, 2);
+        let fake = behind_the_users();
+        let mut c = behind(&fake);
+        c.report = Some(Reporter::start(client(&path)));
+        c.call("screenshot", &json!({"window_id": 7})).unwrap();
+        // Let the first go before the next, so neither is folded into the other.
+        std::thread::sleep(Duration::from_millis(300));
+        c.call("click", &json!({"x": 100, "y": 50})).unwrap();
+        let told = trek.join().unwrap();
+        assert!(told.iter().all(|(m, _)| m == trek_ipc::COMPUTER_ACTIVITY));
+        assert_eq!(told[0].1["action"], "screenshot");
+        let click = &told[1].1;
+        assert_eq!(
+            (&click["action"], &click["detail"], &click["point"]),
+            (
+                &json!("click"),
+                &json!("Clicking"),
+                &json!({"x": 100.0, "y": 50.0})
+            )
+        );
+        assert_eq!(click["window"]["app"], "Safari");
+        let _ = std::fs::remove_file(path);
+    }
+
+    /// Stop on the background window: the next call does nothing, and says why.
+    #[test]
+    fn a_computer_the_user_took_back_isnt_used() {
+        let (path, trek) = a_trek(true, 1);
+        let fake = behind_the_users();
+        let mut c = behind(&fake);
+        c.user = trek_ipc::UserWrote::new(Some(client(&path)));
+        let said = c.call("screenshot", &json!({"window_id": 7})).unwrap_err();
+        assert!(said.starts_with(trek_ipc::COMPUTER_TAKEN_BACK), "{said}");
+        assert_eq!(trek.join().unwrap()[0].0, trek_ipc::COMPUTER_STOPPED);
+        let _ = std::fs::remove_file(path);
+    }
+
+    fn client(path: &std::path::Path) -> trek_ipc::Client {
+        trek_ipc::Client {
+            socket: path.to_path_buf(),
+            token: "t".into(),
+            session: "s".into(),
+        }
+    }
+
+    /// A listener like Trek's, for one connection and `calls` calls, which it gives back: the
+    /// hello, then an answer to each, the computer being taken back or not.
+    #[allow(clippy::type_complexity)]
+    fn a_trek(
+        stopped: bool,
+        calls: usize,
+    ) -> (
+        std::path::PathBuf,
+        std::thread::JoinHandle<Vec<(String, Value)>>,
+    ) {
         use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _};
-        // A listener like Trek's: the hello, then the reports, answered with `{}`.
         #[cfg(unix)]
-        let path =
-            std::env::temp_dir().join(format!("trek-mcp-behind-{}.sock", std::process::id()));
+        let path = std::env::temp_dir().join(format!(
+            "trek-mcp-behind-{}-{stopped}.sock",
+            std::process::id()
+        ));
         #[cfg(windows)]
-        let path = trek_ipc::pipe_name(1).unwrap();
+        let path = trek_ipc::pipe_name(1 + usize::from(stopped)).unwrap();
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -7087,51 +7153,23 @@ mod tests {
                     .await
                     .unwrap();
                 let mut told = vec![];
-                while told.len() < 2 {
+                while told.len() < calls {
                     line.clear();
                     if r.read_line(&mut line).await.unwrap() == 0 {
                         break;
                     }
                     let req: Value = serde_json::from_str(&line).unwrap();
-                    assert_eq!(req["method"], trek_ipc::COMPUTER_ACTIVITY);
-                    w.write_all(
-                        trek_ipc::encode(&trek_ipc::reply(&req["id"], Ok(json!({})))).as_bytes(),
-                    )
-                    .await
-                    .unwrap();
-                    told.push(req["params"].clone());
+                    let answer = trek_ipc::reply(&req["id"], Ok(json!({"stopped": stopped})));
+                    w.write_all(trek_ipc::encode(&answer).as_bytes())
+                        .await
+                        .unwrap();
+                    let method = req["method"].as_str().unwrap().to_string();
+                    told.push((method, req["params"].clone()));
                 }
                 told
             })
         });
-        let fake = behind_the_users();
-        let mut c = behind(&fake);
-        c.report = Some(Reporter::start(trek_ipc::Client {
-            socket: path.clone(),
-            token: "t".into(),
-            session: "s".into(),
-        }));
-        c.call("screenshot", &json!({"window_id": 7})).unwrap();
-        // Let the first go before the next, so neither is folded into the other.
-        std::thread::sleep(Duration::from_millis(300));
-        c.call("click", &json!({"x": 100, "y": 50})).unwrap();
-        let told = trek.join().unwrap();
-        assert_eq!(told[0]["action"], "screenshot");
-        assert_eq!(
-            (
-                told[1]["action"].clone(),
-                told[1]["detail"].clone(),
-                told[1]["point"].clone()
-            ),
-            (
-                json!("click"),
-                json!("Clicking"),
-                json!({"x": 100.0, "y": 50.0})
-            )
-        );
-        assert_eq!(told[1]["window"]["app"], "Safari");
-        #[cfg(unix)]
-        let _ = std::fs::remove_file(path);
+        (path, trek)
     }
 
     /// A control as a platform reads it: something to press, known by `identity`.

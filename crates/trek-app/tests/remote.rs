@@ -6873,7 +6873,7 @@ fn a_phone_opens_a_sub_agent_from_its_row_and_steers_it() {
         .unwrap();
         trek.wait_done(cx, &id, RunState::Idle).await;
         let v = view(&trek, cx);
-        assert_eq!(v.link.state, tr::SubAgentState::Failed);
+        assert_eq!(v.link.state, tr::SubAgentState::Stopped);
         assert!(!v.can_stop && !v.can_message);
         // Trek's own open as threads; a row that isn't one is no sub-agent.
         let req = tr::SubAgentRequest {
