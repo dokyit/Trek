@@ -2682,6 +2682,10 @@ pub struct Workspace {
     /// The agent CLIs' versions and updates asked for.
     pub agent_updates: crate::agent_updates::AgentUpdates,
     pub sidebar_collapsed: bool,
+    /// The sidebar was brought out beside a board of designs, which has the window to itself
+    /// until it's asked for. Only while the board is open: `sidebar_collapsed` is how it is
+    /// everywhere else, and a board never touches that (`put_sidebar`).
+    pub board_sidebar: bool,
     /// The sidebar's edge is in hand (`root`'s drag): its width follows the pointer, not a spring.
     pub sidebar_dragging: bool,
     /// The threads open as tabs in the main window, by id, in order (see `tabs`).
@@ -3413,6 +3417,7 @@ impl Workspace {
             updater: Default::default(),
             agent_updates: Default::default(),
             sidebar_collapsed: false,
+            board_sidebar: false,
             sidebar_dragging: false,
             tabs: if cfg!(any(test, feature = "test-support")) {
                 vec![]
@@ -4122,6 +4127,23 @@ impl Workspace {
         )
     }
 
+    /// Whether the sidebar is folded where the window is now: a board of designs keeps its own
+    /// (`board_sidebar`).
+    pub fn sidebar_folded(&self) -> bool {
+        match self.route {
+            Route::Designs => !self.board_sidebar,
+            _ => self.sidebar_collapsed,
+        }
+    }
+
+    /// Fold the sidebar, or bring it out, where the window is now.
+    pub fn put_sidebar(&mut self, folded: bool) {
+        match self.route {
+            Route::Designs => self.board_sidebar = !folded,
+            _ => self.sidebar_collapsed = folded,
+        }
+    }
+
     /// Whether the sidebar's opening or folding is animated: not while the pointer is bringing it
     /// out (it keeps up with the pointer), and not with motion off.
     pub fn sidebar_animates(&self, folded: bool, cx: &App) -> bool {
@@ -4784,6 +4806,9 @@ impl Workspace {
         if matches!(route, Route::Settings(_)) && !matches!(self.route, Route::Settings(_)) {
             self.settings_back = Some(self.route.clone())
                 .filter(|r| matches!(r, Route::Thread(_) | Route::Draft { .. }));
+        }
+        if route == Route::Designs && self.route != route {
+            self.board_sidebar = false;
         }
         if matches!(route, Route::Editor { .. }) && !matches!(self.route, Route::Editor { .. }) {
             self.editor_back = Some(self.route.clone()).filter(|r| !matches!(r, Route::Onboarding));
