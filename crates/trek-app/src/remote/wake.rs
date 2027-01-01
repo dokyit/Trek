@@ -10,6 +10,7 @@ use gpui_kit::Context;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use trek_remote as tr;
 use trek_remote::wake::{Here, Met};
@@ -42,8 +43,8 @@ enum Says {
 /// What's to be done for a device that asks for a packet.
 #[derive(Debug, PartialEq, Eq)]
 enum Asked {
-    /// Send it, to the computer of this name.
-    Send(String, Vec<tr::WakeAdapter>),
+    /// Send it, to the computer of this name: the number of this send, for `WakeHost::went`.
+    Send(u64, String, Vec<tr::WakeAdapter>),
     /// One goes out now: it's told how that went (`WakeHost::went`).
     Waits,
     /// One just went.
@@ -60,6 +61,17 @@ struct Card {
     adapters: Vec<tr::WakeAdapter>,
 }
 
+/// A packet going out now.
+struct Sending {
+    /// Its number: one that began before the phone server started again ends in the new `WakeHost`.
+    n: u64,
+    /// Who asked for the same computer meanwhile.
+    waits: Vec<tr::Reply<()>>,
+}
+
+/// The number of the last send, of every `WakeHost` there was.
+static SENDS: AtomicU64 = AtomicU64::new(0);
+
 #[derive(Default)]
 pub struct WakeHost {
     /// Where the cards are kept (`None`: nowhere, in tests).
@@ -67,8 +79,8 @@ pub struct WakeHost {
     cards: Vec<Card>,
     /// When a packet last went out for each computer.
     sent: HashMap<String, Instant>,
-    /// Those a packet is going out for now, and who asked for the same one meanwhile.
-    sending: HashMap<String, Vec<tr::Reply<()>>>,
+    /// Those a packet is going out for now.
+    sending: HashMap<String, Sending>,
     /// When each device last asked.
     asked: HashMap<String, Vec<Instant>>,
     /// The last introduction each device made: one that took longer to meet doesn't undo it.
@@ -215,17 +227,20 @@ impl WakeHost {
         if self.sending.contains_key(&card.id) {
             return Ok(Asked::Waits);
         }
-        self.sending.insert(card.id, vec![]);
-        Ok(Asked::Send(card.name, card.adapters))
+        let n = SENDS.fetch_add(1, Ordering::Relaxed) + 1;
+        self.sending.insert(card.id, Sending { n, waits: vec![] });
+        Ok(Asked::Send(n, card.name, card.adapters))
     }
 
-    /// The packet for `host` went out, or didn't: everybody who asked for it meanwhile hears.
-    fn went(&mut self, host: &str, sent: &tr::HostResult<()>, now: Instant) {
+    /// Send `n`, for `host`, went out, or didn't: everybody who asked for it meanwhile hears.
+    fn went(&mut self, n: u64, host: &str, sent: &tr::HostResult<()>, now: Instant) {
         if sent.is_ok() {
             self.sent.insert(host.to_string(), now);
         }
-        for reply in self.sending.remove(host).into_iter().flatten() {
-            let _ = reply.send(sent.clone());
+        if self.sending.get(host).is_some_and(|s| s.n == n) {
+            for reply in self.sending.remove(host).into_iter().flat_map(|s| s.waits) {
+                let _ = reply.send(sent.clone());
+            }
         }
     }
 
@@ -389,11 +404,11 @@ impl Workspace {
         let Some(remote) = self.remote.as_mut() else {
             return;
         };
-        let (name, adapters) = match remote.wake.asked(&req, Instant::now()) {
-            Ok(Asked::Send(name, adapters)) => (name, adapters),
+        let (n, name, adapters) = match remote.wake.asked(&req, Instant::now()) {
+            Ok(Asked::Send(n, name, adapters)) => (n, name, adapters),
             Ok(Asked::Waits) => {
-                if let Some(waits) = remote.wake.sending.get_mut(&req.host_id) {
-                    waits.push(reply);
+                if let Some(sending) = remote.wake.sending.get_mut(&req.host_id) {
+                    sending.waits.push(reply);
                 }
                 return;
             }
@@ -430,7 +445,7 @@ impl Workspace {
             );
             let _ = this.update(cx, |ws, _| {
                 if let Some(remote) = ws.remote.as_mut() {
-                    remote.wake.went(&req.host_id, &sent, Instant::now());
+                    remote.wake.went(n, &req.host_id, &sent, Instant::now());
                 }
             });
             let _ = reply.send(sent);
@@ -586,6 +601,14 @@ mod tests {
         }
     }
 
+    /// `from` asks for Studio, and a packet goes out for it: that send's number.
+    fn sends(h: &mut WakeHost, from: &str, now: Instant) -> u64 {
+        match h.asked(&ask("studio", from), now).unwrap() {
+            Asked::Send(n, ..) => n,
+            other => panic!("{other:?}"),
+        }
+    }
+
     #[test]
     fn a_computer_met_is_kept_while_its_away_and_only_for_who_introduced_it() {
         let here = [Here {
@@ -642,7 +665,9 @@ mod tests {
         let at = |s| t + Duration::from_secs(s);
         let sends = |h: &mut WakeHost, s| {
             let asked = h.asked(&ask("studio", "a"), at(s)).unwrap();
-            h.went("studio", &Ok(()), at(s));
+            if let Asked::Send(n, ..) = asked {
+                h.went(n, "studio", &Ok(()), at(s));
+            }
             matches!(asked, Asked::Send(..))
         };
         assert!(sends(&mut h, 0));
@@ -665,19 +690,39 @@ mod tests {
             h.met(from, vec![(peer("studio"), on([192, 168, 1, 20]))], &[]);
         }
         let now = Instant::now();
-        let first = h.asked(&ask("studio", "a"), now).unwrap();
-        assert!(matches!(first, Asked::Send(..)));
+        let first = sends(&mut h, "a", now);
         assert_eq!(h.asked(&ask("studio", "b"), now).unwrap(), Asked::Waits);
         let (reply, mut heard) = tokio::sync::oneshot::channel();
-        h.sending.get_mut("studio").unwrap().push(reply);
+        h.sending.get_mut("studio").unwrap().waits.push(reply);
         assert!(heard.try_recv().is_err(), "nothing went yet");
-        h.went("studio", &Err(tr::HostError::conflict("no")), now);
+        h.went(first, "studio", &Err(tr::HostError::conflict("no")), now);
         assert!(heard.try_recv().unwrap().is_err());
         // None went: the next one is sent.
-        let next = h.asked(&ask("studio", "b"), now).unwrap();
-        assert!(matches!(next, Asked::Send(..)));
-        h.went("studio", &Ok(()), now);
+        let next = sends(&mut h, "b", now);
+        h.went(next, "studio", &Ok(()), now);
         assert_eq!(h.asked(&ask("studio", "a"), now).unwrap(), Asked::Went);
+    }
+
+    #[test]
+    fn a_send_from_before_a_restart_answers_nobody_who_waits_for_a_later_one() {
+        let now = Instant::now();
+        let started = || {
+            let mut h = WakeHost::default();
+            h.met("a", vec![(peer("studio"), on([192, 168, 1, 20]))], &[]);
+            h
+        };
+        let old = sends(&mut started(), "a", now);
+        // The phone server started again while that one went out.
+        let mut h = started();
+        let new = sends(&mut h, "a", now);
+        let (reply, mut heard) = tokio::sync::oneshot::channel();
+        h.sending.get_mut("studio").unwrap().waits.push(reply);
+        h.went(old, "studio", &Err(tr::HostError::conflict("no")), now);
+        assert!(heard.try_recv().is_err(), "its own hasn't gone yet");
+        let again = h.asked(&ask("studio", "a"), now).unwrap();
+        assert_eq!(again, Asked::Waits, "nor does a second one go out");
+        h.went(new, "studio", &Ok(()), now);
+        assert!(heard.try_recv().unwrap().is_ok());
     }
 
     #[test]
