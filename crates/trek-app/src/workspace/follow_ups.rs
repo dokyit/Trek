@@ -399,7 +399,7 @@ impl Workspace {
                 live.stop_first = true;
                 self.queue_push(id, message, cx);
                 if !stopping {
-                    self.stop_turn(id, cx);
+                    self.stop_turn(id, true, cx);
                 }
                 return Delivery::StopFirst;
             }
@@ -428,7 +428,7 @@ impl Workspace {
         // Between turns, it's at work through its sub-agents: they're what there is to stop.
         let stops = when == When::StopFirst && out;
         if stops {
-            self.stop_turn(id, cx);
+            self.stop_turn(id, true, cx);
         }
         // With what agents had sent before it, if that still waits: one message.
         self.queue_push(id, message, cx);

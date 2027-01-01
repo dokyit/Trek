@@ -396,7 +396,7 @@ fn a_new_board_has_the_keyboard_in_its_box() {
         let trek = show(cx);
         trek.press(cx, "g");
         trek.render(cx);
-        // The board that's open, New screen, Find a screen, New board.
+        // The board that's open, New page, Find a page, New board.
         for _ in 0..3 {
             trek.press(cx, "down");
         }
@@ -445,7 +445,9 @@ fn an_empty_board_is_begun_with_one_of_three_by_keyboard_or_mouse() {
             assert!(trek.visible(cx, row), "{row}");
         }
         assert!(trek.visible(cx, "designs-from-browser") && trek.visible(cx, "designs-pick-files"));
-        // Up from the box is the last of them; down past the last is the box again.
+        // There are no pages to list yet.
+        assert!(!trek.visible(cx, "designs-pages") && !trek.visible(cx, "designs-pages-folded"));
+        // Up from the box is what one begins with; down is the box again.
         trek.press(cx, "up");
         trek.press(cx, "down");
         assert_eq!(written(&trek, cx), (String::new(), true));
@@ -455,18 +457,17 @@ fn an_empty_board_is_begun_with_one_of_three_by_keyboard_or_mouse() {
         assert_eq!(written(&trek, cx), ("A".into(), true));
         trek.press(cx, "secondary-a");
         trek.press(cx, "backspace");
-        for _ in 0..3 {
-            trek.press(cx, "up");
+        for key in ["up", "right", "right", "right", "left", "left", "enter"] {
+            trek.press(cx, key);
         }
-        trek.press(cx, "enter");
         trek.render(cx);
         assert_eq!(at(&trek, cx), "New page");
         assert!(!trek.visible(cx, "designs-empty"));
         let board = saved(&trek, cx, |b| b.frames.len() == 1);
-        assert_eq!(board.name, "A bakery’s home page");
+        assert_eq!(board.name, "A home page for bulbs by post");
         assert_eq!(
             left_words().as_deref(),
-            Some("A bakery’s home page, with today’s bread")
+            Some("A home page for bulbs by post, with one tulip")
         );
         // Stopped, the board is empty again, and begins anew.
         a_moment(cx);
@@ -927,11 +928,11 @@ fn a_screen_reader_hears_how_a_screen_stands() {
         let trek = show(cx);
         trek.press(cx, "right");
         let (_, words, _) = heard(&trek, cx);
-        assert!(words.contains(", Ready, "), "{words}");
+        assert!(words.contains(", New, "), "{words}");
         trek.press(cx, "left");
         trek.press(cx, "right");
         let (_, words, _) = heard(&trek, cx);
-        assert!(!words.contains("Ready"), "it was seen: {words}");
+        assert!(!words.contains("New"), "it was seen: {words}");
         // A version says its idea.
         trek.press(cx, "down");
         trek.press(cx, "enter");
@@ -2097,5 +2098,367 @@ fn a_screen_is_copied_as_a_picture_or_as_html() {
         assert_eq!(of, "The print, whole");
         let said = copied(&trek, cx, "secondary-c");
         assert!(said.contains(&of), "{said}");
+    });
+}
+
+/// Press at `from`, go to `to` and let go.
+fn drag(
+    trek: &Trek,
+    cx: &mut TestAppContext,
+    from: gpui_kit::Point<gpui_kit::Pixels>,
+    to: gpui_kit::Point<gpui_kit::Pixels>,
+) {
+    drag_with(trek, cx, from, to, Default::default())
+}
+
+fn drag_with(
+    trek: &Trek,
+    cx: &mut TestAppContext,
+    from: gpui_kit::Point<gpui_kit::Pixels>,
+    to: gpui_kit::Point<gpui_kit::Pixels>,
+    modifiers: gpui_kit::Modifiers,
+) {
+    use gpui_kit::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput};
+    trek.window(cx, |window, cx| {
+        for input in [
+            PlatformInput::MouseDown(MouseDownEvent {
+                button: MouseButton::Left,
+                position: from,
+                modifiers,
+                click_count: 1,
+                first_mouse: false,
+            }),
+            PlatformInput::MouseMove(MouseMoveEvent {
+                position: to,
+                pressed_button: Some(MouseButton::Left),
+                modifiers,
+            }),
+            PlatformInput::MouseUp(MouseUpEvent {
+                button: MouseButton::Left,
+                position: to,
+                modifiers,
+                click_count: 1,
+            }),
+        ] {
+            window.dispatch_event(input, cx);
+        }
+    });
+    trek.render(cx);
+}
+
+/// Trek's sidebar is put away while a board is open, by itself, and is as it was after that.
+#[test]
+fn a_board_puts_the_sidebar_away_and_gives_it_back() {
+    run(async |cx| {
+        a_board();
+        let trek = open(cx);
+        let settled = |cx: &mut TestAppContext| {
+            for _ in 0..3 {
+                trek.render(cx);
+                cx.run_until_parked();
+            }
+            trek.visible(cx, "sidebar")
+        };
+        let go = |to: Route, cx: &mut TestAppContext| {
+            trek.update(cx, |ws, cx| ws.navigate(to, cx));
+        };
+        assert!(settled(cx));
+        go(Route::Designs, cx);
+        assert!(!settled(cx), "the board has the window");
+        go(Route::Notes, cx);
+        assert!(settled(cx), "it's back");
+        // Its button and its key still bring it out beside a board, for as long as one is there.
+        go(Route::Designs, cx);
+        assert!(!settled(cx));
+        trek.click(cx, "toggle-sidebar");
+        assert!(settled(cx));
+        trek.press(cx, "secondary-b");
+        assert!(!settled(cx));
+        trek.press(cx, "secondary-b");
+        assert!(settled(cx));
+        go(Route::Notes, cx);
+        go(Route::Designs, cx);
+        assert!(!settled(cx), "each time anew");
+        // One that was folded before stays so.
+        go(Route::Notes, cx);
+        trek.press(cx, "secondary-b");
+        assert!(!settled(cx));
+        go(Route::Designs, cx);
+        trek.press(cx, "secondary-b");
+        assert!(settled(cx));
+        go(Route::Notes, cx);
+        assert!(!settled(cx), "it was folded there");
+    });
+}
+
+/// The list of pages is walked with the arrows, and the view follows.
+#[test]
+fn the_list_of_pages_is_walked_and_folds() {
+    run(async |cx| {
+        a_board();
+        let trek = show(cx);
+        assert!(trek.visible(cx, "designs-pages"), "there's room for it");
+        trek.press(cx, "l");
+        trek.render(cx);
+        let (role, on, _) = heard(&trek, cx);
+        assert_eq!((role, on.as_str()), (Role::ListBoxOption, "Home"));
+        // A menu opened from there has the arrows and Esc, and the list stays where it is.
+        trek.press(cx, "n");
+        trek.press(cx, "down");
+        trek.render(cx);
+        let view = view(&trek, cx);
+        assert!(trek.visible(cx, "designs-menu"));
+        assert_eq!(cx.read(|cx| view.read(cx).menu_row()), Some(1));
+        assert_eq!(at(&trek, cx), "Home");
+        trek.press(cx, "escape");
+        trek.render(cx);
+        assert!(!trek.visible(cx, "designs-menu"));
+        trek.press(cx, "l");
+        for name in ["Tickets", "Visit", "Tickets on a phone"] {
+            trek.press(cx, "down");
+            trek.render(cx);
+            assert_eq!(at(&trek, cx), name);
+            assert!(cx.read(|cx| view.read(cx).picked_in_view()), "{name}");
+        }
+        assert_eq!(heard(&trek, cx).1, "Tickets on a phone");
+        trek.press(cx, "down");
+        assert_eq!(at(&trek, cx), "Tickets on a phone", "the last one stays");
+        // Return is back on the board, on that page.
+        trek.press(cx, "enter");
+        trek.press(cx, "up");
+        assert_eq!(at(&trek, cx), "Tickets");
+        // A click goes to a page.
+        trek.click(cx, "designs-page-f2");
+        assert_eq!(at(&trek, cx), "Visit");
+        // What's to find is written in the list, which has only what's found.
+        trek.press(cx, "secondary-f");
+        trek.render(cx);
+        trek.type_text(cx, "phone");
+        trek.render(cx);
+        assert!(trek.visible(cx, "designs-page-f3") && !trek.visible(cx, "designs-page-f0"));
+        assert!(trek.visible(cx, "designs-message"), "the box stays");
+        trek.press(cx, "escape");
+        trek.render(cx);
+        // Folded, it's its name, and `L` brings it back.
+        trek.click(cx, "designs-pages-fold");
+        trek.render(cx);
+        assert!(!trek.visible(cx, "designs-pages") && trek.visible(cx, "designs-pages-folded"));
+        trek.press(cx, "l");
+        trek.render(cx);
+        assert!(trek.visible(cx, "designs-pages"));
+        // One page that's open has all of the pane.
+        trek.press(cx, "enter");
+        trek.press(cx, "enter");
+        trek.render(cx);
+        assert!(is_open(&trek, cx));
+        assert!(!trek.visible(cx, "designs-pages") && !trek.visible(cx, "designs-tools"));
+    });
+}
+
+/// The hand moves the view and leaves the pages where they are; Space is the hand while it's held.
+#[test]
+fn the_hand_moves_the_view_and_no_page() {
+    run(async |cx| {
+        a_board();
+        let trek = show(cx);
+        let more = |cx: &mut TestAppContext| {
+            let at = trek.bounds(cx, "designs-more").expect("a page is picked");
+            at.origin
+        };
+        let pull = |cx: &mut TestAppContext| {
+            let from = more(cx) + gpui_kit::point(px(-120.), px(160.));
+            drag(&trek, cx, from, from + gpui_kit::point(px(-90.), px(40.)));
+        };
+        let x = |b: &Board| b.frame("f0").unwrap().x;
+        trek.press(cx, "h");
+        let was = more(cx);
+        pull(cx);
+        let by = more(cx) - was;
+        assert!((by.y - px(40.)).abs() < px(1.5), "{by:?}");
+        assert_eq!(x(&on_disk()), 0.);
+        assert_eq!(at(&trek, cx), "Home", "still the one that's picked");
+        // The same with Space held, and only then.
+        trek.press(cx, "v");
+        let space = gpui_kit::Keystroke::parse("space").unwrap();
+        let held = |down: bool, cx: &mut TestAppContext| {
+            let keystroke = space.clone();
+            trek.window(cx, |window, cx| {
+                window.dispatch_event(
+                    match down {
+                        true => gpui_kit::PlatformInput::KeyDown(gpui_kit::KeyDownEvent {
+                            keystroke,
+                            is_held: false,
+                            prefer_character_input: false,
+                        }),
+                        false => gpui_kit::PlatformInput::KeyUp(gpui_kit::KeyUpEvent { keystroke }),
+                    },
+                    cx,
+                );
+            });
+            trek.render(cx);
+        };
+        held(true, cx);
+        let was = more(cx);
+        pull(cx);
+        assert!((more(cx).y - was.y - px(40.)).abs() < px(1.5));
+        held(false, cx);
+        assert_eq!(x(&on_disk()), 0.);
+        // Let go of in the message box it's let go of too, and the arrow takes the page along.
+        trek.window(cx, |window, _| window.activate_window());
+        trek.render(cx);
+        held(true, cx);
+        trek.click(cx, "designs-message");
+        trek.render(cx);
+        held(false, cx);
+        pull(cx);
+        let once = x(&saved(&trek, cx, |b| x(b) < -50.));
+        // So it is where the board doesn't hear of it, as the keyboard has gone elsewhere.
+        held(true, cx);
+        trek.window(cx, |window, cx| window.blur(cx));
+        trek.render(cx);
+        pull(cx);
+        saved(&trek, cx, |b| x(b) < once - 50.);
+    });
+}
+
+/// Pages belong together because somebody said so: the list and the board have the name, a press
+/// on it picks them all, and nothing takes them out again.
+#[test]
+fn pages_are_put_in_a_group_and_taken_out() {
+    run(async |cx| {
+        a_board();
+        let trek = show(cx);
+        let group = |b: &Board, id: &str| b.frame(id).unwrap().group.clone();
+        trek.press(cx, "shift-right");
+        trek.press(cx, "secondary-g");
+        trek.render(cx);
+        trek.type_text(cx, "Tickets shop");
+        trek.press(cx, "enter");
+        let board = saved(&trek, cx, |b| group(b, "f1").is_some());
+        assert_eq!(group(&board, "f0").as_deref(), Some("Tickets shop"));
+        assert_eq!(group(&board, "f2"), None);
+        trek.render(cx);
+        // Folded from the list, its pages aren't in it.
+        assert!(trek.visible(cx, "designs-page-f0"));
+        trek.press(cx, "escape");
+        trek.press(cx, "l");
+        for key in ["left", "left"] {
+            trek.press(cx, key);
+        }
+        trek.render(cx);
+        assert_eq!(heard(&trek, cx).1, "Tickets shop, 2 pages");
+        assert!(!trek.visible(cx, "designs-page-f0") && trek.visible(cx, "designs-page-f2"));
+        trek.press(cx, "right");
+        trek.render(cx);
+        assert!(trek.visible(cx, "designs-page-f0"));
+        trek.press(cx, "enter");
+        trek.press(cx, "escape");
+        // With the picked page folded away the list is at its group, and there the keys for the
+        // whole board still are.
+        trek.press(cx, "l");
+        trek.render(cx);
+        assert_eq!(heard(&trek, cx).1, "Tickets shop, 2 pages");
+        trek.press(cx, "backspace");
+        trek.press(cx, "right");
+        trek.press(cx, "secondary-f");
+        trek.render(cx);
+        trek.type_text(cx, "home");
+        trek.render(cx);
+        assert!(trek.visible(cx, "designs-page-f0") && !trek.visible(cx, "designs-page-f2"));
+        // Nothing folds while only what's found is there, and Esc from the list ends the finding.
+        trek.click(cx, ("designs-group", 0usize));
+        trek.press(cx, "escape");
+        trek.render(cx);
+        assert!(trek.visible(cx, "designs-page-f0") && trek.visible(cx, "designs-page-f2"));
+        // A press on its name on the board picks them all.
+        let view = view(&trek, cx);
+        trek.press(cx, "1");
+        trek.render(cx);
+        let name = cx.read(|cx| view.read(cx).group_at("Tickets shop"));
+        let name = name.expect("its name is drawn").center();
+        drag(&trek, cx, name, name);
+        assert_eq!(
+            cx.read(|cx| view.read(cx).picked_names()),
+            ["Home", "Tickets"]
+        );
+        // With Shift they come to what's picked already.
+        trek.click(cx, "designs-page-f2");
+        trek.press(cx, "1");
+        trek.render(cx);
+        let name = cx.read(|cx| view.read(cx).group_at("Tickets shop"));
+        let name = name.expect("its name is drawn").center();
+        drag_with(&trek, cx, name, name, gpui_kit::Modifiers::shift());
+        assert_eq!(
+            cx.read(|cx| view.read(cx).picked_names()),
+            ["Visit", "Home", "Tickets"]
+        );
+        drag(&trek, cx, name, name);
+        // From far out too, as nothing is where it goes.
+        for _ in 0..12 {
+            trek.press(cx, "-");
+        }
+        trek.render(cx);
+        let (name, zoom) = cx.read(|cx| {
+            let view = view.read(cx);
+            (view.group_at("Tickets shop"), view.title_words().1)
+        });
+        let zoom: u32 = zoom.trim_end_matches('%').parse().unwrap();
+        assert!(zoom < 16 && name.is_some(), "at {zoom}%");
+        // Asked for and left alone, or with another page picked meanwhile, nothing changes hands.
+        trek.press(cx, "secondary-g");
+        trek.render(cx);
+        trek.type_text(cx, "Entrance");
+        trek.click(cx, "designs-page-f2");
+        let board = saved(&trek, cx, |b| group(b, "f0").as_deref() == Some("Entrance"));
+        assert_eq!(group(&board, "f1").as_deref(), Some("Entrance"));
+        assert_eq!(group(&board, "f2"), None);
+        trek.press(cx, "secondary-z");
+        saved(&trek, cx, |b| {
+            group(b, "f0").as_deref() == Some("Tickets shop")
+        });
+        // Undone, and once more by hand.
+        trek.press(cx, "secondary-z");
+        saved(&trek, cx, |b| group(b, "f0").is_none());
+        trek.press(cx, "secondary-shift-z");
+        saved(&trek, cx, |b| group(b, "f0").is_some());
+        trek.press(cx, "secondary-a");
+        trek.press(cx, "secondary-g");
+        trek.render(cx);
+        trek.press(cx, "backspace");
+        trek.press(cx, "enter");
+        saved(&trek, cx, |b| b.frames.iter().all(|f| f.group.is_none()));
+    });
+}
+
+/// The title bar counts what's new, and leads from one to the next.
+#[test]
+fn the_title_counts_how_pages_stand_and_leads_to_them() {
+    run(async |cx| {
+        a_board_with(|kept| {
+            for n in [1, 3] {
+                kept.board.frames[n].fresh = true;
+            }
+        });
+        let trek = show(cx);
+        assert!(trek.visible(cx, "designs-n-new"));
+        assert!(!trek.visible(cx, "designs-n-working") && !trek.visible(cx, "designs-n-need-you"));
+        let first = at(&trek, cx);
+        trek.click(cx, "designs-n-new");
+        trek.render(cx);
+        let next = at(&trek, cx);
+        assert_ne!(first, next);
+        assert!(
+            ["Tickets", "Tickets on a phone"].contains(&next.as_str()),
+            "{next}"
+        );
+        // One page that's open has the title to itself.
+        trek.press(cx, "1");
+        trek.press(cx, "escape");
+        trek.render(cx);
+        let one_left = trek.visible(cx, "designs-n-new");
+        trek.press(cx, "enter");
+        trek.render(cx);
+        assert!(one_left && is_open(&trek, cx));
+        assert!(!trek.visible(cx, "designs-n-new"));
     });
 }

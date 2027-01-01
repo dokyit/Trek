@@ -125,6 +125,9 @@ pub struct Frame {
     /// It was looked at as an example to learn from: it isn't what a later request is about.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub example: bool,
+    /// The group it's in, by the name someone gave that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
     #[serde(flatten)]
     pub rest: Rest,
 }
@@ -174,6 +177,7 @@ impl Frame {
             redrawn: false,
             seen_for: None,
             example: false,
+            group: None,
             rest: Rest::default(),
         }
     }
@@ -486,6 +490,39 @@ pub fn keep_pictures(dir: &Path, id: &str, base: &[u8], small: &[u8]) -> std::io
     Ok(())
 }
 
+/// Frames that stand together under a name, or those that are in no group.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Group {
+    pub name: Option<String>,
+    /// Its frames, as Tab reads them.
+    pub frames: Vec<String>,
+}
+
+/// The board as its list has it: what's in no group first, then each group where its first
+/// frame is.
+pub fn groups(frames: &[Frame]) -> Vec<Group> {
+    let mut out = vec![Group {
+        name: None,
+        frames: vec![],
+    }];
+    let by_id: std::collections::HashMap<&str, &Frame> =
+        frames.iter().map(|f| (f.id.as_str(), f)).collect();
+    for id in walk::reading(frames) {
+        let Some(f) = by_id.get(id.as_str()) else {
+            continue;
+        };
+        match out.iter_mut().find(|g| g.name == f.group) {
+            Some(group) => group.frames.push(id),
+            None => out.push(Group {
+                name: f.group.clone(),
+                frames: vec![id],
+            }),
+        }
+    }
+    out.retain(|g| !g.frames.is_empty());
+    out
+}
+
 /// The frames whose names have every word of `query` in them, in the order Tab reads.
 pub fn find(frames: &[Frame], query: &str) -> Vec<String> {
     let words: Vec<String> = (query.to_lowercase().split_whitespace())
@@ -708,6 +745,32 @@ pub(crate) mod tests {
         assert_eq!(find(&frames, "TIME bo"), ["1"]);
         assert_eq!(find(&frames, ""), ["1", "2"]);
         assert!(find(&frames, "nothing").is_empty());
+    }
+
+    #[test]
+    fn a_group_is_listed_where_its_first_frame_is() {
+        let mut frames: Vec<Frame> = (0..5)
+            .map(|n| frame(&n.to_string(), n as f32 * 200., 0., 100., 100.))
+            .collect();
+        frames[1].group = Some("Shop".into());
+        frames[2].group = Some("App".into());
+        frames[4].group = Some("Shop".into());
+        let all = groups(&frames);
+        let all: Vec<_> = (all.iter())
+            .map(|g| (g.name.as_deref(), g.frames.join(" ")))
+            .collect();
+        assert_eq!(
+            all,
+            [
+                (None, "0 3".to_string()),
+                (Some("Shop"), "1 4".into()),
+                (Some("App"), "2".into())
+            ]
+        );
+        // A board nobody grouped anything on says nothing of groups, on the disk either.
+        let plain = serde_json::to_string(&frames[0]).unwrap();
+        assert!(!plain.contains("group"), "{plain}");
+        assert!(groups(&[]).is_empty());
     }
 
     #[test]

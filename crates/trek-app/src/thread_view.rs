@@ -6089,11 +6089,6 @@ impl SubAgentRow {
         // One of the agent's own.
         let live = ws.live.get(thread);
         let task = live.and_then(|l| l.tasks.iter().find(|t| t.id == row_id));
-        let of_done = |done: Option<bool>| match done {
-            None => TaskState::Running,
-            Some(true) => TaskState::Done,
-            Some(false) => TaskState::Failed,
-        };
         // Woken again since: where it stands is its latest run's, on the row that run has.
         let latest = task.filter(|t| t.resumed_by.is_some()).and_then(|t| {
             let l = live?;
@@ -6111,7 +6106,7 @@ impl SubAgentRow {
             (at.id != t.id).then_some(at)
         });
         if let (Some(t), Some(now)) = (task, latest) {
-            let state = of_done(now.done);
+            let state = now.state();
             return SubAgentRow {
                 agent: Some(agent.clone()),
                 label: asked(),
@@ -6131,8 +6126,8 @@ impl SubAgentRow {
                 continued: Some(now.id.clone()),
             };
         }
-        let state = match task.map(|t| t.done) {
-            Some(done) => of_done(done),
+        let state = match task {
+            Some(t) => t.state(),
             None => by_status,
         };
         let line = match task {

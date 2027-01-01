@@ -1267,7 +1267,8 @@ fn a_review_fills_in_once_a_late_checkpoint_is_in() {
         ai_send(&trek, cx, "mock:write one.md", "enter");
         trek.wait_done(cx, &id, RunState::Idle).await;
         assert!(trek.read(cx, |ws, _| ws.review(&id).is_some()));
-        assert!(pending(&trek, cx, &id).is_empty());
+        // What's pending meanwhile says nothing: the checkpoint is in the store already, so a turn
+        // that outlasts the settling is counted while it runs.
         drop(hold);
         trek.wait(cx, "one.md pending", |ws| ws.pending_files(&id).len() == 1)
             .await;

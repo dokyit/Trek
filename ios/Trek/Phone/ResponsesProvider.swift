@@ -15,6 +15,8 @@ nonisolated struct ResponsesProvider: PhoneProvider {
     /// Told when the plan's limit is reached (true) and when an answer came whole (false).
     var limited: @Sendable (Bool) -> Void = { _ in }
 
+    func getReady(system: String) { session.connect(to: endpoint) }
+
     static let namespace = "trek"
 
     static func body(account: String, model: String, effort: String?, system: String, messages: [PhoneMessage], tools: [PhoneToolSpec], final: Bool = false) -> [String: Any] {

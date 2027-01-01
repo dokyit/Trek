@@ -213,7 +213,11 @@ impl Workspace {
             .tasks
             .iter()
             .filter(|t| t.resumed_by.is_none() && !t.closed_with_turn)
-            .filter_map(|t| t.done);
+            .filter_map(|t| match t.state() {
+                TaskState::Done => Some(true),
+                TaskState::Failed => Some(false),
+                _ => None,
+            });
         let trek = live
             .known()
             .rev()

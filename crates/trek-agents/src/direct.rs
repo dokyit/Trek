@@ -10,6 +10,7 @@ pub mod custom;
 pub mod edit;
 pub mod executor;
 pub mod failure;
+mod head_start;
 pub mod mcp;
 pub mod repair;
 pub mod script;
@@ -23,6 +24,7 @@ use claude_model::{ClaudeModel, Thinking};
 use executor::{ExecutorGone, LocalExecutor, Ran, ToolExecutor};
 use failure::{FailureKind, RequestFailure};
 use futures::StreamExt;
+use head_start::HeadStart;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -68,6 +70,9 @@ pub struct DirectOptions {
     /// each request carries only what's new): `None` on Anthropic's own endpoint only,
     /// `Some(true)` on this endpoint too, `Some(false)` never.
     pub message_threads: Option<bool>,
+    /// Open the connection to the provider as the session starts, ahead of the message
+    /// (`head_start`): `None` for the hosted ones Trek knows, `Some(true)` whatever it is.
+    pub connect_early: Option<bool>,
     /// Whose session it is: `SessionConfig::bot`, set from there as it starts.
     pub bot: Option<crate::BotSession>,
 }
@@ -89,6 +94,7 @@ impl Default for DirectOptions {
             observer: None,
             context_window: None,
             message_threads: None,
+            connect_early: None,
             bot: None,
         }
     }
@@ -947,7 +953,7 @@ const STUCK_PROMPT: &str = "You've been repeating the same calls with the same r
 /// A session with `provider`, its requests sent to `url` (the messages endpoint for Anthropic,
 /// the base URL for the OpenAI wire).
 async fn session(
-    config: SessionConfig,
+    mut config: SessionConfig,
     provider: &DirectProvider,
     url: &str,
     key: Option<String>,
@@ -989,6 +995,12 @@ async fn session(
     } else {
         reqwest::Client::new()
     };
+    let mut head_start = HeadStart::new(provider, url, options.connect_early);
+    // With the message here already, its own request opens the connection.
+    let typing = commands.is_empty();
+    if typing && !provider.local {
+        head_start.begin(&client, url, &model, || None);
+    }
     // Keeps one conversation on one upstream where the router can: its prompt cache is there.
     let session_id = format!("trek-{}", next_id());
     events
@@ -1061,6 +1073,41 @@ async fn session(
     };
     let mut quirks = Quirks::default();
     let mut quirks_model = model.clone();
+    // The first message's request as far as it's known: the system prompt and the tools, with a
+    // stop in the message's place and one token of an answer.
+    macro_rules! first_request {
+        () => {
+            || {
+                let nothing_yet = [json!({ "role": "user", "content": "." })];
+                let (_, caps) = facts.of(provider.id, options.context_window, &model);
+                let mut body = openai_body(
+                    &TurnRequest {
+                        client: &client,
+                        agent: &config.agent,
+                        provider,
+                        url,
+                        key: None,
+                        model: &model,
+                        effort,
+                        system: &system,
+                        history: &nothing_yet,
+                        tools: &tools,
+                        no_tools: false,
+                        max_output: Some(1),
+                        caps: caps.as_ref(),
+                        session_id: &session_id,
+                    },
+                    &quirks,
+                );
+                body["stream"] = json!(false);
+                body.as_object_mut()?.remove("stream_options");
+                Some(body)
+            }
+        };
+    }
+    if typing && provider.local {
+        head_start.begin(&client, url, &model, first_request!());
+    }
     let mut kept = VecDeque::new();
     let mut shutdown = false;
     // Process groups of commands the model left running: ended with the session.
@@ -1460,32 +1507,40 @@ async fn session(
                             observe(&|o| o.request_start(n));
                             let sent = Instant::now();
                             partial.clear();
-                            let result = send_turn(
-                                &TurnRequest {
-                                    client: &client,
-                                    agent: &config.agent,
-                                    provider,
-                                    url,
-                                    key: key.as_deref(),
-                                    model: &model,
-                                    effort: lowered.unwrap_or(effort),
-                                    system: &system,
-                                    history: &history,
-                                    tools: &tools,
-                                    no_tools: false,
-                                    max_output,
-                                    caps: caps.as_ref(),
-                                    session_id: &session_id,
-                                },
-                                &mut thread,
-                                &mut quirks,
-                                &mut partial,
-                                &events,
-                                &commands,
-                                &mut kept,
-                                &mut shutdown,
-                            )
-                            .await;
+                            let ready = head_start
+                                .finish(&model, &commands, &mut kept, &mut shutdown)
+                                .await;
+                            let result = match ready {
+                                Err(stopped) => Err(stopped),
+                                Ok(()) => {
+                                    send_turn(
+                                        &TurnRequest {
+                                            client: &client,
+                                            agent: &config.agent,
+                                            provider,
+                                            url,
+                                            key: key.as_deref(),
+                                            model: &model,
+                                            effort: lowered.unwrap_or(effort),
+                                            system: &system,
+                                            history: &history,
+                                            tools: &tools,
+                                            no_tools: false,
+                                            max_output,
+                                            caps: caps.as_ref(),
+                                            session_id: &session_id,
+                                        },
+                                        &mut thread,
+                                        &mut quirks,
+                                        &mut partial,
+                                        &events,
+                                        &commands,
+                                        &mut kept,
+                                        &mut shutdown,
+                                    )
+                                    .await
+                                }
+                            };
                             let elapsed = sent.elapsed();
                             match &result {
                                 Ok(resp) => {
@@ -2266,6 +2321,8 @@ async fn session(
                         error.get_or_insert(err);
                     }
 
+                    // The model that answered: one picked meanwhile comes into use below.
+                    head_start.used(&model);
                     let stopped = why == Stop::Error(INTERRUPTED.into());
                     while let Some(cmd) = kept.pop_front() {
                         match cmd {
@@ -2311,12 +2368,14 @@ async fn session(
                                 plan = p;
                             }
                             Command::SetHandHolding(h) => hand_holding = h,
+                            Command::Transcript(path) => config.transcript = Some(path),
                             Command::Shutdown => {
                                 shutdown = true;
                                 break;
                             }
                             Command::Answer { .. }
                             | Command::Interrupt
+                            | Command::Warm
                             | Command::MakeWay
                             | Command::ReadNow
                             | Command::WakeBackground(_)
@@ -2353,8 +2412,13 @@ async fn session(
                 plan = p;
             }
             Command::SetHandHolding(h) => hand_holding = h,
+            Command::Transcript(path) => config.transcript = Some(path),
             Command::Answer { .. } => {}
             Command::Shutdown => break,
+            Command::Warm if history.is_empty() => {
+                head_start.begin(&client, url, &model, first_request!());
+            }
+            Command::Warm => head_start.begin(&client, url, &model, || None),
             Command::Interrupt
             | Command::MakeWay
             | Command::ReadNow
@@ -5162,7 +5226,7 @@ fn keep_command(
     match cmd {
         Ok(Command::Interrupt) => bail!(trek_core::store::interrupted()),
         // Nothing here can go on without being waited for.
-        Ok(Command::MakeWay) => Ok(()),
+        Ok(Command::MakeWay | Command::Warm) => Ok(()),
         Ok(Command::ReadNow) => {
             if kept.iter().any(|c| matches!(c, Command::Prompt { .. })) {
                 return Err(ReadFirst.into());
@@ -6824,7 +6888,12 @@ pub async fn direct_provider_models(
 ) -> Result<Vec<ModelInfo>> {
     let provider =
         direct_provider(provider_id).with_context(|| format!("unknown provider {provider_id}"))?;
-    let key = api_key.or_else(|| secrets::api_key(&provider.key_account()));
+    // OpenRouter's list answers anyone, and may be asked for while a message is typed (`session`):
+    // no key goes with it.
+    let key = match provider.id {
+        "openrouter" => None,
+        _ => api_key.or_else(|| secrets::api_key(&provider.key_account())),
+    };
 
     if provider.needs_key() && provider.id != "openrouter" && key.is_none() {
         return Ok(vec![]);
@@ -8560,10 +8629,27 @@ mod tests {
             provider: &'static str,
             hand_holding: HandHolding,
             responses: Vec<(u16, String)>,
+            mut options: DirectOptions,
+            tweak: impl FnOnce(&mut SessionConfig),
+        ) -> TestSession {
+            let server = script_server(responses).await;
+            // It answers the requests it's scripted for, and no others.
+            options.connect_early.get_or_insert(false);
+            Self::start_at(server, provider, hand_holding, options, tweak)
+        }
+
+        /// A session with whatever answers at `url`.
+        fn start_at(
+            (url, bodies, heads): (
+                String,
+                std::sync::Arc<std::sync::Mutex<Vec<Value>>>,
+                std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+            ),
+            provider: &'static str,
+            hand_holding: HandHolding,
             options: DirectOptions,
             tweak: impl FnOnce(&mut SessionConfig),
         ) -> TestSession {
-            let (url, bodies, heads) = script_server(responses).await;
             let cwd = std::env::temp_dir().join(format!("trek_test_direct_session_{}", next_id()));
             std::fs::create_dir_all(&cwd).unwrap();
             let mut config = SessionConfig {
@@ -8992,6 +9078,190 @@ mod tests {
         assert!(!said.contains(&value) && !said.contains(rest), "{said}");
         drop(held);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// One request `keeping_server` had: which connection it came on, its first line and headers
+    /// (lower case), and its body.
+    #[derive(Clone, Debug)]
+    struct Had {
+        connection: usize,
+        head: String,
+        body: Value,
+    }
+
+    type AllHad = std::sync::Arc<std::sync::Mutex<Vec<Had>>>;
+
+    /// A server that keeps its connections open, as providers and Ollama do, and answers whatever
+    /// it's asked: a chat with "answered", `/api/show` with a model of its own.
+    async fn keeping_server() -> (String, AllHad) {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/v1", listener.local_addr().unwrap());
+        let all = AllHad::default();
+        let had = all.clone();
+        tokio::spawn(async move {
+            for connection in 0.. {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let had = had.clone();
+                tokio::spawn(async move {
+                    let mut got = vec![];
+                    let mut buf = [0u8; 4096];
+                    loop {
+                        let end = loop {
+                            if let Some(at) = got.windows(4).position(|w| w == b"\r\n\r\n") {
+                                break at + 4;
+                            }
+                            match socket.read(&mut buf).await {
+                                Ok(n) if n > 0 => got.extend_from_slice(&buf[..n]),
+                                _ => return,
+                            }
+                        };
+                        let head = String::from_utf8_lossy(&got[..end]).to_lowercase();
+                        let length: usize = (head.lines())
+                            .find_map(|l| l.strip_prefix("content-length:"))
+                            .map_or(0, |v| v.trim().parse().unwrap());
+                        while got.len() < end + length {
+                            match socket.read(&mut buf).await {
+                                Ok(n) if n > 0 => got.extend_from_slice(&buf[..n]),
+                                _ => return,
+                            }
+                        }
+                        let body: Value =
+                            serde_json::from_slice(&got[end..end + length]).unwrap_or_default();
+                        got.drain(..end + length);
+                        let (kind, answer) = if head.starts_with("post /api/show") {
+                            ("application/json", json!({ "details": {} }).to_string())
+                        } else if body["stream"] == json!(true) {
+                            ("text/event-stream", openai_text("answered").1)
+                        } else {
+                            ("application/json", "{}".to_string())
+                        };
+                        let is_head = head.starts_with("head ");
+                        had.lock().unwrap().push(Had {
+                            connection,
+                            head,
+                            body,
+                        });
+                        let answer = if is_head { "" } else { &answer };
+                        let answer = format!(
+                            "HTTP/1.1 200 X\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n\r\n{answer}",
+                            answer.len()
+                        );
+                        if socket.write_all(answer.as_bytes()).await.is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+        (url, all)
+    }
+
+    /// Waits until the server had `n` requests, and gives them.
+    async fn had(all: &AllHad, n: usize) -> Vec<Had> {
+        for _ in 0..2000 {
+            let now = all.lock().unwrap().clone();
+            if now.len() >= n {
+                return now;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("{n} requests wanted: {:?}", all.lock().unwrap());
+    }
+
+    fn typing_session(provider: &'static str, url: String, early: Option<bool>) -> TestSession {
+        let options = DirectOptions {
+            connect_early: early,
+            ..Default::default()
+        };
+        let server = (url, Default::default(), Default::default());
+        TestSession::start_at(server, provider, HandHolding::FullAccess, options, |_| {})
+    }
+
+    /// The connection a message goes on is open before the message is there, and what opened it
+    /// held no key and no words.
+    #[tokio::test]
+    async fn a_message_goes_on_the_connection_opened_while_it_was_typed() {
+        let (url, all) = keeping_server().await;
+        let s = typing_session("deepseek", url, Some(true));
+        let opened = had(&all, 1).await.remove(0);
+        assert!(opened.head.starts_with("head /v1"), "{opened:?}");
+        assert!(!opened.head.contains("authorization"), "{opened:?}");
+        assert!(!opened.head.contains("api-key"), "{opened:?}");
+        assert_eq!(opened.body, Value::Null);
+        // Typing on asks for nothing more: the connection is there.
+        s.send(Command::Warm).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        s.prompt("hello").await;
+        assert_eq!(s.turn_complete().await, None);
+        let after = had(&all, 2).await;
+        assert_eq!(after.len(), 2, "{after:?}");
+        assert!(after[1].head.starts_with("post "), "{after:?}");
+        assert!(after[1].body.to_string().contains("hello"));
+        assert_eq!(after[1].connection, opened.connection);
+        s.finish().await;
+    }
+
+    /// A server of the user's own is there at once, and may pass what it's asked on to a paid one.
+    #[tokio::test]
+    async fn a_local_server_that_isnt_ollama_hears_nothing_before_the_message() {
+        for provider in ["lmstudio", "deepseek"] {
+            let (url, all) = keeping_server().await;
+            let s = typing_session(provider, url, None);
+            s.send(Command::Warm).await;
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            assert!(all.lock().unwrap().is_empty(), "{:?}", all.lock().unwrap());
+            s.prompt("hello").await;
+            assert_eq!(s.turn_complete().await, None);
+            s.finish().await;
+        }
+    }
+
+    /// Ollama loads the model and reads what every message starts with, word for word what the
+    /// message's own request then starts with (or it'd be read again).
+    #[tokio::test]
+    async fn ollama_has_the_model_and_the_system_prompt_ready_before_the_message() {
+        let (url, all) = keeping_server().await;
+        let s = typing_session("ollama", url, None);
+        let first = had(&all, 2).await;
+        assert!(first[0].head.starts_with("post /api/show"), "{first:?}");
+        let ready = &first[1].body;
+        assert_eq!(ready["max_tokens"], 1);
+        assert_eq!(ready["messages"].as_array().unwrap().len(), 2, "{ready}");
+        s.send(Command::Warm).await;
+        s.prompt("hello").await;
+        assert_eq!(s.turn_complete().await, None);
+        let all = had(&all, 3).await;
+        let sent = all.iter().find(|h| h.body["stream"] == true).unwrap();
+        assert_eq!(sent.body["messages"][0], ready["messages"][0]);
+        assert_eq!(sent.body["tools"], ready["tools"]);
+        assert_eq!(sent.body["model"], ready["model"]);
+        // Nothing of the message was there early, and the model was asked for once.
+        assert!(!ready.to_string().contains("hello"));
+        let loads = all.iter().filter(|h| h.head.contains("/api/show")).count();
+        assert_eq!(loads, 1);
+        s.finish().await;
+    }
+
+    /// A model picked while another answers hasn't been used yet: typing loads it.
+    #[tokio::test]
+    async fn a_model_picked_mid_answer_is_loaded_as_the_next_message_is_typed() {
+        let (url, all) = keeping_server().await;
+        let s = typing_session("ollama", url, None);
+        had(&all, 2).await;
+        s.prompt("hello").await;
+        s.send(Command::SetModel {
+            model: "other".into(),
+            effort: Effort::Off,
+        })
+        .await;
+        assert_eq!(s.turn_complete().await, None);
+        let before = all.lock().unwrap().len();
+        s.send(Command::Warm).await;
+        let all = had(&all, before + 1).await;
+        assert!(all[before].head.starts_with("post /api/show"), "{all:?}");
+        assert_eq!(all[before].body["model"], "other");
+        s.finish().await;
     }
 
     /// Send now while the model writes: what it had written stays and is finished once, and the

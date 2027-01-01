@@ -2,7 +2,11 @@ import SwiftUI
 
 /// The card under a finished turn when it changed files, as the Mac's (`changes_card.rs`): "CHANGED
 /// FILES (3) · +54 / −5" with Collapse all and View diff, then the files grouped by folder, each
-/// with its type's badge and the lines it gained and lost. Tapping a file shows its diff.
+/// with its type's badge and the lines it gained and lost. Tapping a file shows its diff. Past the
+/// first few comes "Show 12 more", as on the Mac.
+///
+/// The card is one row of the transcript, so it keeps to a few rows of its own; the full list, which
+/// draws what's on screen, is the one View diff opens.
 struct ChangesCard: View {
     var changes: TurnChanges
     var threadID: String
@@ -12,24 +16,37 @@ struct ChangesCard: View {
     var rootName: String
     /// The folders folded, by path ("" for the top folder).
     @Binding var folded: Set<String>
+    /// The rest of the files are shown too (never more than `mostInCard`).
+    @Binding var showsAll: Bool
     @State private var diff: DiffRequest?
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    private var groups: [(dir: String, files: [ChangedFile])] { Self.folders(changes.files) }
-    private var allFolded: Bool { groups.allSatisfy { folded.contains($0.dir) } }
+    typealias Folder = (dir: String, files: [ChangedFile])
+
+    /// Files, and folders, listed before "Show N more" (`changes_card::SHOWN`).
+    static let shownAtFirst = 8
+    /// With more files than this, the rest are in the list View diff opens, which draws only
+    /// what's on screen.
+    static let mostInCard = 60
 
     var body: some View {
+        let groups = Self.folders(changes.files)
+        let fits = changes.files.count <= Self.mostInCard
+        let shown = showsAll && fits ? groups.map { Listed(dir: $0.dir, count: $0.files.count, files: folded.contains($0.dir) ? [] : $0.files) }
+            : Self.first(groups, folded: folded)
+        let hidden = changes.files.count - shown.reduce(0) { $0 + (folded.contains($1.dir) ? $1.count : $1.files.count) }
         VStack(alignment: .leading, spacing: 0) {
-            header
+            header(groups)
             Rectangle().fill(Trek.foreground.opacity(0.07)).frame(height: 0.5)
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(groups, id: \.dir) { group in
-                    folderRow(group.dir, count: group.files.count)
-                    if !folded.contains(group.dir) {
-                        ForEach(group.files) { file in
-                            fileRow(file)
-                        }
+                ForEach(shown) { folder in
+                    folderRow(folder.dir, count: folder.count)
+                    ForEach(folder.files) { file in
+                        fileRow(file)
                     }
+                }
+                if hidden > 0 || (showsAll && fits && changes.files.count > Self.shownAtFirst) {
+                    moreRow(hidden: hidden, inCard: fits)
                 }
             }
             .padding(4)
@@ -46,18 +63,42 @@ struct ChangesCard: View {
         }
     }
 
+    /// A folder as the card lists it: how many files it holds, and the ones drawn under it.
+    struct Listed: Identifiable {
+        var dir: String
+        var count: Int
+        var files: [ChangedFile]
+        var id: String { dir }
+    }
+
+    /// The first few files in the card's order, under their folders, and no more folders than that
+    /// either: a folded one is a row too.
+    static func first(_ groups: [Folder], folded: Set<String>) -> [Listed] {
+        var out: [Listed] = []
+        var room = shownAtFirst
+        for g in groups.prefix(shownAtFirst) where room > 0 {
+            let files = folded.contains(g.dir) ? [] : Array(g.files.prefix(room))
+            room -= files.count
+            out.append(Listed(dir: g.dir, count: g.files.count, files: files))
+        }
+        return out
+    }
+
     /// The top folder's own files first, then the folders by path (`changes_card::folders`).
-    static func folders(_ files: [ChangedFile]) -> [(dir: String, files: [ChangedFile])] {
-        var out: [(dir: String, files: [ChangedFile])] = []
+    static func folders(_ files: [ChangedFile]) -> [Folder] {
+        var out: [Folder] = []
+        var at: [String: Int] = [:]
         for f in files {
             let dir = (f.path as NSString).deletingLastPathComponent
-            if let i = out.firstIndex(where: { $0.dir == dir }) { out[i].files.append(f) } else { out.append((dir, [f])) }
+            if let i = at[dir] { out[i].files.append(f) } else { at[dir] = out.count; out.append((dir, [f])) }
         }
         return out.sorted { a, b in a.dir.isEmpty != b.dir.isEmpty ? a.dir.isEmpty : a.dir < b.dir }
     }
 
-    private var header: some View {
+    private func header(_ groups: [Folder]) -> some View {
         let big = typeSize.isAccessibilitySize
+        let allFolded = groups.allSatisfy { folded.contains($0.dir) }
+        let fold = { folded = allFolded ? [] : Set(groups.map(\.dir)) }
         return BesideOrOver(spacing: big ? 2 : 6) {
             BesideOrOver(spacing: big ? 2 : 5) {
                 Text("Changed files (\(changes.files.count))")
@@ -73,8 +114,8 @@ struct ChangesCard: View {
             if !big { Spacer(minLength: 4) }
             // The buttons keep their words when there's room for them, and are icons when not.
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 2) { foldButton(labelled: true); diffButton(labelled: true) }
-                HStack(spacing: 0) { foldButton(labelled: false); diffButton(labelled: false) }
+                HStack(spacing: 2) { foldButton(allFolded, labelled: true, fold); diffButton(labelled: true) }
+                HStack(spacing: 0) { foldButton(allFolded, labelled: false, fold); diffButton(labelled: false) }
             }
         }
         .padding(.leading, 12)
@@ -83,9 +124,9 @@ struct ChangesCard: View {
         .frame(minHeight: 40)
     }
 
-    private func foldButton(labelled: Bool) -> some View {
+    private func foldButton(_ allFolded: Bool, labelled: Bool, _ fold: @escaping () -> Void) -> some View {
         Button {
-            withAnimation(.snappy(duration: 0.22)) { folded = allFolded ? [] : Set(groups.map(\.dir)) }
+            withAnimation(.snappy(duration: 0.22)) { fold() }
         } label: {
             headerLabel(allFolded ? "Expand all" : "Collapse all",
                         symbol: allFolded ? TrekSymbol.expand : TrekSymbol.compact, labelled: labelled)
@@ -114,6 +155,22 @@ struct ChangesCard: View {
         .padding(.horizontal, 8)
         .frame(minWidth: 34, minHeight: 34)
         .contentShape(Rectangle())
+    }
+
+    /// "Show 12 more", then "Show less"; with too many for the card, the list of them all.
+    private func moreRow(hidden: Int, inCard: Bool) -> some View {
+        Button {
+            if inCard { withAnimation(.snappy(duration: 0.22)) { showsAll.toggle() } } else { diff = DiffRequest(path: nil) }
+        } label: {
+            Text(hidden > 0 ? "Show \(hidden) more" : "Show less")
+                .font(.ui(.footnote))
+                .foregroundStyle(Trek.muted)
+                .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                .padding(.horizontal, 8)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(inCard ? "" : "Shows the list of changed files")
     }
 
     private func folderRow(_ dir: String, count: Int) -> some View {

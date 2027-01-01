@@ -18,7 +18,7 @@ use trek_core::designs::work::TAKES;
 use trek_i18n::t;
 
 /// The slim box: its width, and what it leaves of a narrow pane at either side.
-const BOX: f32 = 580.;
+const BOX: f32 = 560.;
 const BESIDE: f32 = 16.;
 /// From a frame's bottom edge to what hangs there.
 pub(super) const HANGS: f32 = 12.;
@@ -90,7 +90,7 @@ impl DesignsView {
             .id("designs-message")
             .test_support()
             .occlude()
-            .w(px(BOX.min(self.room.0 - 2. * BESIDE)))
+            .w(px(BOX.min(self.free().0 - 2. * BESIDE)))
             .child(composer)
             .into_any_element()
     }
@@ -209,8 +209,8 @@ impl DesignsView {
         // Words held there stand with the box that answers them: as wide, and in line with it.
         let (left, wide) = match held && !ready {
             true => {
-                let wide = BOX.min(self.room.0 - 2. * BESIDE);
-                let left = (self.room.0 - wide) / 2. + space::M;
+                let wide = BOX.min(self.free().0 - 2. * BESIDE);
+                let left = self.middle().0 - wide / 2. + space::M;
                 (px(left), wide - 2. * space::M - 2.)
             }
             false => (left, wide),
@@ -255,7 +255,7 @@ impl DesignsView {
     }
 
     /// Where a frame and its label are on screen.
-    fn with_label(&self, f: &Frame, pane: Bounds<Pixels>) -> Bounds<Pixels> {
+    pub(super) fn with_label(&self, f: &Frame, pane: Bounds<Pixels>) -> Bounds<Pixels> {
         let mut at = self.on_screen(Area::of(f), pane);
         at.origin.y -= px(super::draw::LABEL_ROOM);
         at.size.height += px(super::draw::LABEL_ROOM);
@@ -508,7 +508,7 @@ pub fn floats(cx: &App) -> Vec<BoxShadow> {
         inset: false,
     };
     vec![
-        cast(if dark { 0.45 } else { 0.16 }, 12., 32., -6.),
-        cast(if dark { 0.25 } else { 0.06 }, 2., 6., 0.),
+        cast(if dark { 0.45 } else { 0.09 }, 6., 20., -4.),
+        cast(if dark { 0.25 } else { 0.05 }, 1., 2., 0.),
     ]
 }
