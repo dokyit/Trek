@@ -159,11 +159,11 @@ impl Composer {
     }
 
     /// The other machine this thread runs on: its name, whether it answers, and what it does if not.
-    pub(super) fn on_machine(&self, cx: &App) -> Option<(String, bool, Option<String>)> {
+    pub fn on_machine(&self, cx: &App) -> Option<(String, bool, Option<String>)> {
         let ws = self.workspace.read(cx);
         let (host, _) = crate::machines::split_id(ws.thread_id_in(&self.scope)?)?;
         let m = ws.machines.get(host)?;
-        let doing = match m.is_asleep() {
+        let doing = match m.is_asleep() || m.sleeps() {
             true => t!("composer-machine-asleep"),
             false => t!("composer-machine-reconnecting"),
         };

@@ -23,9 +23,9 @@ data class MachineGlance(
 )
 
 val HostUi.link: LinkState
-    get() = when (val s = state) {
+    get() = when (state) {
         is ConnectionState.Connected -> LinkState.CONNECTED
-        is ConnectionState.Searching -> if (s.waiting) LinkState.OFFLINE else LinkState.CONNECTING
+        is ConnectionState.Searching -> if (unreachable) LinkState.OFFLINE else LinkState.CONNECTING
         is ConnectionState.Refused, ConnectionState.Stopped -> LinkState.OFFLINE
         is ConnectionState.Unauthorized -> LinkState.REFUSED
         is ConnectionState.IdentityChanged -> LinkState.IDENTITY_CHANGED

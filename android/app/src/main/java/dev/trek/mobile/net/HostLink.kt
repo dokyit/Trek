@@ -12,6 +12,8 @@ interface HostLink {
     fun stop()
     /** Back in front, or the network changed: check the link now. */
     fun wake()
+    /** Look for it now, unless it answered already and is being asked who it is. */
+    fun redial() = wake()
     /** Sends without waiting for a reply. False when there's no connection. */
     fun send(message: ClientMessage): Boolean
     /** Sends and waits for the reply that names it; fails with the computer's own words. */

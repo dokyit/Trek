@@ -16,6 +16,13 @@ pub const PHONES: &[&str] = &[
     "pair",
     "hello",
     "ping",
+    // Waking a computer. A phone can't send the packet: it has one of its computers do it.
+    // (`wake_card` comes in place of `hello`, from no paired device.)
+    "wake_info",
+    "wake_peers",
+    "wake",
+    "in_use",
+    "wake_card",
     // Threads.
     "subscribe",
     "unsubscribe",

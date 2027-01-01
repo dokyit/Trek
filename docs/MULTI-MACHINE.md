@@ -169,6 +169,7 @@ used to be offered and change nothing).
 - `put_files {project_id, files: [{path, bytes_b64, mode}]}` → `ack`: writes under the project
   folder only (no `..`, no absolute paths, no symlink targets), total under the 8 MiB frame limit;
   A sends several messages for more.
+- `wake_info`, `wake_peers`, `wake`, `in_use`, `wake_card` and the pushed `awake` (feature `wake`): see "Waking a computer".
 - `welcome.features` has `pair_again` when A says it's a computer and paired before devices said
   what they are (before Trek 0.4.21, and not connected since): B serves it as a phone. Both say so
   in Settings › Phone & Machines, and what to do: pair again, which replaces the old pairing.
@@ -202,6 +203,94 @@ them running (no spinner, phrase or clock), under "Offline since 3:19 PM", and t
 Settings › Machines say why when Trek can tell: every route known for B is on a local network
 ("install Tailscale on it and on this Mac, signed in to the same account"), Tailscale is off here, or B
 is offline in the tailnet.
+
+## Waking a computer
+
+A paired computer that's asleep can be woken over its local network (Wake-on-LAN), feature `wake`.
+A is this computer (or a phone), B the sleeping one, and C another paired computer that's awake on
+B's network.
+
+**While B is awake** it says what its network adapters are (`wake_info`: hardware address, address
+and network of each, whether it's set to be woken, and one line on what to turn on). A keeps that in
+`machines.json`. A also introduces its computers to each other (`wake_peers`), and C then asks B
+itself, once, on the local network: a connection pinned to B's certificate whose first message is
+`wake_card`, with a ticket that only a device B has paired can make (`trek_remote::wake::ticket`).
+B answers with its adapters and closes. C keeps them in `mobile/wake.json` for the device that
+introduced B, until that device is unpaired, and never takes an address to send to from anyone. It
+dials only addresses on networks it's on itself.
+
+**To wake B**, A sends the packet itself when it's on B's network, and asks every connected
+computer that said it can (`wake`). The packet goes to the network's broadcast address,
+255.255.255.255 and B's last address, UDP port 9, three times, and again after 10 and 20 seconds.
+A dials B every 8 seconds for 90 seconds. A phone never sends the packet, it asks.
+
+**What's said.** Asleep, off and unreachable look the same from outside, so B is "Offline since
+3:19 PM" unless its last word was that its system was going to sleep (`going_to_sleep`): then it
+"Went to sleep at 3:19 PM". Wake shows in Settings › Phone & Machines and in the sidebar only while
+somebody can send the packet. A message to a computer that doesn't answer stays in the composer,
+which offers to wake it, and goes once it's awake. A computer that doesn't answer in time may be
+off, not set to wake, or have Trek closed, and that's what is said, with what to turn on there.
+
+**What each system needs.** Trek reads the setting and never changes it. From macOS 27
+an app isn't told the hardware address in use, so Trek takes the one built into the adapter from
+`networksetup`. On a cable they're the same. On Wi-Fi with Private Wi-Fi Address on they aren't, and
+the packet then wakes nothing.
+
+| | Read from | Says |
+|---|---|---|
+| macOS | `pmset -g custom` (`womp`) | Wake for network access, in System Settings › Energy, or › Battery › Options on a laptop |
+| Windows | `powercfg /devicequery wake_armed` | The network adapter allowed to wake the PC in Device Manager, and Wake on LAN in the firmware (which can't be read) |
+| Linux | `/sys/class/net/<adapter>/device/power/wakeup` | Wake-on-LAN turned on with `ethtool` (which takes an administrator to read, so it's never sure) |
+
+A PC with Modern Standby is never offered Wake: Windows pauses Trek there until somebody is at it, and a
+packet doesn't change that ("Asleep, or paused", below). It says it has no adapters to be woken by.
+
+On Wi-Fi a computer often can't be woken, and a laptop often only while it's plugged in. A computer
+that's shut down usually can't be. Only IPv4 networks are used. Two networks with the same private
+addresses can't be told apart, so Wake may show on the wrong one and do nothing.
+
+**Left alone while it sleeps.** The packet isn't all that wakes a Mac. On Wi-Fi anything sent to it can wake it
+halfway, and on a cable so does a plain connection to a port it announces, Trek's among them (a push from Apple does too): it answers
+with its screen off, for ten seconds to three minutes, and sleeps again. So once B said it's going to sleep, A
+sends it nothing: no pings and no dials, also when A's network changes. A keeps the old connection open
+only to listen on (`Client::rest`), shows B as asleep and offers Wake, whatever B says from a half-wake.
+That ends when B says it's `awake`, when somebody asks for B (Wake, or opening one of its threads:
+`Client::rouse` dials, and rests again if nothing answers), or when A itself wakes, which has it look
+for 20 seconds. C leaves B alone too when it's introduced as `asleep`. A Trek without `wake` never says it's awake, so
+it's still dialled.
+
+B's `awake` can't arrive once the old connection is gone. So A looks for B once, for 20 seconds, when
+that connection ends, and when Trek's window comes to the front with the connection ended or silent
+for five minutes (`Client::look`; one such look in five minutes at most). The same look comes when an agent here
+asks for B (starts a thread there, or reads or writes to one it started) and when a bot's schedule that runs on B
+comes due: with Trek in the background nothing else would find B up. A B that's only half awake
+answers, says that it's going to sleep, and is left alone again.
+
+**The phones** don't leave a sleeping computer alone yet: in front, they go on dialling it. A Mac on a cable is
+woken halfway by that and lets the phone in, so the phone shows it connected and Wake isn't offered. Wake shows
+where a dial finds nothing.
+
+**Tried on real computers:** the desktop app waking a Mac on a cable from full sleep (its kernel log named
+the packet), the hold after it, and the look. Not yet: a phone's Wake, waking through a third computer, Windows
+and Linux.
+
+**Staying awake.** A computer the network woke goes back to sleep within seconds. When it's used
+after a sleep, however short, Trek holds that off for two minutes after the last use, and through a
+turn that runs then (`remote/wake.rs`). Use is what somebody did: a message, an answer, a change, a
+thread opened, or `in_use`, which a device sends once when it connects to a computer that somebody
+there chose to wake (`ClientMessage::is_use` is the list). Being connected isn't use, nor are pings,
+introductions, or a computer following again the threads it had open, so a Mac that wakes for upkeep
+goes back to sleep as it would. The hold only stops the sleep a system chooses for being idle, not a
+closed lid or somebody choosing Sleep. A half-wake can last for minutes, and use late in one counts as well.
+
+A sleep that was announced can still be called off, so a B that's awake 90 seconds after
+`going_to_sleep` says `awake`. Not sooner: a busy Mac can take a minute to fall asleep.
+
+A system may not say that it woke halfway, so Trek notices by its clocks (`wake::Naps`): the
+system's own count of time asleep on macOS and Linux, which a change of the time of day doesn't move;
+on Windows, its own tick having stopped for more than 20 seconds. Windows' own word that it woke isn't
+enough: it also comes as a standby begins. None of this goes for a PC that Windows pauses, which no
+packet wakes.
 
 ## Asleep, or paused
 

@@ -257,6 +257,8 @@ enum Does {
     AnswersAll,
     /// It ends the connection at once.
     HangsUp,
+    /// It answers only the first `subscribe`; the third ends the connection.
+    LeavesUnanswered,
 }
 
 /// A machine: each connection it took, and each `subscribe` with its `after_seq`.
@@ -306,7 +308,17 @@ async fn machine(how: Does) -> Machine {
                         }
                         "subscribe" => {
                             let after = v["after_seq"].as_u64();
-                            asked.lock().unwrap().push(v["after_seq"].clone());
+                            let nth = {
+                                let mut asked = asked.lock().unwrap();
+                                asked.push(v["after_seq"].clone());
+                                asked.len()
+                            };
+                            if how == Does::LeavesUnanswered && nth > 1 {
+                                if nth == 3 {
+                                    return None;
+                                }
+                                continue;
+                            }
                             let everything = 13_000;
                             let count = if after.is_some() { everything } else { 60 };
                             let whole = after.is_none();
@@ -342,6 +354,17 @@ async fn machine(how: Does) -> Machine {
 }
 
 fn client(m: &Machine, backoff_max: Duration) -> (Client, mpsc::UnboundedReceiver<Event>) {
+    client_with(
+        m,
+        ClientOptions {
+            backoff_first: Duration::from_millis(50),
+            backoff_max,
+            ..ClientOptions::default()
+        },
+    )
+}
+
+fn client_with(m: &Machine, options: ClientOptions) -> (Client, mpsc::UnboundedReceiver<Event>) {
     let client = Client::connect_with(
         vec![m.route.clone()],
         &m.fingerprint,
@@ -350,11 +373,7 @@ fn client(m: &Machine, backoff_max: Duration) -> (Client, mpsc::UnboundedReceive
             device_id: "d".into(),
             device_name: PHONE.into(),
         },
-        ClientOptions {
-            backoff_first: Duration::from_millis(50),
-            backoff_max,
-            ..ClientOptions::default()
-        },
+        options,
     )
     .unwrap();
     let events = client.events().unwrap();
@@ -398,4 +417,86 @@ async fn a_machine_that_hangs_up_after_each_welcome_is_dialled_less_and_less() {
     let n = m.connections.load(Ordering::SeqCst);
     eprintln!("{n} connections in 5 s");
     assert!((3..=9).contains(&n), "{n} connections");
+}
+
+/// The next `n` times the connection ends.
+async fn ended(events: &mut mpsc::UnboundedReceiver<Event>, n: usize) {
+    let mut left = n;
+    let all = async {
+        while left > 0 {
+            if let Event::Disconnected { .. } = events.recv().await.expect("the events ended") {
+                left -= 1;
+            }
+        }
+    };
+    let done = tokio::time::timeout(Duration::from_secs(20), all).await;
+    assert!(done.is_ok(), "{left} of {n} connections haven't ended");
+}
+
+#[tokio::test]
+async fn a_machine_woken_from_its_rest_is_dialled_at_once_however_short_its_connections_were() {
+    let m = machine(Does::HangsUp).await;
+    let options = ClientOptions {
+        backoff_first: Duration::from_millis(200),
+        backoff_max: Duration::from_secs(60),
+        ..ClientOptions::default()
+    };
+    let (client, mut events) = client_with(&m, options);
+    // The wait is 3.2 s by now.
+    ended(&mut events, 5).await;
+    client.rest();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(m.connections.load(Ordering::SeqCst), 5, "left alone");
+
+    let woken = std::time::Instant::now();
+    client.rouse(Duration::from_secs(30));
+    ended(&mut events, 1).await;
+    assert!(
+        woken.elapsed() < Duration::from_millis(1_500),
+        "dialled only after {:?}",
+        woken.elapsed()
+    );
+    // What came before the rest isn't counted: the waits start again from the shortest.
+    ended(&mut events, 1).await;
+    assert!(
+        woken.elapsed() < Duration::from_millis(3_000),
+        "dialled again only after {:?}",
+        woken.elapsed()
+    );
+    // And they grow again: at 0, 0.2, 0.6, 1.4 and 3 s, then not before 6.2 s.
+    tokio::time::sleep_until((woken + Duration::from_secs(5)).into()).await;
+    let n = m.connections.load(Ordering::SeqCst) - 5;
+    eprintln!("{n} connections in the 5 s after it was woken");
+    assert!((3..=5).contains(&n), "{n} connections");
+}
+
+#[tokio::test]
+async fn a_catch_up_cut_short_by_sleep_is_asked_for_from_where_it_was() {
+    let m = machine(Does::LeavesUnanswered).await;
+    let (client, _events) = client(&m, Duration::from_millis(200));
+    client.subscribe("days", Some(60)).await.unwrap();
+    let asked = async |n: usize| {
+        let all = async {
+            while m.asked.lock().unwrap().len() < n {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        let done = tokio::time::timeout(Duration::from_secs(20), all).await;
+        let asked = m.asked.lock().unwrap().clone();
+        assert!(done.is_ok(), "asked only after {asked:?}");
+        asked
+    };
+    // The first connection went once the thread was in; what's new since is asked for, unanswered.
+    assert_eq!(asked(2).await, [Value::Null, json!(20_000)]);
+    client.rest();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    client.rouse(Duration::from_secs(30));
+    // Whole, it would count as somebody opening the thread, and keep the machine up.
+    assert_eq!(
+        asked(3).await.last(),
+        Some(&json!(20_000)),
+        "after the rest"
+    );
+    // That one the connection itself cut short.
+    assert_eq!(asked(4).await.last(), Some(&Value::Null), "after a drop");
 }

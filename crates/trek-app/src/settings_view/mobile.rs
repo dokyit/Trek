@@ -7,7 +7,7 @@
 use super::SettingsView;
 use crate::fluent;
 use crate::palette;
-use crate::scale::{radius, text, to_rems};
+use crate::scale::{radius, space, text, to_rems};
 use crate::time::Since;
 use crate::ui;
 use crate::workspace::SettingsSection;
@@ -1188,7 +1188,9 @@ impl SettingsView {
         let theme = cx.theme().clone();
         let mut out = vec![Self::heading(&t!("mobile-machines"), cx)];
         let ws = self.workspace.read(cx);
-        let machines: Vec<(String, String, bool, String)> = ws
+        // (id, name, reachable, where it stands, Wake's label when it's offered or under way)
+        type Row = (String, String, bool, String, Option<bool>);
+        let machines: Vec<Row> = ws
             .machines
             .list
             .iter()
@@ -1197,9 +1199,14 @@ impl SettingsView {
                 // Where it stands: connected on which address, or since when it isn't, and
                 // why and what to do when Trek can tell.
                 let seen = match crate::machines::offline_note(m, &ws.machines.here) {
-                    None => match m.pair_again() {
-                        Some(why) => why.shown().into_owned(),
-                        None => t!("mobile-machine-connected", route = route),
+                    None => match (m.pair_again(), m.wake_advice().filter(|_| m.never_wakes())) {
+                        (Some(why), _) => why.shown().into_owned(),
+                        (None, Some(advice)) => format!(
+                            "{}. {}",
+                            t!("mobile-machine-connected", route = route),
+                            t!("wake-advice-first", advice = advice.trim_end_matches('.'))
+                        ),
+                        (None, None) => t!("mobile-machine-connected", route = route),
                     },
                     Some(note) => note,
                 };
@@ -1208,6 +1215,10 @@ impl SettingsView {
                     m.entry.name.clone(),
                     m.reachable(),
                     seen,
+                    match m.waking() {
+                        true => Some(true),
+                        false => ws.can_wake(m.id()).then_some(false),
+                    },
                 )
             })
             .collect();
@@ -1216,9 +1227,23 @@ impl SettingsView {
         } else {
             let rows = machines
                 .into_iter()
-                .map(|(id, name, reachable, seen)| {
+                .map(|(id, name, reachable, seen, waking)| {
                     let ws = self.workspace.clone();
                     let host = id.clone();
+                    let wake = waking.map(|waking| {
+                        let (ws, host) = (self.workspace.clone(), id.clone());
+                        Button::new(SharedString::from(format!("machine-wake-{id}")))
+                            .small()
+                            .outline()
+                            .label(match waking {
+                                true => t!("wake-button-waking"),
+                                false => t!("wake-button"),
+                            })
+                            .disabled(waking)
+                            .on_click(move |_, _, cx| {
+                                ws.update(cx, |ws, cx| ws.wake_machine(&host, cx))
+                            })
+                    });
                     Self::row(
                         h_flex()
                             .id(SharedString::from(format!("machine-row-{id}")))
@@ -1231,14 +1256,16 @@ impl SettingsView {
                             )
                             .child(name),
                         seen,
-                        Button::new(SharedString::from(format!("machine-forget-{id}")))
-                            .small()
-                            .ghost()
-                            .destructive()
-                            .label(t!("mobile-machine-forget"))
-                            .on_click(move |_, window, cx| {
-                                crate::bots::runs_on::forget(&ws, &host, window, cx)
-                            }),
+                        h_flex().gap(px(space::M)).children(wake).child(
+                            Button::new(SharedString::from(format!("machine-forget-{id}")))
+                                .small()
+                                .ghost()
+                                .destructive()
+                                .label(t!("mobile-machine-forget"))
+                                .on_click(move |_, window, cx| {
+                                    crate::bots::runs_on::forget(&ws, &host, window, cx)
+                                }),
+                        ),
                         cx,
                     )
                 })

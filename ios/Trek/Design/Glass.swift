@@ -91,7 +91,7 @@ extension View {
 
     /// With Increase Contrast, a line round a piece of glass: the system's own edge there is
     /// fainter against a dark page than it is without the setting.
-    func glassRim(_ shape: some InsettableShape) -> some View { modifier(GlassRim(shape: shape)) }
+    func glassRim(_ shape: some InsettableShape, shown: Bool = true) -> some View { modifier(GlassRim(shape: shape, shown: shown)) }
 
     /// Glass that holds words, over picked art: it stands on the look's own ground. Art lit
     /// through the glass would lighten what its grey words stand on past what they can take.
@@ -124,11 +124,12 @@ extension View {
 
 private struct GlassRim<S: InsettableShape>: ViewModifier {
     var shape: S
+    var shown: Bool
     @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
         content.overlay {
-            if contrast == .increased {
+            if shown, contrast == .increased {
                 shape.strokeBorder(Trek.foreground.opacity(0.6), lineWidth: 1).allowsHitTesting(false).accessibilityHidden(true)
             }
         }

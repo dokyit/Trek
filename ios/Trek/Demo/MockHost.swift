@@ -551,6 +551,9 @@ final class MockHost: Backend {
             takeBotSetup(message, id: id)
         case .botChat, .botSend, .botSeen, .botPage:
             takeBotChats(message, id: id)
+        case .wakePeers, .wake, .inUse:
+            // It doesn't list `wake`: never asked.
+            break
         }
     }
 

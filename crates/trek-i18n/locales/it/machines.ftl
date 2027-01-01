@@ -201,6 +201,29 @@ machine-asleep-battery = In sospensione dalle { $when }. Quando il computer è a
 machine-maybe-asleep = Ultima connessione alle { $when }. Se il computer è in sospensione, premi un tasto per riattivarlo. Durante la sospensione Windows mette in pausa Trek.
 machine-maybe-asleep-battery = Ultima connessione alle { $when }. Se il computer è in sospensione, premi un tasto per riattivarlo. A batteria Windows mette in pausa Trek durante la sospensione.
 
+## Waking one that's asleep
+
+wake-button = Riattiva
+wake-button-waking = Riattivazione…
+wake-cancel = Annulla
+wake-waking = Riattivazione di { $computer } in corso…
+wake-slept-at = In sospensione dalle { $time }
+# Over a message that waits to be sent to it.
+wake-asleep-and-send = { $computer } è in sospensione. Riattivarlo e inviare?
+wake-and-send = { $computer } non risponde. Riattivarlo e inviare?
+wake-not-answering = { $computer } non risponde.
+wake-no-answer = { $computer } non ha risposto entro 90 secondi. Potrebbe essere spento o non impostato per la riattivazione, oppure Trek potrebbe essere chiuso su quel computer.
+# $why is one of the reasons below, or that of the computer asked to do it.
+wake-not-sent = Impossibile riattivare { $computer }: { $why }.
+wake-why-not-here = al momento non sei sulla sua stessa rete
+wake-why-local-network = macOS non ha permesso a Trek di inviare la richiesta. Consenti l’accesso a Trek in Impostazioni di Sistema › Privacy e sicurezza › Rete locale
+wake-why-error = invio non riuscito ({ $error })
+wake-why-no-word = il computer che poteva farlo non ha risposto
+wake-why-nobody = nessun computer ha potuto inviare la richiesta
+# $line is what that computer says to turn on, in English: "turn on Wake for network access in …".
+wake-advice = Su { $computer }, { $line }
+wake-advice-first = { $advice } per riattivarlo da qui.
+
 ## What a machine's thread left out of its transcript, asked for as it's looked at
 
 machine-output-end = Ultimi { $size }.

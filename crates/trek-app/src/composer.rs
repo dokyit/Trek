@@ -48,6 +48,7 @@ mod predict;
 mod slim;
 pub use machine_chip::reach_dot;
 mod machine_upload;
+mod machine_wake;
 pub mod pickers;
 mod queue;
 pub(crate) use queue::sender_label;
@@ -171,6 +172,8 @@ pub struct Composer {
     drafts: std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, Draft>>>,
     /// The attachments of a message to another machine, on their way there ahead of it.
     machine_upload: Option<machine_upload::MachineUpload>,
+    /// A message waiting for its computer to wake (`machine_wake`).
+    machine_wake: Option<machine_wake::MachineWake>,
     /// The board of designs this is the message box of (`Scope::Design`).
     on_board: Option<OnBoard>,
     _subscriptions: Vec<Subscription>,
@@ -427,6 +430,7 @@ impl Composer {
                         this.look_at_prediction_again(window, cx);
                     } else if matches!(event, InputEvent::Change) {
                         pickers::update_trigger(this, cx);
+                        this.follow_machine_wake(window, cx);
                         this.sync_prediction(window, cx);
                         this.note_unsent(cx);
                         // The user has started typing: get the agent process up before they hit Return.
@@ -484,6 +488,7 @@ impl Composer {
                 }
                 // Another thread or draft on screen: what was typed stays with the one it was typed for.
                 this.follow_route(window, cx);
+                this.follow_machine_wake(window, cx);
                 // Off screen, its announcement goes: coming back is no switch of Plan mode.
                 let there = {
                     let ws = ws.read(cx);
@@ -616,6 +621,7 @@ impl Composer {
             plan_heard: Default::default(),
             drafts: Default::default(),
             machine_upload: None,
+            machine_wake: None,
             on_board: None,
             _subscriptions: subscriptions,
         };
@@ -724,6 +730,10 @@ impl Composer {
                 self.toast(t!("composer-plan-off-to-send-this", why = why), cx);
                 return;
             }
+        }
+        // To a computer that may be asleep, it waits for it to be woken (`machine_wake`).
+        if self.machine_wake_first(follow, cx) {
+            return;
         }
         // A file's path is this computer's: to a thread on another machine, the attachments go
         // there first, and the message waits for them as it is (`machine_upload`).
@@ -6934,6 +6944,7 @@ impl Render for Composer {
                 el.child(self.missing_worktree(&wt, id, cx))
             })
             .children(self.edit_banner(cx))
+            .children(self.machine_wake_line(cx))
             .children(self.attachment_strip(cx))
             .when(!self.quotes.is_empty(), |el| el.child(self.quote_strip(cx)))
             .child(

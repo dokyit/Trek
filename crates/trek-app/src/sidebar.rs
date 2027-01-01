@@ -15,7 +15,7 @@ pub mod workers_card;
 
 use crate::fluent;
 use crate::palette;
-use crate::scale::{radius, text, to_rems};
+use crate::scale::{radius, space, text, to_rems};
 use crate::time;
 use crate::ui::Tip as _;
 use crate::ui::{self, KeyboardReachable as _};
@@ -23,7 +23,7 @@ use crate::workspace::attention::Why;
 use crate::workspace::{Route, SettingsPage, UpdateStatus, Workspace, WorkspaceEvent};
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::component::menu::DropdownMenu as _;
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
@@ -4033,7 +4033,7 @@ impl Render for Sidebar {
         // what needs the user in the Inbox. One that can't be reached says since when, and why when
         // Trek can tell. Then the phones paired with this one. Both are Devices: places, not
         // projects, so a device's glyph stands where a project's badge would.
-        let machines: Vec<(String, String, bool, Option<String>, Vec<Thread>)> = {
+        let machines: Vec<(String, String, bool, Option<String>, bool, Vec<Thread>)> = {
             let ws = self.workspace.read(cx);
             ws.machines
                 .list
@@ -4044,6 +4044,7 @@ impl Render for Sidebar {
                         m.entry.name.clone(),
                         m.reachable(),
                         crate::machines::offline_note(m, &ws.machines.here),
+                        ws.can_wake(m.id()),
                         m.listed().into_iter().cloned().collect::<Vec<_>>(),
                     )
                 })
@@ -4080,7 +4081,7 @@ impl Render for Sidebar {
         };
         let mut devices = v_flex().w_full();
         let mut device_count = 0;
-        for (host, name, reachable, offline, threads) in machines {
+        for (host, name, reachable, offline, can_wake, threads) in machines {
             let total = threads.len();
             let mut threads: Vec<Thread> = row_order(
                 threads
@@ -4141,17 +4142,45 @@ impl Render for Sidebar {
             let mut group = v_flex().w_full().pb(px(air)).child(header);
             device_count += 1;
             if let Some(note) = offline {
+                let ws = self.workspace.clone();
+                let wakes = host.clone();
                 group = group.child(
-                    div()
+                    h_flex()
                         .id(SharedString::from(format!("machine-offline-{host}")))
                         .test_support()
                         .mx_2()
                         .pl(px(TEXT_INSET))
-                        .pr_3()
+                        // Wake's word, not its button's edge, ends where the rows' do.
+                        .pr(px(if can_wake {
+                            ROW_INSET - space::M
+                        } else {
+                            ROW_INSET
+                        }))
                         .pb_1()
+                        .gap_2()
+                        .items_start()
                         .text_size(px(look::META_SIZE))
                         .text_color(theme.muted_foreground)
-                        .child(note),
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .when(can_wake, |el| el.py(px(space::HAIR)))
+                                .child(note),
+                        )
+                        .when(can_wake, |el| {
+                            el.child(
+                                Button::new(SharedString::from(format!(
+                                    "machine-side-wake-{host}"
+                                )))
+                                .small()
+                                .ghost()
+                                .label(t!("wake-button"))
+                                .on_click(move |_, _, cx| {
+                                    ws.update(cx, |ws, cx| ws.wake_machine(&wakes, cx))
+                                }),
+                            )
+                        }),
                 );
             }
             for t in &threads {

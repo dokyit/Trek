@@ -604,6 +604,22 @@ fn what_leaves_the_computer_or_deletes_needs_a_tap() {
 }
 
 #[test]
+fn waking_computers_is_not_muses() {
+    let peers = WakePeersRequest::default();
+    let wake = WakeRequest {
+        host_id: "studio".into(),
+        from: String::new(),
+    };
+    for req in [
+        ask!(WakeInfo {}),
+        ask!(WakePeers { req: peers }),
+        ask!(Wake { req: wake }),
+    ] {
+        assert_eq!(class(req, HELD), Class::Never);
+    }
+}
+
+#[test]
 fn moving_threads_between_computers_is_not_muses() {
     let work = CarryWork {
         head: "a".repeat(40),

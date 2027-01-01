@@ -627,3 +627,24 @@ fn it_runs_once_wherever_either_computer_is_cut_off_or_stops() {
         live(seed, 120);
     }
 }
+
+#[test]
+fn a_schedule_is_just_due_for_a_few_minutes_each_time_it_comes_round() {
+    const MIN: i64 = 60 * 1000;
+    let t = sent(Step::There).times;
+    assert!(!t.just_due(11 * HOUR - MIN));
+    assert!(t.just_due(11 * HOUR));
+    assert!(t.just_due(11 * HOUR + 4 * MIN));
+    assert!(!t.just_due(11 * HOUR + 5 * MIN));
+    assert!(t.just_due(13 * HOUR + MIN), "and each hour after");
+    // Each that comes due after that, though none ran.
+    let day = Times {
+        schedule: Schedule::Day { hour: 9, minute: 0 },
+        last: 0,
+        ..t
+    };
+    assert!(!day.just_due(at("2026-12-02T08:59:00Z")));
+    assert!(day.just_due(at("2026-12-02T09:01:00Z")));
+    assert!(!day.just_due(at("2026-12-02T10:00:00Z")));
+    assert!(day.just_due(at("2026-12-03T09:01:00Z")));
+}

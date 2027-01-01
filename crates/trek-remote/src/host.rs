@@ -40,6 +40,7 @@ use crate::protocol::{ScheduleReply, ScheduleRequest};
 use crate::protocol::{SideChat, SideChatRequest, UploadPart, UploadProgress};
 use crate::protocol::{SubAgentActionRequest, SubAgentRequest, SubAgentView};
 use crate::protocol::{ToolOutput, ToolOutputRequest, TurnDiffRequest};
+use crate::protocol::{WakeInfo, WakePeersRequest, WakeRequest};
 use crate::staff::{StaffActionRequest, StaffInfo};
 
 pub type HostResult<T> = Result<T, HostError>;
@@ -669,6 +670,27 @@ pub trait RemoteHost: Send + Sync + 'static {
         unsupported("sign in to an agent")
     }
 
+    /// How this computer can be woken over the network (feature `wake`).
+    fn wake_info(&self) -> impl Future<Output = HostResult<WakeInfo>> + Send {
+        unsupported("say how to wake it")
+    }
+
+    /// Meet the computers a paired device introduces, and keep how to wake each: the ids of those
+    /// this one could wake now (feature `wake`).
+    fn wake_peers(
+        &self,
+        req: WakePeersRequest,
+    ) -> impl Future<Output = HostResult<Vec<String>>> + Send {
+        let _ = req;
+        unsupported("wake other computers")
+    }
+
+    /// Send the packet that wakes a computer the device introduced (see [`WakeRequest`]).
+    fn wake(&self, req: WakeRequest) -> impl Future<Output = HostResult<()>> + Send {
+        let _ = req;
+        unsupported("wake other computers")
+    }
+
     /// The boards of designs (feature `designs`).
     fn designs(&self) -> impl Future<Output = HostResult<DesignBoards>> + Send {
         unsupported("show your designs")
@@ -786,6 +808,8 @@ pub enum HostEvent {
     PhoneUpdate(PhoneUpdate),
     /// The system is about to sleep, as `going_to_sleep` (to every authenticated phone).
     GoingToSleep { power: Option<Power> },
+    /// It's awake after all, or again, as `awake` (to every authenticated phone).
+    Awake,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1127,6 +1151,20 @@ pub enum HostRequest {
     },
     AgentSignIn {
         agent: String,
+        reply: Reply<()>,
+    },
+    /// See [`RemoteHost::wake_info`].
+    WakeInfo {
+        reply: Reply<WakeInfo>,
+    },
+    /// See [`RemoteHost::wake_peers`].
+    WakePeers {
+        req: WakePeersRequest,
+        reply: Reply<Vec<String>>,
+    },
+    /// See [`RemoteHost::wake`].
+    Wake {
+        req: WakeRequest,
         reply: Reply<()>,
     },
     Designs {
@@ -1661,6 +1699,19 @@ impl RemoteHost for ChannelHost {
     async fn agent_send(&self, req: AgentSendRequest) -> HostResult<AgentSent> {
         self.call(|reply| HostRequest::AgentSend { req, reply })
             .await
+    }
+
+    async fn wake_info(&self) -> HostResult<WakeInfo> {
+        self.call(|reply| HostRequest::WakeInfo { reply }).await
+    }
+
+    async fn wake_peers(&self, req: WakePeersRequest) -> HostResult<Vec<String>> {
+        self.call(|reply| HostRequest::WakePeers { req, reply })
+            .await
+    }
+
+    async fn wake(&self, req: WakeRequest) -> HostResult<()> {
+        self.call(|reply| HostRequest::Wake { req, reply }).await
     }
 
     async fn carry_ask(&self, req: CarryAsk) -> HostResult<Vec<String>> {

@@ -32,6 +32,7 @@ mod thread_parity;
 mod thread_truth;
 mod uploads;
 mod viewed;
+mod wake;
 pub use agent_threads::*;
 pub use bot_chats::*;
 pub use bot_setup::*;
@@ -57,6 +58,7 @@ pub use thread_parity::*;
 pub use thread_truth::*;
 pub use uploads::*;
 pub use viewed::*;
+pub use wake::*;
 
 /// The protocol version this crate speaks (`hello`/`pair` carry the phone's, `welcome`/`paired`
 /// the Mac's).
@@ -138,6 +140,13 @@ pub enum ClientMessage {
         /// As in `Pair`.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         can: Vec<String>,
+    },
+    /// In place of `hello`, from a computer that isn't paired: what this one's adapters are, for
+    /// one that device `device_id`, which is paired, vouches for with its `ticket`
+    /// (`crate::wake::ticket`). Answered with `wake_card`, and the connection closes.
+    WakeCard {
+        device_id: String,
+        ticket: String,
     },
     /// Start receiving a thread's transcript.
     Subscribe {
@@ -366,6 +375,15 @@ pub enum ClientMessage {
     AgentThread(AgentThreadRequest),
     /// A message from an agent on the computer that asks (answered with `agent_sent`).
     AgentSend(AgentSendRequest),
+    /// How this computer can be woken over the network (feature `wake`).
+    WakeInfo,
+    /// The computers the sender is paired with, for this one to wake when asked (feature `wake`).
+    WakePeers(WakePeersRequest),
+    /// Wake one of them (feature `wake`).
+    Wake(WakeRequest),
+    /// Somebody at the device woke this computer just now: it stays up for them (feature `wake`;
+    /// [`ClientMessage::is_use`]).
+    InUse,
     // A thread carried here from another of the user's computers, and back (`carry.rs`; feature
     // `carry`).
     /// Which of these commits a project has (answered with `carry_ready`).
@@ -514,6 +532,11 @@ impl ClientMessage {
             Self::PhoneSignIn(_) => "phone_sign_in",
             Self::AgentThread(_) => "agent_thread",
             Self::AgentSend(_) => "agent_send",
+            Self::WakeCard { .. } => "wake_card",
+            Self::WakeInfo => "wake_info",
+            Self::WakePeers(_) => "wake_peers",
+            Self::Wake(_) => "wake",
+            Self::InUse => "in_use",
             Self::CarryAsk(_) => "carry_ask",
             Self::CarryTake(_) => "carry_take",
             Self::CarryState(_) => "carry_state",
@@ -567,6 +590,9 @@ impl ClientMessage {
                 | Self::BotKinds
                 | Self::Connections
                 | Self::ConnectionCatalog
+                | Self::WakeInfo
+                // Meeting computers that don't answer takes seconds.
+                | Self::WakePeers(_)
                 | Self::CarryAsk(_)
                 | Self::CarryPiece(_)
                 | Self::Designs
@@ -1073,6 +1099,9 @@ pub mod feature {
     /// `tool_output`, and a tool item's `output_len`: a call's output beyond the end its item
     /// carries (`thread_truth.rs`).
     pub const TOOL_OUTPUT: &str = "tool_output";
+    /// `wake_info`, `wake_peers`, `wake` and `wake_card`: waking a computer that's asleep over its
+    /// local network (`wake.rs`).
+    pub const WAKE: &str = "wake";
     /// `carry_ask`, `carry_take`, `carry_state`, `carry_back`, `carry_piece`, `carry_done`,
     /// `carry_stay` and `carry_apart`: another Trek's thread goes on here, files and all, and back
     /// (`carry.rs`).
@@ -1148,6 +1177,7 @@ pub mod feature {
         BOT_SETUP,
         TURN_DIFF,
         TOOL_OUTPUT,
+        WAKE,
         CARRY,
         SCHEDULES,
         APPROVAL_ABOUT,
@@ -1576,6 +1606,9 @@ pub enum ServerMessage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         power: Option<Power>,
     },
+    /// The system is awake, after `going_to_sleep` (feature `wake`). Not said of a wake the network
+    /// or the system's upkeep brought, which ends by itself.
+    Awake,
     /// The reply to `media`.
     Media(Media),
     /// The reply to `context_card`.
@@ -1614,6 +1647,15 @@ pub enum ServerMessage {
     PhoneSignIn(PhoneSignIn),
     /// The reply to `agent_send`.
     AgentSent(AgentSent),
+    /// The reply to `wake_info`.
+    WakeInfo(WakeInfo),
+    /// The reply to `wake_card`: this computer's host id and adapters.
+    WakeCard {
+        host_id: String,
+        adapters: Vec<WakeAdapter>,
+    },
+    /// The reply to `wake_peers`: the ids of the computers this one could wake now.
+    WakePeers { can: Vec<String> },
     /// The reply to `carry_ask`: those of the commits the project has, all their history with them.
     CarryReady { known: Vec<String> },
     /// The reply to `carry_back`.
