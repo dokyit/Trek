@@ -1798,11 +1798,22 @@ impl Default for Inbox {
     }
 }
 
+/// The threads an agent may list, read and message besides those it started or handed off to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OtherThreads {
+    #[default]
+    Off,
+    Project,
+    All,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Permissions {
     /// Full access must be unlocked once before it appears in the composer.
     pub full_access_unlocked: bool,
+    pub other_threads: OtherThreads,
     /// Rules on top of a thread's level (`permission_rules`). `Workspace::save_settings` puts
     /// them in force.
     pub rules: Vec<crate::permission_rules::PermissionRule>,

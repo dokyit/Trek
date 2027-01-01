@@ -4233,7 +4233,7 @@ fn the_phone_sends_a_queued_message_now_and_sees_which_an_agent_sent() {
                 .push(Queued::sent_by(from.clone(), "Skip the docs."));
             live.queued.push(Queued::new("then open a PR", vec![]));
             live.queued
-                .push(Queued::sent_by(from, "Keep the old parser."));
+                .push(Queued::from_peer(from, "Keep the old parser."));
             ws.threads_gen += 1;
         });
         let rows = |trek: &Trek, cx: &mut TestAppContext| -> Vec<(String, Option<String>)> {
@@ -4290,6 +4290,20 @@ fn the_phone_sends_a_queued_message_now_and_sees_which_an_agent_sent() {
         );
         assert_eq!(dropped.unwrap(), None);
         assert_eq!(rows(&trek, cx), [theirs("Keep the old parser.")]);
+        // One from a thread that didn't start this one goes by the words the phone shows too.
+        let dropped = ask(
+            &trek,
+            cx,
+            queue_action(
+                &id,
+                0,
+                false,
+                "Keep the old parser.",
+                tr::QueueAction::Remove,
+            ),
+        );
+        assert_eq!(dropped.unwrap(), None);
+        assert!(rows(&trek, cx).is_empty());
     });
 }
 

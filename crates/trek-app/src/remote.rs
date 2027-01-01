@@ -3220,6 +3220,14 @@ impl Workspace {
             }));
         }
         (w.revision, w.streaming, w.cwd) = (revision, streaming, cwd);
+        // A card that came down from far up gives every item after it another place, and so
+        // another id: one word to read the thread's end again, not each of thousands.
+        if out.len() > tr::MAX_CATCH_UP {
+            return vec![tr::HostEvent::ManyItems {
+                thread_id: id.to_string(),
+                seq: w.seq,
+            }];
+        }
         out
     }
 
@@ -3304,7 +3312,8 @@ impl Workspace {
 
     /// The reply to a phone's `subscribe`: what changed since `after_seq` when that can be told,
     /// else the last `limit` items (all of them without one), with what follows them, and every
-    /// open request. From then on the thread is followed every tick.
+    /// open request. Where more changed than is told one by one (`tr::MAX_CATCH_UP`), its end too.
+    /// From then on the thread is followed every tick.
     pub fn remote_transcript(
         &mut self,
         id: &str,
@@ -3347,9 +3356,15 @@ impl Workspace {
             }
         };
         let len = w.items.len();
+        let served = after_seq.filter(|a| w.base <= *a && *a <= w.seq);
+        let delta = served.filter(|after| {
+            let followed = &w.items[w.from.min(len)..];
+            followed.iter().filter(|s| s.seq > *after).count() <= tr::MAX_CATCH_UP
+        });
+        let too_many = served.is_some() && delta.is_none();
+        let limit = limit.or(too_many.then_some(tr::MAX_PAGE));
         let start = limit.map_or(0, |l| len.saturating_sub(l as usize));
         let mut converted = self.send_from(id, &mut w, start, cx);
-        let delta = after_seq.filter(|a| w.base <= *a && *a <= w.seq);
         let newer = |seq: u64| delta.is_none_or(|after| seq > after);
         let first = if delta.is_some() { w.from } else { start };
         let mut items = vec![];
@@ -3448,7 +3463,8 @@ impl Workspace {
         let out = tr::Transcript {
             seq: w.seq,
             items,
-            base: w.base,
+            // Past what the phone has seen, where it's sent the end whole instead.
+            base: if too_many { w.seq } else { w.base },
             more: delta.is_none() && start > 0,
         };
         if let Some(remote) = self.remote.as_mut() {
@@ -3920,7 +3936,14 @@ fn item_body(
             aside,
             ..
         } => tr::ItemBody::User {
-            text: clip_text(&trek_core::bots::muse_control::to_compose(text)),
+            text: clip_text(&match trek_core::queue::said_by_peer(text) {
+                Some(peer) => format!(
+                    "{}:\n\n{}",
+                    t!("composer-queued-from", name = peer.thread),
+                    peer.words
+                ),
+                None => trek_core::bots::muse_control::to_compose(text),
+            }),
             images: images.len() as u32,
             aside: *aside,
             // What the Mac plays under the message (`video::AttachedVideos`).
@@ -3945,6 +3968,17 @@ fn item_body(
         // A link to another thread (`trek_core::lineage`): a row that opens it, as on the Mac.
         Item::Tool { id, detail, .. } if trek_core::lineage::of_row(id).is_some() => {
             thread_link(ws, id, detail)
+        }
+        // A run GitHub hasn't named yet shows nowhere. It keeps its place, as ids are positions: a
+        // list of no changed files, which the phone apps draw nothing for and don't count as a
+        // step (an empty thought reads "Thought once"). Steps around it fold into two rows, as
+        // they do around its card.
+        Item::Tool { id, detail, .. } if crate::pr_card::nameless_row(id, detail) => {
+            tr::ItemBody::Changes {
+                files: vec![],
+                added: 0,
+                removed: 0,
+            }
         }
         // A PR, run or release card (`pr_card`): the card itself, or its one-line form when its
         // JSON doesn't read.

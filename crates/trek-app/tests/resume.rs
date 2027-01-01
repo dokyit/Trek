@@ -1178,6 +1178,45 @@ fn a_started_thread_cut_off_says_so_and_its_starter_hears_once_when_picked_up() 
     });
 }
 
+/// An agent that wrote to a thread it didn't start still hears how it went, over a restart that
+/// cut that thread off: once it has been picked up and is done.
+#[test]
+fn an_agent_waiting_on_anothers_thread_hears_its_answer_after_a_restart() {
+    run(async |cx| {
+        let run_ = Run::new("peer");
+        let (lead, worker) = lead_and_worker(&run_);
+        let store = run_.store();
+        let said = vec![user("ask the other thread")];
+        let peer = left_by_last_run(&store, &run_.project, RunState::Idle, Some("peer"), said);
+        store.await_reply(&worker, &peer).unwrap();
+        drop(store);
+        let trek = run_.launch(cx, |_| {});
+        quiet_for_a_while(cx).await;
+        assert!(news(&trek, cx, &peer).is_empty(), "it hasn't ended");
+        trek.update(cx, |ws, cx| {
+            ws.send_to(&worker, "explain the startup".into(), vec![], cx)
+        });
+        let id = peer.clone();
+        trek.wait(cx, "the news", move |ws| {
+            ws.live.get(&id).is_some_and(|l| {
+                l.items.iter().any(|i| matches!(i, Item::User { text, .. } if trek_core::orchestrate::is_thread_wake(text)))
+            })
+        })
+        .await;
+        quiet_for_a_while(cx).await;
+        let heard = news(&trek, cx, &peer);
+        assert!(
+            heard.len() == 1 && heard[0].contains(") finished:") && heard[0].contains(&worker),
+            "{heard:?}"
+        );
+        assert!(trek.read(cx, |ws, _| ws.store.awaited_replies().unwrap().is_empty()));
+        assert!(
+            news(&trek, cx, &lead).len() <= 1,
+            "its starter hears for itself"
+        );
+    });
+}
+
 #[test]
 fn news_a_starter_read_or_that_is_over_isnt_told() {
     run(async |cx| {

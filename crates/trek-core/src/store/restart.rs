@@ -16,6 +16,10 @@ CREATE TABLE IF NOT EXISTS unsent_messages (
 );
 CREATE TABLE IF NOT EXISTS done_once (key TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS awaited_threads (thread_id TEXT PRIMARY KEY, told TEXT);
+CREATE TABLE IF NOT EXISTS awaited_replies (
+  thread_id TEXT NOT NULL, by_thread TEXT NOT NULL, awaited INTEGER NOT NULL, report TEXT, at INTEGER,
+  PRIMARY KEY (thread_id, by_thread)
+);
 CREATE TABLE IF NOT EXISTS left_cut_off (thread_id TEXT PRIMARY KEY);";
 
 /// A message in progress, kept across a restart. `key` says whose: a thread's, or a new thread's
@@ -172,6 +176,42 @@ impl Store {
         })
     }
 
+    /// The agent in thread `by` sent `thread`, which it didn't start, a message: it hears how the
+    /// turn that went to ends. Any number of agents may wait for one thread.
+    pub fn await_reply(&self, thread: &str, by: &str) -> Result<()> {
+        self.with(|c| {
+            c.execute(
+                "INSERT INTO awaited_replies (thread_id, by_thread, awaited) VALUES (?1, ?2, 1)
+                 ON CONFLICT(thread_id, by_thread) DO UPDATE SET awaited = 1",
+                [thread, by],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// The agent in `by` waits for `thread` no more. A report of an earlier turn it hasn't heard
+    /// stays.
+    pub fn stop_awaiting_reply(&self, thread: &str, by: &str) -> Result<()> {
+        self.with(|c| {
+            c.execute(
+                "UPDATE awaited_replies SET awaited = 0 WHERE thread_id = ?1 AND by_thread = ?2",
+                [thread, by],
+            )?;
+            drop_settled_replies(c)
+        })
+    }
+
+    /// `(thread, by)`: the threads others' agents wait for, and whose each is.
+    pub fn awaited_replies(&self) -> Result<Vec<(String, String)>> {
+        self.with(|c| {
+            let mut st = c.prepare(
+                "SELECT thread_id, by_thread FROM awaited_replies WHERE awaited = 1 ORDER BY rowid",
+            )?;
+            let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            whole(rows, "a reply waited for")
+        })
+    }
+
     /// The messages in progress when Trek last saved them.
     pub fn unsent_messages(&self) -> Result<Vec<Unsent>> {
         self.with(|c| {
@@ -262,6 +302,15 @@ impl Store {
             tx.commit()
         })
     }
+}
+
+/// Replies nobody waits for, with no report still to be heard, go.
+pub(super) fn drop_settled_replies(c: &rusqlite::Connection) -> rusqlite::Result<()> {
+    c.execute(
+        "DELETE FROM awaited_replies WHERE awaited = 0 AND report IS NULL",
+        [],
+    )?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -381,5 +430,48 @@ mod tests {
         s.told_of_awaited("a", None).unwrap();
         s.stop_awaiting("b").unwrap();
         assert_eq!(s.awaited_threads().unwrap(), [("a".into(), None)]);
+    }
+
+    /// Two agents wait for one thread, beside the one that started it: each hears for itself, and
+    /// one that writes again before it has heard keeps both the report and the wait.
+    #[test]
+    fn several_agents_wait_for_one_thread_each_on_its_own() {
+        use crate::orchestrate::{Outcome, Report};
+        let s = Store::in_memory().unwrap();
+        let report = |text: &str| Report {
+            id: "t".into(),
+            title: "T".into(),
+            model: "Sol".into(),
+            outcome: Outcome::Done(text.into()),
+            thread: Some("finished".into()),
+        };
+        let pair = |by: &str| ("t".to_string(), by.to_string());
+        let held = |by: &str, text: &str| (by.to_string(), "t".to_string(), Some(report(text)));
+        s.hold_report("starter", &report("one")).unwrap();
+        s.await_reply("t", "a").unwrap();
+        s.await_reply("t", "b").unwrap();
+        s.await_reply("t", "a").unwrap();
+        assert_eq!(s.awaited_replies().unwrap(), [pair("a"), pair("b")]);
+
+        s.hold_reply("a", &report("one")).unwrap();
+        s.stop_awaiting_reply("t", "b").unwrap();
+        assert!(s.awaited_replies().unwrap().is_empty());
+        let both = [held("starter", "one"), held("a", "one")];
+        assert_eq!(s.held_reports().unwrap(), both);
+        // It writes again before it has heard.
+        s.await_reply("t", "a").unwrap();
+        s.drop_report("a", "t").unwrap();
+        assert_eq!(s.awaited_replies().unwrap(), [pair("a")]);
+        assert_eq!(s.held_reports().unwrap(), [held("starter", "one")]);
+        s.hold_reply("a", &report("two")).unwrap();
+        s.drop_report("starter", "t").unwrap();
+        assert_eq!(s.held_reports().unwrap(), [held("a", "two")]);
+        s.drop_report("a", "t").unwrap();
+        let rows = s.with(|c| {
+            c.query_row("SELECT COUNT(*) FROM awaited_replies", [], |r| {
+                r.get::<_, i64>(0)
+            })
+        });
+        assert_eq!(rows.unwrap(), 0);
     }
 }

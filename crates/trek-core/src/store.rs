@@ -1322,6 +1322,16 @@ impl Store {
             params![gone, into],
         )?;
         c.execute(
+            "DELETE FROM awaited_replies WHERE thread_id IN (?1, ?2) AND by_thread IN (?1, ?2)",
+            params![gone, into],
+        )?;
+        for column in ["thread_id", "by_thread"] {
+            c.execute(
+                &format!("UPDATE OR REPLACE awaited_replies SET {column} = ?2 WHERE {column} = ?1"),
+                params![gone, into],
+            )?;
+        }
+        c.execute(
             "UPDATE OR REPLACE left_cut_off SET thread_id = ?2 WHERE thread_id = ?1",
             params![gone, into],
         )?;
@@ -1479,11 +1489,32 @@ impl Store {
         })
     }
 
-    /// `child`'s report reached its parent (or never will: it was stopped from above).
-    pub fn drop_report(&self, child: &str) -> Result<()> {
+    /// How the turn of thread `report.id` that `by`'s agent waited for ended (`await_reply`), for
+    /// that agent to hear in a message.
+    pub fn hold_reply(&self, by: &str, report: &crate::orchestrate::Report) -> Result<()> {
+        let json = serde_json::to_string(report)?;
         self.with(|c| {
-            c.execute("DELETE FROM wakes WHERE child_id = ?1", [child])?;
+            c.execute(
+                "INSERT INTO awaited_replies (thread_id, by_thread, awaited, report, at) VALUES (?1, ?2, 0, ?3, ?4)
+                 ON CONFLICT(thread_id, by_thread) DO UPDATE SET awaited = 0, report = excluded.report, at = excluded.at",
+                params![report.id, by, json, now_ms()],
+            )?;
             Ok(())
+        })
+    }
+
+    /// `child`'s report reached `parent` (or never will: it was stopped from above).
+    pub fn drop_report(&self, parent: &str, child: &str) -> Result<()> {
+        self.with(|c| {
+            c.execute(
+                "DELETE FROM wakes WHERE child_id = ?1 AND parent_id = ?2",
+                [child, parent],
+            )?;
+            c.execute(
+                "UPDATE awaited_replies SET report = NULL WHERE thread_id = ?1 AND by_thread = ?2",
+                [child, parent],
+            )?;
+            restart::drop_settled_replies(c)
         })
     }
 
@@ -1495,7 +1526,11 @@ impl Store {
     ) -> Result<Vec<(String, String, Option<crate::orchestrate::Report>)>> {
         self.with(|c| {
             let mut st = c.prepare(
-                "SELECT parent_id, child_id, report FROM wakes ORDER BY created_at, rowid",
+                "SELECT parent_id, child_id, report FROM (
+                   SELECT parent_id, child_id, report, created_at, rowid AS n FROM wakes
+                   UNION ALL
+                   SELECT by_thread, thread_id, report, at, rowid FROM awaited_replies WHERE report IS NOT NULL
+                 ) ORDER BY created_at, n",
             )?;
             let rows = st.query_map([], |r| {
                 let report = match r.get_ref(2)? {
@@ -1510,7 +1545,11 @@ impl Store {
                     outcome: crate::orchestrate::Outcome::Failed(REPORT_UNREAD.into()),
                     thread: None,
                 };
-                let report = report.map(|report| report.unwrap_or_else(unread));
+                // By the thread's id now: another may have taken over its session since.
+                let report = report.map(|report| crate::orchestrate::Report {
+                    id: child.clone(),
+                    ..report.unwrap_or_else(unread)
+                });
                 Ok((parent, child, report))
             })?;
             whole(rows, "a sub-agent's report")
@@ -2715,7 +2754,7 @@ mod tests {
             s.held_reports().unwrap(),
             [(parent.id.clone(), kid.id.clone(), Some(report.clone()))]
         );
-        s.drop_report(&kid.id).unwrap();
+        s.drop_report(&parent.id, &kid.id).unwrap();
         assert!(s.held_reports().unwrap().is_empty());
         // Deleting the parent takes what waits for it.
         s.hold_report(
@@ -3572,6 +3611,19 @@ mod tests {
         child.parent_id = Some(a.id.clone());
         s.save_thread(&child).unwrap();
         s.await_report(&a.id, &child.id).unwrap();
+        s.await_reply(&a.id, &boss.id).unwrap();
+        s.await_reply(&boss.id, &a.id).unwrap();
+        let (peer, reply) = (
+            new(),
+            crate::orchestrate::Report {
+                id: a.id.clone(),
+                title: "Plan".into(),
+                model: "Sol".into(),
+                outcome: crate::orchestrate::Outcome::Done("Yes".into()),
+                thread: Some("finished".into()),
+            },
+        );
+        s.hold_reply(&peer.id, &reply).unwrap();
 
         let mut b = new();
         b.native_id = Some("sess".into());
@@ -3586,9 +3638,29 @@ mod tests {
             s.thread(&child.id).unwrap().unwrap().parent_id.as_deref(),
             Some(b.id.as_str())
         );
+        // An answer of its that wasn't heard yet is told as b's, once.
+        let reply = crate::orchestrate::Report {
+            id: b.id.clone(),
+            ..reply
+        };
+        assert_eq!(
+            s.held_reports().unwrap(),
+            vec![
+                (b.id.clone(), child.id.clone(), None),
+                (peer.id.clone(), b.id.clone(), Some(reply))
+            ]
+        );
+        s.drop_report(&peer.id, &b.id).unwrap();
         assert_eq!(
             s.held_reports().unwrap(),
             vec![(b.id.clone(), child.id.clone(), None)]
+        );
+        assert_eq!(
+            s.awaited_replies().unwrap(),
+            [
+                (b.id.clone(), boss.id.clone()),
+                (boss.id.clone(), b.id.clone())
+            ]
         );
         assert!(s.trek_native_ids().unwrap().contains("older"));
         let refs =

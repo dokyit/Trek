@@ -18,7 +18,9 @@
 //! look as it comes there and then less and less often ([`glance_ms`]), and one that a command may
 //! have moved (`pr_card::may_have_moved`) gets one as the command ends. That's about 14 calls in a
 //! card's first hour in front of the user and 12 an hour after, 5 and then 2 while another app is in
-//! front, and none out of sight; all within the same count as the rest ([`POLLS_PER_HOUR`]).
+//! front, and none out of sight; all within the same count as the rest ([`POLLS_PER_HOUR`]), of which
+//! a part is theirs and new cards' alone ([`ROUTINE_PER_HOUR`]). Cards followed closely are asked
+//! about less often as the count runs down, so it lasts the hour ([`PrChecks::spread_ms`]).
 
 use super::{Workspace, WorkspaceEvent};
 use crate::pr_card::{self, Card, CheckState, GhFailure, Kind, Phase};
@@ -40,6 +42,16 @@ const TICK: Duration = Duration::from_secs(30);
 /// Everything together, the cards' watchers too, per hour. GitHub allows 5000 requests an hour
 /// and other tools use the same token.
 const POLLS_PER_HOUR: u32 = 600;
+/// How many of them the routine looks get. The rest are kept for what can't wait: the first look at
+/// a card GitHub has said nothing about yet, and the cards in sight. Cards followed closely could
+/// use up the whole count within minutes, and then every card stood still for the rest of the hour,
+/// new ones at "Starting".
+const ROUTINE_PER_HOUR: u32 = 450;
+/// How many tries of a card's count as its first look (a dispatched run takes a few seconds to
+/// be listed).
+pub(super) const FIRST_LOOK_TRIES: u32 = 5;
+/// The most a card followed closely waits between looks.
+const SPREAD_MAX_MS: i64 = 5 * MINUTE_MS;
 const HOUR_MS: i64 = 3_600_000;
 const MINUTE_MS: i64 = 60_000;
 /// How often to ask GitHub how much of its limit is left (asking doesn't count against it).
@@ -363,6 +375,16 @@ impl PrChecks {
     /// Whether anything may be asked of GitHub now, counting it if so. The isolated app asks only
     /// a made-up `gh`: its pull requests are made up too.
     pub fn take_poll(&mut self, now: i64) -> bool {
+        self.take(now, ROUTINE_PER_HOUR)
+    }
+
+    /// [`take_poll`](Self::take_poll) for a look that goes ahead of the routine ones
+    /// ([`ROUTINE_PER_HOUR`]).
+    pub fn take_first(&mut self, now: i64) -> bool {
+        self.take(now, POLLS_PER_HOUR)
+    }
+
+    fn take(&mut self, now: i64, most: u32) -> bool {
         if cfg!(feature = "shots") && self.gh.is_none() {
             return false;
         }
@@ -375,11 +397,43 @@ impl PrChecks {
         if now - self.hour.0 >= HOUR_MS {
             self.hour = (now, 0);
         }
-        if self.hour.1 >= POLLS_PER_HOUR {
+        if self.hour.1 >= most {
             return false;
         }
         self.hour.1 += 1;
         true
+    }
+
+    /// A command is about `id`'s card `row`, which is followed already: its next look doesn't
+    /// wait for [`spread_ms`](Self::spread_ms).
+    pub(super) fn hurry(&mut self, id: &str, row: &str, now: i64) {
+        if self.spread_ms(now, 1) > 0 {
+            self.asked.insert((id.to_string(), row.to_string()));
+        }
+    }
+
+    /// Whether the next look at `id`'s card `row` goes ahead of the routine ones: it's an open pull
+    /// request on screen, or a command may have moved it.
+    pub(super) fn goes_first(&self, id: &str, row: &str) -> bool {
+        self.asked.contains(&(id.to_string(), row.to_string()))
+            || self
+                .shown
+                .values()
+                .any(|(thread, rows)| thread == id && rows.iter().any(|r| r == row))
+    }
+
+    /// The least time until a closely followed card's next look, of `following` in all: none for
+    /// the first half of the hour's count, then what spreads the rest over the rest of the hour.
+    /// Without it a few threads waiting on CI used up the hour's looks in minutes, and every card
+    /// stood still until the next.
+    pub fn spread_ms(&self, now: i64, following: usize) -> i64 {
+        let (began, used) = self.hour;
+        let left_ms = began + HOUR_MS - now;
+        if left_ms <= 0 || used < ROUTINE_PER_HOUR / 2 {
+            return 0;
+        }
+        let left = i64::from(ROUTINE_PER_HOUR.saturating_sub(used)).max(1);
+        (left_ms.saturating_mul(following as i64) / left).min(SPREAD_MAX_MS)
     }
 
     /// Whether the slow watch has anything to do: a PR to watch, or a pause to see the end of (the
@@ -510,6 +564,12 @@ impl PrChecks {
                 .sending
                 .contains(&(id.to_string(), w.url().to_string())),
         })
+    }
+
+    /// `id`'s open pull request, the newest: its number, and where it stands ("Ready to merge").
+    pub fn open_pr(&self, id: &str) -> Option<(Option<u64>, Said)> {
+        let card = &self.watched.get(id)?.last()?.card;
+        Some((card.number, card.phase.label()))
     }
 
     /// Whether anything is being watched for a thread (for the verify driver and tests).
@@ -846,6 +906,15 @@ impl Workspace {
         });
     }
 
+    /// Whether the followed card `row` of `id`, last looked at `waited_ms` ago, waits on, so the
+    /// hour's looks last the hour.
+    pub(super) fn pr_waits(&self, id: &str, row: &str, waited_ms: i64) -> bool {
+        let following = self.live.values().map(|l| l.pr_watching.len()).sum();
+        let asked = &self.pr_checks.asked;
+        waited_ms < self.pr_checks.spread_ms(now_ms(), following)
+            && !asked.contains(&(id.to_string(), row.to_string()))
+    }
+
     /// A command that just ended may have moved these cards of `thread`: a look now, or as soon as
     /// the last one is [`GAP_MS`] old.
     pub(super) fn pr_ask(&mut self, thread: &str, rows: Vec<String>, cx: &mut Context<Self>) {
@@ -942,7 +1011,7 @@ impl Workspace {
             return false;
         };
         let gh = self.pr_checks.gh_path().is_some() || trek_core::detect::which("gh").is_some();
-        if !gh || !self.pr_checks.take_poll(now) {
+        if !gh || !self.pr_checks.take_first(now) {
             return false;
         }
         let owed = self.pr_checks.asked.contains(&(id.clone(), row.clone()));
@@ -1061,6 +1130,9 @@ impl Workspace {
             }
             return;
         }
+        // What its rows say: the offer, and the pull request's number and where it stands.
+        let says = |this: &Self| (this.pr_checks.offer(id), this.pr_checks.open_pr(id));
+        let before = says(self);
         // A card just made has no url to be told apart by yet; `Creating` isn't a state to save.
         if !known {
             self.pr_checks
@@ -1069,7 +1141,6 @@ impl Workspace {
                 .or_default()
                 .push(Watched::new(card.clone(), row.to_string(), now));
         }
-        let before = self.pr_checks.offer(id);
         if let Some(w) = self.pr_checks.get_mut(id, &url) {
             if !row.is_empty() {
                 w.row = row.to_string();
@@ -1078,7 +1149,7 @@ impl Workspace {
         }
         self.pr_checks_save(id, &url);
         self.pr_checks_ensure_poller(cx);
-        if self.pr_checks.offer(id) != before {
+        if says(self) != before {
             cx.notify();
         }
         self.pr_checks_run_auto(cx);
@@ -2062,10 +2133,44 @@ mod tests {
         let mut p = PrChecks::default();
         let start = HOUR_MS * 10;
         for _ in 0..POLLS_PER_HOUR {
-            assert!(p.take_poll(start));
+            assert!(p.take_first(start));
         }
-        assert!(!p.take_poll(start + 1));
+        assert!(!p.take_first(start + 1) && !p.take_poll(start + 1));
         assert!(p.take_poll(start + HOUR_MS), "a new hour");
+    }
+
+    #[test]
+    fn routine_looks_leave_some_of_the_hours_count_for_what_cant_wait() {
+        let mut p = PrChecks::default();
+        let start = HOUR_MS * 10;
+        while p.take_poll(start) {}
+        for _ in ROUTINE_PER_HOUR..POLLS_PER_HOUR {
+            assert!(p.take_first(start + 1));
+        }
+        assert!(!p.take_first(start + 1), "the whole count is the most");
+        // Near GitHub's own limit they wait as the rest do.
+        assert!(p.take_first(start + HOUR_MS), "a new hour");
+        p.gh_failed(GhFailure::RateLimited, None, start + HOUR_MS);
+        assert!(!p.take_first(start + HOUR_MS + 1));
+    }
+
+    #[test]
+    fn close_looks_spread_out_so_the_hours_count_lasts_the_hour() {
+        let mut p = PrChecks::default();
+        let start = HOUR_MS * 10;
+        assert_eq!(p.spread_ms(start, 12), 0);
+        // Twelve cards followed, each as often as it may: the count is never used up.
+        let mut now = start;
+        let mut looks = 0;
+        while now < start + HOUR_MS {
+            for _ in 0..12 {
+                assert!(p.take_poll(now), "stood still after {looks} looks");
+                looks += 1;
+            }
+            now += p.spread_ms(now, 12).max(4_000);
+        }
+        assert!(looks <= ROUTINE_PER_HOUR, "{looks}");
+        assert!(p.spread_ms(now, 12) <= SPREAD_MAX_MS);
     }
 
     #[test]

@@ -50,6 +50,10 @@ pub(super) fn clear(c: &Connection, id: &str) -> rusqlite::Result<()> {
         [id],
     )?;
     super::team_posts::clear(c, id)?;
+    c.execute(
+        "DELETE FROM awaited_replies WHERE thread_id = ?1 OR by_thread = ?1",
+        [id],
+    )?;
     // And what was put aside of its own, since it couldn't be read (`spare_key`).
     c.execute(
         &format!(

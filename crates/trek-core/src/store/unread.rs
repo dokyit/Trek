@@ -243,6 +243,7 @@ mod tests {
         ("unsent_messages", "key"),
         ("interrupted_turns", "thread_id"),
         ("awaited_threads", "thread_id"),
+        ("awaited_replies", "thread_id"),
         ("pr_checks", "thread_id"),
         ("sub_logs", "thread_id"),
         ("sub_log_items", "thread_id"),
@@ -286,6 +287,7 @@ mod tests {
         s.await_report("parent", id).unwrap();
         s.note_interrupted(id, false, None, 5).unwrap();
         s.await_thread(id).unwrap();
+        s.await_reply(id, "peer").unwrap();
         s.set_pr_check(id, "https://github.com/a/b/pull/1", Some("{}"))
             .unwrap();
         let step = SubLogChange {
@@ -442,6 +444,7 @@ mod tests {
             has("cut off", turns.into_iter().map(|t| t.thread).collect());
             let awaited = s.awaited_threads().unwrap();
             has("awaited", awaited.into_iter().map(|a| a.0).collect());
+            has("replies", firsts(s.awaited_replies().unwrap()));
             let checks = s.pr_checks().unwrap();
             has("checks", checks.into_iter().map(|c| c.0).collect());
             let used = s.usage_between(0, 10).unwrap();

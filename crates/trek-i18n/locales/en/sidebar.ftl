@@ -139,6 +139,15 @@ sidebar-auto-settle = Auto-settle behavior
 sidebar-auto-settle-default = Follow Trek's setting
 sidebar-auto-settle-never = Never settle this thread
 
+# On hover, a line each under the row's own icon.
+row-working-for = Working for { $time }
+row-unsent = Message not sent
+row-pull-request = Pull request
+row-pull-request-number = Pull request { $number }
+# After the branch's name.
+row-branch-from = worktree from { $base }
+row-on-computer = On { $machine }
+
 ## What a waiting thread's row says
 
 # $what is one of the messages below it, an asks- one or the agent's own words.
@@ -190,6 +199,10 @@ ci-still-failing = CI still failing
 
 sidebar-only-this-project = Show only this project
 sidebar-copy-path = Copy path
+sidebar-archive-finished = { $count ->
+    [one] Archive 1 finished thread
+   *[other] Archive { $count } finished threads
+}
 sidebar-remove-project-ask = Remove project…
 sidebar-remove-project-title = Remove “{ $name }” from Trek?
 sidebar-remove-project-note = Its threads are archived (the sidebar's Archived list brings them back) and it leaves the sidebar. Files on disk and your agents' own history are not touched.

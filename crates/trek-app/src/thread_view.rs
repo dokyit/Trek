@@ -2739,7 +2739,7 @@ impl ThreadView {
                     return div().into_any_element();
                 };
                 let said = message.words(full);
-                let own = message.muse.is_none();
+                let own = message.own();
                 let (consult, restated) = (message.consult.as_ref(), message.restated);
                 let consulting = consult.map(|c| {
                     let ws = at.workspace.read(cx);
@@ -2925,8 +2925,9 @@ impl ThreadView {
                         let Some(sent) = as_sent(cx) else {
                             return;
                         };
-                        // Muse's own goes back as words for the user to send.
-                        let text = trek_core::bots::muse_control::to_compose(&sent);
+                        // What Muse or another thread's agent wrote goes back as words for the
+                        // user to send.
+                        let text = trek_core::queue::to_compose(&sent);
                         let (thread, scope, item, mut images) =
                             (thread.clone(), scope.clone(), item.clone(), images.clone());
                         // On another machine, its pictures come along from their copies here.
@@ -3028,10 +3029,10 @@ impl ThreadView {
                             .id(nth("user-msg"))
                             // A screen reader reads each message as a group named for who sent it.
                             .role(Role::Group)
-                            .aria_label(if own {
-                                t!("message-from-you")
-                            } else {
-                                "Muse".to_string()
+                            .aria_label(match &message.thread {
+                                Some(name) => t!("composer-queued-from", name = name),
+                                None if own => t!("message-from-you"),
+                                None => "Muse".to_string(),
                             })
                             .test_support()
                             .w_full()
@@ -3052,8 +3053,18 @@ impl ThreadView {
                                     .children(beside)
                                     .children((a.over)(&key, sent, cx))
                             }))
-                            .when(first && !own, |el| {
-                                el.child(crate::bots::from_muse(at.workspace.read(cx), ix, cx))
+                            .when(first && !own, |el| match &message.thread {
+                                // As a row of the queue names its sender.
+                                Some(name) => el.child(div().text_size(px(text::LABEL)).child(
+                                    crate::composer::sender_label(
+                                        ("message-from", ix),
+                                        name,
+                                        muted,
+                                    ),
+                                )),
+                                None => {
+                                    el.child(crate::bots::from_muse(at.workspace.read(cx), ix, cx))
+                                }
                             })
                             .map(|el| match &sent_there {
                                 Some(s) => el.when(first && !s.message.pictures.is_empty(), |el| {

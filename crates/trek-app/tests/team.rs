@@ -12,6 +12,7 @@ use std::time::Duration;
 use trek_app::workspace::PanelTool;
 use trek_app::workspace::team::{Squares, Stands};
 use trek_core::RunState;
+use trek_core::settings::OtherThreads;
 use trek_core::store::Item;
 
 async fn call(
@@ -138,6 +139,36 @@ fn one_row_has_the_eye_and_who_needs_the_user_comes_first() {
         );
         trek.click(cx, ("team-answer", 1usize));
         assert_eq!(trek.thread_id(cx), asks, "where it's answered");
+    });
+}
+
+#[test]
+fn a_row_says_what_another_on_the_job_told_it_and_nobody_else() {
+    run(async |cx| {
+        let trek = open(cx);
+        trek.update(cx, |ws, _| {
+            ws.settings.permissions.other_threads = OtherThreads::All
+        });
+        let (lead, ids) = team_of(&trek, cx, &["Parser", "Writer"]).await;
+        let said = |cx: &mut TestAppContext| {
+            let team = trek.read(cx, |ws, _| ws.team_of(&lead).unwrap());
+            let of = team.members.into_iter().find(|m| m.id == ids[1]).unwrap();
+            of.said.map(|w| (w.from, w.text))
+        };
+        let tell = json!({ "id": ids[1], "prompt": "Dates are in UTC." });
+        call(&trek, cx, &ids[0], "send_to_thread", tell)
+            .await
+            .unwrap();
+        let told = Some((ids[0].clone(), "Dates are in UTC.".to_string()));
+        assert_eq!(said(cx), told, "another of its threads");
+        trek.update(cx, |ws, cx| ws.new_thread(cx));
+        let other = trek.send(cx, "mock:say Something else.");
+        trek.wait_done(cx, &other, RunState::Idle).await;
+        let tell = json!({ "id": ids[1], "prompt": "From another job." });
+        call(&trek, cx, &other, "send_to_thread", tell)
+            .await
+            .unwrap();
+        assert_eq!(said(cx), told, "one off the job takes nothing's place");
     });
 }
 

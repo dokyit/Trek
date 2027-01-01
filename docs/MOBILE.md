@@ -502,7 +502,13 @@ Phone → Mac:
 `limit` (optional) is for long threads: a full transcript (`reset: true`) then holds only the last
 `limit` items (`i…`), each turn's changed files after its end (`c…`, not counted), and every open
 request (`r…`, always), with `"more":true` when earlier items were left out. Replies to an
-`after_seq` the Mac can serve aren't limited (and have no `more`).
+`after_seq` the Mac can serve have only what changed since (and no `more`), whatever the `limit`.
+
+One answer carries at most 1,000 changed items (`MAX_CATCH_UP`) and about 2 MB of items
+(`MAX_ANSWER`, `crates/trek-remote/src/protocol.rs`), far below the 16 MB a phone's socket takes in
+one message: past it the connection would end. When more changed, the reply is the thread's end,
+whole (`reset: true`, `more: true`). An end or a page that is larger is cut to its newest items, with
+`more: true`; a single item is always sent.
 
 Mac → phone, the reply (`reset: true` replaces the phone's copy; `false` appends to it; the Mac
 answers with `reset: true` whenever it can't serve `after_seq`, e.g. after a rewind):
@@ -520,9 +526,10 @@ streaming text growing, a tool finishing, an approval resolving):
 ```
 
 `transcript_reset` tells the phone to `subscribe` again. The Mac sends it for two reasons and
-doesn't say which: the thread was rewound or rewritten (its transcript got shorter), or the phone
-fell behind on events and missed some (a slow connection: every subscribed thread gets one, with a
-fresh `snapshot`). The phone tells them apart from the page that comes back
+doesn't say which: the thread was rewound or rewritten (its transcript got shorter, or more than 1,000
+of its items changed at once, as when a card moves down a long thread), or the phone fell behind on
+events and missed some (a slow connection: every subscribed thread gets one, with a fresh
+`snapshot`). The phone tells them apart from the page that comes back
 (`ThreadStore.fit`, `ios/Trek/Model/ThreadStore.swift`): it compares the items that stand in order
 on both sides (not requests, which the Mac puts at a page's end, nor `changes`), and where they
 overlap each pair must be the same item, not only the same id, since ids are positions and a
@@ -540,7 +547,7 @@ Earlier items come in pages, oldest last-asked first; a read, so it never waits 
 ```
 
 `before` is an item id (`i<n>`, or `c<n>`: up to and with `i<n>`); the page holds the `limit` (at
-most 500) items just before it, in order, with their turns' changed files, and `more` says whether
+most 500, and about 2 MB) items just before it, in order, with their turns' changed files, and `more` says whether
 still earlier ones exist. Unknown ids answer `not_found`. Items in a page are as they are now, with
 the seq they were last sent with. A page that arrives after the transcript was rewritten is for a
 transcript that no longer is: the phone drops it and asks afresh at the next scroll to the top. The Mac only follows items some phone was sent: an `item` may
@@ -548,7 +555,9 @@ still arrive for an id earlier than the phone's first (another phone paged furth
 that doesn't hold it can drop it (paging it in brings it as it is).
 
 `seq`s carry on across subscriptions, also after the last phone let go of the thread: re-subscribe
-with `after_seq` to get only what changed since. They start at the time the Mac first served the
+with `after_seq` to get only what changed since. A phone or a Trek whose connection ends before that
+is answered asks for the thread's end (`after_seq: null`) on the next one. And a connection that keeps ending within ten seconds of its
+`welcome` is made again less and less often. They start at the time the Mac first served the
 thread (in µs), so a seq from before Trek restarted gets the transcript whole.
 
 Every item has `id` (stable, Trek's item id), `seq` (per-thread, increasing; an update gets a new,
@@ -2244,6 +2253,7 @@ its own layout; *reduced*: it shows less; *missing*: it shows nothing, or raw te
 | Plan card (`plan_card`) | same | RequestCards PlanCard | |
 | Working bar and live group (`working_bar.rs`, `activity.rs`) | reduced | WorkingLine, WorkingFooter | One "doing now" line. |
 | Background strip (`background_strip.rs`) | same | `Thread/BackgroundStrip.swift`, `Thread/BackgroundTaskView.swift` | A row at the message box's top, turn or no turn: the command, "Running" and for how long, its last line, Stop; tapped, its output. The "at work" chip lists them too. |
+| Sidebar row's small icons (`sidebar/look.rs` `Icons`) | reduced | `ThreadsView.swift` ThreadRow | The agents helping in it, a message not sent, its computer when several are paired, a quiet thread's pin. Not on the row: its worktree, open pull request or missing folder, that it moved to another computer, and a pin while it's at work. |
 | Sidebar row's background dot (`sidebar.rs` `live_line`) | same | `ThreadsView.swift` ThreadRow, BackgroundLine | The sky dot by the time and "Running <command> <time>" under the title; kept out under its project. Grouped by status: "In the background". |
 | Context ring and popover (`context_popover.rs`) | same | `Thread/ThreadStatus.swift`, `Thread/ContextBreakdown.swift` | `context_card`: the segmented bar and its rows, Compact now (`thread_action compact`). Usage windows are in the Usage sheet. |
 | Limit bar: Resume at reset, Try again, Snooze, Switch agent (`composer.rs`) | same | `Thread/ComposerNotes.swift` LimitBar | The row's `pause`; `limit_actions`. Switch agent opens the model picker. |

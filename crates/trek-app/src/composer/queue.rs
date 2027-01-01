@@ -64,7 +64,7 @@ struct Row {
 }
 
 /// Whose a message is that the user didn't write: the thread its sender was, by its name then.
-pub(super) fn sender_label(id: impl Into<ElementId>, name: &str, muted: Hsla) -> AnyElement {
+pub(crate) fn sender_label(id: impl Into<ElementId>, name: &str, muted: Hsla) -> AnyElement {
     div()
         .id(id)
         .test_support()
@@ -239,7 +239,7 @@ impl Composer {
         let ws = self.workspace.read(cx);
         let queued: Vec<Row> = (ws.live.get(id)?.queued.iter())
             .map(|q| Row {
-                text: first_line(&q.text, q.images.len()),
+                text: first_line(q.words(), q.images.len()),
                 images: q.images.len(),
                 from: q.from.as_ref().map(|f| f.name.clone()),
             })

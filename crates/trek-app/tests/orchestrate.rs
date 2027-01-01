@@ -767,7 +767,7 @@ fn sub_agents_show_inline_and_on_their_parent_s_card() {
             trek.rows(cx)
         );
         assert!(
-            trek.visible(cx, format!("live-line-kids-{id}")),
+            trek.visible(cx, format!("live-line-agents-{id}")),
             "the parent's row shows who's at work"
         );
         assert!(
@@ -799,7 +799,7 @@ fn sub_agents_show_inline_and_on_their_parent_s_card() {
         trek.click(cx, "stop");
         wait_task(&trek, cx, &child, TaskState::Cancelled).await;
         trek.render(cx);
-        assert!(!trek.visible(cx, format!("live-line-kids-{id}")));
+        assert!(!trek.visible(cx, format!("live-line-agents-{id}")));
         assert!(
             trek.rows(cx)
                 .iter()
@@ -1079,6 +1079,15 @@ fn advising_stays_read_only_down_the_chain_and_starts_are_bounded() {
         let at = now_ms();
         trek.wait(cx, "a new millisecond", move |_| now_ms() > at)
             .await;
+        // Another agent's message isn't the user's.
+        let from = trek_core::queue::Sender {
+            thread: "another".into(),
+            name: "Ship the release".into(),
+        };
+        let theirs = trek_core::queue::Queued::from_peer(from, "and now?").text;
+        trek.update(cx, |ws, cx| ws.send_to(&q, theirs, vec![], cx));
+        trek.wait_done(cx, &q, RunState::Idle).await;
+        start(&trek, cx, &q).unwrap_err();
         trek.update(cx, |ws, cx| ws.send_to(&q, "and now?".into(), vec![], cx));
         trek.wait_done(cx, &q, RunState::Idle).await;
         start(&trek, cx, &q).expect("the user asked again: room again");

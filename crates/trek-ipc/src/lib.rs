@@ -630,7 +630,9 @@ pub fn tools() -> Vec<(&'static str, &'static str, Value)> {
             json!({
                 "type": "object",
                 "properties": {
-                    "status": { "type": "string", "enum": ["live", "working", "waiting", "paused", "interrupted", "failed", "finished", "all"], "description": "Only these. live, the default, is as above." },
+                    "scope": { "type": "string", "enum": ["mine", "project", "all"], "description": "mine, the default, is as above. If the user allows it, project: every thread of this project, latest first; all: every project's." },
+                    "archived": { "type": "boolean", "description": "The archived ones instead." },
+                    "status": { "type": "string", "enum": ["live", "working", "waiting", "paused", "interrupted", "failed", "finished", "all"], "description": "Only these. live, the default for mine, is as above." },
                     "find": { "type": "string", "description": "Any, however old, with these words in the title or branch." },
                     "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "At most this many (default 30). Set, it fills up with finished ones." },
                     "projects": { "type": "boolean", "description": "Also the projects Trek knows, on each computer, for start_thread." }
@@ -639,16 +641,16 @@ pub fn tools() -> Vec<(&'static str, &'static str, Value)> {
         ),
         (
             "thread_status",
-            "How a thread you started is doing: working, waiting_for_approval (on the user), paused (at a usage limit), interrupted (cut off when Trek closed), finished or failed; and a preview of its last answer.",
-            json!({ "type": "object", "properties": { "id": { "type": "string", "description": "The thread's id, as start_thread or handoff returned it." } }, "required": ["id"] }),
+            "How a thread is doing: working, waiting_for_approval (on the user), paused (at a usage limit), interrupted (cut off when Trek closed), finished or failed; and a preview of its last answer.",
+            json!({ "type": "object", "properties": { "id": { "type": "string", "description": "Its id, from start_thread, handoff or list_threads." } }, "required": ["id"] }),
         ),
         (
             "read_thread",
-            "A thread's last answer in full (very long answers are cut short), for a thread you started or handed off to. wait=true blocks until it has finished or needs the user (after timeout_seconds it returns its status \"working\" instead).",
+            "A thread's last answer in full (very long answers are cut short); transcript_read with thread reads what came before. wait=true blocks until it has finished or needs the user (after timeout_seconds it returns its status \"working\" instead).",
             json!({
                 "type": "object",
                 "properties": {
-                    "id": { "type": "string", "description": "The thread's id, as start_thread or handoff returned it." },
+                    "id": { "type": "string", "description": "Its id, from start_thread, handoff or list_threads." },
                     "wait": { "type": "boolean", "description": "Wait for it to finish. Default false: answer at once." },
                     "timeout_seconds": { "type": "integer", "minimum": 10, "maximum": 1800, "description": "With wait=true, how long to wait (default 600). The thread keeps going." }
                 },
@@ -657,13 +659,13 @@ pub fn tools() -> Vec<(&'static str, &'static str, Value)> {
         ),
         (
             "send_to_thread",
-            "Send a message to a thread you started. If it's working, its agent reads the message at its next step, in the running turn (some agents take none mid-turn: then it waits for the turn's end). The result says what happened. Only threads you started take one; not while it waits on the user's approval.",
+            "Send a message to a thread you started, or, if the user allows it, to another (list_threads' scope) with no more access than this one. If it's working, its agent reads the message at its next step, in the running turn (some agents take none mid-turn: then it waits for the turn's end). The result says what happened. None goes while it waits on the user's approval.",
             json!({
                 "type": "object",
                 "properties": {
-                    "id": { "type": "string", "description": "The thread's id, as start_thread returned it." },
+                    "id": { "type": "string", "description": "Its id, from start_thread or list_threads." },
                     "prompt": { "type": "string", "description": "The message." },
-                    "when": { "type": "string", "enum": ["now", "after_turn", "stop_first"], "description": "If it's working: now (default) joins the running turn; after_turn waits for its end, for separate work to do next; stop_first stops the turn, then sends: for \"stop doing that\"." }
+                    "when": { "type": "string", "enum": ["now", "after_turn", "stop_first"], "description": "If it's working: now (default) joins the running turn; after_turn waits for its end, for separate work to do next; stop_first, for a thread you started, stops the turn, then sends: for \"stop doing that\"." }
                 },
                 "required": ["id", "prompt"]
             }),
@@ -731,22 +733,21 @@ pub fn tools() -> Vec<(&'static str, &'static str, Value)> {
                     "regex": { "type": "boolean" },
                     "context": { "type": "integer", "description": "Lines around each match (default 2)." },
                     "max": { "type": "integer", "description": "Most matches (default 20)." },
-                    "thread": { "type": "string", "description": "Another thread's id in this project." }
+                    "thread": { "type": "string", "description": "Another thread's id: in this project, or any if the user allows it." }
                 },
                 "required": ["query"]
             }),
         ),
         (
             "transcript_read",
-            "Read transcript lines by number (at most 400).",
+            "Read transcript lines by number (at most 400). Without start, the latest.",
             json!({
                 "type": "object",
                 "properties": {
                     "start": { "type": "integer" },
                     "end": { "type": "integer" },
-                    "thread": { "type": "string", "description": "Another thread's id in this project." }
-                },
-                "required": ["start"]
+                    "thread": { "type": "string", "description": "Another thread's id: in this project, or any if the user allows it." }
+                }
             }),
         ),
     ]
@@ -908,7 +909,7 @@ mod tests {
             "boolean"
         );
         assert_eq!(schema("transcript_search")["required"], json!(["query"]));
-        assert_eq!(schema("transcript_read")["required"], json!(["start"]));
+        assert!(schema("transcript_read").get("required").is_none());
         assert!(TRANSCRIPT_TOOLS.iter().all(|t| TOOL_NAMES.contains(t)));
         // Every agent gets these two: their descriptions stay short.
         for name in TRANSCRIPT_TOOLS {

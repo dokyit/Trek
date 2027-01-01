@@ -7,7 +7,8 @@
 //! checks and conflicts refresh from `gh` while it's open (`Workspace::watch_pr`), and it offers
 //! the next step (Resolve conflicts, Merge, Open). A thread has one card per PR or run: a later
 //! command about it brings that card down to where the command is (`surface`), and a sub-agent's
-//! waits get theirs in the thread too.
+//! waits get theirs in the thread too. A run's card shows once GitHub has named the run
+//! ([`nameless`]), and a single look at a run (`gh run view` by itself) makes none.
 //!
 //! The card is a transcript `Item::Tool` whose id starts [`ROW`]; its `detail` is the card as
 //! JSON, so it persists like any row and older Treks (and the phone) show a plain tool row. Its
@@ -351,6 +352,27 @@ fn run_name(card: &Card) -> Said {
         said!("pr-workflow")
     } else {
         Said::from(&card.title)
+    }
+}
+
+/// A run GitHub hasn't named yet. Nothing shows for one, neither a card nor the composer's chip:
+/// "Workflow, Starting" over an empty graph says nothing, and stays for good if no answer comes.
+pub fn nameless(card: &Card) -> bool {
+    card.kind == Kind::Run && card.title.is_empty()
+}
+
+/// Whether the row `id`/`detail` is a [`nameless`] run's. Told from how its JSON begins (`write`),
+/// as every row is asked each time a transcript is laid out.
+pub fn nameless_row(id: &str, detail: &str) -> bool {
+    of_row(id).is_some() && detail.starts_with(r#"{"kind":"run","title":"","#)
+}
+
+/// A card GitHub has said nothing about yet: all it shows is what the command named.
+pub fn never_seen(card: &Card) -> bool {
+    match card.kind {
+        Kind::Pr => card.head.is_empty(),
+        Kind::Run => nameless(card),
+        Kind::Release => false,
     }
 }
 
@@ -818,9 +840,11 @@ pub fn chip_shown(card: &Card, now_ms: i64) -> bool {
     chip_until(card).is_none_or(|until| now_ms < until)
 }
 
-/// The latest card of the thread, of any kind (the composer chip's).
+/// The latest card of the thread that shows, of any kind (the composer chip's).
 pub fn latest(live: &crate::workspace::LiveThread) -> Option<(String, Card)> {
-    cards(live).next_back().map(|(_, key, c)| (key, c))
+    cards(live)
+        .rfind(|(_, _, c)| !nameless(c))
+        .map(|(_, key, c)| (key, c))
 }
 
 // ---------- command tracking ----------
@@ -978,13 +1002,18 @@ fn found(title: &str, detail: &str) -> Vec<Found> {
 }
 
 /// Whether a command line waits in a loop: a segment that starts `until` or `while`, or has one
-/// after the brace that ends a body (PowerShell's `do { … } while (…)`).
+/// after the brace that ends a body (PowerShell's `do { … } while (…)`). One that reads a list
+/// (`… | while IFS= read -r id; do`) goes over it once, and waits for nothing.
 fn loops(detail: &str) -> bool {
     segments(detail).iter().any(|s| {
         let words = shell_words(s);
         words.iter().enumerate().any(|(ix, w)| {
             matches!(w.trim_start_matches(['(', '{', '}']), "until" | "while")
                 && (ix == 0 || words[ix - 1].ends_with('}'))
+                && words[ix + 1..]
+                    .iter()
+                    .find(|w| !w.contains('='))
+                    .is_none_or(|w| w != "read")
         })
     })
 }
@@ -2135,7 +2164,7 @@ fn start_one(
     dir: &Path,
     fx: &mut Effects,
 ) {
-    let Found { call, repo, .. } = f;
+    let Found { call, repo, looped } = f;
     match call {
         Call::PrCreate { title, base, head } => {
             let key = format!("creating-{call_id}");
@@ -2232,13 +2261,22 @@ fn start_one(
                 fx.watch.push(row);
             }
         },
+        // A look at a run is news only to one who waits on it: on its own it leaves no card, and
+        // an old one where it is. One at hand is brought up to date.
         Call::RunView(run) => match find_run(live, &run) {
-            Some((ix, row, c)) => {
-                surface(live, ix, fx);
+            Some((ix, row, mut c)) if looped || at_hand(live, ix) => {
+                let ix = surface(live, ix, fx);
+                // Given up on before GitHub named it: asked about again.
+                if nameless(&c) && c.phase.terminal() {
+                    enter_phase(&mut c, Phase::Checking);
+                    rewrite(live, ix, &c, fx);
+                }
                 if !c.phase.terminal() {
                     fx.watch.push(row);
                 }
             }
+            Some(_) => {}
+            None if !looped => {}
             None => {
                 let mut card = looked_at(Kind::Run, dir, repo, "Looking at the run");
                 card.number = run.parse().ok();
@@ -2372,6 +2410,17 @@ const RUN_UNKNOWN: &str = "run-?";
 /// How far back a card may be and still be at hand: a command that speaks for one this near (in
 /// the same turn) leaves it where it is, so `gh pr checks` then `gh pr merge` don't shuffle it.
 const AT_HAND: usize = 12;
+
+/// Whether the card at `ix` is where the user is looking: this turn's, and near the end. One that
+/// isn't, `surface` brings down.
+fn at_hand(live: &crate::workspace::LiveThread, ix: usize) -> bool {
+    let turn = live
+        .items
+        .iter()
+        .rposition(|i| matches!(i, Item::User { .. }))
+        .map_or(0, |u| u + 1);
+    ix >= turn && live.items.len() - ix <= AT_HAND
+}
 
 /// The card at `ix` comes down to the end of the transcript when it's out of sight (an earlier
 /// turn's, or many rows up): a command that speaks for a PR or run shows its card there, the one
@@ -2576,6 +2625,8 @@ pub fn tool_finished(
         // A dispatch GitHub refused made no run to find.
         Kind::Run if !ok && card.number.is_none() && !card.dispatch.is_empty() => {
             enter_phase(&mut card, Phase::Failed);
+            // GitHub has no run to name: it's called what the command called it.
+            card.title = card.dispatch.clone();
             card.step = output
                 .lines()
                 .find(|l| !l.trim().is_empty())
@@ -2814,7 +2865,7 @@ pub fn fetch_with(card: &Card, gh_path: Option<&Path>) -> Result<Card, GhFailure
     match card.kind {
         Kind::Pr => fetch_pr(card, &dir, gh_path),
         Kind::Release => fetch_release(card, &dir, gh_path).ok_or(GhFailure::Other),
-        Kind::Run => fetch_run(card, &dir, gh_path).ok_or(GhFailure::Other),
+        Kind::Run => fetch_run(card, &dir, gh_path),
     }
 }
 
@@ -2862,14 +2913,14 @@ fn job_stages(jobs: &[JobJson]) -> Vec<Stage> {
 }
 
 /// The run `card.number` names: its workflow, jobs and how it ended.
-fn fetch_run(card: &Card, dir: &Path, gh_path: Option<&Path>) -> Option<Card> {
+fn fetch_run(card: &Card, dir: &Path, gh_path: Option<&Path>) -> Result<Card, GhFailure> {
     // A dispatch's run, once GitHub lists it: the first of its workflow's since the dispatch.
     let found;
     let card = match card.number {
         Some(_) => card,
         None if !card.dispatch.is_empty() => {
-            let runs = workflow_runs(card, &card.dispatch, dir, gh_path)?;
-            let run = pick_run(card, &runs)?;
+            let runs = workflow_runs(card, &card.dispatch, dir, gh_path).ok_or(GhFailure::Other)?;
+            let run = pick_run(card, &runs).ok_or(GhFailure::Other)?;
             found = Card {
                 number: Some(run.id),
                 url: Some(run.url.clone()),
@@ -2877,10 +2928,11 @@ fn fetch_run(card: &Card, dir: &Path, gh_path: Option<&Path>) -> Option<Card> {
             };
             &found
         }
-        None => return None,
+        None => return Err(GhFailure::Other),
     };
-    let run = card.number?.to_string();
-    let out = gh_with(gh_path, dir)?
+    let run = card.number.ok_or(GhFailure::Other)?.to_string();
+    let out = gh_with(gh_path, dir)
+        .ok_or(GhFailure::NoGh)?
         .args([
             "run",
             "view",
@@ -2890,9 +2942,9 @@ fn fetch_run(card: &Card, dir: &Path, gh_path: Option<&Path>) -> Option<Card> {
         ])
         .args(repo_args(card))
         .output()
-        .ok()?;
+        .map_err(|_| GhFailure::Other)?;
     if !out.status.success() {
-        return None;
+        return Err(gh_failure(&String::from_utf8_lossy(&out.stderr)));
     }
     #[derive(Deserialize)]
     struct RunJson {
@@ -2913,7 +2965,7 @@ fn fetch_run(card: &Card, dir: &Path, gh_path: Option<&Path>) -> Option<Card> {
         #[serde(rename = "updatedAt")]
         updated: String,
     }
-    let view: RunJson = serde_json::from_slice(&out.stdout).ok()?;
+    let view: RunJson = serde_json::from_slice(&out.stdout).map_err(|_| GhFailure::Other)?;
     let mut next = run_card(
         card,
         view.workflow,
@@ -2939,7 +2991,7 @@ fn fetch_run(card: &Card, dir: &Path, gh_path: Option<&Path>) -> Option<Card> {
     } else {
         0
     };
-    Some(next)
+    Ok(next)
 }
 
 /// `card` as `gh run view` reports its run.
@@ -6576,6 +6628,15 @@ pub fn demo(state: &str) -> Card {
                 ..base
             }
         }
+        // A run GitHub hasn't named: nothing of it shows.
+        "run-nameless" => Card {
+            kind: Kind::Run,
+            number: Some(45000000001),
+            phase: Phase::Checking,
+            step: "Looking at the run".into(),
+            created_ms: now,
+            ..Default::default()
+        },
         // "open"
         _ => Card {
             phase: Phase::Open,
@@ -7284,6 +7345,10 @@ mod tests {
             assert!(loops(line), "{line}");
         }
         assert!(!loops("if ($?) { gh pr checks 5 }; echo while"));
+        // Going over a list isn't waiting.
+        assert!(!loops(
+            "gh run list | while IFS= read -r id; do gh run view $id; done; gh run view 5"
+        ));
     }
 
     /// A long script is read up to a length, past which it makes no cards.

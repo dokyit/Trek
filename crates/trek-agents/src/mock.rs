@@ -92,6 +92,8 @@
 //! | `mock:tell` [how] [message]  | sends a thread it started what follows (Trek's                |
 //! |                              | `send_to_thread`), and says what became of it: into its turn, |
 //! |                              | or `after_turn` or `stop_first` as the first word says        |
+//! | `mock:tell-other` [how] …    | the same to the first of the project's threads, which it      |
+//! |                              | needn't have started                                          |
 //! | `mock:handoff` [brief]       | hands its work to a fresh thread (Trek's `handoff`) with a    |
 //! |                              | brief ending in what follows the keyword, and ends its turn   |
 //! | `mock:staff` A=task \| B=task | hands each bot its task as the staff's lead does (Trek's       |
@@ -4190,8 +4192,14 @@ impl Session {
 
     /// `mock:tell [after_turn|stop_first] <message>`: the message goes to the first thread
     /// `list_threads` lists (one at work, or the last to finish), through Trek, and it says what Trek answered.
+    /// `mock:tell-other`: to the first of the project's, which it needn't have started.
     async fn tell(&mut self, text: &str) -> Step {
-        let rest = after_keyword(text, &["mock:tell"]).unwrap_or("Skip the docs for now.");
+        let rest = after_keyword(text, &["mock:tell-other", "mock:tell"])
+            .unwrap_or("Skip the docs for now.");
+        let scope = match text.trim_start().starts_with("mock:tell-other") {
+            true => "project",
+            false => "mine",
+        };
         let (when, message) = match rest.split_once(char::is_whitespace) {
             Some((w @ ("now" | "after_turn" | "stop_first"), m)) => (Some(w), m.trim()),
             _ => (None, rest),
@@ -4200,7 +4208,10 @@ impl Session {
         if let Some(w) = when {
             params["when"] = w.into();
         }
-        let threads = match self.ipc("list_threads", serde_json::json!({})).await? {
+        let threads = match self
+            .ipc("list_threads", serde_json::json!({ "scope": scope }))
+            .await?
+        {
             Ok(v) => v,
             Err(e) => return self.say(&format!("I couldn't list my threads: {e}")).await,
         };

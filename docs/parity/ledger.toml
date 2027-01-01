@@ -798,6 +798,36 @@ windows = "crates/trek-app/tests/agent_messages.rs::what_agents_sent_goes_as_one
 linux = "crates/trek-app/tests/agent_messages.rs::what_agents_sent_goes_as_one_message_and_the_users_one_a_turn"
 
 [[feature]]
+id = "other-threads"
+area = "Threads"
+what = "Agents list, read and message the user's other threads as far as the user allows (Settings › Permissions, off by default): the same project's or every one's. The chat shows such a message under its thread's name"
+macos = "yes"
+windows = "yes"
+linux = "yes"
+live = ["route settings:permissions", "wait 300", "reveal other-threads#1", "count other-threads* 3", "click other-threads#1", "route project:{project}", "pace 0", "send Show a short answer", "wait idle 30000", "title Reader", "route project:{project}", "send mock:tell-other explain the startup", "wait idle 30000", "wait 1500", "route title:Reader", "wait 800", "count message-from* 1", "route settings:permissions", "wait 300", "reveal other-threads#0", "click other-threads#0"]
+how = { macos = "Shared code: `may_write` in workspace/lineage.rs says where an agent may write, as it sends and again as a message that waited is about to go (`look_again` in workspace/follow_ups.rs).", windows = "The same on both." }
+code = ["crates/trek-app/src/workspace/lineage.rs", "crates/trek-app/src/workspace/follow_ups.rs", "crates/trek-app/src/workspace/transcript_log.rs", "crates/trek-app/src/thread_view/said.rs", "crates/trek-app/src/settings_view/pages.rs", "crates/trek-core/src/queue.rs"]
+tests = ["crates/trek-app/tests/lineage.rs", "crates/trek-app/tests/agent_messages.rs", "crates/trek-app/tests/recover.rs"]
+
+[[feature.promise]]
+what = "In another project an agent writes only to threads it could have started there"
+macos = "crates/trek-app/tests/lineage.rs::an_agent_writes_in_another_project_only_as_it_may_start_a_thread_there"
+windows = "crates/trek-app/tests/lineage.rs::an_agent_writes_in_another_project_only_as_it_may_start_a_thread_there"
+linux = "crates/trek-app/tests/lineage.rs::an_agent_writes_in_another_project_only_as_it_may_start_a_thread_there"
+
+[[feature.promise]]
+what = "A message that waited goes only where its sender may still write; otherwise the user sends or removes it"
+macos = "crates/trek-app/tests/agent_messages.rs::what_waited_goes_only_where_its_sender_may_still_write"
+windows = "crates/trek-app/tests/agent_messages.rs::what_waited_goes_only_where_its_sender_may_still_write"
+linux = "crates/trek-app/tests/agent_messages.rs::what_waited_goes_only_where_its_sender_may_still_write"
+
+[[feature.promise]]
+what = "An agent neither stops a turn in a thread it didn't start nor writes there once the user has stopped it"
+macos = "crates/trek-app/tests/lineage.rs::an_agent_neither_stops_nor_restarts_a_thread_it_didnt_start"
+windows = "crates/trek-app/tests/lineage.rs::an_agent_neither_stops_nor_restarts_a_thread_it_didnt_start"
+linux = "crates/trek-app/tests/lineage.rs::an_agent_neither_stops_nor_restarts_a_thread_it_didnt_start"
+
+[[feature]]
 id = "steers"
 area = "Threads"
 what = "What the user sends while an agent works is read within seconds, whatever step the agent is on: the step makes way and goes on, or the message's row says what it waits on, with Send now"
@@ -1573,6 +1603,19 @@ live_skip = "What changes is drawn on the phone: the snapshot's look is checked 
 how = { macos = "Shared code: the snapshot carries `look` (trek_remote::MacLook), made from the theme Settings names and the art (remote/look.rs); the phone draws it natively (ios/Trek/Design/Looks.swift, Backgrounds.swift).", windows = "The same code: a PC's phone server sends the same look." }
 code = ["crates/trek-app/src/remote/look.rs", "crates/trek-remote/src/protocol/look.rs"]
 tests = ["crates/trek-app/src/remote/look.rs", "crates/trek-remote/tests/protocol.rs"]
+
+[[feature]]
+id = "phone-row-facts"
+area = "iPhone"
+what = "On iPhone and Android, a thread's row says what its row on the computer does"
+macos = "partial"
+windows = "partial"
+linux = "partial"
+live_skip = "The row is drawn on the phone; the isolated app can't show it."
+how = { macos = "The phones draw it from the thread's summary: how it stands, its pin while it's quiet, the agents helping in it and how many, a message typed on the phone and not sent, and its computer when several are paired.", windows = "The same: what a phone is sent is shared code.", linux = "The same: what a phone is sent is shared code." }
+note = "The same gap whichever computer serves the phone. Missing on both phones' rows: a worktree and a pin on a thread at work (the summary has `worktree`, `branch` and `pinned`: only the row's drawing is to do), and an open pull request, a missing worktree folder and a thread that moved to another computer (the summary says none of these: fields to add in trek-remote first)."
+code = ["ios/Trek/Views/ThreadsView.swift", "android/app/src/main/java/dev/trek/mobile/ui/ThreadRow.kt", "crates/trek-remote/src/protocol.rs"]
+tests = ["crates/trek-remote/tests/protocol.rs"]
 
 [[feature]]
 id = "phone-designs"
@@ -2780,6 +2823,38 @@ linux = "yes"
 live = ["route project:{project}", "wait 300", "key secondary-a", "key backspace", "type @READ", "wait 700", "count picker-list 1", "key escape"]
 how = { macos = "Paths as the Mac's file system gives them.", windows = "Paths written with `/`, as on the Mac and as git writes them: a `\\` becomes `/` when the folder is read, so matching, recent files and what @ inserts are the same on both." }
 code = ["crates/trek-mentions/src/lib.rs"]
+
+[[feature]]
+id = "sidebar-row-facts"
+area = "App"
+what = "A thread's sidebar row says at a glance how it stands (or that it's pinned) in front of its title, and at the right, always in one order, small icons for its pin, the agents helping in it, its worktree (or open pull request, or missing folder), another computer and a message not sent, then the time; in a narrow sidebar the least telling go first, so the title keeps its letters; its card on hover has each in words"
+macos = "yes"
+windows = "yes"
+linux = "yes"
+live = ["route project:{project}", "pace 0", "send Show a short answer", "wait idle 30000", "workers-demo three", "wait 500", "count live-line-agents-* 1", "workers-demo clear", "wait 500", "count live-line-agents-* 0"]
+how = { macos = "Shared code: what a row has and what it lets go of in a narrow sidebar are sidebar/look.rs (Icons), its card sidebar/workers_card.rs.", windows = "The same code, with no platform branch.", linux = "The same code, with no platform branch." }
+note = "The phones' rows say less: see phone-row-facts."
+code = ["crates/trek-app/src/sidebar.rs", "crates/trek-app/src/sidebar/look.rs", "crates/trek-app/src/sidebar/workers_card.rs"]
+tests = ["crates/trek-app/tests/sidebar.rs", "crates/trek-app/tests/workers_card.rs"]
+
+[[feature.promise]]
+what = "A row's icons keep one order, and in the narrowest sidebar they give way to the title, but for a message not sent"
+macos = "crates/trek-app/tests/sidebar.rs::a_rows_icons_keep_one_order_and_give_way_to_the_title"
+windows = "crates/trek-app/tests/sidebar.rs::a_rows_icons_keep_one_order_and_give_way_to_the_title"
+linux = "crates/trek-app/tests/sidebar.rs::a_rows_icons_keep_one_order_and_give_way_to_the_title"
+
+[[feature]]
+id = "archive-finished"
+area = "App"
+what = "A project's finished threads archived at once, from its header or its menu, with one Undo for them all; what works, waits, failed, is unread, pinned, snoozed, holds a message not sent (typed, queued or handed back) or has an open pull request stays, and its toast counts those an open pull request keeps"
+macos = "yes"
+windows = "yes"
+linux = "yes"
+live_skip = "Its button shows only to a pointer over a project's header, and its run is a list of threads in every state: crates/trek-app/tests/sidebar.rs makes them and takes the button and its Undo."
+how = { macos = "Shared code: what it takes is Workspace::finished_threads.", windows = "The same code, with no platform branch.", linux = "The same code, with no platform branch." }
+note = "Not on the phones: a thread is archived there one at a time."
+code = ["crates/trek-app/src/workspace/finished.rs", "crates/trek-app/src/sidebar.rs"]
+tests = ["crates/trek-app/tests/sidebar.rs"]
 
 [[feature]]
 id = "sidebar-width"

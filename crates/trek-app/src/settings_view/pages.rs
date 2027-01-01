@@ -20,7 +20,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use trek_core::catalog::DIRECT_PROVIDERS;
 use trek_core::settings::{
-    Channel, FollowUp, NotifyMode, OnUsageLimit, OpenLinks, RunIn, Settings, ThemeChoice, secrets,
+    Channel, FollowUp, NotifyMode, OnUsageLimit, OpenLinks, OtherThreads, RunIn, Settings,
+    ThemeChoice, secrets,
 };
 use trek_core::{AgentId, Effort, HandHolding};
 use trek_i18n::{Said, t};
@@ -1992,6 +1993,26 @@ impl SettingsView {
                     t!("settings-full-access"),
                     t!("settings-full-access-note"),
                     full_switch,
+                    cx,
+                )],
+                cx,
+            ),
+            Self::heading(&t!("settings-other-threads"), cx),
+            ui::group(
+                vec![Self::row(
+                    t!("settings-other-threads-access"),
+                    t!("settings-other-threads-access-note"),
+                    ui::segmented(
+                        "other-threads",
+                        vec![
+                            (OtherThreads::Off, t!("settings-off")),
+                            (OtherThreads::Project, t!("settings-other-threads-project")),
+                            (OtherThreads::All, t!("settings-other-threads-all")),
+                        ],
+                        s.permissions.other_threads,
+                        self.setter(|s, v| s.permissions.other_threads = v),
+                        cx,
+                    ),
                     cx,
                 )],
                 cx,

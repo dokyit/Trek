@@ -9,7 +9,7 @@
 //! way. Everything here blocks on git: run it off the main thread.
 
 use anyhow::{Context as _, Result, bail};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -38,6 +38,13 @@ pub const UNTRACKED_MAX: u64 = 8 << 20;
 /// Checkpoints of threads archived or settled this long ago are dropped (`prune_stale`), so their
 /// refs don't keep big objects alive in the user's repo for good.
 pub const STALE_AFTER_MS: i64 = 30 * 86_400_000;
+
+/// Longest git may take over each step of working out what a turn's changes are counted against
+/// (`Repo::turn_base`).
+const COUNT_LIMIT: Duration = Duration::from_secs(20);
+
+/// Histories a turn may have brought in side by side and still be counted without them.
+const MERGED_AT_MOST: usize = 16;
 
 const REF_ROOT: &str = "refs/trek/checkpoints";
 /// The line of a checkpoint's message that names its branch.
@@ -729,6 +736,257 @@ impl Repo {
             None,
         )?;
         Ok(crate::changes::parse_diff_stat(&out))
+    }
+
+    /// What a turn's changes are counted against, for the turn from checkpoint `from` to `to` (a
+    /// later checkpoint; `None`: HEAD as it is now): `from` itself or, when the turn brought in
+    /// commits that aren't its own (main reset to, merged, rebased on, pulled), a tree of `from`'s
+    /// files with those commits merged in, so the count is what the turn did and not what came with
+    /// them. `edited`: the files its edit tools named, relative to the top folder.
+    ///
+    /// For showing alone: a rewind puts back `from`, whatever this says. The tree is under no ref;
+    /// working it out again gives the same one.
+    pub fn turn_base(&self, from: &str, to: Option<&str>, edited: &[String]) -> Result<String> {
+        self.turn_base_by(&["merge-tree", "--write-tree"], from, to, edited)
+    }
+
+    /// `turn_base`, by git's `merge` command.
+    fn turn_base_by(
+        &self,
+        merge: &[&str],
+        from: &str,
+        to: Option<&str>,
+        edited: &[String],
+    ) -> Result<String> {
+        let to_head = to.map_or("HEAD".to_string(), |to| format!("{to}^"));
+        // No commit yet then or now: nothing was brought in.
+        let Ok(heads) = self.quick(&["rev-parse", &format!("{from}^"), &to_head]) else {
+            return Ok(from.to_string());
+        };
+        let heads: Vec<&str> = heads.lines().collect();
+        let [then, now] = heads[..] else {
+            return Ok(from.to_string());
+        };
+        if then == now {
+            return Ok(from.to_string());
+        }
+        let time = |rev: &str| -> Result<i64> {
+            Ok((self.quick(&["log", "-1", "--format=%ct", rev])?.trim()).parse()?)
+        };
+        let (began, ended) = (time(from)?, to.map(time).transpose()?);
+        let made = self.made_here(then, began, ended.unwrap_or(i64::MAX));
+        let tips = self.brought_in(then, now, began, &made)?;
+        if tips.is_empty() {
+            return Ok(from.to_string());
+        }
+        // One after another where they don't hold each other, which takes a commit to go on from.
+        if tips.len() > MERGED_AT_MOST {
+            bail!("the turn brought in {} histories", tips.len());
+        }
+        let mut ours = from.to_string();
+        let mut base = String::new();
+        for (i, theirs) in tips.iter().enumerate() {
+            base = self.merged(merge, &ours, theirs)?;
+            if i + 1 < tips.len() {
+                ours = self.quick(&["commit-tree", &base, "-m", "x", "-p", &ours, "-p", theirs])?;
+            }
+        }
+        // The turn's own work may have come back with them (its pull request merged, main taken
+        // again), and then the two don't differ there: those files count from the checkpoint.
+        let mut own: HashSet<&str> = edited.iter().map(String::as_str).collect();
+        let committed = self.files_of(made.iter().filter(|(_, new)| **new).map(|(sha, _)| sha))?;
+        own.extend(committed.iter().map(String::as_str));
+        if own.is_empty() {
+            return Ok(base);
+        }
+        let end = match to {
+            Some(to) => to.to_string(),
+            None => self.tree_now()?,
+        };
+        let left: HashSet<String> = (self.old_entries(&base, &end)?.into_iter())
+            .map(|(p, _)| p)
+            .collect();
+        let back: Vec<(String, String)> = (self.old_entries(from, &end)?.into_iter())
+            .filter(|(p, _)| own.contains(p.as_str()) && !left.contains(p))
+            .collect();
+        self.with_entries(base, &back)
+    }
+
+    /// The commits made in this working tree from `began`, when HEAD was `then`, to `ended`, as
+    /// HEAD's log has them (not those brought in), and whether each is new work, not a merge or one
+    /// a rebase made again.
+    fn made_here(&self, then: &str, began: i64, ended: i64) -> HashMap<String, bool> {
+        let format = "--format=%H %gd %gs";
+        let args = ["log", "-g", "-n", "2000", "--date=unix", format, "HEAD"];
+        // No such log: whose a commit is, its committer says.
+        let log = self.quick(&args).unwrap_or_default();
+        let mut made = HashMap::new();
+        for line in log.lines() {
+            let mut parts = line.splitn(3, ' ');
+            let (Some(sha), Some(at), Some(did)) = (parts.next(), parts.next(), parts.next())
+            else {
+                continue;
+            };
+            // "HEAD@{1798761600}".
+            let at = at.trim_end_matches('}').rsplit('{').next();
+            let Some(at) = at.and_then(|at| at.parse::<i64>().ok()) else {
+                continue;
+            };
+            // Newest first: where the turn began. Times are whole seconds, so a commit made just
+            // before it can have the turn's own.
+            if at <= began && sha == then {
+                break;
+            }
+            if !(began..=ended).contains(&at) {
+                continue;
+            }
+            // "commit: …", "commit (amend): …"; "rebase (pick): …", "pull --rebase (pick): …".
+            let (what, _) = did.split_once(": ").unwrap_or((did, ""));
+            let new = ["commit", "cherry-pick", "revert", "am"]
+                .contains(&what.split(' ').next().unwrap_or_default());
+            let again = did.contains("Merge made by")
+                || [
+                    "(pick)",
+                    "(reword)",
+                    "(squash)",
+                    "(fixup)",
+                    "(edit)",
+                    "(continue)",
+                ]
+                .iter()
+                .any(|step| what.ends_with(step));
+            if new || again {
+                *made.entry(sha.to_string()).or_default() |= new;
+            }
+        }
+        made
+    }
+
+    /// The newest commits `now` has and `then` hadn't that the turn didn't make, none of them
+    /// held by another: older than the turn, or somebody else's.
+    fn brought_in(
+        &self,
+        then: &str,
+        now: &str,
+        began: i64,
+        made: &HashMap<String, bool>,
+    ) -> Result<Vec<String>> {
+        let user = self.quick(&["config", "user.email"]).unwrap_or_default();
+        let range = format!("{then}..{now}");
+        let log = self.quick(&["log", "--topo-order", "--format=%H %ct %P%x09%ce", &range])?;
+        let mut held: HashSet<&str> = HashSet::new();
+        let mut tips = vec![];
+        for line in log.lines() {
+            let (commit, email) = line.split_once('\t').unwrap_or((line, ""));
+            let mut words = commit.split(' ').filter(|w| !w.is_empty());
+            let (Some(sha), Some(at)) = (words.next(), words.next()) else {
+                continue;
+            };
+            let old = at.parse::<i64>().is_ok_and(|at| at < began);
+            let others = !made.contains_key(sha) && !email.eq_ignore_ascii_case(user.trim());
+            if !held.contains(sha) {
+                if !old && !others {
+                    continue;
+                }
+                tips.push(sha.to_string());
+            }
+            held.extend(words);
+        }
+        Ok(tips)
+    }
+
+    /// The tree of `ours` with `theirs` merged in (both commits), the working tree and every ref
+    /// left alone. A file the two conflict in is as `theirs` has it. Fails where git has no such
+    /// merge (before 2.38).
+    fn merged(&self, merge: &[&str], ours: &str, theirs: &str) -> Result<String> {
+        let args = [merge, &["-z", "--name-only", "--no-messages", ours, theirs]].concat();
+        let out = self.output(None, &args, None, Some(COUNT_LIMIT))?;
+        // 1: merged, with conflicts.
+        if !matches!(out.status.code(), Some(0 | 1)) {
+            bail!(
+                "git can't merge without a checkout here: {}",
+                String::from_utf8_lossy(&out.stderr)
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+            );
+        }
+        let text = String::from_utf8_lossy(&out.stdout);
+        let mut parts = text.split('\0').filter(|p| !p.is_empty());
+        let tree = parts.next().context("git merged into no tree")?.to_string();
+        let conflicts: HashSet<&str> = parts.collect();
+        if conflicts.is_empty() {
+            return Ok(tree);
+        }
+        let entries: Vec<(String, String)> = (self.old_entries(theirs, &tree)?.into_iter())
+            .filter(|(p, _)| conflicts.contains(p.as_str()))
+            .collect();
+        self.with_entries(tree, &entries)
+    }
+
+    /// Each path that differs from `a` to `b` (commits or trees), with the line that gives an
+    /// index the file as `a` has it (or takes it out, where `a` hasn't).
+    fn old_entries(&self, a: &str, b: &str) -> Result<Vec<(String, String)>> {
+        let out = self.quick(&["diff-tree", "-r", "-z", "--raw", "--no-renames", a, b])?;
+        let mut fields = out.split('\0').filter(|f| !f.is_empty());
+        let mut all = vec![];
+        // ":<mode in a> <mode in b> <object in a> <object in b> <status>", then the path.
+        while let (Some(meta), Some(path)) = (fields.next(), fields.next()) {
+            let meta: Vec<&str> = meta.trim_start_matches(':').split(' ').collect();
+            if let (Some(mode), Some(object)) = (meta.first(), meta.get(2)) {
+                all.push((path.to_string(), format!("{mode} {object}\t{path}\0")));
+            }
+        }
+        Ok(all)
+    }
+
+    /// `tree` with `entries` ([`Self::old_entries`]) put in.
+    fn with_entries(&self, tree: String, entries: &[(String, String)]) -> Result<String> {
+        if entries.is_empty() {
+            return Ok(tree);
+        }
+        let index = TempIndex::new();
+        self.run(Some(&index), &["read-tree", &tree], None)?;
+        self.put_in(&index, entries)?;
+        self.run(Some(&index), &["write-tree"], None)
+    }
+
+    /// The files `commits` changed (a merge's aside).
+    fn files_of<'a>(&self, commits: impl Iterator<Item = &'a String>) -> Result<HashSet<String>> {
+        let list: String = commits.map(|c| format!("{c}\n")).collect();
+        if list.is_empty() {
+            return Ok(HashSet::new());
+        }
+        let args = [
+            "diff-tree",
+            "--stdin",
+            "-r",
+            "-z",
+            "--root",
+            "--no-commit-id",
+            "--no-renames",
+            "--name-only",
+        ];
+        let out = self.output(None, &args, Some(list.as_bytes()), Some(COUNT_LIMIT))?;
+        Ok((String::from_utf8_lossy(&out.stdout).split('\0'))
+            .filter(|p| !p.is_empty())
+            .map(str::to_string)
+            .collect())
+    }
+
+    /// Git reading the history alone, for as long as a count may take (`COUNT_LIMIT`).
+    fn quick(&self, args: &[&str]) -> Result<String> {
+        let out = self.output(None, args, None, Some(COUNT_LIMIT))?;
+        if !out.status.success() {
+            bail!(
+                "git {} failed: {}",
+                command_name(args),
+                String::from_utf8_lossy(&out.stderr).trim()
+            );
+        }
+        Ok(String::from_utf8_lossy(&out.stdout)
+            .trim_end_matches('\n')
+            .to_string())
     }
 
     /// The patch of one file from `from` to `to` (as `diff_stat` takes them); `old` is where a
@@ -1472,6 +1730,40 @@ mod tests {
             String::from_utf8_lossy(&out.stdout).trim().to_string()
         }
 
+        /// `branch` checked out in a worktree of its own, where others work.
+        fn elsewhere(&self, branch: &str) -> Scratch {
+            let dir = self.0.with_extension("elsewhere");
+            let _ = std::fs::remove_dir_all(&dir);
+            self.git(&["worktree", "add", "-q", dir.to_str().unwrap(), branch]);
+            Scratch(dir)
+        }
+
+        /// Whether git does it.
+        fn runs(&self, args: &[&str]) -> bool {
+            let out = Command::new("git").args(args).current_dir(&self.0).output();
+            out.unwrap().status.success()
+        }
+
+        fn commit(&self, message: &str) {
+            self.git(&["add", "-A"]);
+            self.git(&["commit", "-qm", message]);
+        }
+
+        /// A commit of `email`'s, `ago` seconds old.
+        fn commit_as(&self, email: &str, ago: u64, message: &str) {
+            self.git(&["add", "-A"]);
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+            let at = format!("{} +0000", now.unwrap().as_secs() - ago);
+            let out = Command::new("git")
+                .args(["commit", "-qm", message])
+                .env("GIT_COMMITTER_EMAIL", email)
+                .env("GIT_COMMITTER_DATE", at)
+                .current_dir(&self.0)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{out:?}");
+        }
+
         fn write(&self, path: &str, text: &str) {
             let p = self.0.join(path);
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -1607,6 +1899,179 @@ mod tests {
         // A branch may have that very name.
         s.git(&["branch", "heads/main"]);
         assert!(!repo.same_branch(&old, None));
+    }
+
+    /// A branch `work` with a commit of its own, and a `main` that moved on without it: 40 files,
+    /// and a line of `a.txt`, committed a day ago by someone else.
+    fn behind_main() -> Scratch {
+        let s = Scratch::new(true);
+        s.git(&["config", "user.name", "t"]);
+        s.git(&["config", "user.email", "t@t"]);
+        s.git(&["config", "commit.gpgSign", "false"]);
+        s.write("a.txt", "one\ntwo\nthree\nfour\nfive\n");
+        s.git(&["commit", "-qam", "five lines"]);
+        s.git(&["switch", "-qc", "work"]);
+        s.write("earlier.txt", "before the turn\n");
+        s.commit("earlier");
+        s.git(&["switch", "-q", "main"]);
+        for i in 0..40 {
+            s.write(&format!("up/{i}.txt"), "upstream\n");
+        }
+        s.write("a.txt", "ONE\ntwo\nthree\nfour\nfive\n");
+        s.commit_as("other@example.com", 86_400, "upstream");
+        s.git(&["switch", "-q", "work"]);
+        s
+    }
+
+    /// The files counted from `from` to `to` for a turn whose edit tools named `edited`.
+    fn of_turn(repo: &Repo, from: &str, to: &str, edited: &[&str]) -> Vec<(String, u32, u32)> {
+        let edited: Vec<String> = edited.iter().map(|p| p.to_string()).collect();
+        let base = repo.turn_base(from, Some(to), &edited).unwrap();
+        (repo.diff_stat(&base, to).unwrap().into_iter())
+            .map(|f| (f.path, f.added, f.removed))
+            .collect()
+    }
+
+    fn files(of: &[(&str, u32, u32)]) -> Vec<(String, u32, u32)> {
+        of.iter().map(|(p, a, r)| (p.to_string(), *a, *r)).collect()
+    }
+
+    #[test]
+    fn a_turn_that_brings_in_mains_commits_counts_its_own_changes() {
+        for how in [
+            &["reset", "-q", "--hard", "main"][..],
+            &["merge", "-q", "--no-edit", "main"],
+            &["rebase", "-q", "main"],
+            &["pull", "-q", "--no-rebase", "--no-edit", ".", "main"],
+            &["pull", "-q", "--rebase", ".", "main"],
+        ] {
+            let s = behind_main();
+            let repo = s.repo();
+            let from = repo.snapshot("t", "u1").unwrap();
+            s.git(how);
+            // Its own: one committed, one not, one in a file main changed too.
+            s.write("mine.txt", "mine\n");
+            s.commit("mine");
+            s.write("left.txt", "not committed\n");
+            s.write("a.txt", "ONE\ntwo\nthree\nfour\nFIVE\n");
+            let to = repo.snapshot("t", "e1").unwrap();
+            let mut want = vec![("a.txt", 1, 1), ("left.txt", 1, 0), ("mine.txt", 1, 0)];
+            if how[0] == "reset" {
+                // The branch's own commit went with the reset: that is the turn's doing.
+                want.insert(1, ("earlier.txt", 0, 1));
+            }
+            assert_eq!(of_turn(&repo, &from, &to, &[]), files(&want), "{how:?}");
+            // What a rewind puts back is the checkpoint, main's files gone again.
+            repo.restore(&from, "t").unwrap();
+            assert_eq!(s.read("up/0.txt"), None, "{how:?}");
+            assert_eq!(s.read("earlier.txt").as_deref(), Some("before the turn\n"));
+            assert_eq!(repo.tree_now().unwrap(), repo.tree_of(&from).unwrap());
+        }
+    }
+
+    #[test]
+    fn what_was_not_committed_before_the_turn_is_not_the_turns() {
+        let s = behind_main();
+        let repo = s.repo();
+        s.write("draft.txt", "the user's\n");
+        let from = repo.snapshot("t", "u1").unwrap();
+        s.git(&["merge", "-q", "--no-edit", "main"]);
+        let to = repo.snapshot("t", "e1").unwrap();
+        assert_eq!(of_turn(&repo, &from, &to, &[]), vec![], "only main's came");
+    }
+
+    #[test]
+    fn a_conflict_counts_against_what_main_had() {
+        let s = behind_main();
+        s.write("a.txt", "uno\ntwo\nthree\nfour\nfive\n");
+        s.commit("the branch's first line");
+        let repo = s.repo();
+        let from = repo.snapshot("t", "u1").unwrap();
+        assert!(
+            !s.runs(&["merge", "-q", "--no-edit", "main"]),
+            "it conflicts"
+        );
+        s.write("a.txt", "ONE, uno\ntwo\nthree\nfour\nfive\n");
+        s.commit("merge main");
+        s.write("mine.txt", "mine\n");
+        let to = repo.snapshot("t", "e1").unwrap();
+        assert_eq!(
+            of_turn(&repo, &from, &to, &[]),
+            files(&[("a.txt", 1, 1), ("mine.txt", 1, 0)])
+        );
+        let base = repo.turn_base(&from, Some(&to), &[]).unwrap();
+        let patch = repo.diff_patch(&base, &to, "a.txt", None).unwrap();
+        assert!(
+            patch.contains("-ONE\n+ONE, uno\n") && !patch.contains("<<<<"),
+            "{patch}"
+        );
+    }
+
+    #[test]
+    fn commits_others_made_during_the_turn_are_not_the_turns() {
+        let s = behind_main();
+        let repo = s.repo();
+        let from = repo.snapshot("t", "u1").unwrap();
+        let main = s.elsewhere("main");
+        main.write("up/late.txt", "merged meanwhile\n");
+        main.commit_as("other@example.com", 0, "late");
+        s.git(&["merge", "-q", "--no-edit", "main"]);
+        s.write("mine.txt", "mine\n");
+        let to = repo.snapshot("t", "e1").unwrap();
+        assert_eq!(
+            of_turn(&repo, &from, &to, &[]),
+            files(&[("mine.txt", 1, 0)])
+        );
+    }
+
+    #[test]
+    fn work_that_came_back_through_main_is_still_the_turns() {
+        let s = behind_main();
+        let repo = s.repo();
+        let from = repo.snapshot("t", "u1").unwrap();
+        s.write("by-tool.txt", "edited\n");
+        s.write("by-shell.txt", "written\n");
+        s.commit("mine");
+        // Its pull request is merged as one commit, and main taken.
+        let main = s.elsewhere("main");
+        main.git(&["merge", "-q", "--squash", "work"]);
+        main.commit_as("noreply@example.com", 0, "squashed");
+        s.git(&["reset", "-q", "--hard", "main"]);
+        let to = repo.snapshot("t", "e1").unwrap();
+        assert_eq!(
+            of_turn(&repo, &from, &to, &["by-tool.txt"]),
+            files(&[("by-shell.txt", 1, 0), ("by-tool.txt", 1, 0)])
+        );
+    }
+
+    #[test]
+    fn a_git_that_cant_merge_by_itself_says_so() {
+        let s = behind_main();
+        let repo = s.repo();
+        let from = repo.snapshot("t", "u1").unwrap();
+        s.git(&["merge", "-q", "--no-edit", "main"]);
+        let to = repo.snapshot("t", "e1").unwrap();
+        // As git before 2.38 answers `--write-tree`: an option it doesn't know.
+        let old = ["merge-tree", "--no-such-option"];
+        let err = repo.turn_base_by(&old, &from, Some(&to), &[]).unwrap_err();
+        assert!(err.to_string().contains("can't merge"), "{err:#}");
+        // Where nothing was brought in, no merge is asked for.
+        let next = repo.snapshot("t", "u2").unwrap();
+        assert_eq!(repo.turn_base_by(&old, &to, Some(&next), &[]).unwrap(), to);
+    }
+
+    #[test]
+    fn a_turn_that_only_commits_counts_from_its_checkpoint() {
+        let s = behind_main();
+        let repo = s.repo();
+        let from = repo.snapshot("t", "u1").unwrap();
+        let to = repo.snapshot("t", "e0").unwrap();
+        assert_eq!(repo.turn_base(&from, Some(&to), &[]).unwrap(), from);
+        s.write("mine.txt", "mine\n");
+        s.commit("mine");
+        let to = repo.snapshot("t", "e1").unwrap();
+        assert_eq!(repo.turn_base(&from, Some(&to), &[]).unwrap(), from);
+        assert_eq!(repo.turn_base(&from, None, &[]).unwrap(), from);
     }
 
     #[test]

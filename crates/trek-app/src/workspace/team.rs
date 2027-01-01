@@ -47,7 +47,7 @@ struct Job {
     since: i64,
     /// The user stopped them all: one still starting on another computer stops as it comes.
     stopped: bool,
-    /// What each was last told by the agent that started it (`send_to_thread`).
+    /// What each was last told by another on the job (`send_to_thread`).
     told: HashMap<String, Words>,
     board: Board,
 }
@@ -524,8 +524,13 @@ impl Workspace {
         Some(first_line(last))
     }
 
-    /// `by`'s agent tells the one in `to`, which it started, `text`.
+    /// `by`'s agent tells the one in `to` `text`: shown while both are on one job, and not from
+    /// outside it, whose words would take the place of the team's.
     pub(super) fn team_told(&mut self, by: &str, to: &str, text: &str) {
+        let lead = self.team_lead(to);
+        if self.team_lead(by) != lead {
+            return;
+        }
         let text: String = text.chars().take(WORDS).collect();
         let words = Words {
             at: self.now(),
@@ -534,7 +539,6 @@ impl Workspace {
             asks: false,
             text: first_line(&text),
         };
-        let lead = self.team_lead(to);
         if let Some(job) = self.teams.jobs.get_mut(&lead) {
             job.told.insert(to.to_string(), words);
         }

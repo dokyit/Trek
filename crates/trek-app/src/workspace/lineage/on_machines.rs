@@ -789,7 +789,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<Result<Value, String>> {
         let caller = call.thread.as_str();
-        if let Err(e) = self.follows(caller, id) {
+        if let Err(e) = self.reach(caller, id) {
             return Some(Err(e));
         }
         let reachable = self.machines.reachable_row(id).is_some();
@@ -867,7 +867,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<Result<Value, String>> {
         let caller = call.thread.clone();
-        let t = match self.follows(&caller, id) {
+        let t = match self.reach(&caller, id) {
             Ok(t) => t.clone(),
             Err(e) => return Some(Err(e)),
         };
@@ -1231,7 +1231,7 @@ impl Workspace {
             self.stop_awaiting(&local);
             if let Some(waiters) = self.thread_waiters.remove(&local) {
                 let why = format!("That thread was archived or deleted on {name}.");
-                for w in waiters {
+                for (_, w) in waiters {
                     let _ = w.try_send(Reply::Done(Err(why.clone())));
                 }
             }
@@ -1393,7 +1393,7 @@ impl Workspace {
         for id in waited {
             if let Some(waiters) = self.thread_waiters.remove(&id) {
                 let answer = self.thread_json(&id, true);
-                for w in waiters {
+                for (_, w) in waiters {
                     let _ = w.try_send(Reply::Done(Ok(answer.clone())));
                 }
             }

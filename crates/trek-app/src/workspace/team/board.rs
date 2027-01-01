@@ -10,7 +10,8 @@
 
 use super::{Job, Member, Stands, Words, first_line};
 use crate::ipc::{Call, Reply};
-use crate::workspace::{Workspace, lineage::started_level};
+use crate::workspace::Workspace;
+use crate::workspace::lineage::{is_users, started_level};
 use gpui_kit::{Context, Task};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -233,7 +234,8 @@ impl Workspace {
     /// then what it was sent meanwhile. With none it may be writing its answer, and a word more
     /// would set it going again, or take the answer's place.
     fn in_a_step(&self, id: &str) -> bool {
-        let asked = |i: &&Item| matches!(i, Item::User { text, aside: false, .. } if !trek_core::orchestrate::is_wake(text));
+        let asked =
+            |i: &&Item| matches!(i, Item::User { text, aside: false, .. } if is_users(text));
         self.live.get(id).is_some_and(|l| {
             (l.items.iter().rev()).take_while(|i| !asked(i)).any(|i| {
                 matches!(

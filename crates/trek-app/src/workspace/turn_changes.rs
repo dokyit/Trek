@@ -36,7 +36,8 @@ use trek_core::transcript::Transcript;
 pub struct TurnRange {
     /// The repository's top folder.
     pub repo: PathBuf,
-    /// The checkpoint taken as the turn started.
+    /// The checkpoint taken as the turn started or, when the turn brought in commits that aren't
+    /// its own, that one's files with those in them (`Repo::turn_base`).
     pub from: String,
     /// The next turn's checkpoint, or the tree the files made when they were counted.
     pub to: String,
@@ -92,6 +93,8 @@ enum Plan {
         repo: PathBuf,
         from: String,
         to: Option<String>,
+        /// Every file the turn's edit tools named (relative to `cwd`, as `edited_first`).
+        edited: Vec<String>,
         /// Files the agent had edited before `from` was in (`LiveThread::edited_first`), and
         /// the folder they're relative to.
         edited_first: Vec<String>,
@@ -194,6 +197,7 @@ impl Workspace {
                 repo,
                 from,
                 to,
+                edited,
                 edited_first,
                 cwd,
             } => {
@@ -230,6 +234,13 @@ impl Workspace {
                                     "another branch was checked out since the turn began"
                                 );
                             }
+                            // Commits the turn brought in (main merged, pulled, reset to) aren't
+                            // its changes. What a rewind restores stays the checkpoint itself.
+                            let edited: Vec<String> = (edited.iter())
+                                .filter_map(|p| in_repo_path(p, &cwd, &r.top))
+                                .map(|p| slashed(Path::new(&p)))
+                                .collect();
+                            let from = r.turn_base(&from, to.as_deref(), &edited)?;
                             let to = match to {
                                 Some(sha) => sha,
                                 None => r.tree_now()?,
@@ -383,6 +394,7 @@ impl Workspace {
             return Plan::Wait;
         }
         let git = |from: Checkpoint, to: String| Plan::Git {
+            edited: edited_paths(turn_items(&live.items, end)),
             // Those calls may have failed or been denied since.
             edited_first: match live.edited_first.get(&from.item_id) {
                 Some(early) => edited_paths(turn_items(&live.items, end))

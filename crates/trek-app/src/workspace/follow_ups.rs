@@ -18,6 +18,11 @@
 //! - It never goes while the thread waits for the user's answer (`NeedsApproval`, or a plan offered
 //!   after its turn): it would answer for them.
 //!
+//! One from a thread that didn't start this one (`Queued::from_peer`) goes only while its sender may
+//! write here (`Workspace::may_write`), which is looked at again as it's to go (`look_again`): the
+//! setting, either thread's access or its plan mode may have changed since it was sent. Held then,
+//! it's a row for the user to send (`Queued::by_hand`) or remove, and the rest goes on.
+//!
 //! The user's Stop always wins:
 //! - After it (`LiveThread::stopped`) nothing an agent had sent goes by itself, whatever turn the
 //!   agent takes on its own meanwhile (a watcher, a sub-agent's report) and even if the turn ended
@@ -30,13 +35,16 @@
 //!   or after, undoes that: the message waits.
 //! - What an agent sends to a thread that's already stopped starts a turn, as it always has: that's
 //!   a new message, sent after the Stop. `send_to_thread` tells the agent the user had stopped it.
+//!   Only the agent that started the thread may, as only it may stop a turn: another's is refused.
 
 use super::{LiveThread, UndoAction, Workspace, WorkspaceEvent};
 use gpui_kit::Context;
 use trek_agents::Command;
-use trek_core::queue::{self, Queued};
+use trek_core::limit::Pause;
+use trek_core::queue::{self, Queued, Unheard};
 use trek_core::settings::FollowUp;
-use trek_core::{RunState, orchestrate as orch};
+use trek_core::store::Item;
+use trek_core::{RunState, orchestrate as orch, rewind};
 use trek_i18n::t;
 
 /// How an agent's message goes to a thread that's at work (`send_to_thread`'s `when`).
@@ -122,15 +130,25 @@ impl Delivery {
             Delivery::NotReady => "It isn't ready yet: your message goes as soon as it is.",
         }
     }
+
+    /// `note`, for a sender that didn't start the thread and so can't stop its turn.
+    pub fn note_to_peer(self) -> &'static str {
+        match self {
+            Delivery::CantJoin => {
+                "It's working, and its agent takes no messages mid-turn: yours waits for its turn to end."
+            }
+            _ => self.note(),
+        }
+    }
 }
 
 /// `live`'s queue, to wait in a pause (a usage limit, no connection) and go as that ends. The user
-/// having stopped the thread, what agents sent stays where it is.
+/// having stopped the thread, what agents sent stays where it is, as does what's held.
 pub(super) fn take_to_wait(live: &mut LiveThread) -> Vec<Queued> {
     let stopped = live.stopped;
     let (stay, go) = std::mem::take(&mut live.queued)
         .into_iter()
-        .partition(|q| stopped && q.from_agent());
+        .partition(|q| q.held || (stopped && q.from_agent()));
     live.queued = stay;
     go
 }
@@ -337,7 +355,8 @@ impl Workspace {
         if at(self).as_ref() != Some(&message) {
             return Err(gone());
         }
-        let message = self.queue_take(id, ix, cx).ok_or_else(gone)?;
+        let mut message = self.queue_take(id, ix, cx).ok_or_else(gone)?;
+        message.by_hand = !message.awaited_by.is_empty();
         self.deliver(id, message, Some(FollowUp::Steer), false, cx);
         Ok(())
     }
@@ -421,8 +440,80 @@ impl Workspace {
         }
     }
 
+    /// Look again at which messages waiting in `id` may go by themselves (`Queued::held`). Each
+    /// time one is about to.
+    pub(super) fn look_again(&mut self, id: &str) {
+        let Some(live) = self.live.get(id) else {
+            return;
+        };
+        if live.queued.iter().all(|q| q.awaited_by.is_empty()) {
+            return;
+        }
+        let held: Vec<bool> = (live.queued.iter()).map(|q| self.is_held(id, q)).collect();
+        if let Some(live) = self.live.get_mut(id) {
+            for (q, held) in live.queued.iter_mut().zip(held) {
+                q.held = held;
+            }
+        }
+    }
+
+    /// What waited out `pause` and may not go by itself now stays in `id`, as rows.
+    pub(super) fn keep_held(&mut self, id: &str, pause: &mut Pause) {
+        let (held, go) = std::mem::take(&mut pause.queued)
+            .into_iter()
+            .partition(|q| self.is_held(id, q));
+        pause.queued = go;
+        self.hold(id, held, &pause.queued);
+    }
+
+    /// `unsent`, which is to go to `id`'s agent again, without what may not go by itself now: that
+    /// stays, as rows.
+    pub(super) fn leave_held(&mut self, id: &str, unsent: Vec<Unheard>) -> Vec<Unheard> {
+        let (go, held) = Unheard::leave_out(unsent, |q| self.is_held(id, q));
+        if !held.is_empty() {
+            let goes: Vec<Queued> = go.iter().flat_map(|u| u.said.clone()).collect();
+            self.hold(id, held, &goes);
+            self.keep_agents_queue();
+        }
+        go
+    }
+
+    /// `held` stays in `id`, as rows. Until the user sends them nobody waits for their answer, but
+    /// for the senders of what `goes`.
+    fn hold(&mut self, id: &str, held: Vec<Queued>, goes: &[Queued]) {
+        if held.is_empty() {
+            return;
+        }
+        for by in held.iter().flat_map(|q| &q.awaited_by) {
+            if !goes.iter().any(|q| q.awaited_by.contains(by)) {
+                self.stop_awaiting_for(id, by);
+            }
+        }
+        let live = self.live.entry(id.to_string()).or_default();
+        let held = held.into_iter().map(|q| Queued { held: true, ..q });
+        live.queued.splice(0..0, held);
+        live.revision += 1;
+    }
+
+    /// `id`'s last turn began with a message from a thread that didn't start it, and that message
+    /// is the user's to send now: there's nothing else for the agent to go on with.
+    pub(super) fn only_held(&self, id: &str, unsent: &[Unheard]) -> bool {
+        let peers = |items: &[Item]| {
+            let end = items.iter().rposition(|i| !rewind::ends_turn(i));
+            let start = end.and_then(|end| rewind::turn_start(items, end + 1));
+            start.is_some_and(|ix| {
+                matches!(&items[ix], Item::User { text, .. } if queue::said_by_peer(text).is_some())
+            })
+        };
+        let mut said = unsent.iter().flat_map(|u| &u.said).peekable();
+        said.peek().is_some()
+            && said.all(|q| self.is_held(id, q))
+            && self.live.get(id).is_some_and(|l| peers(&l.items))
+    }
+
     /// Send what agents sent and is waiting in `id`, as one message.
     pub(super) fn send_agents_queue(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.look_again(id);
         let taken = self
             .live
             .get_mut(id)
@@ -434,11 +525,17 @@ impl Workspace {
 
     /// What goes next from `id`'s queue now that a turn has ended well, or the thread is ready: its
     /// first message, what agents sent counting as one. `mine`: the user's may go. Agents' may
-    /// unless it was left behind, or the user stopped the thread or is being asked something.
+    /// unless it was left behind or is held, or the user stopped the thread or is being asked
+    /// something.
     pub(super) fn next_queued(&mut self, id: &str, mine: bool) -> Option<Queued> {
+        self.look_again(id);
         let live = self.live.get_mut(id)?;
         let theirs = !live.stopped && !live.left_behind && live.permissions.is_empty();
-        let at = (live.queued.iter()).position(|q| if q.from_agent() { theirs } else { mine })?;
+        let goes = |q: &Queued| match q.from_agent() {
+            true => theirs && !q.held,
+            false => mine,
+        };
+        let at = live.queued.iter().position(goes)?;
         // One only as it goes: until then each is a row of its own, to send or remove.
         if live.queued[at].from_agent() {
             live.queued = queue::together(std::mem::take(&mut live.queued));
@@ -449,6 +546,7 @@ impl Workspace {
     /// What agents sent, to go now that the turn was stopped for it. `None` if the user stopped the
     /// turn after all, or is being asked something.
     pub(super) fn next_queued_from_agents(&mut self, id: &str) -> Option<Queued> {
+        self.look_again(id);
         let live = self.live.get_mut(id)?;
         (!live.stopped && live.permissions.is_empty())
             .then(|| queue::take_from_agents(&mut live.queued, true))
@@ -472,6 +570,7 @@ impl Workspace {
         {
             return None;
         }
+        self.look_again(id);
         queue::take_from_agents(&mut self.live.get_mut(id)?.queued, false)
     }
 
