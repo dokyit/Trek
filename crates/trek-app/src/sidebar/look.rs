@@ -25,6 +25,16 @@ pub const MARK_GAP: f32 = 5.;
 /// Where a title starts in its row box: past the inset and the state column. A project's name,
 /// its threads' titles, an Inbox row's second line and "Show more" all start here.
 pub const TEXT_INSET: f32 = ROW_INSET + MARK_W + MARK_GAP;
+/// A small icon at the right of a row, and the gap to the next.
+pub const ICON_W: f32 = 14.;
+pub const ICON_GAP: f32 = 6.;
+/// Between an agent's logo, the next one and how many there are.
+pub const LOGO_GAP: f32 = 4.;
+/// The least the right-hand column takes after icons ("now", "12m", "3h"), so the same icon
+/// stands at the same x in most rows.
+pub const LAST_W: f32 = 26.;
+/// What a title keeps beside its row's icons: about twelve letters.
+pub const TITLE_KEEPS: f32 = 84.;
 /// A thread, a project's header, a device, a section label: one line.
 pub const LINE_H: f32 = 28.;
 /// Titles and names.
@@ -61,12 +71,15 @@ pub const INBOX_ROW_MX: f32 = 0.;
 pub const INBOX_BORDER: f32 = 0.;
 /// Between one group (a project, a device, the Inbox) and the next.
 pub const GROUP_GAP: f32 = 4.;
+/// Under a group with threads on show, so its rows read as its own; folded ones stay close.
+pub const OPEN_GROUP_GAP: f32 = 12.;
 /// Between what's above a section label and the label: the group's own gap, and this.
 pub const SECTION_GAP: f32 = 12.;
 /// A row's corners.
 pub const ROW_RADIUS: f32 = radius::CONTROL;
 
-/// What a row's state column shows.
+/// How a thread stands, in front of its title; on its card, beside its words, with the two its row
+/// says in words (paused, offline) and a folder that's gone (`Place`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mark {
     /// Quiet: nothing.
@@ -88,14 +101,23 @@ pub enum Mark {
     Study,
     Pinned,
     Snoozed,
+    /// Stopped at a usage limit, till it resets.
+    Paused,
+    /// Waiting for the connection.
+    Offline,
+    /// Its worktree's folder isn't there any more.
+    NoFolder,
 }
 
-/// The state column for `mark`, `id`'d when there's something in it.
-pub fn mark(id: Option<SharedString>, mark: Mark, cx: &App) -> AnyElement {
+/// `mark` drawn: nothing for a quiet one.
+pub fn glyph(mark: Mark, cx: &App) -> Option<AnyElement> {
     let theme = cx.theme();
     let dot = |size: f32, color: Hsla| div().flex_none().size(px(size)).rounded_full().bg(color);
     let icon = |icon: Icon, size: f32, color: Hsla| icon.size(px(size)).text_color(color);
-    let inner = match mark {
+    let quiet = |glyph: crate::assets::Lucide, size: f32| {
+        Some(icon(Icon::new(glyph), size, theme.muted_foreground).into_any_element())
+    };
+    match mark {
         Mark::None => None,
         Mark::Working => Some(
             icon(
@@ -117,7 +139,14 @@ pub fn mark(id: Option<SharedString>, mark: Mark, cx: &App) -> AnyElement {
                 .border_color(theme.red)
                 .into_any_element(),
         ),
-        Mark::Unread => Some(dot(7., theme.success).into_any_element()),
+        Mark::Unread => Some(
+            icon(
+                Icon::new(crate::assets::Lucide::Check),
+                13.,
+                palette::emerald(cx),
+            )
+            .into_any_element(),
+        ),
         Mark::Background => Some(dot(6., palette::working(cx).opacity(0.7)).into_any_element()),
         Mark::Study => Some(
             icon(
@@ -127,30 +156,23 @@ pub fn mark(id: Option<SharedString>, mark: Mark, cx: &App) -> AnyElement {
             )
             .into_any_element(),
         ),
-        Mark::Pinned => Some(
-            icon(
-                Icon::new(crate::assets::Lucide::Pin),
-                12.,
-                theme.muted_foreground,
-            )
-            .into_any_element(),
-        ),
-        Mark::Snoozed => Some(
-            icon(
-                Icon::new(crate::assets::Lucide::Clock),
-                12.,
-                theme.muted_foreground,
-            )
-            .into_any_element(),
-        ),
-    };
+        Mark::Pinned => quiet(crate::assets::Lucide::Pin, 12.),
+        Mark::Snoozed => quiet(crate::assets::Lucide::Clock, 12.),
+        Mark::Paused => quiet(crate::assets::Lucide::Pause, 12.),
+        Mark::Offline => quiet(crate::assets::Lucide::WifiOff, 12.),
+        Mark::NoFolder => quiet(crate::assets::Lucide::FolderX, 13.),
+    }
+}
+
+/// The state column with `mark` in it, `id`'d when there's something in it.
+pub fn mark(id: Option<SharedString>, mark: Mark, cx: &App) -> AnyElement {
     let column = h_flex()
         .flex_none()
         .w(px(MARK_W))
         .h(px(MARK_H))
         .items_center()
         .justify_center()
-        .children(inner);
+        .children(glyph(mark, cx));
     // A screen reader reads the mark as its word, first in the row's name ("Needs you Fix the
     // login 5m"): on screen it's only a colour.
     let spoken = |column: Stateful<Div>, words: String| column.role(Role::Label).aria_value(words);
@@ -186,31 +208,196 @@ impl Mark {
             Mark::Study => t!("mark-study"),
             Mark::Pinned => t!("mark-pinned"),
             Mark::Snoozed => t!("mark-snoozed"),
+            Mark::Paused => t!("sidebar-paused"),
+            Mark::Offline => trek_core::recover::OFFLINE_TITLE.to_string(),
+            Mark::NoFolder => t!("composer-worktree-missing"),
         })
     }
 }
 
-/// A thread holds a message the user typed and didn't send: a pencil right after its title, in
-/// the muted ink, which says so on hover and to a screen reader. It sits apart from the state
-/// column, so it never takes the place of what the agent is doing (the loader, ember, red, emerald
-/// and the rest stay as they are). A new thread has no row: its project's header says so in words.
-pub fn unsent(id: String, cx: &App) -> AnyElement {
-    use crate::ui::Tip as _;
-    div()
-        .id(SharedString::from(id))
-        .test_support()
-        .flex_none()
-        .flex()
-        .items_center()
-        .role(Role::Label)
-        .aria_value(t!("mark-unsent"))
-        .tip(t!("mark-unsent"))
-        .child(
-            Icon::new(crate::assets::Lucide::Pencil)
-                .size(px(11.))
-                .text_color(cx.theme().muted_foreground),
+/// Where a thread works, when that isn't its project's own folder: one icon, always in the same
+/// place among its row's icons. Each with what it says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Place {
+    Worktree(String),
+    /// It has an open pull request.
+    PullRequest(String),
+    /// Its worktree's folder isn't there any more.
+    NoFolder(String),
+}
+
+/// The small icons at the right of a row, before its time, in this order: its pin (when its state
+/// has the front), the agents helping in it, where it works, the computer it's on when that isn't
+/// this one, and the pencil of a message typed and not sent. Grey, but for the agents' own logos,
+/// with no box round them. Each says what it is to a screen reader, and on hover the row's card has
+/// every one of them beside its words (a tooltip of its own would lie over that card).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Icons {
+    pub pinned: bool,
+    /// Who its helpers run on, each once, in the order they came; the first two are drawn.
+    pub agents: Vec<trek_core::AgentId>,
+    /// Room for one logo only. It still says them all.
+    pub one_logo: bool,
+    pub helpers: usize,
+    pub place: Option<Place>,
+    pub computer: Option<String>,
+    pub unsent: bool,
+}
+
+impl Icons {
+    /// How many logos are drawn.
+    fn logos(&self) -> usize {
+        self.agents.len().min(if self.one_logo { 1 } else { 2 })
+    }
+
+    /// How many helpers, where the logos alone don't say it: two of one maker, or a third.
+    fn count(&self) -> Option<usize> {
+        (self.helpers > self.logos()).then_some(self.helpers)
+    }
+
+    /// The room they take, with the gaps between them.
+    pub fn width(&self) -> f32 {
+        let one = |on: bool| on.then_some(ICON_W);
+        let agents = (!self.agents.is_empty()).then(|| {
+            let logos = self.logos() as f32;
+            let count = self
+                .count()
+                .map_or(0., |n| LOGO_GAP + 7. * n.to_string().len() as f32);
+            logos * ICON_W + (logos - 1.) * LOGO_GAP + count
+        });
+        let all = [
+            one(self.pinned),
+            agents,
+            one(self.place.is_some()),
+            one(self.computer.is_some()),
+            one(self.unsent),
+        ];
+        let widths: Vec<f32> = all.into_iter().flatten().collect();
+        widths.iter().sum::<f32>() + ICON_GAP * widths.len().saturating_sub(1) as f32
+    }
+
+    /// These in `room`, the least telling let go first, so the title keeps its letters: the second
+    /// logo (the count stays), the pin (its place at the top says it), the other computer, a
+    /// worktree that's there, the helpers, the pull request. What the user must act on never goes:
+    /// a message not sent, a folder that's gone. The row's card always has them all.
+    pub fn fit(mut self, room: f32) -> Self {
+        for step in 0..6 {
+            if self.width() <= room {
+                break;
+            }
+            match step {
+                0 => self.one_logo = true,
+                1 => self.pinned = false,
+                2 => self.computer = None,
+                3 if matches!(self.place, Some(Place::Worktree(_))) => self.place = None,
+                4 => self.agents.clear(),
+                5 if matches!(self.place, Some(Place::PullRequest(_))) => self.place = None,
+                _ => {}
+            }
+        }
+        self
+    }
+
+    /// Drawn for thread `id`'s row, whose ids start with `row`; then `last`, which ends its line.
+    pub fn then(self, row: &str, id: &str, last: Option<AnyElement>, cx: &App) -> Option<Div> {
+        use crate::assets::Lucide;
+        let muted = cx.theme().muted_foreground;
+        let named = |what: &str, says: String| {
+            h_flex()
+                .id(SharedString::from(format!("{row}-{what}-{id}")))
+                .test_support()
+                .role(Role::Label)
+                .aria_value(says)
+                .flex_none()
+                .min_w(px(ICON_W))
+                .h(px(MARK_H))
+                .gap(px(LOGO_GAP))
+                .justify_center()
+        };
+        let icon = |what: &str, icon: Lucide, size: f32, says: String| {
+            named(what, says)
+                .child(Icon::new(icon).size(px(size)).text_color(muted))
+                .into_any_element()
+        };
+        let count = self.count();
+        let mut out = vec![];
+        if self.pinned {
+            out.push(icon("pinned", Lucide::Pin, 12., t!("mark-pinned")));
+        }
+        if !self.agents.is_empty() {
+            let names: Vec<String> = (self.agents.iter())
+                .map(|a| a.display_name().to_string())
+                .collect();
+            let says = format!(
+                "{}: {}",
+                t!("workers-count", count = self.helpers),
+                names.join(", ")
+            );
+            let logos = (self.agents.iter().take(self.logos()))
+                .map(|a| crate::ui::agent_logo(a, px(13.), cx));
+            out.push(
+                named("agents", says)
+                    .children(logos)
+                    .children(count.map(|n| {
+                        div()
+                            .text_size(px(LABEL_SIZE))
+                            .text_color(muted)
+                            .child(n.to_string())
+                    }))
+                    .into_any_element(),
+            );
+        }
+        match self.place {
+            Some(Place::Worktree(says)) => {
+                out.push(icon("worktree", Lucide::GitBranch, 13., says));
+            }
+            Some(Place::PullRequest(says)) => {
+                out.push(icon("pr", Lucide::GitPullRequest, 13., says));
+            }
+            Some(Place::NoFolder(says)) => {
+                out.push(icon("no-folder", Lucide::FolderX, 13., says));
+            }
+            None => {}
+        }
+        if let Some(says) = self.computer {
+            out.push(icon("computer", Lucide::Laptop, 13., says));
+        }
+        if self.unsent {
+            out.push(icon("unsent", Lucide::Pencil, 12., t!("mark-unsent")));
+        }
+        if out.is_empty() && last.is_none() {
+            return None;
+        }
+        let some = !out.is_empty();
+        Some(
+            h_flex()
+                .flex_none()
+                .gap(px(ICON_GAP))
+                .children(out)
+                .children(last.map(|last| {
+                    h_flex()
+                        .flex_none()
+                        .when(some, |el| el.min_w(px(LAST_W)))
+                        .justify_end()
+                        .child(last)
+                })),
         )
-        .into_any_element()
+    }
+}
+
+/// About how wide `words` are in the right-hand column.
+pub fn trailing_width(words: &str) -> f32 {
+    (7. * words.chars().count() as f32).max(LAST_W)
+}
+
+/// What `title` keeps beside its row's icons: itself when it's short, else its first letters.
+pub fn title_keeps(title: &str) -> f32 {
+    (7. * title.chars().count() as f32).min(TITLE_KEEPS)
+}
+
+/// The air under a group: more with threads on show.
+pub fn group_gap(open: bool) -> f32 {
+    if open { OPEN_GROUP_GAP } else { GROUP_GAP }
 }
 
 /// What ends a row, in the right-hand column: a count, a time, a device's last word. Rows give it
@@ -440,6 +627,12 @@ pub fn is_study(t: &trek_core::store::Thread, study_dir: &std::path::Path) -> bo
     t.project_id.is_none() && t.cwd.as_deref().is_some_and(|c| c.starts_with(study_dir))
 }
 
+/// Whether `t`'s worktree has lost its folder. It looks on the disk, so a row asks once, for its
+/// icon and its card both.
+pub fn no_folder(t: &trek_core::store::Thread) -> bool {
+    t.worktree.as_ref().is_some_and(|w| w.is_missing())
+}
+
 /// What a paired phone's row says in the right-hand column: connected now, else how long ago it
 /// was last seen ("2m ago"), else since when it's been paired.
 pub fn phone_seen(connected: bool, last_seen: Option<i64>, paired_at: i64) -> String {
@@ -462,7 +655,8 @@ pub fn phone_seen(connected: bool, last_seen: Option<i64>, paired_at: i64) -> St
 #[cfg(test)]
 mod tests {
     // Not `super::*`: its `gpui_kit::*` brings GPUI's own `test` attribute in over the standard one.
-    use super::{TEXT_INSET, phone_seen, study_title};
+    use super::{Icons, Place, TEXT_INSET, phone_seen, study_title};
+    use trek_core::AgentId;
 
     #[test]
     fn a_session_title_gives_its_kind_back() {
@@ -487,6 +681,69 @@ mod tests {
     fn titles_line_up_past_the_state_column() {
         // The nav rows (`ui::nav_row`) put their labels 35 pt into the row: so does every row here.
         assert_eq!(TEXT_INSET, 35.);
+    }
+
+    #[test]
+    fn a_narrow_row_lets_the_least_telling_icons_go_first() {
+        let all = Icons {
+            pinned: true,
+            agents: vec![AgentId::Codex, AgentId::OpenCode, AgentId::ClaudeCode],
+            one_logo: false,
+            helpers: 3,
+            place: Some(Place::Worktree("here".into())),
+            computer: Some("On W-Desk".into()),
+            unsent: true,
+        };
+        assert_eq!(all.clone().fit(1_000.), all, "room for them all");
+        // One step at a time, as the room goes.
+        let mut left = vec![];
+        let mut room = all.width();
+        while room > 0. {
+            let now = all.clone().fit(room);
+            if left.last() != Some(&now) {
+                left.push(now);
+            }
+            room -= 1.;
+        }
+        let steps: Vec<_> = (left.iter())
+            .map(|i| (i.logos(), i.pinned, i.computer.is_some(), i.place.is_some()))
+            .collect();
+        assert_eq!(
+            steps,
+            [
+                (2, true, true, true),
+                (1, true, true, true),
+                (1, false, true, true),
+                (1, false, false, true),
+                (1, false, false, false),
+                (0, false, false, false),
+            ]
+        );
+        assert!(left.iter().all(|i| i.unsent), "a message not sent stays");
+        // So does a folder that's gone; a pull request goes last.
+        let place = |place: Place| Icons {
+            place: Some(place),
+            ..all.clone()
+        };
+        let gone = place(Place::NoFolder("gone".into()));
+        assert_eq!(gone.clone().fit(0.).place, gone.place);
+        let pr = place(Place::PullRequest("#1".into()));
+        assert!(pr.clone().fit(50.).place.is_some());
+        assert!(pr.fit(0.).place.is_none());
+    }
+
+    #[test]
+    fn helpers_are_counted_where_their_logos_do_not_say() {
+        let icons = |agents: &[AgentId], helpers| Icons {
+            agents: agents.to_vec(),
+            helpers,
+            ..Default::default()
+        };
+        assert_eq!(icons(&[AgentId::Codex], 1).count(), None);
+        assert_eq!(icons(&[AgentId::Codex], 2).count(), Some(2));
+        let two = [AgentId::Codex, AgentId::OpenCode];
+        assert_eq!(icons(&two, 2).count(), None);
+        assert_eq!(icons(&two, 3).count(), Some(3));
     }
 
     #[test]

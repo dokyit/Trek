@@ -6,7 +6,7 @@
 
 mod common;
 
-use common::{Trek, mock, open, open_with, run};
+use common::{Trek, mock, open, open_with, run, toasts};
 use gpui_kit::{AppContext as _, TestAppContext};
 use trek_app::pr_card::{Card, Check, CheckState, Kind, Phase};
 use trek_app::workspace::{Route, Scope};
@@ -300,10 +300,10 @@ fn spoken(trek: &Trek, cx: &mut TestAppContext, id: String) -> Option<String> {
     })
 }
 
-/// A message typed in a thread and left there unsent: a pencil right after the thread's title,
-/// once the user has moved away; none on the thread on screen, none once it's sent.
+/// A message typed in a thread and left there unsent: a pencil at the right of its row, before the
+/// time, once the user has moved away; none on the thread on screen, none once it's sent.
 #[test]
-fn a_pencil_follows_the_title_of_a_thread_left_with_a_message() {
+fn a_pencil_marks_a_thread_left_with_a_message() {
     run(async |cx| {
         let trek = open(cx);
         let left = quiet(&trek, cx, "Fix the login", 0);
@@ -323,17 +323,13 @@ fn a_pencil_follows_the_title_of_a_thread_left_with_a_message() {
             Some("Not sent")
         );
         assert!(!trek.visible(cx, format!("live-line-unsent-{other}")));
-        // After the title, before the right-hand column; the state column stays empty.
+        // Right before the time; the state column stays empty.
         let row = trek.bounds(cx, format!("live-line-{left}")).unwrap();
         let mark = trek.bounds(cx, pencil.clone()).unwrap();
         let time = trek.bounds(cx, format!("live-line-time-{left}")).unwrap();
         assert!(
-            mark.left() > row.left() + gpui_kit::px(40.),
+            mark.left() > row.left() + row.size.width / 2.,
             "{mark:?} {row:?}"
-        );
-        assert!(
-            mark.right() < row.left() + row.size.width / 2.,
-            "right after a short title: {mark:?} {row:?}"
         );
         assert!(mark.right() < time.left());
         for state in ["unseen", "pinned", "snoozed", "at-work"] {
@@ -670,7 +666,7 @@ fn the_pencil_sits_beside_every_state() {
             leave_unsent(&trek, cx, id, "left here");
         }
         trek.render(cx);
-        // Each state as it was, and the pencil after the title.
+        // Each state as it was, and the pencil at the right.
         // (thread, what says its state, its row's ids, what ends its first line)
         let cases = [
             (
@@ -690,7 +686,7 @@ fn the_pencil_sits_beside_every_state() {
             (&unread, format!("inbox-finished-{unread}"), "inbox", "time"),
             (
                 &pinned,
-                format!("live-line-pinned-{pinned}"),
+                format!("live-line-time-{pinned}"),
                 "live-line",
                 "time",
             ),
@@ -702,19 +698,17 @@ fn the_pencil_sits_beside_every_state() {
             let whole = trek.bounds(cx, format!("{row}-{id}")).unwrap();
             let at = trek.bounds(cx, pencil.clone()).unwrap();
             let end = trek.bounds(cx, format!("{row}-{end}-{id}")).unwrap();
-            // Past the state column and a short title, well before what ends the line.
-            assert!(
-                at.left() > whole.left() + gpui_kit::px(40.),
-                "{pencil} after the title"
-            );
-            assert!(
-                at.right() < whole.left() + whole.size.width / 2.,
-                "{pencil} right after a short title: {at:?} {whole:?}"
-            );
-            assert!(
-                at.right() < end.left(),
-                "{pencil} before the right-hand column"
-            );
+            // An Inbox row's time is on its second line, under the pencil.
+            if row == "inbox" {
+                assert_eq!(at.right(), end.right(), "{pencil} ends the first line");
+                assert!(at.bottom() <= end.top(), "{pencil} over the time");
+            } else {
+                let gap = end.left() - at.right();
+                assert!(
+                    gap > px(0.) && gap < px(30.),
+                    "{pencil} right before what ends the row: {at:?} {end:?}"
+                );
+            }
             // On the title's line, not under it.
             assert!(
                 at.top() < whole.top() + gpui_kit::px(24.),
@@ -722,9 +716,9 @@ fn the_pencil_sits_beside_every_state() {
             );
         }
         assert_eq!(
-            spoken(&trek, cx, format!("live-line-pinned-{pinned}")).as_deref(),
-            Some("Pinned"),
-            "the state column keeps its word"
+            spoken(&trek, cx, format!("live-line-state-{working}")).as_deref(),
+            Some("Working"),
+            "its state keeps its word"
         );
         assert!(trek.visible(cx, format!("live-line-unsent-{plain}")));
 
@@ -1918,7 +1912,7 @@ fn opening_a_finished_thread_reads_it_and_sends_it_back_to_its_project() {
 }
 
 #[test]
-fn a_pinned_thread_stays_on_top_of_its_project_with_its_pin() {
+fn a_pinned_thread_stays_on_top_of_its_project() {
     run(async |cx| {
         let trek = open(cx);
         let ids: Vec<String> = (0..5)
@@ -1926,7 +1920,6 @@ fn a_pinned_thread_stays_on_top_of_its_project_with_its_pin() {
             .collect();
         trek.update(cx, |ws, cx| ws.toggle_pin(&ids[4], cx));
         trek.render(cx);
-        assert!(trek.visible(cx, format!("live-line-pinned-{}", ids[4])));
         assert!(!trek.visible(cx, "section-pinned"), "no section of its own");
         assert!(
             y(&trek, cx, format!("live-line-{}", ids[4]))
@@ -2080,6 +2073,193 @@ fn open_pull_request(trek: &Trek, cx: &mut TestAppContext, id: &str, state: Chec
     trek.update(cx, |ws, cx| {
         ws.pr_checks_saw(id, "", &card, cx);
         assert!(ws.pr_checks.open_pr(id).is_some());
+    });
+}
+
+/// How a thread stands is in front of its title, once, in one column for the Inbox and the
+/// projects, so every title starts at the same x; the right says how long it's been at work, or
+/// "Paused". Quiet, a thread's pin is there. Where it works is an icon at the right, its branch's
+/// name on the card.
+#[test]
+fn a_rows_state_is_in_front_of_its_title_and_its_card_has_the_rest() {
+    run(async |cx| {
+        let trek = open(cx);
+        let long = "Speed up the harbour map on phones that are a few years old";
+        let pinned = quiet(&trek, cx, long, 60_000);
+        let working = quiet(&trek, cx, "Working", 1_000);
+        let paused = quiet(&trek, cx, "Paused", 1_000);
+        let gone = quiet(&trek, cx, "Gone", 1_000);
+        let asking = quiet(&trek, cx, "Asking", 1_000);
+        let failed = quiet(&trek, cx, "Failed", 1_000);
+        let done = quiet(&trek, cx, "Done", 1_000);
+        set_state(&trek, cx, &working, RunState::Working, false);
+        set_state(&trek, cx, &asking, RunState::NeedsYou, false);
+        set_state(&trek, cx, &failed, RunState::Failed, false);
+        set_state(&trek, cx, &done, RunState::Idle, true);
+        // A worktree that's there, as its row reads it, and one that isn't.
+        let tree = trek.project.join("tree");
+        std::fs::create_dir_all(tree.join(".git")).unwrap();
+        let worktree = |path: std::path::PathBuf| trek_core::worktree::Worktree {
+            path,
+            branch: "trek/map-speed".into(),
+            base: "main".into(),
+        };
+        trek.update(cx, |ws, cx| {
+            let set = |id: &str, f: &dyn Fn(&mut trek_core::store::Thread)| {
+                ws.store.update_thread(id, f).unwrap();
+            };
+            set(&pinned, &|t| {
+                t.pinned_at = Some(now_ms());
+                t.worktree = Some(worktree(tree.clone()));
+            });
+            set(&gone, &|t| {
+                t.pinned_at = Some(now_ms());
+                t.worktree = Some(worktree(trek.project.join("no-such-tree")));
+            });
+            set(&paused, &|t| {
+                t.paused = Some(trek_core::limit::Pause::new(
+                    "Limit reached".into(),
+                    None,
+                    Default::default(),
+                    now_ms(),
+                    true,
+                ));
+            });
+            ws.reload(cx);
+        });
+        trek.render(cx);
+        // Every mark in the one column, in front.
+        let marks = [
+            (format!("live-line-state-{working}"), "Working"),
+            (format!("inbox-state-{asking}"), "Needs you"),
+            (format!("inbox-state-{failed}"), "Failed"),
+            (format!("inbox-state-{done}"), "Unread"),
+            (format!("live-line-pinned-{gone}"), "Pinned"),
+            (format!("live-line-pinned-{pinned}"), "Pinned"),
+        ];
+        let column = trek.bounds(cx, marks[0].0.clone()).unwrap();
+        for (id, words) in &marks {
+            let at = trek.bounds(cx, id.clone()).unwrap();
+            assert_eq!(at.left(), column.left(), "{id} in the column");
+            let said = spoken(&trek, cx, id.clone()).unwrap_or_default();
+            assert!(said.contains(words), "{id} says {said}, not {words}");
+        }
+        // A worktree and one that's gone: each its icon, in the one place, and what it is in words.
+        let there = trek
+            .bounds(cx, format!("live-line-worktree-{pinned}"))
+            .unwrap();
+        let missing = trek
+            .bounds(cx, format!("live-line-no-folder-{gone}"))
+            .unwrap();
+        assert_eq!(there.left(), missing.left());
+        assert_eq!(
+            spoken(&trek, cx, format!("live-line-worktree-{pinned}")).as_deref(),
+            Some("trek/map-speed, in a worktree off main")
+        );
+        assert_eq!(
+            spoken(&trek, cx, format!("live-line-no-folder-{gone}")).as_deref(),
+            Some("trek/map-speed: its folder is gone")
+        );
+        assert!(!trek.visible(cx, format!("live-line-worktree-{gone}")));
+        // The right says the rest: the clock, and "Paused" with no mark for it in front.
+        let clock = trek
+            .bounds(cx, format!("live-line-working-{working}"))
+            .unwrap();
+        let pause = trek
+            .bounds(cx, format!("live-line-paused-{paused}"))
+            .unwrap();
+        assert_eq!(clock.right(), pause.right(), "one right-hand column");
+        assert!(!trek.visible(cx, format!("live-line-state-{paused}")));
+        assert!(!trek.visible(cx, format!("live-line-state-{pinned}")));
+
+        let row = trek.bounds(cx, format!("live-line-{pinned}")).unwrap();
+        move_pointer(&trek, cx, row.center());
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(600));
+        trek.render(cx);
+        assert!(trek.visible(cx, "card-title"));
+        // Its branch, then its pin.
+        assert!(trek.visible(cx, ("card-fact", 1usize)));
+        assert!(!trek.visible(cx, ("card-fact", 2usize)));
+    });
+}
+
+/// Everything a row can say at once: at the right, before the time, its icons always in one order;
+/// at the narrowest width the least telling go, and the title keeps its first letters.
+#[test]
+fn a_rows_icons_keep_one_order_and_give_way_to_the_title() {
+    run(async |cx| {
+        let trek = open(cx);
+        let id = quiet(
+            &trek,
+            cx,
+            "Speed up the harbour map on older phones",
+            60_000,
+        );
+        let single = quiet(&trek, cx, "One helper", 60_000);
+        let open_now = quiet(&trek, cx, "On screen", 1_000);
+        let tree = trek.project.join("tree");
+        std::fs::create_dir_all(tree.join(".git")).unwrap();
+        trek.update(cx, |ws, cx| {
+            ws.store
+                .update_thread(&id, |t| {
+                    t.pinned_at = Some(now_ms());
+                    t.worktree = Some(trek_core::worktree::Worktree {
+                        path: tree.clone(),
+                        branch: "trek/map-speed".into(),
+                        base: "main".into(),
+                    });
+                })
+                .unwrap();
+            ws.reload(cx);
+            assert!(ws.workers_demo(&id, "three", cx));
+            assert!(ws.workers_demo(&single, "one", cx));
+        });
+        leave_unsent(&trek, cx, &id, "left here");
+        trek.update(cx, |ws, cx| {
+            ws.navigate(Route::Thread(open_now.clone()), cx)
+        });
+        trek.render(cx);
+        // Its loader has the front, so its pin is at the right, first of the icons.
+        assert_eq!(
+            spoken(&trek, cx, format!("live-line-state-{id}")).as_deref(),
+            Some("Working")
+        );
+        let order = ["pinned", "agents", "worktree", "unsent"];
+        let at: Vec<_> = (order.iter())
+            .map(|what| {
+                trek.bounds(cx, format!("live-line-{what}-{id}"))
+                    .unwrap_or_else(|| panic!("{what} isn't drawn"))
+            })
+            .collect();
+        for (two, what) in at.windows(2).zip(order.windows(2)) {
+            assert!(two[0].right() < two[1].left(), "{what:?}: {two:?}");
+        }
+        let said = spoken(&trek, cx, format!("live-line-agents-{id}")).unwrap();
+        assert!(said.starts_with("3 sub-agents: "), "{said}");
+        let said = spoken(&trek, cx, format!("live-line-agents-{single}")).unwrap();
+        assert_eq!(said, "1 sub-agent: Codex");
+
+        pull_edge(&trek, cx, MIN_SIDEBAR_WIDTH);
+        assert_eq!(sidebar_width(&trek, cx), MIN_SIDEBAR_WIDTH);
+        assert!(!trek.visible(cx, format!("live-line-pinned-{id}")));
+        assert!(
+            trek.visible(cx, format!("live-line-unsent-{id}")),
+            "a message not sent never goes"
+        );
+        // The title has what's between the state column and the first icon left.
+        let mark = trek.bounds(cx, format!("live-line-state-{id}")).unwrap();
+        let first = (order.iter())
+            .filter_map(|what| trek.bounds(cx, format!("live-line-{what}-{id}")))
+            .map(|at| at.left())
+            .reduce(|a, b| a.min(b))
+            .unwrap();
+        let title = first - mark.right() - px(10.);
+        assert!(title >= px(80.), "room for about twelve letters: {title:?}");
+        assert!(
+            trek.visible(cx, format!("live-line-agents-{single}")),
+            "a row with room keeps its icons"
+        );
     });
 }
 

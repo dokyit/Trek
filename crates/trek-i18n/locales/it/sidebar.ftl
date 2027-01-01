@@ -154,6 +154,15 @@ sidebar-auto-settle = Conclusione automatica
 sidebar-auto-settle-default = Segui l’impostazione di Trek
 sidebar-auto-settle-never = Non concludere mai questo thread
 
+# On hover, a line each under the row's own icon.
+row-working-for = Al lavoro da { $time }
+row-unsent = Messaggio non inviato
+row-pull-request = Pull request
+row-pull-request-number = Pull request { $number }
+# After the branch's name.
+row-branch-from = worktree da { $base }
+row-on-computer = Su { $machine }
+
 ## What a waiting thread's row says
 
 waiting-for = In attesa: { $what }

@@ -767,7 +767,7 @@ fn sub_agents_show_inline_and_on_their_parent_s_card() {
             trek.rows(cx)
         );
         assert!(
-            trek.visible(cx, format!("live-line-kids-{id}")),
+            trek.visible(cx, format!("live-line-agents-{id}")),
             "the parent's row shows who's at work"
         );
         assert!(
@@ -799,7 +799,7 @@ fn sub_agents_show_inline_and_on_their_parent_s_card() {
         trek.click(cx, "stop");
         wait_task(&trek, cx, &child, TaskState::Cancelled).await;
         trek.render(cx);
-        assert!(!trek.visible(cx, format!("live-line-kids-{id}")));
+        assert!(!trek.visible(cx, format!("live-line-agents-{id}")));
         assert!(
             trek.rows(cx)
                 .iter()

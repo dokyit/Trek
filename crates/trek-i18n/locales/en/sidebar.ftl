@@ -139,6 +139,15 @@ sidebar-auto-settle = Auto-settle behavior
 sidebar-auto-settle-default = Follow Trek's setting
 sidebar-auto-settle-never = Never settle this thread
 
+# On hover, a line each under the row's own icon.
+row-working-for = Working for { $time }
+row-unsent = Message not sent
+row-pull-request = Pull request
+row-pull-request-number = Pull request { $number }
+# After the branch's name.
+row-branch-from = worktree from { $base }
+row-on-computer = On { $machine }
+
 ## What a waiting thread's row says
 
 # $what is one of the messages below it, an asks- one or the agent's own words.

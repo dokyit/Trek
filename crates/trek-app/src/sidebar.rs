@@ -13,7 +13,7 @@
 pub(crate) mod look;
 pub mod workers_card;
 
-use crate::fluent::{self, ControlExt as _};
+use crate::fluent;
 use crate::palette;
 use crate::scale::{radius, text, to_rems};
 use crate::time;
@@ -89,6 +89,8 @@ pub struct Sidebar {
     /// resting there (left on a row it clicked, or uncovered by a menu closing over it) isn't
     /// about to click anything: after `HOLD_REST` the rows stop waiting for it to leave.
     moved_at: Option<std::time::Instant>,
+    /// How wide the sidebar is, as of the last render: what a row's icons have room for.
+    width: f32,
     /// The live rows as last drawn, held while the pointer is in use over them.
     shown: Option<Vec<LiveGroup>>,
     /// What their headers said (each group's count, "Show N more"), held with them: the Inbox
@@ -142,24 +144,6 @@ const HOVER_BUTTON_RIGHT: f32 = 4.;
 /// An open project's + at rest: there, faint, till the pointer comes to its header.
 const QUIET_NEW: f32 = 0.45;
 
-/// A row's title in the room it has. With `pencil` (`look::unsent`), the title is as wide as its
-/// words and the pencil right after them: a long title gives way and ends in an ellipsis, the
-/// pencil stays.
-fn titled(title: Div, pencil: Option<AnyElement>) -> Div {
-    match pencil {
-        Some(pencil) => h_flex()
-            .flex_1()
-            .min_w_0()
-            .gap(px(4.))
-            .child(title)
-            .child(pencil),
-        None => title.flex_1(),
-    }
-}
-
-/// The most a branch takes on a row: long ones (other apps' `someone/what-it-is`) leave the title
-/// room to read. The tooltip has it whole.
-const ROW_BRANCH_WIDTH: f32 = 110.;
 /// The least a project's name keeps beside why a thread is in the Inbox (it gives way first).
 const PROJECT_MIN: f32 = 56.;
 
@@ -266,6 +250,7 @@ impl Sidebar {
             why: HashMap::new(),
             hovered: false,
             moved_at: None,
+            width: trek_core::settings::DEFAULT_SIDEBAR_WIDTH,
             shown: None,
             shown_info: HashMap::new(),
             deferred: false,
@@ -1040,16 +1025,16 @@ impl Sidebar {
     /// its run state's colour (its mark is in the state column); emerald for what only finished.
     /// Words too long for the row end in an ellipsis; the tooltip has them in full.
     fn why_line(t: &Thread, why: &Why, cx: &App) -> (Mark, Option<AnyElement>) {
-        let (key, color, mark) = match why {
-            Why::Failed(_) | Why::Checks(_) => ("failed", palette::failed(cx), Mark::Failed),
-            Why::SubAgent => ("sub-needs", palette::needs_you_text(cx), Mark::NeedsYou),
-            Why::Finished => ("finished", palette::emerald(cx), Mark::Unread),
-            Why::CutShort => ("cut-short", palette::needs_you_text(cx), Mark::NeedsYou),
-            Why::Offline => ("offline", palette::caution(cx), Mark::None),
-            _ => ("needs", palette::needs_you_text(cx), Mark::NeedsYou),
+        let (key, color) = match why {
+            Why::Failed(_) | Why::Checks(_) => ("failed", palette::failed(cx)),
+            Why::SubAgent => ("sub-needs", palette::needs_you_text(cx)),
+            Why::Finished => ("finished", palette::emerald(cx)),
+            Why::CutShort => ("cut-short", palette::needs_you_text(cx)),
+            Why::Offline => ("offline", palette::caution(cx)),
+            _ => ("needs", palette::needs_you_text(cx)),
         };
         (
-            mark,
+            Self::why_mark(why),
             Some(
                 div()
                     .id(SharedString::from(format!("inbox-{key}-{}", t.id)))
@@ -1061,6 +1046,94 @@ impl Sidebar {
                     .into_any_element(),
             ),
         )
+    }
+
+    /// The mark of what a thread needs the user for, on its row and on its card.
+    fn why_mark(why: &Why) -> Mark {
+        match why {
+            Why::Failed(_) | Why::Checks(_) => Mark::Failed,
+            Why::Finished => Mark::Unread,
+            Why::Offline => Mark::Offline,
+            _ => Mark::NeedsYou,
+        }
+    }
+
+    /// How long `t` has been at it: its turn, or its wait for its sub-agents once that's over. A
+    /// machine's thread not open here counts from when its row says it started.
+    fn at_it_for(&self, t: &Thread, cx: &App) -> Option<std::time::Duration> {
+        let ws = self.workspace.read(cx);
+        if t.run_state == RunState::Working {
+            (ws.live.get(&t.id).and_then(|l| l.turn_started))
+                .map(|s| s.elapsed())
+                .or_else(|| ws.machines.working_for(&t.id))
+        } else {
+            (ws.waiting_on(&t.id).iter().map(|w| w.elapsed).max())
+                .or_else(|| ws.machines.waited_for(&t.id))
+        }
+    }
+
+    /// The small icons of `t`'s row that there's room for: beside `title`, and `last`, which ends
+    /// its line. `in_front` is its mark, and `listed_apart` whether a header over it names its
+    /// computer. `no_folder`: [`look::no_folder`].
+    #[allow(clippy::too_many_arguments)]
+    fn icons(
+        &self,
+        t: &Thread,
+        kids: &[Worker],
+        in_front: Mark,
+        listed_apart: bool,
+        no_folder: bool,
+        title: &str,
+        last: Option<&str>,
+        cx: &App,
+    ) -> look::Icons {
+        let ws = self.workspace.read(cx);
+        let mut agents = vec![];
+        for kid in kids {
+            if !agents.contains(&kid.agent) {
+                agents.push(kid.agent.clone());
+            }
+        }
+        let place = match (&t.worktree, ws.pr_checks.open_pr(&t.id)) {
+            (Some(wt), _) if no_folder => Some(look::Place::NoFolder(t!(
+                "worktree-folder-gone",
+                branch = &wt.branch
+            ))),
+            (_, Some((number, state))) => {
+                let words = match number {
+                    Some(n) => t!("row-pull-request-number", number = format!("#{n}")),
+                    None => t!("row-pull-request"),
+                };
+                Some(look::Place::PullRequest(format!(
+                    "{words} · {}",
+                    state.shown()
+                )))
+            }
+            (Some(wt), None) => Some(look::Place::Worktree(t!(
+                "worktree-off",
+                branch = &wt.branch,
+                base = &wt.base
+            ))),
+            (None, None) => None,
+        };
+        let computer = match crate::machines::split_id(&t.id) {
+            Some(_) if listed_apart => None,
+            Some((host, _)) => ws.machines.get(host).map(|m| m.entry.name.as_str()),
+            None => ws.carried_to(&t.id),
+        };
+        let icons = look::Icons {
+            pinned: t.pinned_at.is_some() && in_front != Mark::Pinned,
+            agents,
+            one_logo: false,
+            helpers: kids.len(),
+            place,
+            computer: computer.map(|name| t!("row-on-computer", machine = name)),
+            unsent: ws.left_unsent(&t.id),
+        };
+        // The row's own margins and insets, its state column and the gaps.
+        let around = 16. + 2. * look::ROW_INSET + look::MARK_W + 2. * look::MARK_GAP;
+        let last = last.map_or(0., |l| look::trailing_width(l) + look::ICON_GAP);
+        icons.fit(self.width - around - look::title_keeps(title) - last)
     }
 
     /// While searching, the message that put a thread in the list when its title didn't match.
@@ -1166,16 +1239,6 @@ impl Sidebar {
         }
     }
 
-    /// The tooltip of a row with nothing at work (`workers_card` otherwise): why it needs the
-    /// user, whole (the row may have cut it short), then who runs it.
-    fn runs_tip(&self, t: &Thread, cx: &App) -> SharedString {
-        let runs = self.runs(t, cx);
-        SharedString::from(match self.why.get(&t.id) {
-            Some(why) => format!("{}\n\n{runs}", why.shown()),
-            None => runs,
-        })
-    }
-
     /// A thread in the Inbox, on two lines: its mark (ember or red for what needs the user,
     /// emerald for what finished unread), its title in bold and how long ago, then why it's here
     /// in its alert's words and its project ("Finished · Trek").
@@ -1187,8 +1250,18 @@ impl Sidebar {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme().clone();
-        let card = self.workers_card(t, self.at_work(t, cx), cx);
+        let work = self.at_work(t, cx);
+        let kids = work.workers.clone();
+        let no_folder = look::no_folder(t);
+        let card = self.thread_card(t, work, no_folder, cx);
         let (mark, words) = self.status(t, cx);
+        // Waiting for the connection: its words say so, and its pin can have the front.
+        let in_front = match mark {
+            Mark::Offline if t.pinned_at.is_some() => Mark::Pinned,
+            Mark::Offline => Mark::None,
+            mark => mark,
+        };
+        let state_id = SharedString::from(format!("inbox-state-{}", t.id));
         // Regular weight, as every title in the sidebar: only one the user hasn't read is heavier.
         let unread = mark == Mark::Unread
             || (t.is_unseen()
@@ -1199,14 +1272,16 @@ impl Sidebar {
         } else {
             t.title.clone()
         };
-        let pencil = (self.workspace.read(cx).left_unsent(&t.id))
-            .then(|| look::unsent(format!("inbox-unsent-{}", t.id), cx));
+        // Its time is on the second line, so the first ends with its icons.
+        let icons = (self.icons(t, &kids, in_front, false, no_folder, &shown_title, None, cx))
+            .then("inbox", &t.id, None, cx);
         let title = h_flex()
             .h(px(20.))
             .gap(px(look::MARK_GAP))
-            .child(look::mark(None, mark, cx))
-            .child(titled(
+            .child(look::mark(Some(state_id), in_front, cx))
+            .child(
                 div()
+                    .flex_1()
                     .min_w_0()
                     .when(unread, |el| el.font_weight(FontWeight::MEDIUM))
                     .child(ui::title_text(
@@ -1216,13 +1291,8 @@ impl Sidebar {
                         theme.foreground,
                         cx,
                     )),
-                pencil,
-            ))
-            .child(look::trailing(
-                Some(format!("inbox-time-{}", t.id)),
-                time::relative(t.updated_at),
-                look::secondary_in(selected, cx),
-            ));
+            )
+            .children(icons);
         // Why it's here, then where it's from. The project gives way first, down to a few letters
         // ("· FMCET M…"): why is what the row is for.
         let says_why = words.is_some();
@@ -1244,7 +1314,13 @@ impl Sidebar {
                     } else {
                         project.to_string()
                     }),
-            );
+            )
+            .child(div().flex_1())
+            .child(look::trailing(
+                Some(format!("inbox-time-{}", t.id)),
+                time::relative(t.updated_at),
+                look::secondary_in(selected, cx),
+            ));
         let inset = look::ROW_INSET - look::INBOX_BORDER - look::INBOX_ROW_MX;
         let row = v_flex()
             .id(SharedString::from(format!("inbox-{}", t.id)))
@@ -1269,10 +1345,7 @@ impl Sidebar {
             .children(fluent::selection_bar(selected, cx))
             .child(title)
             .child(place)
-            .map(|el| match &card {
-                Some(card) => self.with_card(el, &t.id, card, cx),
-                None => el.tip(self.runs_tip(t, cx)),
-            })
+            .map(|el| self.with_card(el, &t.id, &card, cx))
             .on_click(cx.listener(move |this, _, _, cx| this.open(id.clone(), None, cx)));
         let row = self.draggable(row, t, cx);
         self.with_menu(row, t, cx).into_any_element()
@@ -1280,57 +1353,67 @@ impl Sidebar {
 
     /// Codex-style compact row for settled history, dimmer than live work's, its age in the
     /// right-hand column. One whose sub-agents or background work are still going (settled, it
-    /// stays here, as a working thread would) has a quiet dot in its state column that names them
-    /// on hover; a Study session has its cap. A message left unsent there: a pencil after the
-    /// title.
+    /// stays here, as a working thread would) has a quiet dot in its state column, and its card
+    /// names them; a Study session has its cap.
     fn line(&self, t: &Thread, selected: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let id = t.id.clone();
         let hit = self.content_hit(t, cx);
         // Only a thread that ran in this process can have anything going.
-        let card = if self.workspace.read(cx).live.contains_key(&t.id) {
-            self.workers_card(t, self.at_work(t, cx), cx)
+        let work = if self.workspace.read(cx).live.contains_key(&t.id) {
+            self.at_work(t, cx)
         } else {
-            None
+            Work::default()
         };
         let study = look::is_study(t, &self.study_dir);
-        let (mark, mark_id) = if card.is_some() {
-            (Mark::Background, Some(format!("line-at-work-{}", t.id)))
+        let mark = if !work.is_empty() {
+            Mark::Background
         } else if study {
-            (Mark::Study, None)
+            Mark::Study
         } else {
-            (Mark::None, None)
+            Mark::None
         };
+        let kids = work.workers.clone();
+        let mark_id = SharedString::from(format!("line-at-work-{}", t.id));
+        let no_folder = look::no_folder(t);
+        let card = self.thread_card(t, work, no_folder, cx);
         let shown_title = if study {
             look::study_title(&t.title).0.to_string()
         } else {
             t.title.clone()
         };
-        let pencil = (self.workspace.read(cx).left_unsent(&t.id))
-            .then(|| look::unsent(format!("line-unsent-{}", t.id), cx));
+        let when = time::relative(t.updated_at);
+        let icons = self.icons(
+            t,
+            &kids,
+            mark,
+            true,
+            no_folder,
+            &shown_title,
+            Some(&when),
+            cx,
+        );
+        let last = look::trailing(
+            Some(format!("line-time-{}", t.id)),
+            when,
+            theme.muted_foreground,
+        );
         let title = h_flex()
             .h(px(look::LINE_H))
             .gap(px(look::MARK_GAP))
-            .child(look::mark(mark_id.map(SharedString::from), mark, cx))
-            .child(titled(
-                div().min_w_0().child(ui::title_text(
-                    SharedString::from(format!("line-title-{}", t.id)),
-                    &shown_title,
-                    self.workspace.read(cx).title_reveal(&t.id),
-                    if selected {
-                        theme.foreground
-                    } else {
-                        theme.foreground.opacity(look::SETTLED)
-                    },
-                    cx,
-                )),
-                pencil,
-            ))
-            .child(look::trailing(
-                Some(format!("line-time-{}", t.id)),
-                time::relative(t.updated_at),
-                theme.muted_foreground,
-            ));
+            .child(look::mark(Some(mark_id), mark, cx))
+            .child(div().flex_1().min_w_0().child(ui::title_text(
+                SharedString::from(format!("line-title-{}", t.id)),
+                &shown_title,
+                self.workspace.read(cx).title_reveal(&t.id),
+                if selected {
+                    theme.foreground
+                } else {
+                    theme.foreground.opacity(look::SETTLED)
+                },
+                cx,
+            )))
+            .children(icons.then("line", &t.id, Some(last), cx));
         let row = v_flex()
             .id(SharedString::from(format!("line-{}", t.id)))
             .keyboard_reachable(cx)
@@ -1357,22 +1440,19 @@ impl Sidebar {
                         .pb(px(6.)),
                 )
             })
-            .when_some(card.as_ref(), |el, card| {
-                self.with_card(el, &t.id, card, cx)
-            })
+            .map(|el| self.with_card(el, &t.id, &card, cx))
             .on_click(cx.listener(move |this, _, _, cx| this.open(id.clone(), hit.clone(), cx)));
         let row = self.draggable(row, t, cx);
         self.with_menu(row, t, cx).into_any_element()
     }
 
-    /// A thread in its project (in Study, on its device), on one line. Its state column: the
-    /// blue loader while it's at work (its turn, its sub-agents, a resume), ember or red for a
-    /// turn a quit cut off, a sky dot while only its background work runs, emerald while unread,
-    /// its pin or clock, Study's cap. Its title (full strength while at work, open or unread;
-    /// medium while unread), a pencil after it for a message left there unsent (whatever the
-    /// state column says), its worktree and its sub-agents' pill. Then the right-hand column:
-    /// how long it's been at work in the ink, the way back after a quit, "Paused" at a usage limit,
-    /// a session's kind, or how long ago it last changed.
+    /// A thread in its project (in Study, on its device), on one line. In the state column, how it
+    /// stands: the blue loader while it's at work (its turn, its sub-agents, a resume), ember or
+    /// red for a turn a quit cut off, a sky dot while only its background work runs, an emerald
+    /// check while unread; quiet, its pin or clock, or Study's cap. Then its title (full strength
+    /// while at work, open or unread; medium while unread), its small icons (`look::Icons`), and
+    /// the right-hand column: how long it's been at work in the ink, the way back after a quit,
+    /// "Paused" at a usage limit, a session's kind, or how long ago it last changed.
     fn live_line(&self, t: &Thread, selected: bool, cx: &mut Context<Self>) -> AnyElement {
         use crate::workspace::resume::ResumeState;
         /// Where a turn a quit cut off stands.
@@ -1389,11 +1469,10 @@ impl Sidebar {
         let work = self.at_work(t, cx);
         let kids = work.workers.clone();
         let unseen = t.is_unseen();
-        let pinned = t.pinned_at.is_some();
         let snoozed = t
             .snoozed_until
             .is_some_and(|u| u > trek_core::store::now_ms());
-        let paused = t.paused.is_some() && t.run_state == RunState::Idle;
+        let paused = (t.paused.as_ref()).filter(|_| t.run_state == RunState::Idle);
         let waiting = t.run_state == RunState::Idle && self.graph.waiting.contains(&t.id);
         let study = look::is_study(t, &self.study_dir);
         let (shown_title, kind) = if study {
@@ -1411,40 +1490,41 @@ impl Sidebar {
                 (ResumeState::Failed(_), _) => Some(Offer::Retry),
                 (ResumeState::Going, _) => None,
             });
-        let working =
-            t.run_state == RunState::Working || waiting || matches!(offer, Some(Offer::Resuming));
-        // One column for how it stands: what's running first, then what's asked of the user, then
-        // news, then what it is.
-        let at_work_id = || Some(format!("live-line-at-work-{}", t.id));
-        let (mark, mark_id) = if working {
-            (Mark::Working, None)
+        let resuming = matches!(offer, Some(Offer::Resuming));
+        // One mark for how it stands: what's running first, then what's asked of the user, then
+        // news, then where the user put it, then what it is. Its name in the row's ids goes with
+        // it. A pause says so in words at the right, and not here too.
+        let (mark, named) = if t.run_state == RunState::Working || waiting || resuming {
+            (Mark::Working, "state")
         } else if !kids.is_empty() {
-            (Mark::Working, at_work_id())
+            (Mark::Working, "at-work")
         } else if matches!(offer, Some(Offer::Resume | Offer::Waiting))
             || t.run_state == RunState::NeedsYou
         {
-            (Mark::NeedsYou, None)
+            (Mark::NeedsYou, "state")
         } else if matches!(offer, Some(Offer::Retry)) || t.run_state == RunState::Failed {
-            (Mark::Failed, None)
+            (Mark::Failed, "state")
         } else if !work.jobs.is_empty() {
-            (Mark::Background, at_work_id())
+            (Mark::Background, "at-work")
         } else if unseen {
-            (Mark::Unread, Some(format!("live-line-unseen-{}", t.id)))
-        } else if pinned {
-            (Mark::Pinned, Some(format!("live-line-pinned-{}", t.id)))
+            (Mark::Unread, "unseen")
+        } else if t.pinned_at.is_some() {
+            (Mark::Pinned, "pinned")
         } else if snoozed {
-            (Mark::Snoozed, Some(format!("live-line-snoozed-{}", t.id)))
+            (Mark::Snoozed, "snoozed")
         } else if study {
-            (Mark::Study, None)
+            (Mark::Study, "state")
         } else {
-            (Mark::None, None)
+            (Mark::None, "state")
         };
+        let mark_id = SharedString::from(format!("live-line-{named}-{}", t.id));
         let busy = mark == Mark::Working;
         // The right-hand column.
         let working = palette::working(cx);
+        // Its words, and what draws them.
         let link = |label: String| {
             let (ws, tid) = (self.workspace.clone(), t.id.clone());
-            div()
+            let el = div()
                 .id(SharedString::from(format!("live-line-resume-{}", t.id)))
                 .test_support()
                 .flex_none()
@@ -1453,90 +1533,84 @@ impl Sidebar {
                 .text_color(theme.foreground)
                 .cursor_pointer()
                 .hover(|s| s.underline())
-                .child(label)
+                .child(label.clone())
                 .on_click(move |_, _, cx| {
                     // The row opens the thread; this only resumes it.
                     cx.stop_propagation();
                     ws.update(cx, |ws, cx| ws.resume_interrupted(&tid, cx));
                 })
-                .into_any_element()
+                .into_any_element();
+            (label, el)
         };
-        let end = match offer {
+        let says = |named: &str, words: String, color: Hsla| {
+            let id = Some(format!("live-line-{named}-{}", t.id));
+            (words.clone(), look::trailing(id, words, color))
+        };
+        let (last, end) = match offer {
             Some(Offer::Resume) => link(t!("sidebar-resume")),
             Some(Offer::Retry) => link(t!("sidebar-retry")),
-            Some(Offer::Resuming) => look::trailing(
-                Some(format!("live-line-working-{}", t.id)),
-                t!("sidebar-resuming"),
-                working,
-            ),
+            Some(Offer::Resuming) => says("working", t!("sidebar-resuming"), working),
+            // The loader holds still and the clock ticks: a spinning one would redraw the whole
+            // sidebar every frame.
             _ if t.run_state == RunState::Working => {
-                // A machine's thread not open here counts from when its row says it started. The
-                // loader holds still and the clock ticks: a spinning one would redraw the whole
-                // sidebar every frame.
-                let clock = ws
-                    .live
-                    .get(&t.id)
-                    .and_then(|l| l.turn_started)
-                    .map(|s| s.elapsed())
-                    .or_else(|| ws.machines.working_for(&t.id));
-                look::trailing(
-                    Some(format!("live-line-working-{}", t.id)),
-                    match clock {
-                        Some(d) => time::elapsed(d),
-                        None => crate::mascot::word(&t.id, 0).to_string(),
-                    },
-                    working,
-                )
+                let clock = match self.at_it_for(t, cx) {
+                    Some(d) => time::running(d),
+                    None => crate::mascot::word(&t.id, 0).to_string(),
+                };
+                says("working", clock, working)
             }
             // Its turn is over but its sub-agents are still out: how long it's waited on them.
             _ if waiting => {
-                let longest = ws
-                    .waiting_on(&t.id)
-                    .iter()
-                    .map(|w| w.elapsed)
-                    .max()
-                    .or_else(|| ws.machines.waited_for(&t.id));
-                look::trailing(
-                    Some(format!("live-line-waiting-{}", t.id)),
-                    match longest {
-                        Some(d) => time::elapsed(d),
-                        None => t!("sidebar-waiting"),
-                    },
-                    working,
-                )
+                let clock = match self.at_it_for(t, cx) {
+                    Some(d) => time::running(d),
+                    None => t!("sidebar-waiting"),
+                };
+                says("waiting", clock, working)
             }
-            // Waiting for the connection, not at a limit (`workspace::recover`).
-            _ if paused && t.paused.as_ref().is_some_and(|p| p.offline) => look::trailing(
-                Some(format!("live-line-offline-{}", t.id)),
-                trek_core::recover::OFFLINE_TITLE,
-                palette::caution(cx),
-            ),
-            _ if paused => look::trailing(
-                Some(format!("live-line-paused-{}", t.id)),
-                t!("sidebar-paused"),
-                palette::caution(cx),
-            ),
-            // Learn or Practice, always: it says what kind of session this is.
+            _ if let Some(p) = paused => {
+                // For the connection (`workspace::recover`), or at a limit.
+                let (named, words) = if p.offline {
+                    ("offline", trek_core::recover::OFFLINE_TITLE.to_string())
+                } else {
+                    ("paused", t!("sidebar-paused"))
+                };
+                says(named, words, palette::caution(cx))
+            }
+            // Learn or Practice: it says what kind of session this is.
             _ if kind.is_some() => {
                 let name = kind.map(crate::study::kind_name).unwrap_or_default();
-                look::trailing(None, name, theme.muted_foreground)
+                let name = SharedString::from(name).to_string();
+                (
+                    name.clone(),
+                    look::trailing(None, name, theme.muted_foreground),
+                )
             }
-            _ => look::trailing(
-                Some(format!("live-line-time-{}", t.id)),
+            _ => says(
+                "time",
                 time::relative(t.updated_at),
                 look::secondary_in(selected, cx),
             ),
         };
         let strong = selected || unseen || busy;
-        let pencil = ws
-            .left_unsent(&t.id)
-            .then(|| look::unsent(format!("live-line-unsent-{}", t.id), cx));
+        let no_folder = look::no_folder(t);
+        let icons = (self.icons(
+            t,
+            &kids,
+            mark,
+            true,
+            no_folder,
+            &shown_title,
+            Some(&last),
+            cx,
+        ))
+        .then("live-line", &t.id, Some(end), cx);
         let title = h_flex()
             .h(px(look::LINE_H))
             .gap(px(look::MARK_GAP))
-            .child(look::mark(mark_id.map(SharedString::from), mark, cx))
-            .child(titled(
+            .child(look::mark(Some(mark_id), mark, cx))
+            .child(
                 div()
+                    .flex_1()
                     .min_w_0()
                     .when(unseen && !selected, |el| el.font_medium())
                     .child(ui::title_text(
@@ -1550,51 +1624,9 @@ impl Sidebar {
                         },
                         cx,
                     )),
-                pencil,
-            ))
-            .when_some(t.worktree.as_ref(), |el, wt| {
-                el.child(crate::worktree_ui::branch_chip_up_to(
-                    SharedString::from(format!("live-line-branch-{}", t.id)),
-                    wt,
-                    ROW_BRANCH_WIDTH,
-                    cx,
-                ))
-            })
-            // Its sub-agents at work, in a pill of their own: the logo of each provider they run on,
-            // then how many there are (the card names them). (Overlapped logos read as a
-            // smudge, and a ring the sidebar's colour shows under glass.)
-            .when(!kids.is_empty(), |el| {
-                el.child(
-                    h_flex()
-                        .id(SharedString::from(format!("live-line-kids-{}", t.id)))
-                        .test_support()
-                        .flex_none()
-                        .h(px(16.))
-                        .px(px(6.))
-                        .gap(px(4.))
-                        .rounded_control()
-                        .bg(theme.foreground.opacity(0.07))
-                        .children(
-                            kid_groups(&kids)
-                                .into_iter()
-                                .take(3)
-                                .map(|(agent, _)| ui::agent_logo(&agent, px(10.), cx)),
-                        )
-                        .child(
-                            div()
-                                .id(SharedString::from(format!("live-line-kids-count-{}", t.id)))
-                                .test_support()
-                                .text_size(px(text::META))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(theme.muted_foreground)
-                                .child(kids.len().to_string()),
-                        ),
-                )
-            })
-            .child(end);
-        // With work out, the card; at work alone, who runs it.
-        let card = self.workers_card(t, work, cx);
-        let tip = (busy || offer.is_some()).then(|| self.runs_tip(t, cx));
+            )
+            .children(icons);
+        let card = self.thread_card(t, work, no_folder, cx);
         let row = v_flex()
             .id(SharedString::from(format!("live-line-{}", t.id)))
             .keyboard_reachable(cx)
@@ -1621,11 +1653,7 @@ impl Sidebar {
                         .pb(px(6.)),
                 )
             })
-            .map(|el| match (&card, tip) {
-                (Some(card), _) => self.with_card(el, &t.id, card, cx),
-                (None, Some(tip)) => el.tip(tip),
-                (None, None) => el,
-            })
+            .map(|el| self.with_card(el, &t.id, &card, cx))
             .on_click(cx.listener(move |this, _, _, cx| this.open(id.clone(), hit.clone(), cx)));
         let row = self.draggable(row, t, cx);
         self.with_menu(row, t, cx).into_any_element()
@@ -2021,8 +2049,10 @@ impl Sidebar {
         let ws = self.workspace.downgrade();
         row.context_menu(move |menu, window, cx| {
             let _ = &window;
-            // Counted as the menu opens, and again as it's chosen.
+            // Counted as the menu opens, and again as it's chosen. Not while searching: it would
+            // take threads the list doesn't show.
             let finished = (ws.upgrade())
+                .filter(|ws| ws.read(cx).search.is_empty())
                 .and_then(|ws| Some(ws.read(cx).finished_threads().get(&id)?.len()));
             let act = |label: String, f: fn(&mut Workspace, &str, &std::path::Path, &mut Context<Workspace>)| {
                 let (ws, id, path) = (ws.clone(), id.clone(), path.clone());
@@ -3298,18 +3328,6 @@ impl Sidebar {
     }
 }
 
-/// A row's sub-agents by agent, in the order they first appear, with how many of each.
-fn kid_groups(kids: &[Worker]) -> Vec<(trek_core::AgentId, usize)> {
-    let mut out: Vec<(trek_core::AgentId, usize)> = vec![];
-    for kid in kids {
-        match out.iter_mut().find(|(a, _)| *a == kid.agent) {
-            Some((_, n)) => *n += 1,
-            None => out.push((kid.agent.clone(), 1)),
-        }
-    }
-    out
-}
-
 /// The same remaining percentage and warning thresholds as the open card.
 fn usage_ring(left: f32, cx: &App) -> AnyElement {
     let color = crate::limit_bar::tint(left, cx.theme().foreground.opacity(0.85), cx);
@@ -3379,6 +3397,7 @@ fn inbox_rows(inbox: &[(Thread, Why)], open: bool) -> (Vec<String>, usize) {
 
 impl Render for Sidebar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.width = (self.workspace.read(cx)).sidebar_width(window.viewport_size().width.as_f32());
         #[cfg(any(test, feature = "test-support", feature = "shots"))]
         crate::test_support::rendered("Sidebar");
         ui::keep_placeholder(&self.search, t!("sidebar-search"), window, cx);
@@ -3424,7 +3443,8 @@ impl Render for Sidebar {
             .into_iter()
             .map(|(t, why)| (t.clone(), why))
             .collect();
-        self.finished = if self.hovered {
+        // While searching it would take threads the list doesn't show.
+        self.finished = if self.hovered && !searching {
             ws.finished_threads()
         } else {
             HashMap::new()
@@ -3791,6 +3811,7 @@ impl Render for Sidebar {
             let pid = g.pid;
             let in_box = pid == INBOX;
             let is_project = !in_box && pid != STUDY;
+            let air = look::group_gap(!in_box && !g.rows.is_empty());
             // Projects are things under one label; the Inbox above them is listed by what it's for.
             if is_project && first_project {
                 // A row of its own, so a thread rising past it to the Inbox isn't painted under it.
@@ -3815,8 +3836,8 @@ impl Render for Sidebar {
                 ));
                 first_project = false;
             }
-            // Each group leaves a little air under it, the same wherever it sorts, so its rows never
-            // move against it as groups trade places.
+            // Each group leaves a little air under it, more when it's open, the same wherever it sorts,
+            // so its rows never move against it as groups trade places.
             let mut group = if in_box {
                 look::inbox_card()
             } else {
@@ -3978,11 +3999,7 @@ impl Render for Sidebar {
             };
             live_groups.push((
                 format!("live-g-{pid}").into(),
-                div()
-                    .w_full()
-                    .pb(px(look::GROUP_GAP))
-                    .child(group)
-                    .into_any_element(),
+                div().w_full().pb(px(air)).child(group).into_any_element(),
             ));
         }
         // Nothing live: the list says so, quietly, on the titles' line, where the Inbox would be
@@ -4119,7 +4136,8 @@ impl Render for Sidebar {
                         theme.muted_foreground,
                     ))
                 });
-            let mut group = v_flex().w_full().pb(px(look::GROUP_GAP)).child(header);
+            let air = look::group_gap(!threads.is_empty());
+            let mut group = v_flex().w_full().pb(px(air)).child(header);
             device_count += 1;
             if let Some(note) = offline {
                 group = group.child(
@@ -4373,10 +4391,7 @@ impl Render for Sidebar {
         v_flex()
             .id("sidebar")
             .test_support()
-            .w(px(self
-                .workspace
-                .read(cx)
-                .sidebar_width(window.viewport_size().width.as_f32())))
+            .w(px(self.width))
             .h_full()
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| this.hover_changed(*hovered, cx)))
             .on_mouse_move(cx.listener(|this, _: &MouseMoveEvent, _, cx| this.pointer_moved(cx)))

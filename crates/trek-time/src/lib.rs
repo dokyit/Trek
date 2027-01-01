@@ -70,6 +70,18 @@ pub fn elapsed(d: std::time::Duration) -> String {
     }
 }
 
+/// How long something has run, for a list: "13s", then "12m", then "1h 4m". No seconds past the
+/// first minute, so a row's words keep their width and its title its room.
+pub fn running(d: std::time::Duration) -> String {
+    let (s, m) = (d.as_secs(), d.as_secs() / 60);
+    match m {
+        0 => format!("{s}s"),
+        1..60 => format!("{m}m"),
+        m if m % 60 == 0 => format!("{}h", m / 60),
+        m => format!("{}h {}m", m / 60, m % 60),
+    }
+}
+
 /// "in 14m", "in 2h 14m", "Fri 3:00 PM (in 3d)": how long until a unix-ms instant.
 pub fn until(ms: i64) -> Said {
     let now = trek_core::store::now_ms();
@@ -205,7 +217,7 @@ pub fn morning<Tz: TimeZone>(now: &DateTime<Tz>, days: i64) -> Option<DateTime<T
 
 #[cfg(test)]
 mod tests {
-    use super::{countdown, in_a_sentence, morning, reset_clock, short_date};
+    use super::{countdown, in_a_sentence, morning, reset_clock, running, short_date};
     use chrono::{
         DateTime, FixedOffset, MappedLocalTime, NaiveDate, NaiveDateTime, Offset, TimeZone,
     };
@@ -221,6 +233,17 @@ mod tests {
     fn fmt(t: Option<DateTime<FixedOffset>>) -> String {
         t.map(|t| t.format("%Y-%m-%d %H:%M %:z").to_string())
             .unwrap_or_default()
+    }
+
+    #[test]
+    fn a_running_clock_drops_its_seconds_after_the_first_minute() {
+        let said = |s| running(std::time::Duration::from_secs(s));
+        assert_eq!(said(0), "0s");
+        assert_eq!(said(13), "13s");
+        assert_eq!(said(60), "1m");
+        assert_eq!(said(12 * 60 + 59), "12m");
+        assert_eq!(said(3600), "1h");
+        assert_eq!(said(3600 + 4 * 60 + 9), "1h 4m");
     }
 
     #[test]

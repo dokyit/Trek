@@ -14389,7 +14389,7 @@ fn chat_at_work(l: &LiveThread) -> bool {
 }
 
 /// Until when a thread is snoozed: its time, and its day unless that's today.
-fn snoozed_until(at: i64) -> String {
+pub(crate) fn snoozed_until(at: i64) -> String {
     use chrono::{Datelike as _, Timelike as _};
     let Some(at) = chrono::DateTime::from_timestamp_millis(at) else {
         return String::new();

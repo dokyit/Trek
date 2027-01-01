@@ -562,7 +562,7 @@ fn a_parent_waiting_on_its_sub_agent_is_at_work_not_in_the_inbox() {
         );
         trek.render(cx);
         assert!(trek.visible(cx, format!("live-line-waiting-{id}")));
-        assert!(trek.visible(cx, format!("live-line-kids-{id}")));
+        assert!(trek.visible(cx, format!("live-line-agents-{id}")));
         assert!(trek.visible(cx, "stop"));
         assert!(
             !seen.borrow().iter().any(|m| m.starts_with("Finished")),
