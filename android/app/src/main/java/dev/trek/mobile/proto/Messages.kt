@@ -558,7 +558,7 @@ sealed interface ServerMessage {
                     "phone_sign_in", "icon",
                     "rules", "rule_test", "git_status", "git_diff", "git_branches", "tool_output",
                     "commands", "side_chat", "switch_preview", "turn_preview", "background_output", "media",
-                    "note_asset", "note_image", "note_file_chunk" -> Reply(type, re, o)
+                    "note_asset", "note_image", "note_file_chunk", "pull_requests", "pull_requests_changed" -> Reply(type, re, o)
                     else -> Unknown(type, re)
                 }
             }.getOrElse { Unknown(type, re) }

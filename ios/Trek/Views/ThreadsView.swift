@@ -198,9 +198,10 @@ struct ThreadsView: View {
         }
         // A place that took the sidebar's room (Bots, side by side) was left for another: the
         // sidebar is back. (Not for Settings, which opens over the place and leaves it there.)
-        // (Nor on the way to Bots: its page takes the room in the same pass, and this would undo it.)
+        // (Nor on the way to Bots or the pull requests: those pages take the room in the same pass,
+        // and this would undo it.)
         .onChange(of: current) { old, new in
-            if old != .settings, new != .settings, new != .bots { sidebar.bringBack() }
+            if old != .settings, new != .settings, new != .bots, new != .pulls { sidebar.bringBack() }
             // Basecamp opens with the sidebar's "Needs you" as one line again.
             if new == .basecamp, old != .settings { needsUnfolded = false }
         }
@@ -261,6 +262,7 @@ struct ThreadsView: View {
         if splitting, place != nil {
             // The Mac sidebar's places, above its threads: each opens beside the list.
             PlaceRows(current: current, hasComputer: model.links.contains { !$0.isPhone },
+                      pulls: model.pullsLink.map { current == .pulls ? 0 : model.pullsFeed(on: $0).needsYou },
                       waiting: Basecamp.beside(model.computer?.waiting(basecampRange) ?? [], open: current == .basecamp)) { open($0) }
                 .reportsListHead($head)
                 .listRowBackground(yieldedGround)
@@ -1619,11 +1621,14 @@ private struct MachineFilterBar: View {
 }
 
 /// The places above an iPad sidebar's threads, as the Mac's sidebar has them: Basecamp (⌘1), Notes
-/// (⌘2), Study (⌘3), Bots (⌘4) and Search (⌘F), each opening beside the list. The one open wears the picked row's ground.
+/// (⌘2), Study (⌘3), Bots (⌘4), the pull requests and Search (⌘F), each opening beside the list. The one open wears the picked row's ground.
 private struct PlaceRows: View {
     var current: MainTab
     /// Basecamp is a computer's: there with one paired.
     var hasComputer: Bool
+    /// How many pull requests need the person, while another place is open. Nil: the computer
+    /// doesn't list them, and they have no row.
+    var pulls: Int?
     /// How many of Basecamp's rows need the person, while another place is open (`Basecamp.beside`).
     var waiting: Int
     var open: (MainTab) -> Void
@@ -1642,6 +1647,9 @@ private struct PlaceRows: View {
                 .keyboardShortcut("3", modifiers: .command)
             row(.bots, IntegrationKind.bots.title, IntegrationKind.bots.symbol)
                 .keyboardShortcut("4", modifiers: .command)
+            if let pulls {
+                row(.pulls, "Pull requests", TrekSymbol.pullRequest, count: pulls)
+            }
             row(.search, "Search", TrekSymbol.search)
                 .keyboardShortcut("f", modifiers: .command)
         }

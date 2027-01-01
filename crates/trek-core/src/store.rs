@@ -1355,6 +1355,7 @@ impl Store {
             "review_notes",
             "thread_context",
             "pr_checks",
+            "pr_links",
             "token_usage",
             "turn_stops",
             "waits",

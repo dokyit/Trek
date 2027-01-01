@@ -8,6 +8,8 @@ enum BasecampRoute: Hashable {
     case integration(IntegrationKind)
     /// Study: start a session, or go back to one.
     case study
+    /// The computer's pull requests.
+    case pulls
 }
 
 /// Which range's numbers stay on screen while another is read.
@@ -179,6 +181,7 @@ struct BasecampView: View {
                 case .thread(let id): ThreadView(threadID: id)
                 case .usage: UsageView()
                 case .integration(let kind): IntegrationPlace(kind: kind)
+                case .pulls: PullRequestsPlace { path.append(.thread($0)) }
                 case .study: StudyPlace { path.append(.thread($0)) }
                 }
             }

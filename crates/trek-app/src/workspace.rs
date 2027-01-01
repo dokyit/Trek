@@ -56,6 +56,7 @@ pub mod idle_transcripts;
 pub mod project_setup;
 #[cfg(test)]
 mod prompt_budget;
+pub mod pulls;
 pub mod purchase;
 mod recover;
 pub mod relocate;
@@ -2715,6 +2716,8 @@ pub struct Workspace {
     pub worktree_apps: worktree_apps::WorktreeApps,
     /// Pull requests threads opened, and what their checks say (`pr_checks`).
     pub pr_checks: pr_checks::PrChecks,
+    /// The projects' pull requests, for the devices that look at them (`pulls`).
+    pub pulls: pulls::PullList,
     pub live: HashMap<String, LiveThread>,
     pub route: Route,
     /// Onboarding is to start over at this step (`open_onboarding`); the onboarding view takes it.
@@ -3455,6 +3458,7 @@ impl Workspace {
             import_summary: None,
             worktree_apps: worktree_apps::WorktreeApps::load(&store_for_loads),
             pr_checks: pr_checks::PrChecks::load(&store_for_loads),
+            pulls: pulls::PullList::load(&store_for_loads),
             live: HashMap::new(),
             route,
             onboarding_restart: None,

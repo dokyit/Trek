@@ -41,6 +41,8 @@ object Feature {
     const val FAILED_CHECKS = "failed_checks"
     const val CONTEXT_CARD = "context_card"
     const val BOT_SETUP = "bot_setup"
+    /** The projects' pull requests in one list, to look at and to open. */
+    const val PULL_REQUESTS = "pull_requests"
 }
 
 /** The computer's snooze menu. */

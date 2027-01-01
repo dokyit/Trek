@@ -311,7 +311,8 @@ fn the_phones_drawings_are_made_from_the_desktops_icons() {
 /// What stands under a "From:" line was drawn from it, as far as can be told without drawing it
 /// again: Android has a path for each shape, and Lucide's own paths number for number, its arcs'
 /// flags spaced out for Compose (circles and lines are only counted); the iPhone has all 27 weights
-/// and sizes, none of them another icon's (that no shape is missing from them all isn't seen here).
+/// and sizes, none of them another icon's (a shape missing from them all is seen for lines only:
+/// `the_iphones_drawings_have_their_icons_lines`).
 #[test]
 fn the_phones_drawings_draw_what_they_were_made_from() {
     let mut problems = vec![];
@@ -360,6 +361,46 @@ fn the_phones_drawings_draw_what_they_were_made_from() {
             }
         }
     }
+    assert!(problems.is_empty(), "{problems:#?}\n{FIX}");
+}
+
+/// A `<line>` of an icon is where it belongs in the iPhone's drawing: its outline passes both ends.
+/// (The script once read attribute names without their digits, so every `x1` was 0 and the line fell
+/// out of the icon's corner: a pull request without its stem, a server without its lights.)
+#[test]
+fn the_iphones_drawings_have_their_icons_lines() {
+    let (mut problems, mut lines) = (vec![], 0);
+    for drawing in iphone().into_values().collect::<BTreeSet<_>>() {
+        let file = format!("{IOS_DRAWINGS}/{drawing}.symbolset/{drawing}.svg");
+        let text = read(&file);
+        let from = text.split_once("<!-- From: ").unwrap().1;
+        let from = from.split_once(" -->").unwrap().0;
+        let regular = text.split_once("<g id=\"Regular-M\"").unwrap().1;
+        let outline: Vec<f64> = numbers(quoted(regular, " d=\"").next().unwrap(), false)
+            .into_iter()
+            .filter_map(|n| n.parse().ok())
+            .collect();
+        for line in from
+            .split_inclusive('>')
+            .filter(|shape| shape.starts_with("<line"))
+        {
+            lines += 1;
+            let at = |name: &str| -> f64 {
+                let before = format!(" {name}=\"");
+                let value = quoted(line, &before).next().unwrap();
+                value.parse().unwrap()
+            };
+            for (x, y) in [(at("x1"), at("y1")), (at("x2"), at("y2"))] {
+                // The script's medium size: 4.5 to a unit of Lucide's grid, its middle 36.3 over the
+                // baseline, and a stroke of 8 (so the outline is 4 from the line's end).
+                let (x, y) = (4.5 * x, 4.5 * (y - 12.0) - 36.3);
+                if !outline.chunks(2).any(|p| (p[0] - x).hypot(p[1] - y) < 6.0) {
+                    problems.push(format!("{file} doesn't draw {line}"));
+                }
+            }
+        }
+    }
+    assert!(lines >= 5, "{lines}");
     assert!(problems.is_empty(), "{problems:#?}\n{FIX}");
 }
 

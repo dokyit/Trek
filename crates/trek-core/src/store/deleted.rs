@@ -27,6 +27,7 @@ const OF_A_THREAD: &[&str] = &[
     "reviews",
     "review_notes",
     "pr_checks",
+    "pr_links",
     "token_usage",
     "turn_stops",
     "waits",

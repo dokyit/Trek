@@ -2882,7 +2882,7 @@ struct JobJson {
 }
 
 /// An RFC 3339 time as unix ms; 0 for none (GitHub's `0001-01-01T00:00:00Z` included).
-fn unix_ms(s: &str) -> i64 {
+pub(crate) fn unix_ms(s: &str) -> i64 {
     chrono::DateTime::parse_from_rfc3339(s)
         .map(|d| d.timestamp_millis().max(0))
         .unwrap_or(0)
@@ -3066,6 +3066,49 @@ pub(crate) fn gh_with(path: Option<&Path>, dir: &Path) -> Option<std::process::C
         c.current_dir(trek_core::paths::home());
     }
     Some(c)
+}
+
+/// How long `gh` may take with one question.
+pub(crate) const GH_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// What `gh` says, if it's done within `wait` (`TimedOut` otherwise, and it's stopped).
+pub(crate) fn gh_output(
+    mut gh: std::process::Command,
+    wait: std::time::Duration,
+) -> std::io::Result<std::process::Output> {
+    use std::io::Read;
+    use std::process::Stdio;
+    let mut child = gh
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    // Both are read as they come: a full pipe would hold it up.
+    fn all(from: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<Vec<u8>> {
+        std::thread::spawn(move || {
+            let mut said = Vec::new();
+            let _ = from.map(|mut f| f.read_to_end(&mut said));
+            said
+        })
+    }
+    let (out, err) = (all(child.stdout.take()), all(child.stderr.take()));
+    let began = std::time::Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if began.elapsed() > wait {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    Ok(std::process::Output {
+        status,
+        stdout: out.join().unwrap_or_default(),
+        stderr: err.join().unwrap_or_default(),
+    })
 }
 
 #[derive(Deserialize, Default)]

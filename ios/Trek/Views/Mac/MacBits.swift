@@ -130,12 +130,18 @@ struct WordFlow: Layout {
         for line in lines(width: bounds.width, subviews: subviews) {
             var x = bounds.minX
             for i in line.items {
-                let size = subviews[i].sizeThatFits(.unspecified)
+                let size = Self.size(subviews[i], within: bounds.width)
                 subviews[i].place(at: CGPoint(x: x, y: y + (line.height - size.height) / 2), proposal: ProposedViewSize(size))
                 x += size.width + spacing
             }
             y += line.height + lineSpacing
         }
+    }
+
+    /// A part wider than the whole line (a long name) gives way within it.
+    private static func size(_ view: LayoutSubview, within width: CGFloat) -> CGSize {
+        let own = view.sizeThatFits(.unspecified)
+        return own.width <= width ? own : view.sizeThatFits(ProposedViewSize(width: width, height: nil))
     }
 
     private struct Line {
@@ -148,7 +154,7 @@ struct WordFlow: Layout {
         var out: [Line] = []
         var line = Line()
         for (i, view) in subviews.enumerated() {
-            let size = view.sizeThatFits(.unspecified)
+            let size = Self.size(view, within: width)
             let extra = line.items.isEmpty ? size.width : spacing + size.width
             if !line.items.isEmpty, line.width + extra > width {
                 out.append(line)

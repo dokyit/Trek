@@ -194,9 +194,10 @@ struct PlaceMissing: View {
     }
 }
 
-/// The places Basecamp opens on an iPhone, where the tab bar has no room for more: Bots and
-/// Study (Connections are in Settings).
+/// The places Basecamp opens on an iPhone, where the tab bar has no room for more: Bots, Study
+/// and, from a computer that has them, its pull requests (Connections are in Settings).
 struct BasecampPlaceRows: View {
+    @Environment(AppModel.self) private var model
     var open: (BasecampRoute) -> Void
 
     private struct Place: Identifiable {
@@ -207,14 +208,17 @@ struct BasecampPlaceRows: View {
         var id: String { title }
     }
 
-    private let places = [
+    private var places: [Place] { Self.always + (model.pullsLink == nil ? [] : [Self.pulls]) }
+    private static let pulls = Place(title: "Pull requests", symbol: TrekSymbol.pullRequest,
+                                     hint: "Those of your projects, and what needs you", route: .pulls)
+    private static let always = [
         Place(title: IntegrationKind.bots.title, symbol: IntegrationKind.bots.symbol, hint: IntegrationKind.bots.summary,
               route: .integration(.bots)),
         Place(title: StudySessions.title, symbol: StudySessions.symbol, hint: StudySessions.summary, route: .study),
     ]
 
     var body: some View {
-        // Two places to go, in words: no box round either, and the symbols quiet (the accent is
+        // Places to go, in words: no box round either, and the symbols quiet (the accent is
         // for what's chosen, docs/COLOUR.md).
         WordFlow(spacing: 22, lineSpacing: 0) {
             ForEach(places) { place in

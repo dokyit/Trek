@@ -68,7 +68,7 @@ pub fn rewrite_url(url: &str, scheme: Scheme) -> String {
 }
 
 /// The host (no user, no port) and the path (no leading `/`) of a git URL.
-fn host_and_path(url: &str) -> Option<(String, String)> {
+pub(crate) fn host_and_path(url: &str) -> Option<(String, String)> {
     let (host, path) = match url.split_once("://") {
         Some((_, rest)) => {
             let (authority, path) = rest.split_once('/')?;
