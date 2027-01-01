@@ -73,7 +73,7 @@ struct HeldNotice: View {
         case .waking:
             ProgressView().controlSize(.small).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }.accessibilityHidden(true)
         case .asked, .failed:
-            Image(systemName: held.stage == .asked && link.sleptAt != nil ? "moon.zzz" : "wifi.exclamationmark")
+            (held.stage == .asked && link.sleptAt != nil ? Image(symbol: TrekSymbol.snooze) : Image(systemName: "wifi.exclamationmark"))
                 .font(.ui(.callout))
                 .foregroundStyle(Trek.muted)
                 .accessibilityHidden(true)
