@@ -137,6 +137,11 @@ data class ThreadUi(
     val error: String? = null,
     /** A page of earlier items is on its way. */
     val loadingEarlier: Boolean = false,
+    /**
+     * The seq a `subscribe` for what's newer went out with, while it has no answer: after a
+     * connection that ended first, the last page is asked for instead.
+     */
+    val askedAfter: Long? = null,
 )
 
 /** A short message over the screen in front. */
@@ -318,11 +323,15 @@ class AppModel(
     private fun subscribe(key: String, flow: MutableStateFlow<ThreadUi>, afterSeq: Long?) {
         val (hostId, threadId) = split(key) ?: return
         val conn = connections[hostId] ?: return
+        if (afterSeq != null) flow.update { it.copy(askedAfter = afterSeq) }
         scope.launch {
             try {
                 // The reply is applied where every message is, in arrival order (`received`).
                 conn.request(ClientMessage.Subscribe(threadId, afterSeq = afterSeq, limit = 200), timeoutMs = 20_000)
             } catch (e: RequestFailed) {
+                if (e.code != RequestFailed.UNSURE && e.code != RequestFailed.UNREADABLE) {
+                    flow.update { if (it.askedAfter == afterSeq) it.copy(askedAfter = null) else it }
+                }
                 if (!flow.value.store.loaded) flow.update { it.copy(error = e.message) }
             }
         }
@@ -378,13 +387,17 @@ class AppModel(
                     reply
                 }
                 flow.update { if (it.store.gap == gap) it.copy(store = it.store.fill(pages, generation)) else it }
+                // What was kept is another place along than the computer has it: further back.
+                if (flow.value.store.gap.let { it != null && it != gap }) fillGap(key, flow)
             } catch (e: RequestFailed) {
+                // The connection went: the gap stands, and the next one's transcript asks again.
+                if (e.code == RequestFailed.UNSURE || e.code == RequestFailed.NOT_SENT) return@launch
                 // Not checked: what was kept stays, unless it would sit across a hole.
                 flow.update { ui ->
                     val s = ui.store
                     val g = s.gap
                     if (s.generation != generation || g == null) ui
-                    else if (g.missing == 0) ui.copy(store = s.copy(gap = null))
+                    else if (g.missing == 0 && !g.moved) ui.copy(store = s.copy(gap = null))
                     else ui.copy(store = s.copy(items = s.items.dropWhile { it.id != g.before }, gap = null, more = true))
                 }
             }
@@ -1186,11 +1199,17 @@ class AppModel(
         return if (i > 0) key.substring(0, i) to key.substring(i + 1) else null
     }
 
-    /** After a reconnect, every open thread of that computer picks up where it was. */
+    /**
+     * After a reconnect, every open thread of that computer picks up where it was. Where the last
+     * ask for what's newer from there was never answered, its last page is asked for: a computer
+     * can have more to say than gets through in one message, and the connection ends. What's here
+     * stays on the screen, with the reader's place (`ThreadStore.transcript`).
+     */
     private fun resubscribe(hostId: String) {
         for ((key, flow) in open) {
             if (!key.startsWith("$hostId:")) continue
-            val seq = flow.value.store.seq.takeIf { flow.value.store.loaded }
+            val now = flow.value
+            val seq = now.store.seq.takeIf { now.store.loaded && now.askedAfter != it }
             subscribe(key, flow, seq)
         }
     }
@@ -1532,7 +1551,7 @@ class AppModel(
             }
             // A `subscribe` reply, in the order it came.
             is ServerMessage.Transcript -> open["$hostId:${m.threadId}"]?.let { flow ->
-                flow.update { it.copy(store = it.store.transcript(m.reset, m.items, m.seq, m.more), error = null) }
+                flow.update { it.copy(store = it.store.transcript(m.reset, m.items, m.seq, m.more), error = null, askedAfter = null) }
                 fillGap("$hostId:${m.threadId}", flow)
             }
             else -> Unit

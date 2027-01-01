@@ -21,9 +21,10 @@ data class ThreadStore(
     /**
      * Before the item [before] (the first of a page sent whole), [missing] items aren't here, and
      * the [limit] items before it are asked for: the missing ones and enough of what was kept to
-     * see whether it still stands.
+     * see whether it still stands. [moved]: what was kept right before them doesn't (a card moved
+     * down a long thread, and everything after it with another id), so more of it is asked for.
      */
-    data class Gap(val before: String, val limit: Int, val missing: Int)
+    data class Gap(val before: String, val limit: Int, val missing: Int, val moved: Boolean = false)
 
     /**
      * A `transcript` reply. Not `reset`: its items continue what's here. `reset`: the page sent
@@ -46,13 +47,16 @@ data class ThreadStore(
         }
         val f = if (loaded) fit(items, this.items) else Fit.Rewritten
         var s = when (f) {
-            is Fit.Continues -> copy(items = closingMissed(this.items.take(f.keep), items), gap = null)
+            // A hole further up that's still being filled stays one.
+            is Fit.Continues -> copy(items = closingMissed(this.items.take(f.keep), items))
             Fit.Covers -> copy(items = emptyList(), more = more, gap = null)
             Fit.Rewritten -> {
                 val first = items.filter { it.id.startsWith("i") }.minByOrNull { position(it.id) ?: Long.MAX_VALUE }
                 val start = first?.let { position(it.id) }
+                // What's above a hole not filled yet goes: only what follows it runs on into the page.
+                val held = gap?.takeIf { it.missing > 0 || it.moved }?.let { g -> this.items.dropWhile { it.id != g.before } } ?: this.items
                 var kept = if (start == null || !more) emptyList()
-                else this.items.filter { !it.id.startsWith("r") && (position(it.id) ?: Long.MAX_VALUE) < start }
+                else held.filter { !it.id.startsWith("r") && (position(it.id) ?: Long.MAX_VALUE) < start }
                 val top = kept.filter { it.id.startsWith("i") }.mapNotNull { position(it.id) }.maxOrNull()
                 val missing = if (start != null && top != null) (start - top - 1).coerceIn(0L, BRIDGE.toLong() + 1).toInt() else 0
                 // The page's first item is the one held under its id: nothing before it moved, so
@@ -102,7 +106,8 @@ data class ThreadStore(
     /**
      * The items before [gap] (a `transcript_page`), checked against what was kept: kept items stay
      * up to the first that the computer no longer has as it was, and the page's items take over
-     * from there, the missing ones included. A page for an earlier [generation] is for a
+     * from there, the missing ones included. When that's the page's very first, what was kept
+     * before it is checked too: another [gap]. A page for an earlier [generation] is for a
      * transcript that no longer is.
      */
     fun fill(found: List<Item>, generation: Int): ThreadStore {
@@ -120,7 +125,9 @@ data class ThreadStore(
         val now = got.associateBy { it.id }
         val keep = head.filter { (position(it.id) ?: Long.MIN_VALUE) < from }.map { now[it.id] ?: it }
         val add = got.filter { position(it.id)!! >= from }
-        return copy(items = keep + add + tail, gap = null)
+        val first = got.first()
+        val further = position(first.id) == from && keep.isNotEmpty()
+        return copy(items = keep + add + tail, gap = if (further) Gap(first.id, MAX_FILL, missing = 0, moved = true) else null)
     }
 
     /** A page of earlier items: put before what's here, each id once, leaving out ids already held. */

@@ -1109,14 +1109,22 @@ final class AppModel {
     /// Who has `tid`'s transcript open.
     func holders(of tid: String) -> Set<String> { holders[tid] ?? [] }
 
-    /// Asks the host for `s`'s transcript: what's newer than what's here, or (`whole`, or nothing
-    /// here yet) its last page. A refusal, or no answer in time, while nothing of it is here shows
-    /// in the thread with Try again (`ThreadStore.failure`) instead of a spinner that never ends.
+    /// Asks the host for `s`'s transcript: what's newer than what's here, or its last page (`whole`,
+    /// nothing here yet, or the last ask for what's newer from here was never answered: a Mac can have
+    /// more to say than one message may hold, and the connection ends). A refusal, or no answer in
+    /// time, while nothing of it is here shows in the thread with Try again (`ThreadStore.failure`)
+    /// instead of a spinner that never ends.
     private func resubscribe(_ s: ThreadStore, on link: HostLink? = nil, whole: Bool = false) {
-        protocolLog.info("transcript \(s.id, privacy: .public): subscribe after \(s.loaded && !whole ? String(s.seq) : "-", privacy: .public)")
+        let after = s.loaded && !whole && s.unansweredAfter != s.seq ? s.seq : nil
+        protocolLog.info("transcript \(s.id, privacy: .public): subscribe after \(after.map(String.init) ?? "-", privacy: .public)")
         if s.failure != nil { s.failure = nil }
-        request(.subscribe(threadId: s.id, afterSeq: s.loaded && !whole ? s.seq : nil, limit: Self.firstPage), on: link) { [weak self, weak s] reply in
-            guard let self, let s, case .error(_, let code, let text) = reply else { return }
+        request(.subscribe(threadId: s.id, afterSeq: after, limit: Self.firstPage), on: link) { [weak self, weak s] reply in
+            guard let self, let s else { return }
+            guard case .error(_, let code, let text) = reply else {
+                s.unansweredAfter = nil
+                return
+            }
+            if let after, code.unsure { s.unansweredAfter = after }
             // Not sent, or the connection went: the thread says the machine can't be reached,
             // and a new connection asks again by itself.
             guard code != .notSent, code != .dropped else { return }

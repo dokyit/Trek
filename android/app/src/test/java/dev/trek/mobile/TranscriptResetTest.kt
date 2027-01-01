@@ -45,6 +45,50 @@ class TranscriptResetTest {
         assertEquals(now.dropWhile { it.id != first }.map(ThreadStore::mark), filled.says())
     }
 
+    @Test fun theSamePageOnceMoreLeavesTheHoleToBeFilled() {
+        val before = Transcripts.of(60)
+        val now = Transcripts.of(300, ended = true)
+        val page = Transcripts.last(now, 60)
+        val after = loaded(before, 200).transcript(reset = true, items = page, seq = 10_000, more = true)
+        val gap = after.gap!!
+        // Told to read it again while the missing ones are on their way: they still go in.
+        val again = after.transcript(reset = true, items = page, seq = 10_000, more = true)
+        assertEquals(gap, again.gap)
+        val filled = again.fill(Transcripts.before(now, gap.before, gap.limit + gap.missing), after.generation)
+        val first = filled.items.first().id
+        assertNull(filled.gap)
+        assertEquals(now.dropWhile { it.id != first }.map(ThreadStore::mark), filled.says())
+    }
+
+    @Test fun aCardThatMovesWhileAHoleIsBeingFilledLeavesNoneBehind() {
+        val was = Transcripts.of(300, ended = true)
+        val holed = loaded(Transcripts.of(60), 200).transcript(reset = true, items = Transcripts.last(was, 200), seq = 10_000, more = true)
+        assertTrue(holed.gap!!.missing > 0)
+        val old = 100
+        val now = (was.take(old) + was.drop(old + 1) + was[old]).mapIndexed { i, item -> item.copy(id = "i$i", seq = i + 1L) }
+        var store = holed.transcript(reset = true, items = Transcripts.last(now, 60), seq = 20_000, more = true)
+        while (store.gap != null) store = store.fill(Transcripts.before(now, store.gap!!.before, store.gap!!.limit), store.generation)
+        val first = store.items.first().id
+        assertEquals(now.dropWhile { it.id != first }.map { it.id to ThreadStore.mark(it) }, store.items.map { it.id to ThreadStore.mark(it) })
+    }
+
+    @Test fun aCardMovedDownALongThreadIsThereOnceWithEveryItemUnderItsOwnId() {
+        // The reader went back past the card's old place, far above the page and its first check.
+        val was = Transcripts.of(400, ended = true)
+        val old = was.size - 1_200
+        val now = (was.take(old) + was.drop(old + 1) + was[old]).mapIndexed { i, item -> item.copy(id = "i$i", seq = i + 1L) }
+        var store = loaded(was, 1_500).transcript(reset = true, items = Transcripts.last(now, 200), seq = 10_000, more = true)
+        var asked = 0
+        while (store.gap != null) {
+            val gap = store.gap!!
+            store = store.fill(Transcripts.before(now, gap.before, gap.limit), store.generation)
+            assertTrue("asked $asked times", ++asked < 10)
+        }
+        val first = store.items.first().id
+        assertEquals(now.dropWhile { it.id != first }.map { it.id to ThreadStore.mark(it) }, store.items.map { it.id to ThreadStore.mark(it) })
+        assertEquals("i${was.size - 1_500}", first)
+    }
+
     @Test fun thoughtsDroppedAboveThePageAreCheckedAndPutRight() {
         // A long last turn: its empty thoughts are far above the 60 items sent.
         val working = Transcripts.of(10, lastTools = 100)

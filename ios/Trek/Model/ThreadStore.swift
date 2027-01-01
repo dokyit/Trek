@@ -301,6 +301,9 @@ final class ThreadStore {
     @ObservationIgnored private var starts: [Int] = []
     /// The highest seq seen from the subscription: where a resubscribe carries on from.
     @ObservationIgnored var seq: Int64 = 0
+    /// The seq an ask for what's newer went out with and got no answer: what's newer from there may
+    /// be more than one message holds, so the next ask is for the last page (`AppModel.resubscribe`).
+    @ObservationIgnored var unansweredAfter: Int64?
     @ObservationIgnored var subscribed = false
     /// Items that arrived and aren't in `blocks` yet: applied together, once per run loop pass.
     @ObservationIgnored private var queued: [TItem] = []
