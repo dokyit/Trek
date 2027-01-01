@@ -3946,11 +3946,15 @@ fn item_body(
         Item::Tool { id, detail, .. } if trek_core::lineage::of_row(id).is_some() => {
             thread_link(ws, id, detail)
         }
-        // A run GitHub hasn't named yet shows nowhere. It keeps its place, as ids are positions: an
-        // empty thought, which every phone app draws as nothing.
+        // A run GitHub hasn't named yet shows nowhere. It keeps its place, as ids are positions: a
+        // list of no changed files, which the phone apps draw nothing for and don't count as a
+        // step (an empty thought reads "Thought once"). Steps around it fold into two rows, as
+        // they do around its card.
         Item::Tool { id, detail, .. } if crate::pr_card::nameless_row(id, detail) => {
-            tr::ItemBody::Reasoning {
-                text: String::new(),
+            tr::ItemBody::Changes {
+                files: vec![],
+                added: 0,
+                removed: 0,
             }
         }
         // A PR, run or release card (`pr_card`): the card itself, or its one-line form when its

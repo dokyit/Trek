@@ -1822,7 +1822,7 @@ fn a_run_shows_once_it_has_a_name() {
                 .unwrap()
         });
         assert!(
-            matches!(&before[at].1, trek_remote::ItemBody::Reasoning { text } if text.is_empty()),
+            matches!(&before[at].1, trek_remote::ItemBody::Changes { files, .. } if files.is_empty()),
             "{before:?}"
         );
 
