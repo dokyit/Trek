@@ -382,7 +382,7 @@ fn stopping_the_team_stops_everyone_and_wakes_nobody() {
         pass(cx, Duration::from_secs(60));
         let after = team(&trek, cx);
         assert_eq!(after.count(Stands::live), 0, "{after:?}");
-        assert!(after.count(|s| s == Stands::Stopped) >= 4, "{after:?}");
+        assert_eq!(after.count(|s| s == Stands::Stopped), 5, "{after:?}");
         assert!(trek.read(cx, |ws, _| ws.pause(&limited).is_none()));
         // Nor does any of them say it's done with what it was asked.
         for id in &ids {

@@ -9,7 +9,8 @@ pub(super) const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS team_jobs (
   thread_id TEXT PRIMARY KEY, since INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS team_members (
-  thread_id TEXT PRIMARY KEY, lead_id TEXT NOT NULL, at INTEGER NOT NULL, until INTEGER
+  thread_id TEXT PRIMARY KEY, lead_id TEXT NOT NULL, at INTEGER NOT NULL, until INTEGER,
+  halted INTEGER NOT NULL DEFAULT 0
 );";
 
 /// A thread on a job: whose, since when it works on it, and till when, if it has left it (unix
@@ -20,6 +21,9 @@ pub struct TeamMember {
     pub lead: String,
     pub at: i64,
     pub until: Option<i64>,
+    /// The user stopped it with everyone on the job before it was done, and it has had nothing to
+    /// do since.
+    pub halted: bool,
 }
 
 impl Store {
@@ -60,9 +64,9 @@ impl Store {
     pub fn keep_team_member(&self, m: &TeamMember) -> Result<()> {
         self.with(|c| {
             c.execute(
-                "INSERT OR REPLACE INTO team_members (thread_id, lead_id, at, until)
-                 VALUES (?1, ?2, ?3, ?4)",
-                params![m.thread, m.lead, m.at, m.until],
+                "INSERT OR REPLACE INTO team_members (thread_id, lead_id, at, until, halted)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![m.thread, m.lead, m.at, m.until, m.halted],
             )?;
             Ok(())
         })
@@ -72,7 +76,7 @@ impl Store {
     pub fn team_members(&self) -> Result<Vec<TeamMember>> {
         self.with(|c| {
             let mut st = c.prepare(
-                "SELECT thread_id, lead_id, at, until FROM team_members ORDER BY at, rowid",
+                "SELECT thread_id, lead_id, at, until, halted FROM team_members ORDER BY at, rowid",
             )?;
             let rows = st.query_map([], |r| {
                 Ok(TeamMember {
@@ -80,6 +84,7 @@ impl Store {
                     lead: r.get(1)?,
                     at: r.get(2)?,
                     until: r.get(3)?,
+                    halted: r.get(4)?,
                 })
             })?;
             whole(rows, "who works on a job")

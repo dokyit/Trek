@@ -171,6 +171,14 @@ fn one_paused_there_goes_on_no_more_after_a_stop() {
         assert_eq!(stands(&trek, cx, &lead)[0].1, Stands::Stopped);
         let glance = trek.read(cx, |ws, _| ws.team_glance(&lead));
         assert!(glance.is_none(), "nobody is at work: {glance:?}");
+        // Once the limit lifts, an older Trek there says it's idle: stopped is what it is still.
+        let idle = |state| agent_row("t-1", "Build", state, now_ms() + 2_000);
+        row_now(&trek, cx, E, idle(tr::RunState::Idle));
+        assert_eq!(stands(&trek, cx, &lead)[0].1, Stands::Stopped);
+        // Until somebody goes on with it.
+        row_now(&trek, cx, E, idle(tr::RunState::Working));
+        row_now(&trek, cx, E, idle(tr::RunState::Idle));
+        assert_eq!(stands(&trek, cx, &lead)[0].1, Stands::Finished);
     });
 }
 
@@ -236,5 +244,42 @@ fn the_cost_says_its_this_computers_alone() {
         });
         let cost = took.cost().unwrap();
         assert!(cost.ends_with("on this computer"), "{cost}");
+    });
+}
+
+/// The other computer's side: its limit reset and nobody resumed it there, so a thread an agent
+/// here started isn't finished, as one it started there wouldn't be.
+#[test]
+fn one_nobody_resumes_there_isnt_finished() {
+    run(async |cx| {
+        let trek = common::open_with(cx, |s| s.mobile.agent_threads = true);
+        let (exec, base) = (cx.executor(), now_ms());
+        let start = exec.now();
+        trek.update(cx, move |ws, _| {
+            ws.clock = trek_app::workspace::Clock::new(move || {
+                base + (exec.now() - start).as_millis() as i64
+            })
+        });
+        let link = serve_as_machine_b(&trek, cx);
+        pair(&trek, cx, link).await;
+        let caller = trek.quiet_thread(cx);
+        let params = serde_json::json!({ "prompt": "mock:limit 5s", "title": "Build", "machine": "Machine B" });
+        let started = agent_call(&trek, cx, &caller, "start_thread", params)
+            .await
+            .unwrap();
+        let id = started["id"].as_str().unwrap();
+        let theirs = machines::split_id(id).unwrap().1.to_string();
+        let at = theirs.clone();
+        trek.wait(cx, "the limit to pause it", move |ws| {
+            ws.pause(&at).is_some()
+        })
+        .await;
+        let session = trek.read(cx, |ws, _| ws.thread(&theirs).unwrap().native_id.clone());
+        trek_agents::mock::lift_limit(&session.expect("a session"));
+        for _ in 0..30 {
+            cx.executor().advance_clock(Duration::from_secs(1));
+            cx.run_until_parked();
+        }
+        assert!(trek.read(cx, |ws, _| ws.pause(&theirs).is_some_and(|p| p.cleared)));
     });
 }

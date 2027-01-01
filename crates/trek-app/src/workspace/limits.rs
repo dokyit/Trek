@@ -951,9 +951,10 @@ impl Workspace {
             } else if resume {
                 self.resume_when_clear(&id, cx);
             } else {
-                // One an agent started stopped there all the same: it says so, and offers
+                // One an agent started, on another computer too, stopped there all the same: it says so, and offers
                 // Resume, until it goes on. Nobody reads a bot's working thread to press that.
-                let stays = self.thread(&id).is_some_and(super::lineage::agent_started)
+                let stays = (self.thread(&id).is_some_and(super::lineage::agent_started)
+                    || self.machine_start_of(&id).is_some())
                     && self.staff().of_thread(&id).is_none()
                     && !self.event_thread(&id);
                 self.mutate_thread(&id, cx, |t| {
