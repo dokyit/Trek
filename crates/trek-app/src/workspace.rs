@@ -3224,6 +3224,10 @@ impl Workspace {
         }
         // Read, and gone, before anything else a broken launch could trip over.
         let back = crate::come_back::note_for_this_launch(alone);
+        // Made beside the rest of the launch, which never waits for it.
+        let painting = back.as_ref().and_then(|note| {
+            crate::cover::Making::at_launch(note.cover.as_ref(), trek_core::VERSION, &settings)
+        });
         // TREK_ONBOARDING=1 replays onboarding without resetting anything (design review, support).
         let replay = std::env::var("TREK_ONBOARDING").is_ok_and(|v| v == "1");
         let mut this = Self::build(store, settings, alone, true, cx);
@@ -3235,6 +3239,7 @@ impl Workspace {
         }
         if let Some(note) = back {
             this.come_back(note, cx);
+            this.came_back.painting = painting;
         }
         this.detect_agents(cx);
         this.look_for_on_device_model(false, cx);

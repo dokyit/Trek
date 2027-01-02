@@ -23,6 +23,7 @@ pub mod command_palette;
 pub mod composer;
 pub mod context_popover;
 pub mod cost;
+pub mod cover;
 pub mod deep_link;
 pub mod designs;
 pub mod diff_review;
@@ -404,6 +405,8 @@ pub fn run() {
         }
     };
     perf::phase("claim");
+    // This Trek is the one for its folder: back from an update, its painting is begun now.
+    come_back::look_ahead();
 
     // `trek://` links (editors, browsers) arrive as bare strings with no App context;
     // they wait on a channel until the app's update loop picks them up.

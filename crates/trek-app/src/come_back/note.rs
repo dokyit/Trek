@@ -9,6 +9,7 @@
 //! It counts only for the launch it was written for: the version it names is the one running now,
 //! and it's minutes old ([`take`]). Any other launch opens as it always does.
 
+use crate::cover::Covered;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use trek_window_place::Placement;
@@ -53,6 +54,9 @@ pub struct ReturnNote {
     /// The threads with a window of their own.
     #[serde(default)]
     pub windows: Vec<Window>,
+    /// The main window as the update's painting covers it, with motion on.
+    #[serde(default)]
+    pub cover: Option<Covered>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -147,16 +151,30 @@ pub fn write(path: &Path, note: &ReturnNote) -> std::io::Result<()> {
 /// can't be read, another version's, an old one. One that can't be deleted isn't followed either,
 /// as it would be at every launch.
 pub fn take(path: &Path, version: &str, now: i64) -> Option<ReturnNote> {
-    let bytes = match std::fs::metadata(path) {
-        Ok(meta) if meta.is_file() && meta.len() <= MAX_BYTES => std::fs::read(path),
-        Ok(_) => Err(std::io::Error::other("not a note")),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
-        Err(e) => Err(e),
-    };
+    let bytes = bytes(path)?;
     if let Err(e) = std::fs::remove_file(path) {
         tracing::warn!("return note: can't delete {}: {e}", path.display());
         return None;
     }
+    read(bytes, version, now)
+}
+
+/// The same note with the file left as it is, for [`take`] to read and delete.
+pub fn peek(path: &Path, version: &str, now: i64) -> Option<ReturnNote> {
+    read(bytes(path)?, version, now)
+}
+
+/// What's in the file, if there is one.
+fn bytes(path: &Path) -> Option<std::io::Result<Vec<u8>>> {
+    Some(match std::fs::metadata(path) {
+        Ok(meta) if meta.is_file() && meta.len() <= MAX_BYTES => std::fs::read(path),
+        Ok(_) => Err(std::io::Error::other("not a note")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(e) => Err(e),
+    })
+}
+
+fn read(bytes: std::io::Result<Vec<u8>>, version: &str, now: i64) -> Option<ReturnNote> {
     let note: ReturnNote = bytes
         .and_then(|b| serde_json::from_slice(&b).map_err(std::io::Error::other))
         .inspect_err(|e| tracing::warn!("return note: unreadable: {e}"))
@@ -204,6 +222,12 @@ mod tests {
                 place: None,
                 front: true,
             }],
+            cover: Some(Covered {
+                dark: true,
+                width: 1280.,
+                height: 820.,
+                scale: 2.,
+            }),
         }
     }
 

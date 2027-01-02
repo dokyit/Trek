@@ -5,6 +5,7 @@
 
 pub mod note;
 
+use crate::cover::Covered;
 use crate::panels::RightPanel;
 use crate::root::TrekWindow;
 use crate::thread_window::ThreadWindow;
@@ -26,6 +27,8 @@ const MACHINE_LOOK: Duration = Duration::from_millis(400);
 pub struct CameBack {
     /// Places in transcripts nobody has gone to yet, and whether it's the thread's own window's.
     pub places: RefCell<Vec<(bool, Place)>>,
+    /// The update's painting, for the main window to take off itself as it opens (`cover`).
+    pub painting: Option<crate::cover::Making>,
     /// For when there's a window (`finish`).
     rest: Option<Rest>,
 }
@@ -64,6 +67,23 @@ pub fn note_for_this_launch(alone: bool) -> Option<ReturnNote> {
         .flatten()
 }
 
+/// The first thing a launch does, a second before its window: with a note for it there, the
+/// update's painting is begun (`cover::Making::ahead`), on a thread of its own. The note stays for
+/// [`note_for_this_launch`], which decides; without one this is a look for a file.
+pub fn look_ahead() -> Option<crate::cover::Making> {
+    // A capture run isn't isolated yet, and has no business in the user's folder (`main`).
+    let set = |name| std::env::var_os(name).is_some_and(|v| !v.is_empty());
+    let capture = set("TREK_SHOT_DIR");
+    if capture && !trek_core::paths::isolated() && !set("TREK_DATA_DIR") {
+        return None;
+    }
+    let was = note::peek(&note::path(), trek_core::VERSION, now_ms())?.cover?;
+    let settings = trek_core::paths::settings_file();
+    let ours =
+        move || capture || trek_core::paths::isolated() || trek_core::update::blocker().is_none();
+    Some(crate::cover::Making::ahead(was, settings, ours))
+}
+
 /// Trek is about to restart as `version`: keep where the user is for it. Not being able to is no
 /// reason to hold the update.
 pub fn leave(ws: &Entity<Workspace>, version: String, cx: &mut App) {
@@ -79,9 +99,11 @@ pub fn here(ws: &Entity<Workspace>, version: String, cx: &mut App) -> ReturnNote
         let ws = ws.read(cx);
         (ws.main_window, ws.thread_windows.clone())
     };
-    let (mut places, mut panel) = (vec![], None);
+    let (mut places, mut panel, mut cover) = (vec![], None, None);
+    let moves = ws.read(cx).motion(cx);
     if let Some(main) = main {
-        in_window(main, cx, |trek: &TrekWindow, _, cx| {
+        in_window(main, cx, |trek: &TrekWindow, window, cx| {
+            cover = moves.then(|| Covered::of(window, cx));
             let beside = trek.beside.as_ref().map(|b| &b.thread_view);
             places.extend(
                 std::iter::once(&trek.thread_view)
@@ -128,6 +150,7 @@ pub fn here(ws: &Entity<Workspace>, version: String, cx: &mut App) -> ReturnNote
         places,
         panel,
         windows,
+        cover,
     }
 }
 

@@ -71,6 +71,8 @@ pub struct TrekWindow {
     pub palette: Entity<CommandPalette>,
     /// Attachments up close, over everything else in the window.
     pub preview: Entity<crate::image_preview::ImagePreview>,
+    /// After an update, the painting clearing off the window.
+    pub reveal: Entity<crate::cover::Reveal>,
     /// Takes keyboard focus when whatever had it leaves the screen (the composer, once a settings
     /// page opens): with nothing focused, keys reach none of the window's shortcuts, ⌘K included.
     focus: FocusHandle,
@@ -340,6 +342,7 @@ impl TrekWindow {
             )
         });
         let preview = cx.new(|cx| crate::image_preview::ImagePreview::new(window, cx));
+        let reveal = cx.new(|cx| crate::cover::Reveal::new(workspace.clone(), cx));
         let subscriptions = vec![
             // The dock's showing and hiding changes the chat column's layout.
             cx.observe(&terminal_dock, |_, _, cx| cx.notify()),
@@ -798,6 +801,7 @@ impl TrekWindow {
             onboarding,
             palette,
             preview,
+            reveal,
             focus: cx.focus_handle(),
             composer_changed: true,
             panel_drag: None,
@@ -3467,11 +3471,14 @@ impl Render for TrekWindow {
             .child(self.palette.clone())
             .child(self.preview.clone())
             .children(crate::motion::leaving_sheet(window, cx))
+            .child(self.reveal.clone())
             // Windows: the caption buttons stay reachable over what covers the title bar.
             .children(
-                (self.palette.read(cx).open || self.preview.read(cx).is_open())
-                    .then(|| crate::chrome::caption_over_overlays(window, cx))
-                    .flatten(),
+                (self.palette.read(cx).open
+                    || self.preview.read(cx).is_open()
+                    || self.reveal.read(cx).showing())
+                .then(|| crate::chrome::caption_over_overlays(window, cx))
+                .flatten(),
             )
             // Over everything while an edge is in hand.
             .children(drag_cover)

@@ -7,6 +7,7 @@ mod common;
 use common::{Trek, launch, mock, new_project, run, settings, store_items, transcript};
 use gpui_kit::{AppContext as _, Entity, ListOffset, TestAppContext, px};
 use trek_app::come_back::{self, note};
+use trek_app::cover::{Covered, Making};
 use trek_app::thread_view::ThreadView;
 use trek_app::workspace::{PanelTool, Route, SettingsPage};
 use trek_core::store::{Store, now_ms};
@@ -280,5 +281,43 @@ fn every_other_page_comes_back_too() {
             let at = (SettingsPage::ALL.iter()).position(|p| p.label() == page.label());
             assert_eq!(at, Some(ix), "{page:?}");
         }
+    });
+}
+
+/// The painting begun as the process starts is the one the window gets, and the note it was begun
+/// from is still there for the launch itself. With no note nothing is begun.
+#[test]
+fn an_updates_painting_is_begun_before_the_app_is() {
+    run(async |cx| {
+        let trek = Run::new().launch(cx);
+        assert!(come_back::look_ahead().is_none(), "a normal start");
+        let ws = trek.ws.clone();
+        let mut left = cx.update(|cx| come_back::here(&ws, trek_core::VERSION.into(), cx));
+        left.from = "0.0.1".into();
+        let was = Covered {
+            dark: true,
+            width: 800.,
+            height: 600.,
+            scale: 1.,
+        };
+        left.cover = Some(was.clone());
+        note::write(&note::path(), &left).expect("note");
+        let at_launch = |was: &Covered| {
+            Making::at_launch(Some(was), trek_core::VERSION, &settings())
+                .expect("a painting for this launch")
+        };
+
+        let begun = come_back::look_ahead().expect("a painting");
+        assert!(note::path().exists(), "the launch reads the note itself");
+        assert!(at_launch(&was).is(&begun), "not made twice");
+        assert!(!at_launch(&was).is(&begun), "one launch, one painting");
+        let begun = come_back::look_ahead().expect("a painting");
+        let other = Covered {
+            width: 840.,
+            ..was.clone()
+        };
+        assert!(!at_launch(&other).is(&begun), "another window's");
+        assert!(note::take(&note::path(), trek_core::VERSION, now_ms()).is_some());
+        assert!(come_back::look_ahead().is_none(), "the note is gone");
     });
 }
