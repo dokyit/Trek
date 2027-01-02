@@ -112,8 +112,11 @@ const RAIL_MOST: f32 = 440.;
 const PANEL_LEAST: f32 = 220.;
 /// A panel's header (where its models come from, the search box) and edges, around its list.
 const PANEL_CHROME: f32 = 78.;
-/// The model panel's width.
+/// The model panel's width, the widest of the menu's.
 const MODEL_PANEL_W: f32 = 360.;
+/// The menu's own width, and its gap to the panel beside it.
+const MENU_W: f32 = 260.;
+const PANEL_GAP: f32 = 6.;
 /// What a model row's name has beside it, across the panel: the rail (its 30 px buttons, padding
 /// and hairline), the list's padding, the row's own, the star and the gaps between them.
 const MODEL_ROW_CHROME: f32 = 39. + 8. + 18. + 8. + 12.;
@@ -488,7 +491,8 @@ pub fn model_pill<H: PickerHost>(
         )
         .content(move |_, window, cx| {
             let fit = model_menu_fit(&pill_at, window);
-            me.update(cx, |h, cx| model_menu(h, fit, window, cx))
+            let keeps_room = keeps_room_beside(&pill_at, window);
+            me.update(cx, |h, cx| model_menu(h, fit, keeps_room, window, cx))
         })
         .into_any_element()
 }
@@ -501,6 +505,17 @@ fn model_menu_fit(pill_at: &std::cell::Cell<Option<Bounds<Pixels>>>, window: &Wi
             .map(|b| (f32::from(b.top()), f32::from(b.bottom()))),
         f32::from(window.viewport_size().height),
     )
+}
+
+/// Whether the window ends before the menu's widest panel would, with the menu at its pill. The kit
+/// moves a popup left to fit, so a menu sized by its content alone went aside as a panel opened,
+/// and the panel came under the pointer: the click meant for Model picked a model. So it keeps the
+/// room for that panel from the start, and nothing moves.
+fn keeps_room_beside(pill_at: &std::cell::Cell<Option<Bounds<Pixels>>>, window: &Window) -> bool {
+    pill_at.get().is_some_and(|pill| {
+        f32::from(pill.left()) + MENU_W + PANEL_GAP + MODEL_PANEL_W + MENU_MARGIN
+            > f32::from(window.viewport_size().width)
+    })
 }
 
 /// Open the model menu (the usage-limit bar's "Switch agent…").
@@ -521,6 +536,7 @@ fn close_model_menu<H: PickerHost>(this: &mut H, cx: &mut Context<H>) {
 fn model_menu<H: PickerHost>(
     host: &mut H,
     fit: MenuFit,
+    keeps_room: bool,
     window: &Window,
     cx: &mut Context<H>,
 ) -> AnyElement {
@@ -557,7 +573,7 @@ fn model_menu<H: PickerHost>(
         .unwrap_or_default();
     let value_cut = model_names::short_cut(&value, MODEL_VALUE_W, row_text_width(cx));
     let main = look::surface(cx)
-        .w(px(260.))
+        .w(px(MENU_W))
         .when(fast_ok, |el| {
             el.child(
                 look::row("mm-fast", false, cx)
@@ -680,9 +696,19 @@ fn model_menu<H: PickerHost>(
                 el.items_start()
             }
         })
-        .gap(px(6.))
+        .gap(px(PANEL_GAP))
         .child(main)
         .children(panel)
+        .when(keeps_room && sub != Some(Sub::Model), |el| {
+            // What's kept is the popup's, so a click there closes it, as one beside it would.
+            el.min_w(px(MENU_W + PANEL_GAP + MODEL_PANEL_W)).child(
+                div().flex_1().self_stretch().on_any_mouse_down(cx.listener(
+                    |this: &mut H, _, _, cx| {
+                        close_model_menu(this, cx);
+                    },
+                )),
+            )
+        })
         .into_any_element()
 }
 
