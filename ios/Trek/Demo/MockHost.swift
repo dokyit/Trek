@@ -47,6 +47,10 @@ final class MockHost: Backend {
     private var cardStates: [String: String] = [:]
     /// Its run was re-run: this time it passes.
     private var cardRerun = false
+    /// The pull requests' page is open on the phone.
+    var pullsOpen = false
+    /// What changes a moment after it opens did.
+    var pullsChanged = false
     let host: HostInfo
     /// What it says it runs on (`machine_info`).
     private let platform: String
@@ -551,6 +555,8 @@ final class MockHost: Backend {
             takeBotSetup(message, id: id)
         case .botChat, .botSend, .botSeen, .botPage:
             takeBotChats(message, id: id)
+        case .pullRequests, .pullRequestsClose:
+            takePulls(message, id: id)
         case .wakePeers, .wake, .inUse:
             // It doesn't list `wake`: never asked.
             break

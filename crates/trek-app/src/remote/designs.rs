@@ -81,7 +81,7 @@ fn picture_file(kept: &Kept, id: &str, max: u32) -> Option<PathBuf> {
 }
 
 /// `words` as plain text on one line, `most` characters of it: an agent may have written them.
-fn plain(words: &str, most: usize) -> String {
+pub(super) fn plain(words: &str, most: usize) -> String {
     let unseen = |c: &char| {
         // Marks that turn text around, join it unseen or take no room.
         matches!(*c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')

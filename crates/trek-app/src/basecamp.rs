@@ -2012,19 +2012,12 @@ impl Basecamp {
     fn plans(&self, i: &Insights, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let ws = self.workspace.read(cx);
-        let shown: Vec<String> = ws.usage_shown().iter().map(AgentId::key).collect();
-        let mut agents: Vec<(String, trek_agents::AgentStatus)> = ws
-            .agent_status
-            .iter()
-            .filter(|(k, s)| !s.limits.is_empty() && shown.contains(k))
-            .map(|(k, s)| (k.clone(), s.clone()))
-            .collect();
-        agents.sort_by(|a, b| a.0.cmp(&b.0));
+        let plans = ws.plan_rows();
         let line = theme.foreground.opacity(0.07);
         let cards =
-            agents.into_iter().enumerate().map(|(n, (key, status))| {
-                let agent = AgentId::from_key(&key);
-                let name = status.plan.clone().unwrap_or_else(|| agent.display_name());
+            plans.into_iter().enumerate().map(|(n, plan)| {
+                let agent = &plan.agent;
+                let name = plan.plan.clone().unwrap_or_else(|| agent.display_name());
                 v_flex()
                     .id(("basecamp-plan", n))
                     .test_support()
@@ -2040,10 +2033,10 @@ impl Basecamp {
                             .gap(px(8.))
                             .text_size(px(text::BODY))
                             .font_medium()
-                            .child(ui::agent_logo(&agent, px(14.), cx))
+                            .child(ui::agent_logo(agent, px(14.), cx))
                             .child(name),
                     )
-                    .children(status.limits.iter().map(|l| {
+                    .children(plan.limits.iter().map(|l| {
                         let left = crate::limit_bar::remaining(l.percent);
                         let percent = format!("{left:.0}");
                         let tint = crate::limit_bar::tint(left, theme.muted_foreground, cx);
@@ -2055,6 +2048,12 @@ impl Basecamp {
                             ),
                             None => t!("usage-left", left = percent),
                         };
+                        let as_of = plan.limit_as_of(&l.label).map(|at| {
+                            div()
+                                .text_size(px(text::META))
+                                .text_color(theme.muted_foreground)
+                                .child(crate::workspace::usage::as_of(at).shown().into_owned())
+                        });
                         v_flex()
                             .gap(px(4.))
                             .child(
@@ -2084,6 +2083,7 @@ impl Basecamp {
                                             )),
                                     ),
                             )
+                            .children(as_of)
                     }))
             });
         let cards: Vec<_> = cards.collect();
@@ -3644,31 +3644,27 @@ pub fn tile_data(recap: &Recap, ws: &Workspace) -> Vec<TileData> {
         ));
     }
     // Plan limits, for each agent on the Usage card that reports them: the one closest to running out.
-    let shown: Vec<String> = ws.usage_shown().iter().map(AgentId::key).collect();
-    let mut agents: Vec<(&String, &trek_agents::AgentStatus)> = ws
-        .agent_status
-        .iter()
-        .filter(|(k, s)| !s.limits.is_empty() && shown.contains(k))
-        .collect();
-    agents.sort_by_key(|(k, _)| k.as_str());
-    for (key, status) in agents {
-        let Some(limit) = status
+    for plan in ws.plan_rows() {
+        let Some(limit) = plan
             .limits
             .iter()
             .max_by(|a, b| a.percent.total_cmp(&b.percent))
         else {
             continue;
         };
-        let agent = AgentId::from_key(key);
+        let agent = plan.agent.clone();
         let left = crate::limit_bar::remaining(limit.percent);
         let label = format!(
             "Left on {}",
-            status.plan.clone().unwrap_or_else(|| agent.display_name())
+            plan.plan.clone().unwrap_or_else(|| agent.display_name())
         );
         let resets = limit
             .resets_at
             .map(crate::time::until)
             .map(|u| format!(" · resets {u}"))
+            .unwrap_or_default();
+        let as_of = (plan.limit_as_of(&limit.label))
+            .map(|at| format!(" · {}", crate::workspace::usage::as_of(at)))
             .unwrap_or_default();
         tiles.push(TileData {
             agent: Some(agent),
@@ -3678,7 +3674,7 @@ pub fn tile_data(recap: &Recap, ws: &Workspace) -> Vec<TileData> {
                 TileKind::PlanLeft,
                 &label,
                 format!("{left:.0}%"),
-                format!("{}{resets}", limit.label),
+                format!("{}{resets}{as_of}", limit.label),
             )
         });
     }

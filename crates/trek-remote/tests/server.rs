@@ -282,6 +282,7 @@ impl RemoteHost for FakeHost {
             percent: 42.0,
             resets_at: Some(9),
             window: "5h".into(),
+            as_of: None,
         };
         Ok(Usage {
             providers: vec![ProviderUsage {

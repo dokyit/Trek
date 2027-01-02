@@ -31,9 +31,10 @@ use crate::pairing::{
 };
 use crate::protocol::{
     CarryMove, ClientEnvelope, ClientMessage, ErrorCode, HostInfo, Item, MAX_PAGE,
-    MAX_UPLOADS_IN_FLIGHT, PROTOCOL_VERSION, ServerEnvelope, ServerMessage, Snapshot, ThreadAction,
-    ThreadActionRequest, Transcript, WebPushRequest, WebPushState, features_for_a_phone,
-    last_that_fit, refused_for_a_phone, too_much_to_catch_up,
+    MAX_UPLOADS_IN_FLIGHT, PROTOCOL_VERSION, PullRequestsChanged, PullRequestsRequest,
+    ServerEnvelope, ServerMessage, Snapshot, ThreadAction, ThreadActionRequest, Transcript,
+    WebPushRequest, WebPushState, features_for_a_phone, last_that_fit, refused_for_a_phone,
+    too_much_to_catch_up,
 };
 use crate::web::{self, WebCerts, WebConfig};
 
@@ -356,6 +357,7 @@ impl RemoteServer {
             watchers: Watchers {
                 counts: Mutex::new(HashMap::new()),
                 unwatch,
+                pulls: AtomicUsize::new(0),
             },
             backs: WaitingBacks::default(),
             state: Mutex::new(State {
@@ -411,6 +413,11 @@ impl RemoteHandle {
     /// phone, items and transcript resets to phones subscribed to that thread.
     pub fn push(&self, event: HostEvent) {
         let _ = self.inner.events.send(event);
+    }
+
+    /// Whether any connected device has the page of pull requests open now.
+    pub fn pull_requests_open(&self) -> bool {
+        self.inner.watchers.pulls.load(Ordering::SeqCst) > 0
     }
 
     /// Show a new pairing code (replacing any active one), valid for `pairing_ttl`.
@@ -623,6 +630,8 @@ struct Inner {
 struct Watchers {
     counts: Mutex<HashMap<String, usize>>,
     unwatch: Box<dyn Fn(&str) + Send + Sync>,
+    /// How many have the page of pull requests open ([`RemoteHandle::pull_requests_open`]).
+    pulls: AtomicUsize,
 }
 
 impl Watchers {
@@ -2280,6 +2289,10 @@ async fn call<H: RemoteHost>(
             .design_picture(req)
             .await
             .map(ServerMessage::DesignPicture),
+        ClientMessage::PullRequests(req) => host
+            .pull_requests(req)
+            .await
+            .map(ServerMessage::PullRequests),
         other => Err(HostError::bad_request(format!(
             "Unexpected \"{}\"",
             other.kind()
@@ -2334,9 +2347,53 @@ struct Session {
     upload_requests: HashMap<String, String>,
     /// The device is a phone.
     phone: bool,
+    /// The page of pull requests, while this device has it open.
+    pulls: Option<PullsPage>,
+}
+
+/// A page of pull requests a device has open.
+#[derive(Default)]
+struct PullsPage {
+    /// Its requests not answered yet, by their ids. Changes wait behind the answer, which may have
+    /// been made before them.
+    asked: Vec<Option<String>>,
+    held: Vec<PullRequestsChanged>,
 }
 
 impl Session {
+    /// The device opens the page of pull requests, or looks again, with request `re`.
+    fn pulls_asked(&mut self, re: Option<String>, watchers: &Watchers) {
+        let page = self.pulls.get_or_insert_with(|| {
+            watchers.pulls.fetch_add(1, Ordering::SeqCst);
+            PullsPage::default()
+        });
+        page.asked.push(re);
+    }
+
+    /// Request `re` is answered, if it was for the pull requests: what waited behind it.
+    fn pulls_answered(&mut self, re: &Option<String>) -> Vec<ServerEnvelope> {
+        let Some(page) = self.pulls.as_mut() else {
+            return Vec::new();
+        };
+        let Some(ix) = page.asked.iter().position(|asked| asked == re) else {
+            return Vec::new();
+        };
+        page.asked.swap_remove(ix);
+        if !page.asked.is_empty() {
+            return Vec::new();
+        }
+        std::mem::take(&mut page.held)
+            .into_iter()
+            .map(|change| ServerEnvelope::push(ServerMessage::PullRequestsChanged(change)))
+            .collect()
+    }
+
+    fn pulls_closed(&mut self, watchers: &Watchers) {
+        if self.pulls.take().is_some() {
+            watchers.pulls.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+
     fn on_request(
         &mut self,
         re: Option<String>,
@@ -2345,6 +2402,9 @@ impl Session {
         watchers: &Watchers,
         backs: &WaitingBacks,
     ) -> Vec<ServerEnvelope> {
+        if let ClientMessage::PullRequests(_) = &msg {
+            self.pulls_asked(re.clone(), watchers);
+        }
         match msg {
             ClientMessage::Pair { .. }
             | ClientMessage::Hello { .. }
@@ -2404,6 +2464,21 @@ impl Session {
                     None => Vec::new(),
                 }
             }
+            ClientMessage::PullRequestsClose => {
+                self.pulls_closed(watchers);
+                match re {
+                    Some(re) => vec![ServerEnvelope::reply(
+                        Some(re),
+                        ServerMessage::Ack {
+                            thread_id: None,
+                            open: None,
+                            text: None,
+                            project_id: None,
+                        },
+                    )],
+                    None => Vec::new(),
+                }
+            }
             ClientMessage::UploadPart(part) => {
                 // Its reply says how far the file got: without an id, the phone can't tell.
                 let Some(re) = re else {
@@ -2441,11 +2516,12 @@ impl Session {
             // it was refused: the rest wait their turn.
             msg if msg.is_query() && self.queries_in_flight >= MAX_QUERIES_IN_FLIGHT => {
                 if self.queries_waiting.len() >= MAX_QUERIES_WAITING {
-                    return vec![error(
-                        re,
-                        ErrorCode::RateLimited,
-                        "Too many queries in flight",
-                    )];
+                    let held = match &msg {
+                        ClientMessage::PullRequests(_) => self.pulls_answered(&re),
+                        _ => Vec::new(),
+                    };
+                    let refused = error(re, ErrorCode::RateLimited, "Too many queries in flight");
+                    return std::iter::once(refused).chain(held).collect();
                 }
                 self.queries_waiting.push_back((re, msg));
                 Vec::new()
@@ -2475,6 +2551,7 @@ impl Session {
         for thread_id in std::mem::take(&mut self.subs).into_keys() {
             watchers.remove(&thread_id);
         }
+        self.pulls_closed(watchers);
     }
 
     fn on_done(
@@ -2509,7 +2586,12 @@ impl Session {
                 {
                     self.uploads.remove(&id);
                 }
-                vec![envelope]
+                // Changes made since go after it.
+                let held = match query {
+                    true => self.pulls_answered(&envelope.re),
+                    false => Vec::new(),
+                };
+                std::iter::once(envelope).chain(held).collect()
             }
             Done::Push(envelope) => vec![envelope],
             Done::Snapshot(result) => {
@@ -2620,6 +2702,14 @@ impl Session {
             HostEvent::PhoneUpdate(update) => ServerMessage::PhoneUpdate(update),
             HostEvent::GoingToSleep { power } => ServerMessage::GoingToSleep { power },
             HostEvent::Awake => ServerMessage::Awake,
+            HostEvent::PullRequests(change) => match self.pulls.as_mut() {
+                Some(page) if page.asked.is_empty() => ServerMessage::PullRequestsChanged(change),
+                Some(page) => {
+                    page.held.push(change);
+                    return Vec::new();
+                }
+                None => return Vec::new(),
+            },
         };
         vec![ServerEnvelope::push(msg)]
     }
@@ -2637,6 +2727,17 @@ impl Session {
                 }
                 Sub::Pending { reset, .. } => *reset = true,
             }
+        }
+        // The list of pull requests is sent whole again, without being asked for.
+        if let Some(page) = self.pulls.as_mut() {
+            page.held.clear();
+            page.asked.push(None);
+            self.queries_in_flight += 1;
+            let _ = jobs.send(Job::Call {
+                re: None,
+                msg: ClientMessage::PullRequests(PullRequestsRequest::default()),
+                off: None,
+            });
         }
         out
     }

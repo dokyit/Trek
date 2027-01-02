@@ -405,7 +405,12 @@ impl TrekWindow {
             }
         };
         let tail = view.read(cx).tail.clone();
+        let in_pane = match (pane, &self.beside) {
+            (Pane::Right, Some(beside)) => Composer::in_pane(&beside.composer, cx),
+            _ => Composer::in_pane(&self.composer, cx),
+        };
         v_flex()
+            .relative()
             .id(match pane {
                 Pane::Left => "split-pane-left",
                 Pane::Right => "split-pane-right",
@@ -422,6 +427,7 @@ impl TrekWindow {
                     },
                 ))
             })
+            .child(in_pane)
             .child(header)
             .child(div().flex_1().min_h_0().child(view.cached(fill())))
             .child(crate::working_bar::cached(&bar, tail, cx))

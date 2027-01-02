@@ -36,6 +36,7 @@ use crate::protocol::{
 };
 use crate::protocol::{CarryAsk, CarryBytes, CarryMove, CarryPack, CarryPiece, CarryTake};
 use crate::protocol::{ContextCard, Media, MediaRequest, TurnPreview, TurnPreviewRequest};
+use crate::protocol::{PullRequests, PullRequestsChanged, PullRequestsRequest};
 use crate::protocol::{ScheduleReply, ScheduleRequest};
 use crate::protocol::{SideChat, SideChatRequest, UploadPart, UploadProgress};
 use crate::protocol::{SubAgentActionRequest, SubAgentRequest, SubAgentView};
@@ -711,6 +712,17 @@ pub trait RemoteHost: Send + Sync + 'static {
         unsupported("show a design")
     }
 
+    /// The projects' pull requests, as last read, at once (feature `pull_requests`). The device has
+    /// the page open from now on: [`crate::RemoteHandle::pull_requests_open`] says for how long any
+    /// has, and while one does, what changes is pushed as [`HostEvent::PullRequests`].
+    fn pull_requests(
+        &self,
+        req: PullRequestsRequest,
+    ) -> impl Future<Output = HostResult<PullRequests>> + Send {
+        let _ = req;
+        unsupported("show pull requests")
+    }
+
     // A thread carried here from another of the user's computers, and back (feature `carry`).
 
     /// Which of the commits the project has.
@@ -810,6 +822,8 @@ pub enum HostEvent {
     GoingToSleep { power: Option<Power> },
     /// It's awake after all, or again, as `awake` (to every authenticated phone).
     Awake,
+    /// What changed in the list of pull requests (to devices with its page open).
+    PullRequests(PullRequestsChanged),
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1177,6 +1191,11 @@ pub enum HostRequest {
     DesignPicture {
         req: DesignPictureRequest,
         reply: Reply<DesignPicture>,
+    },
+    /// See [`RemoteHost::pull_requests`].
+    PullRequests {
+        req: PullRequestsRequest,
+        reply: Reply<PullRequests>,
     },
     /// See [`RemoteHost::carry_ask`].
     CarryAsk {
@@ -1774,6 +1793,11 @@ impl RemoteHost for ChannelHost {
 
     async fn design_picture(&self, req: DesignPictureRequest) -> HostResult<DesignPicture> {
         self.call(|reply| HostRequest::DesignPicture { req, reply })
+            .await
+    }
+
+    async fn pull_requests(&self, req: PullRequestsRequest) -> HostResult<PullRequests> {
+        self.call(|reply| HostRequest::PullRequests { req, reply })
             .await
     }
 }

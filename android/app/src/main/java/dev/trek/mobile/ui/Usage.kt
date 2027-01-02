@@ -276,7 +276,7 @@ private fun BesideOrOver(gap: Dp, baseline: Boolean = false, end: (@Composable (
  * [accounts] under it. [spending]: null where resets can't be used.
  */
 @Composable
-private fun ProviderCard(p: Provider, accounts: List<AccountUsage>, spending: Set<String>?, onUse: (ResetCredit) -> Unit) {
+internal fun ProviderCard(p: Provider, accounts: List<AccountUsage>, spending: Set<String>?, onUse: (ResetCredit) -> Unit) {
     val c = Trek.colors
     val figures = TrekType.tabular
     Panel(18.dp, Modifier.testTag("usage-${p.agent.key}"), gap = 14.dp) {
@@ -334,11 +334,21 @@ private fun PlanSays(error: String?, note: String?, noLimits: Boolean, limits: L
     if (noLimits) Text("No usage limits on this plan.", style = TrekType.subheadline, color = c.muted)
     for (l in limits) LimitRow(l)
     if (limits.isEmpty()) today?.let { Text(it, style = TrekType.subheadline, color = c.muted) }
-    asOf?.let {
-        val ago = Clock.short(it)
-        Text(if (ago == "now") "As of just now" else "As of $ago ago", style = TrekType.caption, color = c.muted)
-    }
+    ageLine(asOf, limits)?.let { Text(it, style = TrekType.caption, color = c.muted) }
 }
+
+/** When numbers were read, in words. */
+private fun asOfWords(at: Long): String {
+    val ago = Clock.short(at)
+    return if (ago == "now") "As of just now" else "As of $ago ago"
+}
+
+/** The line under a plan. None where only some of its limits are older: those say so themselves. */
+internal fun ageLine(asOf: Long?, limits: List<Limit>): String? = if (limits.any { it.as_of != null }) null else asOf?.let(::asOfWords)
+
+/** "Resets in 2h 10m · As of 3h ago", what there is of it. */
+internal fun underLimit(l: Limit): String? =
+    listOfNotNull(l.resets_at?.let { "Resets ${untilReset(it)}" }, l.as_of?.let(::asOfWords)).joinToString(" · ").ifEmpty { null }
 
 /** "5-hour limit", its window, "58% left", the bar, "Resets in 2h 10m". */
 @Composable
@@ -363,7 +373,7 @@ private fun LimitRow(l: Limit) {
             }
         }
         UsageBar(l.percent, height = 6.dp, pace = pace)
-        l.resets_at?.let { Text("Resets ${untilReset(it)}", style = TrekType.caption, color = c.muted) }
+        underLimit(l)?.let { Text(it, style = TrekType.caption, color = c.muted) }
     }
 }
 

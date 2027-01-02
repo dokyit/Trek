@@ -187,8 +187,8 @@ fun BasecampScreen(model: AppModel, onOpen: (String) -> Unit, onNewThread: () ->
                     Text(it, style = TrekType.subheadline, color = c.muted, modifier = Modifier.padding(start = 20.dp, end = 16.dp, bottom = 10.dp))
                 }
                 Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    // On a phone the tab bar has no room for them: Bots and Study open from here.
-                    if (nav != null) BasecampPlaceRows(onOpen = { nav.place(it) })
+                    // On a phone the tab bar has no room for them: they open from here.
+                    if (nav != null) BasecampPlaceRows(pulls = host?.listsPulls == true, onOpen = { nav.place(it) })
                     Box(Modifier.padding(bottom = 2.dp)) {
                         Segmented(RANGES, range) {
                             range = it

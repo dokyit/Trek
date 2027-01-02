@@ -565,6 +565,8 @@ struct Limits {
     provider: Option<(AgentId, Option<String>, Option<String>)>,
     session: Option<LimitRow>,
     weekly: Option<LimitRow>,
+    /// When they were read, where that's a while ago.
+    as_of: Vec<String>,
     /// The thread is paused at a limit right now.
     paused: Option<(String, bool, bool)>,
     /// And the limit hasn't reset since.
@@ -1492,18 +1494,30 @@ impl Limits {
                 provider: None,
                 session: None,
                 weekly: None,
+                as_of: vec![],
                 paused: None,
                 held: false,
             };
         };
         let now = ws.now();
         let chosen = ws.chosen_prefs_in(scope);
-        let status = match chosen.account.as_deref() {
-            Some(id) => ws.status_on(&chosen.agent, Some(id)),
-            None => ws.usage_status(&chosen.agent.key()),
-        };
-        let limits: &[UsageLimit] = status.map_or(&[], |s| s.limits.as_slice());
-        let provider = status.map(|s| {
+        let status = ws.usage_row_on(&chosen.agent, chosen.account.as_deref());
+        let limits: &[UsageLimit] = status.as_ref().map_or(&[], |s| s.limits.as_slice());
+        // Said once where all are of one age, else of each that's old.
+        let said = |at: i64| crate::workspace::usage::as_of(at).shown().into_owned();
+        let as_of: Vec<String> = status.as_ref().map_or(vec![], |s| {
+            let each = (s.older.iter()).map(|(label, at)| {
+                let limit = limits.iter().find(|l| l.label == *label);
+                let name = limit.map_or(label.clone(), |l| {
+                    trek_agents::limits::limit_name(l).shown().into_owned()
+                });
+                format!("{name} · {}", said(*at))
+            });
+            (s.all_as_of().or(s.old).map(said).into_iter())
+                .chain(each)
+                .collect()
+        });
+        let provider = status.as_ref().map(|s| {
             (
                 chosen.agent.clone(),
                 ws.account_label_for(scope, &chosen)
@@ -1565,6 +1579,7 @@ impl Limits {
             provider,
             session,
             weekly,
+            as_of,
             paused,
             held: ws.held_back(&thread.id),
         }
@@ -1583,6 +1598,8 @@ impl Limits {
             return None;
         }
         let hovered = *hover.read(cx);
+        let rows = self.session.is_some() || self.weekly.is_some();
+        let as_of = if rows { &self.as_of[..] } else { &[] };
         Some(
             v_flex()
                 .w_full()
@@ -1612,6 +1629,11 @@ impl Limits {
                         .iter()
                         .map(|row| limit_row(row, hovered, hover.clone(), me.clone(), window, cx)),
                 )
+                .children(as_of.iter().map(|said| {
+                    small(div())
+                        .text_color(cx.theme().muted_foreground)
+                        .child(said.clone())
+                }))
                 .when_some(self.paused.clone(), |el, (paused, cleared, caution)| {
                     el.child(
                         small(div())

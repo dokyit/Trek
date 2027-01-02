@@ -202,6 +202,9 @@ data class UiState(
     /** The machines that are computers: this phone left out. */
     val computers: List<HostUi> get() = hosts.filter { !it.isPhone }
 
+    /** [host]'s name, where it isn't the only computer. */
+    fun nameAmong(host: HostUi): String? = host.name.takeIf { computers.size > 1 }
+
     /**
      * The machine Search and Notes read from: the one picked, else the first computer connected,
      * else this phone (always connected), else the first paired.
@@ -784,6 +787,11 @@ class AppModel(
             name = { hostNow(hostId)?.name ?: "Your computer" }, state = { hostNow(hostId)?.state }, serves = { it in hostNow(hostId)?.features.orEmpty() },
         )
     }
+
+    private val pulls = java.util.concurrent.ConcurrentHashMap<String, PullsFeed>()
+
+    /** A computer's pull requests, kept while the app runs. */
+    fun pulls(hostId: String): PullsFeed = pulls.getOrPut(hostId) { PullsFeed(scope) { ask(hostId, it, 20_000) } }
 
     private fun hostNow(hostId: String): HostUi? = _ui.value.hosts.firstOrNull { it.hostId == hostId }
 
@@ -1631,6 +1639,8 @@ class AppModel(
             }
             // Rewound, or this phone fell behind: subscribe afresh, whole.
             is ServerMessage.TranscriptReset -> open["$hostId:${m.threadId}"]?.let { subscribe("$hostId:${m.threadId}", it, afterSeq = null) }
+            // What a list goes on with by itself; one that answers a question went to whoever asked.
+            is ServerMessage.Reply -> if (m.re == null) pulls[hostId]?.heard(m)
             is ServerMessage.CloneProgress -> clones.progress(hostId, m.folder, m.line)
             // Only from one that can install this app: another may be updating someone's iPhone.
             is ServerMessage.PhoneUpdated -> if (m.update.state != PhoneUpdate.State.UNKNOWN && _ui.value.hosts.any { it.hostId == hostId && AppUpdate.offers(it) }) {
@@ -1799,6 +1809,7 @@ class AppModel(
         // The Keystore can refuse a write: the pairing stays then, here as on disk.
         if (runCatching { store.remove(hostId) }.isFailure) return show("This ${ThisDevice.NOUN} couldn't save that. Try again.", error = true)
         integrations.remove(hostId)
+        pulls.remove(hostId)
         git.forget(hostId)
         clones.forget(hostId)
         if (looks.appearance.value.lookHost == hostId) looks.set(AppearanceKey.LOOK_HOST, null)
