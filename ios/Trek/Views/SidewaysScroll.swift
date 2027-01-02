@@ -8,6 +8,9 @@ struct SidewaysScroll<Content: View>: View {
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) { content }
+            // As tall as its lines: a transcript's row is laid out in the height it was measured for, and
+            // whatever can give some of it up is cut (`MarkdownBlockView`). Code lost its last lines for "…".
+            .fixedSize(horizontal: false, vertical: true)
             .onScrollGeometryChange(for: SidewaysEdges.self) { geo in
                 SidewaysEdges(contentWidth: geo.contentSize.width, viewWidth: geo.containerSize.width, offset: geo.contentOffset.x)
             } action: { _, new in more = new }
