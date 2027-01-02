@@ -76,7 +76,7 @@ whisper-rs = { version = "0.16", features = ["tracing_backend"] }
 # starts without it; the speech model is downloaded as Trek's other downloads are.
 [target.'cfg(target_os = "linux")'.dependencies]
 whisper-rs = { version = "0.16", features = ["tracing_backend"] }
-libloading = "0.8"
+libloading = "0.9"
 reqwest.workspace = true
 sha2 = "0.11"
 tokio.workspace = true
