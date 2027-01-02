@@ -9,6 +9,8 @@ extension EnvironmentValues {
     /// Basecamp in two columns (an iPad's pane): rows carry a mark, buttons stand beside their
     /// row, and the range's figures are a list.
     @Entry var basecampWide = false
+    /// How many of the range's totals stand side by side where they aren't a list.
+    @Entry var basecampAcross = 3
 }
 
 /// Whether an approval is answered where it's listed, outside its thread.

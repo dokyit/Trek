@@ -329,6 +329,42 @@ struct AtWorkOnTheComputerTests {
     }
 }
 
+/// Where a wide Basecamp has the range's numbers, and when they may change columns.
+struct NumbersPlaceTests {
+    @Test func theyHaveTheWideColumnOnlyWhileNothingIsListed() {
+        #expect(NumbersPlace.of(clear: true, artComesUp: false) == .main)
+        #expect(NumbersPlace.of(clear: false, artComesUp: false) == .beside)
+        // The look's art comes up in the wide column once nothing runs: it keeps it.
+        #expect(NumbersPlace.of(clear: true, artComesUp: true) == .beside)
+        #expect(NumbersPlace.of(clear: false, artComesUp: true) == .beside)
+    }
+
+    @Test func nothingMovesUnderAFinger() {
+        #expect(NumbersPlace.follows(seen: true, atTop: true, touched: true, spoken: false, sinceTouch: 60) == .later)
+        // Scrolled: what is read would leave the screen.
+        #expect(NumbersPlace.follows(seen: true, atTop: false, touched: false, spoken: false, sinceTouch: 60) == .later)
+        // VoiceOver's place on the page isn't a touch.
+        #expect(NumbersPlace.follows(seen: true, atTop: true, touched: false, spoken: true, sinceTouch: 60) == .later)
+    }
+
+    @Test func theyGoOverOnceThePageIsLeftAlone() {
+        #expect(NumbersPlace.follows(seen: true, atTop: true, touched: false, spoken: false, sinceTouch: 0.5) == .after(NumbersPlace.rest - 0.5))
+        #expect(NumbersPlace.follows(seen: true, atTop: true, touched: false, spoken: false, sinceTouch: NumbersPlace.rest) == .now)
+    }
+
+    /// In one column, or under another page, there is nothing to jump.
+    @Test func unseenTheyGoAtOnce() {
+        #expect(NumbersPlace.follows(seen: false, atTop: false, touched: true, spoken: true, sinceTouch: 0) == .now)
+    }
+
+    @Test func theLineSaysWhatCameIn() {
+        #expect(BasecampArrived.words(needs: 1, review: 3) == "1 thread needs you")
+        #expect(BasecampArrived.words(needs: 2, review: 0) == "2 threads need you")
+        #expect(BasecampArrived.words(needs: 0, review: 1) == "1 thread needs review")
+        #expect(BasecampArrived.words(needs: 0, review: 4) == "4 threads need review")
+    }
+}
+
 /// Basecamp's page and the count beside "Basecamp" read one list.
 struct BasecampWaitingTests {
     private func listed(_ id: String) -> ReviewRow {
