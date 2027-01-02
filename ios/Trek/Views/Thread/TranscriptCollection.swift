@@ -923,7 +923,7 @@ final class TranscriptController: UIViewController, UICollectionViewDataSource, 
         let view = environment.map { AnyView($0.apply(content)) } ?? AnyView(content)
         cell.configure(view, id: row.id, parent: self)
         cell.answerMenu = row.answer.map { text, r in
-            AnswerMenu(answer: text, offers: { [weak self] in
+            AnswerMenu(answer: text, part: r.part?.text, offers: { [weak self] in
                 guard let env = self?.environment else { return [] }
                 return env.model.wordsActions(in: r.threadID, botChat: env.botChat)
             }, act: { r.act(.words($0, $1)) })

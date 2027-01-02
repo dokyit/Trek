@@ -59,6 +59,28 @@ struct SelectionMenuTests {
         #expect(read(s, in: "- $a$ grows\n- $a$ grows").line == "$a$ grows")
     }
 
+    /// A long answer is drawn in parts, each in a cell of its own.
+    @Test func aFormulaIsFoundInThePartItsCellShows() throws {
+        let s = SelectedWords(picked: "\u{FFFC} grows")
+        #expect(try #require(AnswerWords.quote(s, of: "- $a$ grows\n- $b$ grows", part: "- $b$ grows")).text == "$b$ grows")
+    }
+
+    @Test func aTutorsQuestionIsQuotedAsItReads() {
+        let block = "```trek-study\n{\"kind\":\"check\",\"title\":\"What is $x^2$ in `src/a.rs`?\",\"options\":[\"4\",\"9\"],\"answer\":\"B\"}\n```"
+        let held = "What is \u{FFFC} in \u{2009}\u{FFFC}\u{202F}src/\u{2060}a.rs\u{2009}?"
+        #expect(read(SelectedWords(picked: held), in: block).line == "What is $x^2$ in src/a.rs?")
+    }
+
+    @Test func codeIsQuotedCharacterForCharacter() {
+        let code = "a\u{2060}b \u{FFFC} c"
+        #expect(read(SelectedWords(picked: code), in: "```\n\(code)\n```").line == code)
+    }
+
+    /// One Trek can't draw shows its source in a chip.
+    @Test func aFormulaShownAsItsSourceIsQuotedSo() {
+        #expect(read(SelectedWords(picked: "So \u{2009}$\u{2060}\\nope{x}\u{2060}$\u{2009}!"), in: "So $\\nope{x}$!").line == "So $\\nope{x}$!")
+    }
+
     @Test func aFormulaReadAloudIsQuotedAsWritten() {
         #expect(AnswerWords.line("The set \\(\\{a, b\\}\\) is **closed**") == "The set \\(\\{a, b\\}\\) is closed")
         #expect(AnswerWords.line("$a*b*c$ and `x`") == "$a*b*c$ and x")

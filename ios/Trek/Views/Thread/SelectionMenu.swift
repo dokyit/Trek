@@ -48,6 +48,8 @@ extension AppModel {
 struct AnswerMenu {
     /// The whole answer, as written.
     var answer: String
+    /// What of it the cell shows: a long answer is drawn in several (`AnswerPart`).
+    var part: String? = nil
     /// Asked as the menu comes up.
     var offers: () -> [WordsAction]
     var act: (WordsAction, Quote) -> Void
@@ -65,7 +67,7 @@ struct AnswerMenu {
     /// The two for what's selected in `cell`; nil with no words of an answer selected there.
     func menu(in cell: UIView) -> UIMenu? {
         // Made here, not at the tap: with only a chip's icon selected there's nothing to offer.
-        guard let selected = SelectedWords(in: cell), let quote = AnswerWords.quote(selected, of: answer) else { return nil }
+        guard let selected = SelectedWords(in: cell), let quote = AnswerWords.quote(selected, of: answer, part: part) else { return nil }
         let offers = offers()
         guard !offers.isEmpty else { return nil }
         return UIMenu(options: .displayInline, children: offers.map { offer in
@@ -131,9 +133,9 @@ extension SelectedWords {
 
 // MARK: The words as they read
 
-/// A line as SwiftUI holds it once it's set, beside its words: a code chip has padding, a path's a badge
-/// and joiners too, and a formula is a picture.
-nonisolated enum DrawnWords {
+/// A line as SwiftUI holds it once it's set, read against the Markdown it was set from: a code chip has
+/// padding, a path's a badge and joiners too, and a formula is a picture.
+nonisolated struct DrawnWords {
     struct Mark: Equatable {
         var drawn: Unicode.Scalar
         /// What it is in the words; empty for what's only there to set them.
@@ -144,6 +146,37 @@ nonisolated enum DrawnWords {
     static let picture: Unicode.Scalar = "\u{FFFC}"
     static let joiner: Unicode.Scalar = "\u{2060}"
 
+    private let held: [Unicode.Scalar]
+    /// What each character read so far is.
+    private(set) var marks: [Mark] = []
+
+    /// What each character of `held` is in the words of `markdown`; nil when it isn't that line.
+    static func marks(_ held: [Unicode.Scalar], of markdown: String) -> [Mark]? {
+        var line = DrawnWords(held: held)
+        if MathInline.hasMath(markdown) {
+            guard MathInline.take(markdown, from: &line) else { return nil }
+        } else {
+            let read = Inline.parsed(markdown)
+            for run in read.runs {
+                let words = String(read[run.range].characters)
+                let chip = run.inlinePresentationIntent?.contains(.code) == true
+                guard chip ? line.take(Inline.drawnChip(words)) : line.take(words) else { return nil }
+            }
+        }
+        return line.marks.count == held.count ? line.marks : nil
+    }
+
+    private init(held: [Unicode.Scalar]) { self.held = held }
+
+    /// The next of it is `next`; false, and nothing taken, when it isn't.
+    mutating func take(_ next: [Mark]) -> Bool {
+        guard held[marks.count...].starts(with: next.lazy.map(\.drawn)) else { return false }
+        marks += next
+        return true
+    }
+
+    mutating func take(_ words: String) -> Bool { take(Self.joined(words, as: words)) }
+
     /// `set`, which is `words` with joiners put in.
     static func joined(_ set: String, as words: String) -> [Mark] {
         var rest = words.unicodeScalars[...]
@@ -153,22 +186,13 @@ nonisolated enum DrawnWords {
             return Mark(drawn: c, words: String(c))
         }
     }
-
-    @MainActor static func of(_ markdown: String) -> [Mark] {
-        if MathInline.hasMath(markdown) { return MathInline.drawn(markdown) }
-        let read = Inline.parsed(markdown)
-        return read.runs.flatMap { run in
-            let words = String(read[run.range].characters)
-            return run.inlinePresentationIntent?.contains(.code) == true ? Inline.drawnChip(words) : joined(words, as: words)
-        }
-    }
 }
 
 nonisolated extension AnswerWords {
     /// The quote of `selected`, with what's beside it in `answer` when it's short, as the picker
-    /// makes it.
-    @MainActor static func quote(_ selected: SelectedWords, of answer: String) -> Quote? {
-        let (line, range) = read(selected, in: answer)
+    /// makes it. `part`: what of the answer is in the cell it's selected in, when that isn't all.
+    @MainActor static func quote(_ selected: SelectedWords, of answer: String, part: String? = nil) -> Quote? {
+        let (line, range) = read(selected, in: part ?? answer)
         guard !range.isEmpty else { return nil }
         // In the whole answer, where the line stands in it once: a short pick at a line's start
         // has words beside it too.
@@ -195,15 +219,37 @@ nonisolated extension AnswerWords {
 
     /// What each character of a line is in the answer's words.
     @MainActor private static func words(_ held: [Unicode.Scalar], _ selected: SelectedWords, in answer: String) -> [String] {
-        let lines = Markdown.blocks(answer).flatMap(\.inlines).map(DrawnWords.of).filter { $0.map(\.drawn) == held }
-        // Code, and what isn't the answer's own Markdown, is as it's held.
+        let (inlines, code) = texts(Markdown.blocks(answer))
+        // Code is as it's held, whatever is in it.
+        if code.contains(where: { $0.unicodeScalars.elementsEqual(held) }) { return held.map { String($0) } }
+        let lines = inlines.compactMap { DrawnWords.marks(held, of: $0) }
+        // What isn't the answer's own Markdown (a drawing's words).
         guard let first = lines.first else {
-            return held.map { $0 == DrawnWords.picture || $0 == DrawnWords.joiner ? "" : String($0) }
+            return held.map { $0 == DrawnWords.picture ? "…" : $0 == DrawnWords.joiner ? "" : String($0) }
         }
         if lines.allSatisfy({ $0 == first }) { return first.map(\.words) }
         if lines.count == selected.twins { return lines[selected.twin].map(\.words) }
         // Which of them it is can't be told: no formula rather than another line's.
         return first.map { $0.drawn == DrawnWords.picture && !$0.words.isEmpty ? "…" : $0.words }
+    }
+
+    /// The Markdown of each line `blocks` draw, from the top, and the code blocks' code.
+    @MainActor private static func texts(_ blocks: [Markdown.Block]) -> (inlines: [String], code: [String]) {
+        var out: (inlines: [String], code: [String]) = ([], [])
+        func add(_ blocks: [Markdown.Block]) {
+            for block in blocks {
+                switch block {
+                case .list(let list): list.items.forEach { add($0.blocks) }
+                case .quote(let blocks): add(blocks)
+                // Drawn as the question's words (`MarkdownBlockView`).
+                case .code(let lang, let code, _) where Markdown.isStudy(lang): add(Markdown.parse(VizRead.questionWords(code)))
+                case .code(_, let code, _): out.code.append(code)
+                default: out.inlines += block.inlines
+                }
+            }
+        }
+        add(blocks)
+        return out
     }
 }
 

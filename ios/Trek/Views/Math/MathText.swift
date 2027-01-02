@@ -297,27 +297,36 @@ enum MathInline {
         return Inline.parsed(String(decoding: masked, as: UTF8.self))
     }
 
-    /// What `text(…)` sets, character by character, with what each is in the words: a drawn formula is
-    /// one picture, and its source there.
-    static func drawn(_ markdown: String) -> [DrawnWords.Mark] {
+    /// Takes what `text(…)` sets for `markdown` from a line held on screen: a drawn formula is one
+    /// picture, and its source in the words. False when it isn't that line. Whether a formula was
+    /// drawn is read from the line, so none is drawn for this.
+    nonisolated static func take(_ markdown: String, from line: inout DrawnWords) -> Bool {
         let b = Array(markdown.utf8)
         let regions = MathDetect.regions(b)
         let read = masked(b, regions)
-        return read.runs.flatMap { run -> [DrawnWords.Mark] in
+        for run in read.runs {
             let words = String(read[run.range].characters)
-            if run.inlinePresentationIntent?.contains(.code) == true { return Inline.drawnChip(words) }
-            return words.flatMap { c -> [DrawnWords.Mark] in
-                guard let n = index(c), n < regions.count else { return DrawnWords.joined(String(c), as: String(c)) }
-                let source = regions[n].source(b)
-                guard regions[n].closed else { return DrawnWords.joined(source, as: source) }
-                // Whether it draws is the same at any size.
-                if MathRender.image(regions[n].tex(b), display: false, em: 16 * MathRender.scale) != nil {
-                    return [DrawnWords.Mark(drawn: DrawnWords.picture, words: source)]
+            if run.inlinePresentationIntent?.contains(.code) == true {
+                guard line.take(Inline.drawnChip(words)) else { return false }
+                continue
+            }
+            for c in words {
+                guard let n = index(c), n < regions.count else {
+                    guard line.take(String(c)) else { return false }
+                    continue
                 }
-                let pad = Inline.pad.unicodeScalars.map { DrawnWords.Mark(drawn: $0, words: "") }
-                return pad + DrawnWords.joined(unbroken(source), as: source) + pad
+                let source = regions[n].source(b)
+                if regions[n].closed {
+                    if line.take([.init(drawn: DrawnWords.picture, words: source)]) { continue }
+                    // One Trek can't draw: its source in a chip.
+                    let pad = Inline.pad.unicodeScalars.map { DrawnWords.Mark(drawn: $0, words: "") }
+                    guard line.take(pad + DrawnWords.joined(unbroken(source), as: source) + pad) else { return false }
+                } else if !line.take(source) {
+                    return false
+                }
             }
         }
+        return true
     }
 
     /// `markdown` read by `Inline`, its formulas as they're written: Markdown would take the
@@ -359,7 +368,7 @@ enum MathInline {
 
     /// Word joiners after the opening delimiter and before the closing one: `$\foo$` never breaks
     /// next to its dollars.
-    private static func unbroken(_ source: String) -> String {
+    private nonisolated static func unbroken(_ source: String) -> String {
         let open = source.hasPrefix("$$") ? 2 : source.hasPrefix("$") ? 1 : 2
         let close = source.hasSuffix("$$") ? 2 : source.hasSuffix("$") ? 1 : 2
         return source.count > open + close
