@@ -39,7 +39,9 @@ TREK_NOTES_PATHS='docs/|crates/|script/|[.](ya?ml|rs|sh|py|toml|md)([^a-z]|$)'
 # Problems with a notes file, on stderr; fails when there are any. Up to its install block (when it
 # has one), a notes file is "## New", "## Improved" and "## Fixed" sections, each at most once and
 # none empty, of "- " lines (a line indented two spaces goes on with the one above), with no
-# comment left from the draft, nothing internal and no amounts of money.
+# comment left from the draft, nothing internal and no amounts of money. Before them it may have
+# "## In short": up to five lines of at most 80 characters, which the update card shows by themselves
+# (`changelog::in_short` in trek-core reads them).
 trek_check_notes() { # notes file
   [ -f "$1" ] || { echo "no notes file at $1" >&2; return 1; }
   # Patterns go in through the environment: awk -v would read their backslashes as escapes.
@@ -61,18 +63,25 @@ trek_check_notes() { # notes file
       shut()
       section = $0
       sub(/[[:space:]]+$/, "", section)
-      if (section != "## New" && section != "## Improved" && section != "## Fixed") {
+      if (section == "## In short") {
+        if (sections > 0) bad("\"## In short\" comes first, and once")
+      } else if (section != "## New" && section != "## Improved" && section != "## Fixed") {
         bad("\"" section "\": the sections are \"## New\", \"## Improved\" and \"## Fixed\"")
       } else if (section in seen) {
         bad("\"" section "\" twice: one of each")
       }
       seen[section] = 1
+      sections++
       next
     }
     /^- / || /^  [^ ]/ {
       if (section == "") { bad("a line before any section: put it under \"## New\", \"## Improved\" or \"## Fixed\""); next }
       if ($0 ~ /^-[[:space:]]*$/) { bad("an empty line of notes"); next }
-      if ($0 ~ /^- /) { bullets[section]++; total++ }
+      if (section == "## In short") {
+        if ($0 !~ /^- /) bad("a line of \"## In short\" is one line")
+        else if (length($0) > 82) bad("a line of \"## In short\" is at most 80 characters")
+        if ($0 ~ /^- / && ++bullets[section] == 6) bad("\"## In short\" is at most five lines")
+      } else if ($0 ~ /^- /) { bullets[section]++; total++ }
       line = " " tolower($0) " "
       if (match(line, "[^a-z](" internal ")[^a-z]")) {
         bad("\"" substr(line, RSTART + 1, RLENGTH - 2) "\" is internal: say what someone using Trek sees or gets, or leave the line out")

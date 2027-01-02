@@ -275,7 +275,7 @@ updater-available = Trek { $version } is out
 updater-get = Get it
 updater-downloading = Getting Trek { $version }…
 updater-whats-new-in-trek = What's new in Trek { $version }
-updater-read = Read
+updater-updated = Updated to { $version }
 agent-updates-title = Agent updates
 agent-updates-count = { $n ->
     [one] 1 agent update

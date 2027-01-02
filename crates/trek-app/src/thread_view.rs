@@ -162,6 +162,14 @@ impl Row {
             | Row::Paper { ix } => *ix,
         }
     }
+
+    /// Which part of its item it is, for one drawn as several rows.
+    fn part(&self) -> usize {
+        match self {
+            Row::User { part, .. } | Row::Assistant { part, .. } => *part,
+            _ => 0,
+        }
+    }
 }
 
 /// The transcript as rows, and which row shows each item (items without a row of their own,
@@ -1355,6 +1363,7 @@ impl ThreadView {
             if tasks_moved {
                 self.remeasure_sub_agents(cx);
             }
+            self.come_back(cx);
             self.reveal(cx);
             return;
         }
@@ -1449,6 +1458,7 @@ impl ThreadView {
         if tasks_moved {
             self.remeasure_sub_agents(cx);
         }
+        self.come_back(cx);
         self.reveal(cx);
         cx.notify();
     }
@@ -1464,13 +1474,7 @@ impl ThreadView {
             .map(|l| &l.items);
         rows.rows
             .iter()
-            .map(|row| {
-                let part = match row {
-                    Row::User { part, .. } | Row::Assistant { part, .. } => *part,
-                    _ => 0,
-                };
-                moved::row_id(items.and_then(|i| i.id_at(row.item())), part)
-            })
+            .map(|row| moved::row_id(items.and_then(|i| i.id_at(row.item())), row.part()))
             .collect()
     }
 
@@ -1849,6 +1853,74 @@ impl ThreadView {
         self.scroller.update(cx, |s, cx| {
             let _ = s.remeasure_items(row..row + 1, cx);
             let _ = s.scroll_to_item(row, cx);
+        });
+        cx.notify();
+    }
+
+    /// Where the transcript is scrolled to, for after an update's restart (`come_back`). `None`
+    /// at its end, where it opens anyway.
+    pub fn place(&self, cx: &App) -> Option<crate::come_back::note::Place> {
+        let thread = self.current.clone()?;
+        if !self.scroller.read(cx).is_scrolled_up() {
+            return None;
+        }
+        let top = self.scroller.read(cx).list_state().logical_scroll_top();
+        let rows = self.rows(cx);
+        let row = rows.rows.get(top.item_ix)?;
+        let index = row.item();
+        let items = &self.workspace.read(cx).live.get(&thread)?.items;
+        let mut open: Vec<String> = self.expanded.iter().cloned().collect();
+        open.sort();
+        Some(crate::come_back::note::Place {
+            item: items.id_at(index)?.to_string(),
+            index,
+            part: row.part(),
+            offset: top.offset_in_item.as_f32(),
+            open,
+            thread,
+        })
+    }
+
+    /// The thread on screen is one the user was reading when an update restarted Trek: back to
+    /// that row, once it's loaded. Nothing is tinted: it's where they were, not something found.
+    fn come_back(&mut self, cx: &mut Context<Self>) {
+        let ws = self.workspace.read(cx);
+        if ws.came_back.places.borrow().is_empty() {
+            return;
+        }
+        let Some(live) = (self.current.as_ref())
+            .and_then(|id| ws.live.get(id))
+            .filter(|l| l.loaded && !l.loading && !l.items.is_empty())
+        else {
+            return;
+        };
+        let Some(place) = ws.came_back.place_for(self.current.as_deref(), &self.scope) else {
+            return;
+        };
+        let by_id = live.items.position(&place.item);
+        let Some(item) = by_id.or(Some(place.index).filter(|ix| *ix < live.items.len())) else {
+            return;
+        };
+        if by_id.is_some() {
+            self.expanded.extend(place.open);
+            self.expanded_gen += 1;
+        }
+        let rows = self.rows(cx);
+        let row = (rows.rows.iter())
+            .position(|r| r.item() == item && r.part() == place.part)
+            .or_else(|| rows.row_of(item));
+        let Some(row) = row else {
+            return;
+        };
+        self.row_ids = self.ids_of_rows(cx);
+        let count = self.row_ids.len();
+        self.scroller.update(cx, |s, cx| {
+            s.reset(count, cx);
+            s.list_state().scroll_to(gpui_kit::ListOffset {
+                item_ix: row,
+                offset_in_item: px(place.offset.clamp(0., 1e6)),
+            });
+            cx.notify();
         });
         cx.notify();
     }

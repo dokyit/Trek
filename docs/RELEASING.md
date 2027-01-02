@@ -261,6 +261,9 @@ manifest's `notes`), in the iPhone's update line, and at the top of the GitHub r
 what someone sees or gets, in plain words, grouped:
 
 ```markdown
+## In short
+- Reply to a bot and it carries on from there
+
 ## New
 - Bots answer back: reply to a bot's message and it carries on from there.
 
@@ -270,6 +273,17 @@ what someone sees or gets, in plain words, grouped:
 ## Fixed
 - Long threads with Anthropic's API no longer stop with an error.
 ```
+
+**In short** is what the update card shows by itself, before and after the update: up to five lines
+of at most 80 characters, the ones most people would care about, each a plain phrase with no full
+stop. It comes first and is written by hand for each beta and stable release (the drafter doesn't
+guess it). It's part of the notes, so the manifest, the GitHub release and every Trek already out
+there need nothing new: an older Trek shows it as the first section. Without it, the card shows the
+first five lines of the notes, each up to the end of its first sentence, so a release that forgot it
+still reads well. "See everything that changed" in the card leaves it out and shows the rest.
+
+The card's picture needs nothing from a release either: it follows from the version's number
+(`backgrounds::update_art`), one of Trek's eight paintings in turn, or the user's own background.
 
 Never in them: prices, plans and what the business is weighing; CI, tests and the scrubber; the
 feature map, the parity ledger and other docs; App Store Connect's setup and review; refactors, WIP
@@ -296,13 +310,14 @@ and run `release notes` again: it checks the draft that's there (`--force` draft
 and say whether the file passes.
 
 **The check** (`trek_check_notes` in `script/lib/notes.sh`, tests in `script/tests/release-notes.sh`;
-the drafter's in `script/tests/release-notes-draft.py`): `## New`, `## Improved` and `## Fixed`
-sections, each at most once and none empty, of `- ` lines (a line indented two spaces goes on with
-the one above); no comment left from the draft; no amount of money; none of the internal words in
-`TREK_NOTES_INTERNAL` (CI, tests, refactor, WIP, feature map, ledger, parity, scrubber, README,
-workflow, Sentry, PostHog, price, pricing, storefront, entitlement and the like) or paths and file
-names. It checks up to the install block, which `release.sh` adds itself. A word list can't judge a
-line's meaning, so passing it is the floor: someone still reads the notes over.
+the drafter's in `script/tests/release-notes-draft.py`): `## In short` first if it's there (five
+lines at most, 80 characters each), then `## New`, `## Improved` and `## Fixed` sections, each at
+most once and none empty, of `- ` lines (a line indented two spaces goes on with the one above); no
+comment left from the draft; no amount of money; none of the internal words in `TREK_NOTES_INTERNAL`
+(CI, tests, refactor, WIP, feature map, ledger, parity, scrubber, README, workflow, Sentry, PostHog,
+price, pricing, storefront, entitlement and the like) or paths and file names. It checks up to the
+install block, which `release.sh` adds itself. A word list can't judge a line's meaning, so passing
+it is the floor: someone still reads the notes over.
 
 **Where it's enforced.** `release.yml`'s first job checks the `notes` input before anything is built:
 a stable or beta release without notes, or any notes that fail the check, stops there (a dry run

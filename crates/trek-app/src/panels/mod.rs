@@ -276,6 +276,13 @@ impl RightPanel {
         tools
     }
 
+    /// The tool on show and whether it fills the window, while the panel is open. Not a board's
+    /// thread: that comes with the board.
+    pub fn in_front(&self) -> Option<(PanelTool, bool)> {
+        let tab = self.active_tab().filter(|_| self.open)?;
+        (tab.tool != PanelTool::Design).then_some((tab.tool, self.full))
+    }
+
     pub fn toggle(&mut self, cx: &mut Context<Self>) {
         self.open = !self.open;
         self.sync_native(cx);

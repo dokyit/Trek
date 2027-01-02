@@ -308,6 +308,9 @@ def main(argv=None):
         print(f"  #{p['number']:<5} no \"Release notes\" section: {p.get('title', '')}", file=sys.stderr)
     for sha, subject in loose:
         print(f"  {sha[:8]} no pull request: {subject}", file=sys.stderr)
+    if not a.settled:
+        print('Write "## In short" at the top: up to five short lines for the update card (docs/RELEASING.md).',
+              file=sys.stderr)
     return 0
 
 

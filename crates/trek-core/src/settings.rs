@@ -1867,11 +1867,25 @@ pub struct Updates {
     /// The version whose "What's new" the user has seen. Behind the running version after an
     /// update, until they open it.
     pub seen_notes: String,
+    /// The version the user skipped: the sidebar doesn't offer it. A newer one is offered as usual.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub skipped: String,
+    /// The last update Trek started up from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub updated: Option<Updated>,
     /// Look for new versions of the agent CLIs (`agent_update`) at launch and every 12 hours.
     pub check_agents: bool,
     /// Windows: update the installed Trek while it's closed, every half hour while the user is
     /// signed in (a scheduled task runs `trek-mcp win-update`: `update::closed::task`).
     pub while_closed: bool,
+}
+
+/// An update that was installed: from which version to which, and when (milliseconds since 1970).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Updated {
+    pub from: String,
+    pub to: String,
+    pub at: i64,
 }
 
 impl Default for Updates {
@@ -1884,6 +1898,8 @@ impl Default for Updates {
             auto_download: true,
             feed_url: crate::update::OFFICIAL_FEED.into(),
             seen_notes: String::new(),
+            skipped: String::new(),
+            updated: None,
             check_agents: true,
             while_closed: false,
         }

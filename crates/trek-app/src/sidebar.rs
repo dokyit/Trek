@@ -67,7 +67,6 @@ pub struct Sidebar {
     usage_picking: bool,
     /// A fourth provider was checked: the hint says why it wasn't.
     usage_refused: bool,
-    updater_open: bool,
     /// The agent updates card is open.
     agent_updates_open: bool,
     /// Re-renders once a second while a turn runs, so "4m 12s" counts up, and once a minute
@@ -241,7 +240,6 @@ impl Sidebar {
             usage_open: std::env::var_os("TREK_OPEN_USAGE").is_some(),
             usage_picking: false,
             usage_refused: false,
-            updater_open: false,
             // TREK_OPEN_AGENT_UPDATES=1 opens the agent updates card at launch, the same way.
             agent_updates_open: std::env::var_os("TREK_OPEN_AGENT_UPDATES").is_some(),
             _clock: None,
@@ -2307,7 +2305,7 @@ impl Sidebar {
         let update = ws.updater.status.clone();
         let theme = cx.theme().clone();
         let importing = ws.importing;
-        let (usage_open, updater_open) = (self.usage_open, self.updater_open);
+        let usage_open = self.usage_open;
         let this = cx.entity();
         let usage = Popover::new("usage-popover")
             .anchor(Anchor::BottomLeft)
@@ -2389,10 +2387,8 @@ impl Sidebar {
                 let this = this.clone();
                 move |_, _, cx| this.update(cx, |this, cx| this.usage_card(cx))
             });
-        let busy = matches!(
-            update,
-            UpdateStatus::Checking | UpdateStatus::Downloading { .. }
-        );
+        // Checking says nothing here, so what there is to say stays through it.
+        let busy = matches!(update, UpdateStatus::Downloading { .. });
         let ready = matches!(
             update,
             UpdateStatus::Ready { .. } | UpdateStatus::RestartPending { .. }
@@ -2401,8 +2397,7 @@ impl Sidebar {
         // the one-click "restart into it".
         let available = matches!(update, UpdateStatus::Available { .. });
         // Just updated: the pill offers what the update brought, until it's been opened.
-        let whats_new =
-            !ready && !available && !busy && self.workspace.read(cx).whats_new().is_some();
+        let whats_new = !ready && !available && !busy && self.workspace.read(cx).just_updated();
         // An update to install (or what the last one brought): a notice above the footer, only
         // then; the card it opens has the rest. Checking quietly needs no mark at all.
         let notice: Option<(String, String)> = match &update {
@@ -2425,6 +2420,7 @@ impl Sidebar {
                     t!("updater-restart")
                 },
             )),
+            UpdateStatus::Available { .. } if self.workspace.read(cx).update_skipped() => None,
             UpdateStatus::Available { version } => Some((
                 t!("updater-available", version = version),
                 t!("updater-get"),
@@ -2433,8 +2429,8 @@ impl Sidebar {
                 Some((t!("updater-downloading", version = version), String::new()))
             }
             _ if whats_new => Some((
-                t!("updater-whats-new-in-trek", version = trek_core::VERSION),
-                t!("updater-read"),
+                t!("updater-updated", version = trek_core::VERSION),
+                t!("updater-whats-new"),
             )),
             _ => None,
         };
@@ -2452,66 +2448,60 @@ impl Sidebar {
             } else {
                 theme.foreground
             };
-            Popover::new("updater-popover")
-                .anchor(Anchor::BottomLeft)
-                .appearance(false)
-                .open(updater_open)
-                .on_open_change(cx.listener(|this, open: &bool, _, cx| {
-                    this.updater_open = *open;
-                    // Seen once the card closes: marking it on open would empty the card being read.
-                    if !*open {
-                        this.workspace.update(cx, |ws, cx| {
-                            if ws.whats_new().is_some() {
-                                ws.mark_whats_new_seen(cx);
-                            }
-                        });
-                    }
-                    cx.notify();
-                }))
-                .trigger(
-                    ui::Pill::new("updater")
-                        .grows()
-                        .flexible()
-                        .child(if busy {
-                            Spinner::new()
-                                .xsmall()
-                                .color(theme.muted_foreground)
-                                .into_any_element()
-                        } else if whats_new && !ready && !available {
-                            Icon::new(crate::icons::Mark::WhatsNew)
-                                .small()
-                                .text_color(palette::accent(cx))
-                                .into_any_element()
-                        } else if waiting_on_work {
-                            Icon::new(crate::assets::Lucide::Clock)
-                                .small()
-                                .text_color(accent)
-                                .into_any_element()
-                        } else {
-                            Icon::new(crate::assets::Lucide::CircleArrowUp)
-                                .small()
-                                .text_color(accent)
-                                .into_any_element()
-                        })
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_size(to_rems(text::META))
-                                .child(text),
-                        )
-                        .when(!action.is_empty(), |el| {
-                            el.child(
-                                div()
-                                    .text_size(to_rems(text::META))
-                                    .font_medium()
-                                    .text_color(accent)
-                                    .child(action),
-                            )
-                        }),
+            ui::Pill::new("updater")
+                .grows()
+                .flexible()
+                .child(if busy {
+                    Spinner::new()
+                        .xsmall()
+                        .color(theme.muted_foreground)
+                        .into_any_element()
+                } else if whats_new && !ready && !available {
+                    // A corner of the painting it came with.
+                    let art = self.workspace.read(cx).update_art(trek_core::VERSION);
+                    img(crate::backgrounds::thumbnail(&art, theme.mode.is_dark()))
+                        .size(px(18.))
+                        .flex_none()
+                        .rounded(px(radius::TAG))
+                        .object_fit(ObjectFit::Cover)
+                        .into_any_element()
+                } else if waiting_on_work {
+                    Icon::new(crate::assets::Lucide::Clock)
+                        .small()
+                        .text_color(accent)
+                        .into_any_element()
+                } else {
+                    Icon::new(crate::assets::Lucide::CircleArrowUp)
+                        .small()
+                        .text_color(accent)
+                        .into_any_element()
+                })
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(to_rems(text::META))
+                        .child(text),
                 )
-                .content(move |_, _, cx| this.update(cx, |this, cx| this.updater_card(cx)))
+                .when(!action.is_empty(), |el| {
+                    el.child(
+                        div()
+                            .text_size(to_rems(text::META))
+                            .font_medium()
+                            // Ember is for what waits on the user: this is only news.
+                            .text_color(match whats_new {
+                                true => theme.primary,
+                                false => accent,
+                            })
+                            .child(action),
+                    )
+                })
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.workspace.update(cx, |_, cx| {
+                        cx.emit(WorkspaceEvent::OpenUpdateCard { whats_new })
+                    })
+                }))
         });
         // New agent CLI versions: a quiet pill with how many, only while there's one to install.
         // Kept while its card is open, so the last update finishing doesn't take the card away.
@@ -3086,164 +3076,6 @@ impl Sidebar {
                         )
                     }),
             )
-            .into_any_element()
-    }
-
-    fn updater_card(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
-        let ws = self.workspace.read(cx);
-        let view = ws.update_view(cx);
-        let pending = ws.pending_changes();
-        let whats_new = ws.whats_new().cloned();
-        let channel = format!("{:?}", ws.settings.updates.channel);
-        // What an update on offer brings, else what the one just installed brought.
-        let changes = match (pending, whats_new) {
-            (Some(c), _) => {
-                let title = match c.releases.as_slice() {
-                    [one] => t!("updater-whats-new-in", version = one.version.to_string()),
-                    many => t!("updater-changes", count = many.len()),
-                };
-                let link = c
-                    .compare
-                    .map(|url| (t!("updater-compare"), url))
-                    .or_else(|| {
-                        c.releases
-                            .first()
-                            .filter(|r| !r.url.is_empty())
-                            .map(|r| (t!("updater-release"), r.url.clone()))
-                    });
-                Some((title, c.releases, link))
-            }
-            (None, Some(r)) => {
-                let link = (!r.url.is_empty()).then(|| (t!("updater-release"), r.url.clone()));
-                Some((t!("updater-whats-new"), vec![r], link))
-            }
-            (None, None) => None,
-        };
-        ui::menu_surface(cx)
-            .w(px(340.))
-            .p(px(12.))
-            .gap(px(8.))
-            .child(
-                h_flex()
-                    .gap_2()
-                    // Centred on the words, as in the title bar.
-                    .child(crate::brand::logo_mark(px(16.)))
-                    .child(
-                        div()
-                            .text_size(to_rems(text::LABEL))
-                            .font_semibold()
-                            .child(format!("Trek {}", trek_core::VERSION)),
-                    )
-                    .child(div().flex_1())
-                    .child(
-                        div()
-                            .text_size(to_rems(text::META))
-                            .text_color(theme.muted_foreground)
-                            .child(channel),
-                    ),
-            )
-            .child(
-                div()
-                    .text_size(to_rems(text::LABEL))
-                    .text_color(theme.muted_foreground)
-                    .child(view.line),
-            )
-            .when_some(view.progress, |el, p| {
-                el.child(
-                    div()
-                        .h(px(5.))
-                        .w_full()
-                        .rounded_full()
-                        .bg(theme.foreground.opacity(0.08))
-                        .child(
-                            div()
-                                .h_full()
-                                .rounded_full()
-                                .bg(palette::accent(cx))
-                                .w(relative(p)),
-                        ),
-                )
-            })
-            .when_some(changes, |el, (title, releases, link)| {
-                el.child(
-                    v_flex()
-                        .gap(px(8.))
-                        .pt(px(12.))
-                        .border_t_1()
-                        .border_color(theme.foreground.opacity(0.07))
-                        .child(
-                            div()
-                                .text_size(to_rems(text::META))
-                                .font_medium()
-                                .child(title),
-                        )
-                        .child(ui::releases_notes("updater-notes", &releases, px(260.), cx))
-                        .when_some(link, |el, (label, url)| {
-                            el.child(ui::web_link("updater-link", label, url, cx))
-                        }),
-                )
-            })
-            .when_some(view.action, |el, action| {
-                let wait = view
-                    .choices
-                    .as_ref()
-                    .filter(|c| !c.waiting)
-                    .map(|c| SharedString::from(c.wait.clone()));
-                el.child(
-                    gpui_kit::component::button::Button::new("updater-action")
-                        .small()
-                        .w_full()
-                        .when(action.is_primary() || wait.is_some(), |b| b.primary())
-                        .when(!action.is_primary() && wait.is_none(), |b| b.outline())
-                        .loading(view.busy)
-                        .label(wait.unwrap_or(action.label().into()))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.updater_open = false;
-                            this.workspace
-                                .update(cx, |ws, cx| ws.run_update_action(action, cx))
-                        })),
-                )
-            })
-            .when_some(view.choices.as_ref().and(view.secondary), |el, action| {
-                el.child(
-                    gpui_kit::component::button::Button::new("updater-secondary")
-                        .small()
-                        .w_full()
-                        .outline()
-                        .label(action.label())
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.updater_open = false;
-                            this.workspace
-                                .update(cx, |ws, cx| ws.run_update_action(action, cx))
-                        })),
-                )
-            })
-            .when(view.choices.as_ref().is_some_and(|c| c.later), |el| {
-                el.child(
-                    gpui_kit::component::button::Button::new("updater-later")
-                        .small()
-                        .w_full()
-                        .ghost()
-                        .label(crate::workspace::UpdateAction::Later.label())
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.updater_open = false;
-                            this.workspace.update(cx, |ws, cx| {
-                                ws.run_update_action(crate::workspace::UpdateAction::Later, cx)
-                            })
-                        })),
-                )
-            })
-            .when_some(view.choices.and_then(|c| c.now), |el, cost| {
-                el.child(
-                    div()
-                        .id("updater-cost")
-                        .test_support()
-                        .text_size(to_rems(text::META))
-                        .text_color(theme.muted_foreground)
-                        .child(cost),
-                )
-            })
             .into_any_element()
     }
 

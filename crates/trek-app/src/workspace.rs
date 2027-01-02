@@ -75,6 +75,7 @@ pub mod sub_agents;
 pub mod switching;
 pub(crate) mod turn_changes;
 pub mod unsent;
+pub mod update_card;
 pub mod usage;
 mod verification;
 #[cfg(any(test, feature = "test-support", feature = "shots"))]
@@ -248,6 +249,29 @@ pub enum SettingsPage {
 }
 
 impl SettingsPage {
+    pub const ALL: [SettingsPage; 20] = [
+        SettingsPage::Project,
+        SettingsPage::GetSetUp,
+        SettingsPage::General,
+        SettingsPage::Appearance,
+        SettingsPage::Notifications,
+        SettingsPage::Shortcuts,
+        SettingsPage::Snapshots,
+        SettingsPage::Plugins,
+        SettingsPage::Agents,
+        SettingsPage::Models,
+        SettingsPage::Permissions,
+        SettingsPage::Skills,
+        SettingsPage::Connections,
+        SettingsPage::Tools,
+        SettingsPage::Passwords,
+        SettingsPage::Mobile,
+        SettingsPage::Import,
+        SettingsPage::Updates,
+        SettingsPage::Privacy,
+        SettingsPage::About,
+    ];
+
     pub fn label(self) -> &'static str {
         match self {
             SettingsPage::Project => "Project",
@@ -2194,6 +2218,11 @@ pub enum EditorCommand {
 }
 
 pub enum WorkspaceEvent {
+    /// Open the update card over the main window (`crate::update_card`).
+    /// `whats_new`: on what the version running brought.
+    OpenUpdateCard {
+        whats_new: bool,
+    },
     /// Open a plugin's panel beside the thread (`crate::plugins::open_panel`).
     OpenPluginPanel {
         plugin: String,
@@ -2952,6 +2981,10 @@ pub struct Workspace {
     cut_short: HashMap<String, i64>,
     /// A Trek menu is open over the window; native views (the browser) hide so they don't cover it.
     pub overlay_open: bool,
+    /// The update card is open (`crate::update_card`).
+    pub update_card_open: bool,
+    /// An update is in and Trek is quitting for it.
+    pub leaving: bool,
     pub main_window: Option<AnyWindowHandle>,
     /// The threads that boards of designs had started: the board says what came of them.
     board_work: Vec<design::BoardWork>,
@@ -2997,6 +3030,8 @@ pub struct Workspace {
     ide_prev_route: Option<Route>,
     /// Threads open in windows of their own.
     pub thread_windows: HashMap<String, AnyWindowHandle>,
+    /// Where the user was before the update that started this Trek (`come_back`).
+    pub came_back: crate::come_back::CameBack,
     /// Agents using the computer in the background, and the picture-in-picture window that
     /// shows them (`background_use`).
     pub background_use: Entity<crate::background_use::BackgroundUse>,
@@ -3230,6 +3265,12 @@ impl Workspace {
                 })
                 .detach();
         }
+        // Read, and gone, before anything else a broken launch could trip over.
+        let back = crate::come_back::note_for_this_launch(alone);
+        // Made beside the rest of the launch, which never waits for it.
+        let painting = back.as_ref().and_then(|note| {
+            crate::cover::Making::at_launch(note.cover.as_ref(), trek_core::VERSION, &settings)
+        });
         // TREK_ONBOARDING=1 replays onboarding without resetting anything (design review, support).
         let replay = std::env::var("TREK_ONBOARDING").is_ok_and(|v| v == "1");
         let mut this = Self::build(store, settings, alone, true, cx);
@@ -3238,6 +3279,10 @@ impl Workspace {
         this.seal_begin(cx);
         if replay {
             this.route = Route::Onboarding;
+        }
+        if let Some(note) = back {
+            this.come_back(note, cx);
+            this.came_back.painting = painting;
         }
         this.detect_agents(cx);
         this.look_for_on_device_model(false, cx);
@@ -3315,17 +3360,7 @@ impl Workspace {
         }
         if let Some(from) = after_update {
             tracing::info!("updated from {from} to {}", trek_core::VERSION);
-            // Spawned so it lands after the window has subscribed to workspace events.
-            let message = t!("launch-updated", version = trek_core::VERSION, from = from);
-            cx.spawn(async move |this, cx| {
-                let _ = this.update(cx, |_, cx| {
-                    cx.emit(WorkspaceEvent::Toast {
-                        message,
-                        undo: None,
-                    })
-                });
-            })
-            .detach();
+            this.updated(from, cx);
         }
         if this.settings.updates.auto_check {
             this.check_for_updates(false, cx);
@@ -3603,6 +3638,8 @@ impl Workspace {
             jumped_to: None,
             cut_short,
             overlay_open: false,
+            update_card_open: false,
+            leaving: false,
             main_window: None,
             board_work: Default::default(),
             board_worked: Default::default(),
@@ -3618,6 +3655,7 @@ impl Workspace {
             lsp_servers: Default::default(),
             ide_prev_route: None,
             thread_windows: HashMap::new(),
+            came_back: Default::default(),
             background_use: {
                 let ws = cx.entity().downgrade();
                 cx.new(|_| crate::background_use::BackgroundUse::new(ws))
@@ -4166,6 +4204,7 @@ impl Workspace {
             self.main_window = None;
             self.reveal = None;
             self.overlay_open = false;
+            self.update_card_open = false;
             cx.notify();
         }
     }
@@ -14339,6 +14378,14 @@ impl Workspace {
             .filter(|r| !r.notes.is_empty())
     }
 
+    /// Trek was updated, and the user hasn't looked at what that brought: the sidebar says so, from
+    /// the first frame (the notes themselves take a moment to arrive).
+    pub fn just_updated(&self) -> bool {
+        self.whats_new().is_some()
+            || (self.settings.updates.seen_notes != trek_core::VERSION
+                && self.updated_from().is_some())
+    }
+
     pub fn mark_whats_new_seen(&mut self, cx: &mut Context<Self>) {
         if self.settings.updates.seen_notes != trek_core::VERSION {
             self.settings.updates.seen_notes = trek_core::VERSION.into();
@@ -14439,18 +14486,21 @@ impl Workspace {
                 {
                     this.ready_said = Some(version.clone());
                     let running = this.running_work();
-                    cx.emit(WorkspaceEvent::Toast {
-                        message: if running.any() {
-                            this.update_view(cx).line
-                        } else {
-                            t!("update-ready", version = version)
-                        },
-                        undo: Some(if running.any() {
-                            UndoAction::InstallWhenFree
-                        } else {
-                            UndoAction::RestartToUpdate
-                        }),
-                    });
+                    // The update card says it itself.
+                    if !this.update_card_open {
+                        cx.emit(WorkspaceEvent::Toast {
+                            message: if running.any() {
+                                this.update_view(cx).line
+                            } else {
+                                t!("update-ready", version = version)
+                            },
+                            undo: Some(if running.any() {
+                                UndoAction::InstallWhenFree
+                            } else {
+                                UndoAction::RestartToUpdate
+                            }),
+                        });
+                    }
                 }
                 // Test hook (docs/RELEASING.md): restart as soon as the update is ready instead of
                 // waiting for a click or for Trek to quit.
@@ -14545,11 +14595,14 @@ impl Workspace {
             let moment = self.restart_moment(cx);
             if moment.running.any() || moment.unsaved > 0 {
                 self.updater.status = UpdateStatus::RestartPending { version, staged };
-                let message = self.update_view(cx).line;
-                cx.emit(WorkspaceEvent::Toast {
-                    message,
-                    undo: None,
-                });
+                // The update card says it itself.
+                if !self.update_card_open {
+                    let message = self.update_view(cx).line;
+                    cx.emit(WorkspaceEvent::Toast {
+                        message,
+                        undo: None,
+                    });
+                }
                 cx.notify();
             } else {
                 self.install_update(staged, cx);
@@ -14617,10 +14670,17 @@ impl Workspace {
     }
 
     fn install_update(&mut self, staged: PathBuf, cx: &mut Context<Self>) {
+        let version = match &self.updater.status {
+            UpdateStatus::Ready { version, .. } | UpdateStatus::RestartPending { version, .. } => {
+                Some(version.clone())
+            }
+            _ => None,
+        };
         let installed = match trek_core::update::install(&staged) {
             Ok(installed) => installed,
             Err(e) => {
                 tracing::warn!("update install failed: {e:#}");
+                self.updater.failure = crate::updater::card::Failure::Install;
                 self.updater.status = UpdateStatus::Failed(said!(
                     "update-not-installed",
                     error = trek_core::update::why(&e)
@@ -14635,17 +14695,33 @@ impl Workspace {
             tracing::warn!("relaunch after update failed: {e:#}");
             // On Windows the relaunch is the install (trek-update swaps the folder once Trek has
             // quit): nothing changed, and the next check downloads the update again.
-            let message = if cfg!(windows) {
-                said!("update-not-installed", error = trek_core::update::why(&e))
+            let (failure, message) = if cfg!(windows) {
+                (
+                    crate::updater::card::Failure::Install,
+                    said!("update-not-installed", error = trek_core::update::why(&e)),
+                )
             } else {
-                said!("update-installed")
+                (
+                    crate::updater::card::Failure::Restart,
+                    said!("update-installed"),
+                )
             };
+            self.updater.failure = failure;
             self.updater.status = UpdateStatus::Failed(message);
             cx.notify();
             return;
         }
-        self.shutdown_sessions();
-        cx.quit();
+        self.leaving = true;
+        // Once this update is over: where the user is, is the windows' to say, and one of them may
+        // be what asked for the restart.
+        let ws = cx.entity();
+        cx.defer(move |cx| {
+            if let Some(version) = version {
+                crate::come_back::leave(&ws, version, cx);
+            }
+            ws.update(cx, |ws, _| ws.shutdown_sessions());
+            cx.quit();
+        });
     }
 
     /// Start Trek again: the way back to its permissions once its bundle was replaced on disk

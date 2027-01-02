@@ -6,7 +6,7 @@
 //! each painting comes from. Every piece but Classic's has a Night and a Paper version, chosen by
 //! the theme's mode.
 
-use gpui_kit::{Hsla, ImageSource, SharedString};
+use gpui_kit::{AssetSource as _, Hsla, ImageSource, SharedString};
 use trek_core::settings::{Appearance, BackgroundPlacement};
 use trek_i18n::t;
 
@@ -275,6 +275,61 @@ fn image(spec: &str, dark: bool, thumb: bool) -> ImageSource {
             std::path::Path::new(spec),
         )),
     }
+}
+
+/// The paintings a release can wear, in the order releases take them.
+const RELEASE_PAINTINGS: [&str; 8] = [
+    "merced",
+    "green-river",
+    "kauterskill",
+    "aosta",
+    "oxbow",
+    "keelmen",
+    "notch",
+    "matterhorn",
+];
+
+/// The art an update to `version` wears: the user's own background if they chose one, otherwise
+/// the release's painting. That one follows from the version's number, so the Trek that installs
+/// it and the one that starts after agree without being told, and the next release has another.
+pub fn update_art(background: Option<&str>, version: &str) -> String {
+    if let Some(spec) = background {
+        // ASCII art is a column of text, drawn for the sidebar: cut to a wide picture it's noise.
+        if !collection_of(spec).sidebar_only() {
+            return spec.to_string();
+        }
+    }
+    let n = semver::Version::parse(version)
+        .map_or(0, |v| v.major.wrapping_add(v.minor).wrapping_add(v.patch));
+    format!(
+        "builtin:paintings/{}",
+        RELEASE_PAINTINGS[(n % RELEASE_PAINTINGS.len() as u64) as usize]
+    )
+}
+
+/// The art `spec` names, read into the cells the update's pictures are made of. Slow (a file is
+/// read and decoded): never on the main thread.
+pub fn read_art(spec: &str, dark: bool) -> Option<crate::updater::art::Painting> {
+    let bytes = match piece_for(spec) {
+        Some(piece) => trek_assets::assets::Assets
+            .load(&piece.path(dark, false))
+            .ok()??
+            .into_owned(),
+        None => std::fs::read(spec).ok()?,
+    };
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
+    // A photo is at most this big; anything more is a mistake, or meant to fill the memory.
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(512 << 20);
+    reader.limits(limits);
+    let picture = reader.decode().ok()?.into_rgba8();
+    crate::updater::art::Painting::new(
+        picture.width() as usize,
+        picture.height() as usize,
+        picture.as_raw(),
+    )
 }
 
 /// Where the chosen art shows: what the user picked, except that ASCII art is sidebar only.
