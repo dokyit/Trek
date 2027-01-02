@@ -70,6 +70,8 @@ fn google_agents(trek: &Trek, cx: &mut TestAppContext) {
                         fast: None,
                         context: None,
                         caps: None,
+                        about: None,
+                        older: false,
                     }],
                     ..Default::default()
                 }),

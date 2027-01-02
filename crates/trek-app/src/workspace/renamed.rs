@@ -160,6 +160,8 @@ impl Workspace {
             fast: None,
             context: None,
             caps: None,
+            about: None,
+            older: false,
         });
         for id in [grok_build::ID, grok_build::OLD_ID] {
             let agent = AgentId::Acp(id.into());

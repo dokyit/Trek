@@ -6593,6 +6593,8 @@ fn google_agents_demo(ws: &Entity<Workspace>, registry_only: bool, cx: &mut App)
                 fast: None,
                 context: None,
                 caps: None,
+                about: None,
+                older: false,
             })
             .collect()
     };
@@ -6659,6 +6661,8 @@ fn models_demo(ws: &Entity<Workspace>, cx: &mut App) {
         fast: None,
         context,
         caps: None,
+        about: None,
+        older: false,
     };
     let abliteration: Vec<ModelInfo> = [
         (
@@ -6779,6 +6783,87 @@ fn models_demo(ws: &Entity<Workspace>, cx: &mut App) {
     .iter()
     .map(|(id, name, ctx)| model(id, name, Some(*ctx)))
     .collect();
+    // What Claude Code 2.1.358 and codex-cli 0.180.0 list, with their words for each.
+    let said = |id: &str, name: &str, about: &str| ModelInfo {
+        about: trek_core::catalog::maker_words(about, name),
+        efforts: {
+            use trek_core::Effort::*;
+            vec![Low, Medium, High, XHigh, Max]
+        },
+        ..model(id, name, None)
+    };
+    let claude: Vec<ModelInfo> = [
+        (
+            "claude-opus-5-6",
+            "Opus 5.6",
+            "For complex work and everyday tasks",
+        ),
+        (
+            "claude-fable-5-2",
+            "Fable 5.2",
+            "For your toughest challenges",
+        ),
+        (
+            "claude-sonnet-5-6",
+            "Sonnet 5.6",
+            "Most efficient for simpler tasks",
+        ),
+        ("claude-haiku-5-5", "Haiku 5.5", "Fastest for quick answers"),
+    ]
+    .iter()
+    .map(|(id, name, about)| said(id, name, about))
+    .collect();
+    let mut codex: Vec<ModelInfo> = [
+        (
+            "gpt-6.3-astra",
+            "GPT-6.3 Astra",
+            "Our most capable and intuitive model.",
+        ),
+        (
+            "gpt-6.2-astra",
+            "GPT-6.2 Astra",
+            "Previous generation model for complex coding and professional work.",
+        ),
+        (
+            "gpt-6.2-sol",
+            "GPT-6.2 Sol",
+            "Fast, go-to model for coding and everyday work.",
+        ),
+        (
+            "gpt-6.1-terra",
+            "GPT-6.1 Terra",
+            "Efficient model that excels at visual understanding and computer use.",
+        ),
+        (
+            "gpt-6.1-sol",
+            "GPT-6.1 Sol",
+            "Previous generation model for coding and everyday work.",
+        ),
+        (
+            "gpt-6-astra",
+            "GPT-6 Astra",
+            "Previous generation model for complex coding and professional work.",
+        ),
+        (
+            "gpt-6-sol",
+            "GPT-6 Sol",
+            "Legacy model for coding and everyday work.",
+        ),
+        (
+            "gpt-6-luna",
+            "GPT-6 Luna",
+            "Fast and affordable model for easier tasks.",
+        ),
+        (
+            "gpt-5.6-luna",
+            "GPT-5.6 Luna",
+            "Legacy fast model for simpler tasks.",
+        ),
+    ]
+    .iter()
+    .map(|(id, name, about)| said(id, name, about))
+    .collect();
+    trek_core::catalog::mark_older_codex(&mut codex, Some("gpt-6.3-astra"));
     let found = |agent: AgentId, models: &[&str]| DetectedAgent {
         name: agent.display_name(),
         agent,
@@ -6821,6 +6906,13 @@ fn models_demo(ws: &Entity<Workspace>, cx: &mut App) {
             }),
         );
         ws.direct_models.insert("openrouter".into(), openrouter);
+        let status = trek_agents::AgentStatus {
+            models: claude,
+            logged_in: true,
+            ..Default::default()
+        };
+        ws.agent_status.insert(AgentId::ClaudeCode.key(), status);
+        ws.codex_models = codex;
         cx.notify();
     });
 }

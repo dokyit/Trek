@@ -19,6 +19,8 @@ fn model_of(tier: usize, m: &tr::ModelOption) -> ModelInfo {
         fast: None,
         context: None,
         caps: None,
+        about: None,
+        older: false,
     }
 }
 
@@ -59,6 +61,20 @@ impl Workspace {
         match self.machine_in(scope) {
             Some(m) => m.models_for(agent).unwrap_or_default(),
             None => self.models_for(agent),
+        }
+    }
+
+    /// `models_for_in`, and the model chosen there when this computer's list leaves it out
+    /// (`Workspace::models_with`).
+    pub fn models_with_in(
+        &self,
+        scope: &Scope,
+        agent: &AgentId,
+        chosen: Option<&str>,
+    ) -> Vec<ModelInfo> {
+        match self.machine_in(scope) {
+            Some(_) => self.models_for_in(scope, agent),
+            None => self.models_with(agent, chosen),
         }
     }
 

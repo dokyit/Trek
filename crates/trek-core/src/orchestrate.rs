@@ -40,7 +40,7 @@ pub fn models_shown<'a>(
     find: Option<&str>,
     asked: bool,
 ) -> (Vec<&'a crate::catalog::ModelInfo>, usize) {
-    let found: Vec<_> = models
+    let mut found: Vec<_> = models
         .iter()
         .filter(|m| find.is_none_or(|f| crate::lineage::matches(f, &[&m.id, &m.name])))
         .collect();
@@ -53,6 +53,8 @@ pub fn models_shown<'a>(
     if total <= most {
         return (found, 0);
     }
+    // Where some are left out, it's the older ones first.
+    found.sort_by_key(|m| m.older);
     let mut shown: Vec<_> = found[..most].to_vec();
     if let Some(d) = found[most..]
         .iter()
@@ -984,6 +986,8 @@ mod tests {
                 fast: None,
                 context: None,
                 caps: None,
+                about: None,
+                older: false,
             })
             .collect();
         let ids = |found: &(Vec<&crate::catalog::ModelInfo>, usize)| -> Vec<String> {
@@ -1010,6 +1014,12 @@ mod tests {
         assert_eq!((near.len(), more), (MODELS_SHOWN, 300 - MODELS_SHOWN));
         let few = models_shown(&models[..MODELS_SHOWN], None, None, false);
         assert_eq!((few.0.len(), few.1), (MODELS_SHOWN, 0));
+        // Where some are left out, the older ones are; a list that's shown whole keeps its order.
+        let mut aged = models;
+        aged[0].older = true;
+        assert!(!ids(&models_shown(&aged, None, None, false)).contains(&aged[0].id));
+        let whole = models_shown(&aged[..MODELS_SHOWN], None, None, false);
+        assert_eq!(ids(&whole)[0], aged[0].id);
     }
 
     #[test]
