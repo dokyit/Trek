@@ -24,6 +24,8 @@ final class PullsFeed {
     /// The asks sent, and the last of them whose answer is the list: answers may come in any order.
     @ObservationIgnored private var sent = 0
     @ObservationIgnored private var answered = 0
+    /// The last ask sent before a list came without one: its answer may be older than that list.
+    @ObservationIgnored private var before = 0
     /// What changed while the whole list was on its way: either may come first.
     @ObservationIgnored private var waiting: [PullChange] = []
     @ObservationIgnored private var aging: Task<Void, Never>?
@@ -71,7 +73,7 @@ final class PullsFeed {
             asking -= 1
             if case .pullRequests(_, let list) = reply, mine > answered {
                 answered = mine
-                take(list)
+                if mine <= before, let held = self.list, list.rev < held.rev { answers() } else { take(list) }
             }
             let held = waiting
             waiting = []
@@ -86,6 +88,12 @@ final class PullsFeed {
         for _ in 0..<40 where list?.status.reading == true && !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(250))
         }
+    }
+
+    /// The whole list without a question: what was sent before it was too much to go on from.
+    func heard(_ list: PullList) {
+        before = sent
+        take(list)
     }
 
     func take(_ list: PullList) {

@@ -210,11 +210,16 @@ fn a_list_github_did_not_give_is_not_an_empty_one() {
     let error =
         |list: &str| json!([{"type": "SERVICE_UNAVAILABLE", "path": ["r0", list, "nodes", 1]}]);
     let gaps = |list: &str| {
-        let part = read(&answer(vec![node(1), Value::Null], error(list)), 1);
-        let pulls = part.repos[0].clone().unwrap();
-        (pulls.open.len(), pulls.gaps)
+        let mut part = answer(vec![node(1)], error(list));
+        part["data"]["r0"][list]["nodes"] = json!([node(1), null]);
+        let pulls = read(&part, 1).repos[0].clone().unwrap();
+        (pulls.open.len(), pulls.gaps, pulls.lost)
     };
-    assert_eq!((gaps("open"), gaps("closed")), ((1, true), (1, false)));
+    assert_eq!(gaps("open"), (1, true, true));
+    assert_eq!(gaps("closed"), (1, false, false));
+    // Nor does GitHub have to say why.
+    let silent = read(&answer(vec![node(1), Value::Null], Value::Null), 1);
+    assert!(silent.repos[0].as_ref().unwrap().lost);
     let mut closed = answer(vec![], Value::Null);
     closed["data"]["r0"]["closed"]["nodes"] = json!([null]);
     assert!(!read(&closed, 1).repos[0].as_ref().unwrap().closed_whole);
@@ -241,7 +246,7 @@ fn the_names_of_what_failed_outlive_one_that_was_only_cancelled() {
         whole: true,
     };
     let reading = super::super::Reading::with(pull, failed);
-    let told = &reading.told().open[0];
+    let told = &reading.told(0).open[0];
     assert_eq!(told.checks.map(|c| (c.failed, c.cancelled)), Some((1, 1)));
     assert_eq!(reading.failing(7), ["clippy"]);
 }

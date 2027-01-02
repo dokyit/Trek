@@ -7,7 +7,7 @@ mod common;
 use accesskit_consumer::{Node, common_filter};
 use common::{Trek, mock, open, run};
 use gpui_kit::accesskit::{Role, Toggled};
-use gpui_kit::{TestAppContext, px, size};
+use gpui_kit::{Pixels, Point, TestAppContext, point, px, size};
 use serde_json::json;
 use trek_app::workspace::bots::NewTrekBot;
 use trek_app::workspace::{Prefs, Route, SettingsPage};
@@ -326,6 +326,33 @@ fn a_starred_older_model_is_among_the_favorites() {
     });
 }
 
+/// One that no list has keeps its star too, once another model is in use, and can be picked there.
+#[test]
+fn a_starred_claude_model_that_no_list_has_is_among_the_favorites() {
+    run(async |cx| {
+        let trek = on_claude(cx, Some("claude-opus-4-1"));
+        open_list(&trek, cx);
+        let row = trek.bounds(cx, "m-claude-code-claude-opus-4-1").unwrap();
+        // Its star, before the tick.
+        click_at(&trek, cx, point(row.right() - px(35.), row.center().y), 1);
+        let stars = trek.read(cx, |ws, _| ws.favorite_models());
+        assert_eq!(stars, ["claude-code/claude-opus-4-1"]);
+        trek.click(cx, "rail-fav");
+        assert_eq!(ticked(&rows(&trek, cx)), ["Opus 4.1"]);
+        close_list(&trek, cx);
+        choose(&trek, cx, AgentId::ClaudeCode, Some("claude-sonnet-5-6"));
+        open_list(&trek, cx);
+        // The menu opens where it was left: on the favorites.
+        trek.click(cx, format!("rail-{}", AgentId::ClaudeCode.key()));
+        let listed = rows(&trek, cx);
+        assert!(!names(&listed).contains(&"Opus 4.1"), "{listed:?}");
+        trek.click(cx, "rail-fav");
+        assert_eq!(names(&rows(&trek, cx)), ["Opus 4.1"]);
+        trek.click(cx, "m-claude-code-claude-opus-4-1");
+        assert_eq!(chosen(&trek, cx).as_deref(), Some("claude-opus-4-1"));
+    });
+}
+
 #[test]
 fn the_keyboard_opens_the_older_models_and_picks_one() {
     run(async |cx| {
@@ -358,40 +385,84 @@ fn the_keyboard_opens_the_older_models_and_picks_one() {
     });
 }
 
-#[test]
-fn a_double_click_on_older_models_picks_nothing() {
+/// Click at `position`, as the `click_count`th click there in a row. The pointer comes there before
+/// the first (a row's star is only there once it's over the row), and stays.
+fn click_at(trek: &Trek, cx: &mut TestAppContext, position: Point<Pixels>, click_count: usize) {
     use gpui_kit::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput};
+    let (button, modifiers) = (MouseButton::Left, Modifiers::default());
+    if click_count == 1 {
+        trek.window(cx, |window, cx| {
+            let to = gpui_kit::MouseMoveEvent {
+                position,
+                pressed_button: None,
+                modifiers,
+            };
+            window.dispatch_event(PlatformInput::MouseMove(to), cx);
+        });
+        trek.render(cx);
+        trek.render(cx);
+    }
+    trek.window(cx, |window, cx| {
+        let down = MouseDownEvent {
+            button,
+            position,
+            modifiers,
+            click_count,
+            first_mouse: false,
+        };
+        window.dispatch_event(PlatformInput::MouseDown(down), cx);
+        let up = MouseUpEvent {
+            button,
+            position,
+            modifiers,
+            click_count,
+        };
+        window.dispatch_event(PlatformInput::MouseUp(up), cx);
+    });
+    trek.render(cx);
+    trek.render(cx);
+}
+
+/// The models move as "Older models" opens or closes, and another row, or its star, comes under the
+/// pointer. The second click of a double one is none of theirs.
+#[test]
+fn a_double_click_on_older_models_picks_and_stars_nothing() {
     run(async |cx| {
-        let trek = on_claude(cx, Some("claude-opus-5-6"));
-        open_list(&trek, cx);
-        let position = trek.bounds(cx, "models-older").unwrap().center();
-        for click_count in [1, 2] {
-            let (button, modifiers) = (MouseButton::Left, Modifiers::default());
-            trek.window(cx, |window, cx| {
-                window.dispatch_event(
-                    PlatformInput::MouseDown(MouseDownEvent {
-                        button,
-                        position,
-                        modifiers,
-                        click_count,
-                        first_mouse: false,
-                    }),
-                    cx,
-                );
-                window.dispatch_event(
-                    PlatformInput::MouseUp(MouseUpEvent {
-                        button,
-                        position,
-                        modifiers,
-                        click_count,
-                    }),
-                    cx,
-                );
-            });
-            trek.render(cx);
+        let in_use = "claude-haiku-5-5";
+        let trek = on_claude(cx, Some(in_use));
+        let stars = |cx: &TestAppContext| trek.read(cx, |ws, _| ws.favorite_models());
+        for open_before in [false, true] {
+            // Over its name, and over its chevron, which is where a row has its star.
+            for from_right in [200., 14.] {
+                for down in [3., 9., 14., 19., 25.] {
+                    open_list(&trek, cx);
+                    if open_before {
+                        trek.click(cx, "models-older");
+                        trek.render(cx);
+                    }
+                    let fold = trek.bounds(cx, "models-older").unwrap();
+                    let at = point(fold.right() - px(from_right), fold.top() + px(down));
+                    click_at(&trek, cx, at, 1);
+                    click_at(&trek, cx, at, 2);
+                    let case =
+                        format!("open: {open_before}, {from_right} from the right, {down} down");
+                    assert_eq!(chosen(&trek, cx).as_deref(), Some(in_use), "{case}");
+                    assert!(stars(cx).is_empty(), "{case}: {:?}", stars(cx));
+                    if trek.visible(cx, "mm-model") {
+                        close_list(&trek, cx);
+                    }
+                }
+            }
         }
-        assert_eq!(chosen(&trek, cx).as_deref(), Some("claude-opus-5-6"));
-        assert!(trek.visible(cx, "mm-model"), "and the menu stays");
+        // A click of its own on a star there is as good as ever, and so is one on the row.
+        open_list(&trek, cx);
+        trek.click(cx, "models-older");
+        trek.render(cx);
+        let row = trek.bounds(cx, "m-claude-code-claude-opus-5-5").unwrap();
+        click_at(&trek, cx, point(row.right() - px(14.), row.center().y), 1);
+        assert_eq!(stars(cx), ["claude-code/claude-opus-5-5"]);
+        click_at(&trek, cx, row.center(), 1);
+        assert_eq!(chosen(&trek, cx).as_deref(), Some("claude-opus-5-5"));
     });
 }
 

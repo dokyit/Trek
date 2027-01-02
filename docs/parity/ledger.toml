@@ -1585,7 +1585,7 @@ what = "The model picker names models as their CLIs do"
 macos = "yes"
 windows = "yes"
 linux = "yes"
-live = ["click model-pill", "wait 300", "click mm-model", "wait 300", "count model-menu-body 1", "count m-direct:mock-mock-swift 1", "count m-direct:mock-mock-deep 1"]
+live = ["click model-pill", "wait 300", "click mm-model", "wait 300", "count model-menu-body 1", "count m-direct:mock-mock-swift 1", "count m-direct:mock-mock-deep 1", "key escape", "wait 300", "models-demo", "wait 300", "click model-pill", "wait 300", "click mm-model", "wait 300", "click rail-claude-code", "wait 300", "count about-claude-code-claude-opus-5-6 1", "count models-older 1", "count m-claude-code-claude-opus-5-5 0", "click models-older", "wait 300", "count m-claude-code-claude-opus-5-5 1", "key escape", "wait 300", "models-demo off", "wait 300", "click model-pill", "wait 300", "click mm-model", "wait 300", "click rail-direct:mock", "wait 300", "count m-direct:mock-mock-swift 1"]
 how = { macos = "The same on both.", windows = "The same on both: a Claude Code without its downloaded model list is named from the model ids (Opus 5.5, not opus)." }
 code = ["crates/trek-core/src/catalog.rs"]
 tests = ["crates/trek-core/src/catalog.rs", "crates/trek-agents/src/status.rs"]

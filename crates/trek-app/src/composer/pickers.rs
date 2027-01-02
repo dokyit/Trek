@@ -78,6 +78,9 @@ pub struct Pickers {
     model_scroll: ScrollHandle,
     /// "Older models" is open in the model list.
     older_open: bool,
+    /// The last click on a row of the list was on "Older models": what follows at once in the same
+    /// place (a double-click) is still meant for it, whatever row is there now.
+    fold_clicked: bool,
     /// Claude Code's and Codex's models as the open menu first listed them, by agent: their own
     /// list may come in while it's open (just after Trek starts), and the rows would change places
     /// under the pointer. The next time the menu opens it has the new one.
@@ -227,6 +230,7 @@ impl Pickers {
             model_keyed: false,
             model_scroll: ScrollHandle::new(),
             older_open: false,
+            fold_clicked: false,
             model_lists: HashMap::new(),
             file_index: None,
             indexed_at: None,
@@ -254,6 +258,7 @@ impl Pickers {
         self.model_cursor = None;
         self.model_keyed = false;
         self.older_open = false;
+        self.fold_clicked = false;
         self.model_lists.clear();
         self.model_fetches.clear();
     }
@@ -951,9 +956,16 @@ fn model_choices<H: PickerHost>(host: &H, prefs: &Prefs, cx: &App) -> Choices {
             .picker_agents_in(host.scope())
             .iter()
             .flat_map(|a| {
-                listed_models(host, a, None, cx)
-                    .into_iter()
-                    .map(move |m| (a.clone(), m))
+                let mut models = listed_models(host, a, None, cx);
+                // A Claude model keeps its star where no list has it. Another machine's models are
+                // the ones it lists.
+                if ws.machine_in(host.scope()).is_none() {
+                    let of_agent = format!("{}/", a.key());
+                    for id in favorites.iter().filter_map(|f| f.strip_prefix(&of_agent)) {
+                        models = with_chosen(a, models, Some(id));
+                    }
+                }
+                models.into_iter().map(move |m| (a.clone(), m))
             })
             .filter(|(a, m)| favorites.contains(&format!("{}/{}", a.key(), m.id)))
             .collect(),
@@ -1001,6 +1013,14 @@ fn model_choices<H: PickerHost>(host: &H, prefs: &Prefs, cx: &App) -> Choices {
         custom,
         searching,
     }
+}
+
+/// Whether `ev`, on a model's row, is the rest of a double-click on "Older models": the rows moved
+/// as it opened or closed, and this one came under the pointer.
+fn meant_for_fold<H: PickerHost>(host: &mut H, ev: &ClickEvent) -> bool {
+    let p = host.pickers();
+    p.fold_clicked &= ev.click_count() > 1;
+    p.fold_clicked
 }
 
 /// Open "Older models", or close it. The row itself comes to the top of a list too long for the
@@ -1165,7 +1185,10 @@ fn older_row<H: PickerHost>(
             .size(px(13.))
             .text_color(muted),
         )
-        .on_click(cx.listener(|this: &mut H, _, _, cx| toggle_older(this, cx)))
+        .on_click(cx.listener(|this: &mut H, _, _, cx| {
+            this.pickers().fold_clicked = true;
+            toggle_older(this, cx);
+        }))
         .into_any_element()
 }
 
@@ -1410,7 +1433,6 @@ fn model_panel<H: PickerHost>(
         let lit = on_line == Line::Fold;
         (f.at, older_row(f, rows_in_all, lit, on_row && lit, cx))
     });
-    let older_open = fold.is_some_and(|f| f.open);
     for (i, (agent, m)) in list.into_iter().enumerate() {
         if let Some((_, row)) = fold_row.take_if(|(at, _)| *at == i) {
             rows.push(row);
@@ -1557,8 +1579,11 @@ fn model_panel<H: PickerHost>(
                         .xsmall()
                         .text_color(theme.muted_foreground),
                     )
-                    .on_click(cx.listener(move |this: &mut H, _, _, cx| {
+                    .on_click(cx.listener(move |this: &mut H, ev: &ClickEvent, _, cx| {
                         cx.stop_propagation();
+                        if meant_for_fold(this, ev) {
+                            return;
+                        }
                         let key = fav_key.clone();
                         this.workspace().update(cx, |ws, cx| {
                             ws.star_model(key);
@@ -1570,9 +1595,7 @@ fn model_panel<H: PickerHost>(
                 el.child(Icon::new(IconName::Check).size(px(13.)))
             })
             .on_click(cx.listener(move |this: &mut H, ev: &ClickEvent, _, cx| {
-                // The second click of a double one on "Older models": the list opened upward, and
-                // this row came under the pointer between the two.
-                if older_open && ev.click_count() > 1 {
+                if meant_for_fold(this, ev) {
                     return;
                 }
                 pick_model(this, agent2.clone(), id.clone(), cx);

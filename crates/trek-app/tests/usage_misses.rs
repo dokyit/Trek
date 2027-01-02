@@ -57,15 +57,19 @@ fn nothing() -> AgentStatus {
 /// Claude Code on the card, answering each read with `answer`, and how often it was asked.
 struct Fake {
     answer: Rc<RefCell<Answer>>,
+    /// What it says of itself where its usage isn't asked for.
+    account: Rc<RefCell<AgentStatus>>,
     asked: Rc<Cell<usize>>,
 }
 
 fn claude(trek: &Trek, cx: &mut TestAppContext) -> Fake {
     let fake = Fake {
         answer: Rc::new(RefCell::new(Ok(nothing()))),
+        account: Rc::default(),
         asked: Rc::default(),
     };
     let (answer, asked) = (fake.answer.clone(), fake.asked.clone());
+    let account = fake.account.clone();
     trek.update(cx, |ws, _| {
         ws.agents.push(DetectedAgent {
             agent: AgentId::ClaudeCode,
@@ -84,7 +88,7 @@ fn claude(trek: &Trek, cx: &mut TestAppContext) -> Fake {
                     asked.set(asked.get() + 1);
                     answer.borrow().clone()
                 }
-                false => Ok(AgentStatus::default()),
+                false => Ok(account.borrow().clone()),
             };
             tx.try_send(said).unwrap();
             rx
@@ -532,5 +536,150 @@ fn a_limit_left_out_is_neither_lately_read_nor_open_again() {
         assert_eq!(said(&trek, cx, now + 2 * MINUTE, nothing()), out);
         let read = said(&trek, cx, now + HOUR, full(1.));
         assert_eq!(read, Some(Outlook::Lasts), "a newer word on it");
+    });
+}
+
+/// A reading asked for at the very moment a thread met the limit is no newer word on it, also once
+/// a later answer left that limit out.
+#[test]
+fn a_reading_from_the_moment_of_a_pause_is_no_newer_word() {
+    use trek_agents::LimitScope;
+    use trek_agents::limits::Outlook;
+    use trek_core::limit::Pause;
+    run(async |cx| {
+        let trek = open(cx);
+        let (now, reset) = (now_ms(), now_ms() + 80 * HOUR);
+        let id = trek.send(cx, "hello");
+        trek.wait_done(cx, &id, trek_core::RunState::Idle).await;
+        let answer = Rc::new(RefCell::new(nothing()));
+        let gives = answer.clone();
+        trek.update(cx, |ws, _| {
+            ws.settings.usage.shown = Some(vec![mock().key()]);
+            ws.usage_fetch = Some(Rc::new(move |_, _, _| {
+                let (tx, rx) = async_channel::bounded(1);
+                tx.try_send(Ok(gives.borrow().clone())).unwrap();
+                rx
+            }));
+        });
+        let said = |trek: &Trek, cx: &mut TestAppContext, at: i64, st: AgentStatus| {
+            *answer.borrow_mut() = st;
+            trek.update(cx, |ws, cx| {
+                ws.clock = Clock::new(move || at);
+                ws.refresh_usage_now(cx);
+            });
+            cx.run_until_parked();
+            trek.read(cx, |ws, _| ws.usage_summary())
+                .and_then(|s| s.outlook)
+                .map(|(_, outlook)| outlook)
+        };
+        let full = |fable| limits(&[(WEEK, 20.), (FABLE, fable)]);
+        said(&trek, cx, now, full(7.));
+        // As one paused in an earlier run is: only its pause says it met the limit.
+        trek.update(cx, |ws, _| {
+            let thread = ws.threads.iter_mut().find(|t| t.id == id);
+            let thread = thread.expect("the thread");
+            thread.model = Some("claude-fable-5-2".into());
+            let message = "You've hit your Fable limit".to_string();
+            let scope = LimitScope::Model("Fable".into());
+            thread.paused = Some(Pause::new(message, Some(reset), scope, now, false));
+        });
+        let later = said(&trek, cx, now + MINUTE, no_list(25.));
+        assert_eq!(later, Some(Outlook::Out(Some(reset))));
+        // One asked for after it is.
+        let newer = said(&trek, cx, now + 2 * MINUTE, full(1.));
+        assert_eq!(newer, Some(Outlook::Lasts));
+    });
+}
+
+/// An account that moves to another plan never shows the last plan's limits as the new one's, also
+/// where an answer in between didn't say which plan it's on: that's still the last one it said.
+#[test]
+fn another_plan_has_none_of_the_last_ones_limits() {
+    run(async |cx| {
+        let trek = open(cx);
+        let fake = claude(&trek, cx);
+        let unnamed = |st: AgentStatus| AgentStatus { plan: None, ..st };
+        let team = |st: AgentStatus| AgentStatus {
+            plan: Some("Claude Team".into()),
+            ..st
+        };
+        let full = || limits(&[(WEEK, 20.), (FABLE, 7.)]);
+        let mut at = now_ms();
+        for restarted in [false, true] {
+            for (kind, between) in [("some", no_list(25.)), ("none", nothing()), ("all", full())] {
+                let kind = format!("{kind}, restarted: {restarted}");
+                at += 10;
+                fake.read(&trek, cx, at, Ok(full()));
+                let row = fake.read(&trek, cx, at + 1, Ok(unnamed(between)));
+                assert_eq!(row.plan.as_deref(), Some("Claude Max"), "{kind}");
+                assert_eq!(row.limits.len(), 2, "{kind}: still the same plan's");
+                if restarted {
+                    trek.update(cx, |ws, _| {
+                        ws.agent_status.clear();
+                        ws.usage_cached = trek_app::workspace::usage::load_snapshots();
+                    });
+                }
+                let moved = fake.read(&trek, cx, at + 2, Ok(team(no_list(3.))));
+                assert_eq!(moved.plan.as_deref(), Some("Claude Team"), "{kind}");
+                assert_eq!(percents(&moved), [(WEEK, 3.)], "{kind}");
+            }
+        }
+        // Nor after a read of its account alone, off the card.
+        fake.read(&trek, cx, at + 3, Ok(full()));
+        *fake.account.borrow_mut() = unnamed(limits(&[]));
+        let show = |on: bool, cx: &mut TestAppContext| {
+            let keys = on.then(|| AgentId::ClaudeCode.key());
+            trek.update(cx, |ws, cx| {
+                ws.settings.usage.shown = Some(keys.into_iter().collect());
+                ws.refresh_commands(cx);
+            });
+            cx.run_until_parked();
+        };
+        show(false, cx);
+        let plan = trek.read(cx, |ws, _| {
+            ws.agent_status[&AgentId::ClaudeCode.key()].plan.clone()
+        });
+        assert_eq!(plan.as_deref(), Some("Claude Max"));
+        *fake.answer.borrow_mut() = Ok(team(no_list(3.)));
+        trek.update(cx, |ws, _| ws.clock = Clock::new(move || at + 4));
+        show(true, cx);
+        assert_eq!(percents(&row(&trek, cx)), [(WEEK, 3.)]);
+
+        // Another login that doesn't say its plan isn't on the last one's.
+        fake.read(&trek, cx, at + 5, Ok(full()));
+        let other = AgentStatus {
+            account: Some("other@example.com".into()),
+            ..unnamed(no_list(3.))
+        };
+        let theirs = fake.read(&trek, cx, at + 6, Ok(other));
+        assert_eq!((theirs.plan.as_deref(), theirs.limits.len()), (None, 1));
+        // Nor does one with no limits any more keep the name of the plan it had.
+        fake.read(&trek, cx, at + 7, Ok(full()));
+        let left = fake.read(&trek, cx, at + 8, Ok(unnamed(limits(&[]))));
+        assert_eq!((left.plan.as_deref(), left.limits.len()), (None, 0));
+    });
+}
+
+/// The isolated app's `control usage-demo` (built with `shots`: `cargo test --features shots`): each
+/// says its own thing, whichever was shown before it.
+#[cfg(feature = "shots")]
+#[test]
+fn a_usage_demo_keeps_nothing_of_the_one_before() {
+    use trek_agents::limits::Outlook;
+    run(async |cx| {
+        let trek = open(cx);
+        for before in ["fresh", "aging", "old", "kept"] {
+            let demo = |state: &str, cx: &mut TestAppContext| {
+                cx.update(|cx| trek_app::shots::control_usage_demo(&trek.ws, state, cx))
+                    .unwrap();
+                cx.run_until_parked();
+            };
+            demo(before, cx);
+            demo("lasts", cx);
+            let outlook = trek.read(cx, |ws, _| ws.usage_summary()).unwrap().outlook;
+            let said = outlook.map(|(_, outlook)| outlook);
+            assert_eq!(said, Some(Outlook::Lasts), "after {before}");
+            assert_eq!(row(&trek, cx).as_of, None, "after {before}");
+        }
     });
 }
