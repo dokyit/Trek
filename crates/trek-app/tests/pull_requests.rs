@@ -8,6 +8,7 @@ use common::{Trek, make_repo, open, run};
 use gpui_kit::TestAppContext;
 use serde_json::{Value, json};
 use std::path::PathBuf;
+use trek_app::workspace::pulls::AGAIN_MS;
 use trek_remote as tr;
 use trek_remote::PullState;
 
@@ -603,23 +604,190 @@ fn what_is_known_only_in_part_is_said_and_nothing_is_ready_on_a_guess() {
 }
 
 #[test]
+fn one_that_github_gives_as_nothing_stays_as_it_was_read() {
+    run(async |cx| {
+        let gh = Gh::new("lost");
+        let one = || pull(4, "a", "main", "Refresh sessions");
+        let two = || pull(5, "b", "main", "Sign out every device");
+        let merged = json!({"number": 5, "title": "Sign out every device", "state": "MERGED",
+            "closedAt": chrono_now(), "baseRefName": "main", "headRefName": "b", "headRefOid": "c5",
+            "isCrossRepository": false, "author": {"login": "sample-me"}});
+        gh.says(&[(&[one(), two()], &[])]);
+        let trek = trek(&gh, cx);
+        ask(&trek, false, cx);
+        let whole = read(&trek, cx).await;
+        assert_eq!(whole.pulls.len(), 2);
+
+        let refused =
+            || json!([{"path": ["r0", "open", "nodes", 1], "message": "Something went wrong"}]);
+        gh.says_with(&[(&[one(), Value::Null], &[])], 4_900, refused());
+        for _ in 0..2 {
+            let list = later(&trek, 5 * MINUTE, cx).await;
+            assert_eq!(states(&list), states(&whole));
+            assert_eq!(problems(&list), ["failed"]);
+            assert_eq!(list.status.left_out, 0);
+            assert_eq!(
+                list.status.read_at, whole.status.read_at,
+                "as old as its oldest row"
+            );
+        }
+
+        // Merged, or not among the open ones any more in an answer that has them all: it goes.
+        gh.says_with(&[(&[one(), Value::Null], &[merged])], 4_900, refused());
+        let list = later(&trek, 5 * MINUTE, cx).await;
+        assert_eq!(
+            states(&list),
+            [
+                (4, PullState::Ready, "needs_you"),
+                (5, PullState::Merged, "closed")
+            ]
+        );
+        gh.says(&[(&[one()], &[])]);
+        let list = later(&trek, 5 * MINUTE, cx).await;
+        assert_eq!(states(&list), [(4, PullState::Ready, "needs_you")]);
+        assert!(problems(&list).is_empty() && list.status.read_at > whole.status.read_at);
+    });
+}
+
+/// `pull`, while GitHub works out whether it can be merged.
+fn working_out(mut pull: Value) -> Value {
+    pull["mergeable"] = json!("UNKNOWN");
+    pull["mergeStateStatus"] = json!("UNKNOWN");
+    pull
+}
+
+#[test]
 fn one_that_github_is_still_working_out_is_not_left_out_quietly() {
     run(async |cx| {
         let gh = Gh::new("unknown");
         let ready = || pull(4, "a", "main", "Refresh sessions");
-        let mut unknown = ready();
-        unknown["mergeable"] = json!("UNKNOWN");
-        unknown["mergeStateStatus"] = json!("UNKNOWN");
-        gh.says(&[(&[unknown], &[])]);
+        gh.says(&[(&[working_out(ready())], &[])]);
         let trek = trek(&gh, cx);
         ask(&trek, false, cx);
         let list = read(&trek, cx).await;
         assert_eq!(states(&list), [(4, PullState::Open, "open")]);
+        // Nothing is wrong, and it isn't known yet that none needs the user.
+        assert!(problems(&list).is_empty() && list.status.read_at.is_none());
+        later(&trek, AGAIN_MS - 5_000, cx).await;
+        assert_eq!(gh.calls().len(), 1);
+        // Nor at a second look: it's said.
+        let list = later(&trek, 5_000, cx).await;
+        assert_eq!(gh.calls().len(), 2);
+        assert_eq!(states(&list), [(4, PullState::Open, "open")]);
         assert_eq!(problems(&list), ["failed"]);
+        assert!(list.status.read_at.is_some());
+        // From then on once a minute, as long as it may still come.
+        later(&trek, MINUTE - 5_000, cx).await;
+        assert_eq!(gh.calls().len(), 2);
         gh.says(&[(&[ready()], &[])]);
-        let list = later(&trek, MINUTE, cx).await;
+        let list = later(&trek, 5_000, cx).await;
         assert_eq!(states(&list), [(4, PullState::Ready, "needs_you")]);
         assert!(problems(&list).is_empty());
+    });
+}
+
+#[test]
+fn a_merge_does_not_take_the_others_off_the_list_while_github_works_them_out() {
+    run(async |cx| {
+        let gh = Gh::new("after-a-merge");
+        let one = || pull(4, "a", "main", "Refresh sessions");
+        let two = || pull(5, "b", "main", "Sign out every device");
+        gh.says(&[(&[one(), two()], &[])]);
+        let trek = trek(&gh, cx);
+        ask(&trek, false, cx);
+        let before = read(&trek, cx).await;
+
+        // Another was merged. One of these has a new commit since: of that nothing is known.
+        let pushed = || {
+            let mut two = two();
+            two["headRefOid"] = json!("newer");
+            two
+        };
+        gh.says(&[(&[working_out(one()), working_out(pushed())], &[])]);
+        let list = later(&trek, 5 * MINUTE, cx).await;
+        assert_eq!(
+            states(&list),
+            [
+                (4, PullState::Ready, "needs_you"),
+                (5, PullState::Open, "open")
+            ]
+        );
+        assert!(problems(&list).is_empty());
+
+        // It conflicts now, and GitHub takes longer over the other.
+        let mut conflicts = one();
+        conflicts["mergeable"] = json!("CONFLICTING");
+        gh.says(&[(&[conflicts, working_out(pushed())], &[])]);
+        let list = later(&trek, AGAIN_MS, cx).await;
+        assert_eq!(gh.calls().len(), 3);
+        assert_eq!(
+            states(&list),
+            [
+                (4, PullState::Conflicts, "open"),
+                (5, PullState::Open, "open")
+            ]
+        );
+        assert_eq!(problems(&list), ["failed"]);
+
+        gh.says(&[(&[one(), two()], &[])]);
+        let list = later(&trek, MINUTE, cx).await;
+        assert_eq!(states(&list), states(&before));
+        assert!(problems(&list).is_empty());
+
+        // Not known at the second look either, or nothing given for it: not ready on a guess.
+        let refused =
+            json!([{"path": ["r0", "open", "nodes", 0], "message": "Something went wrong"}]);
+        for (second, errors) in [(working_out(one()), Value::Null), (Value::Null, refused)] {
+            gh.says(&[(&[one(), two()], &[])]);
+            later(&trek, 5 * MINUTE, cx).await;
+            gh.says(&[(&[working_out(one()), two()], &[])]);
+            let list = later(&trek, 5 * MINUTE, cx).await;
+            assert_eq!((list.pulls.len(), list.pulls[0].number), (2, 4));
+            assert_eq!(list.pulls[0].state, PullState::Ready);
+            gh.says_with(&[(&[second, two()], &[])], 4_900, errors);
+            let list = later(&trek, AGAIN_MS, cx).await;
+            assert_eq!(
+                states(&list),
+                [
+                    (5, PullState::Ready, "needs_you"),
+                    (4, PullState::Open, "open")
+                ]
+            );
+            assert_eq!(problems(&list), ["failed"]);
+        }
+    });
+}
+
+#[test]
+fn what_was_known_stands_for_a_moment_and_no_longer() {
+    run(async |cx| {
+        let gh = Gh::new("no-second-look");
+        let one = || pull(4, "a", "main", "Refresh sessions");
+        gh.says(&[(&[one()], &[])]);
+        let trek = trek(&gh, cx);
+        ask(&trek, false, cx);
+        read(&trek, cx).await;
+        gh.says(&[(&[working_out(one())], &[])]);
+        let list = later(&trek, 5 * MINUTE, cx).await;
+        assert_eq!(states(&list), [(4, PullState::Ready, "needs_you")]);
+
+        // The page was closed, and nobody looked: what the next opening is told at once.
+        trek.update(cx, |ws, _| ws.pulls.readings_were(60 * MINUTE));
+        let list = begin(&trek, false, cx);
+        assert_eq!(states(&list), [(4, PullState::Open, "open")]);
+        assert_eq!(problems(&list), ["failed"]);
+        // That look is a first one again: GitHub may have begun anew.
+        let list = read(&trek, cx).await;
+        assert_eq!(states(&list), [(4, PullState::Ready, "needs_you")]);
+        assert!(problems(&list).is_empty());
+
+        // The second look had no answer: that's said, and nothing is ready on a guess.
+        let none = json!([{"path": ["r0"], "message": "Something went wrong"}]);
+        gh.says_with(&[], 4_900, none);
+        let list = later(&trek, AGAIN_MS, cx).await;
+        assert_eq!(states(&list), [(4, PullState::Open, "open")]);
+        assert_eq!(problems(&list), ["failed"]);
+        assert!(list.status.read_at.is_some());
     });
 }
 

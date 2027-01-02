@@ -114,6 +114,8 @@ class PullsFeed(private val scope: CoroutineScope, private val ask: suspend (Cli
     /** The asks sent, and the last of them whose answer is the list: answers may come in any order. */
     private var sent = 0
     private var answered = 0
+    /** The last ask sent before a list came without one: its answer may be older than that list. */
+    private var before = 0
     /** What changed while the whole list was on its way: the answer and it come by different ways, so either may be first. */
     private val waiting = mutableListOf<PullChange>()
 
@@ -160,8 +162,9 @@ class PullsFeed(private val scope: CoroutineScope, private val ask: suspend (Cli
                     val held = waiting.toList().also { waiting.clear() }
                     val newest = mine > answered
                     if (newest && list != null) answered = mine
+                    val older = mine <= before
                     _held.update {
-                        if (newest) it.copy(list = list ?: it.list, failed = failed, asking = asking > 0) else it.copy(asking = asking > 0)
+                        if (newest) it.copy(list = list?.takeUnless { l -> older && l.rev < (it.list?.rev ?: 0) } ?: it.list, failed = failed, asking = asking > 0) else it.copy(asking = asking > 0)
                     }
                     held.forEach(::take)
                 }
@@ -172,7 +175,12 @@ class PullsFeed(private val scope: CoroutineScope, private val ask: suspend (Cli
     /** What the computer sends by itself: a change, or the whole list in place of too many. */
     fun heard(m: ServerMessage.Reply) {
         when (m.type) {
-            "pull_requests" -> PullList.of(m.raw)?.let { list -> _held.update { it.copy(list = list, failed = null) } }
+            "pull_requests" -> PullList.of(m.raw)?.let { list ->
+                synchronized(lock) {
+                    before = sent
+                    _held.update { it.copy(list = list, failed = null) }
+                }
+            }
             "pull_requests_changed" -> PullChange.of(m.raw)?.let(::take)
         }
     }
