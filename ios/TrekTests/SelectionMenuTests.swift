@@ -21,15 +21,47 @@ struct SelectionMenuTests {
 
     // MARK: The words
 
+    private func read(_ s: SelectedWords, in answer: String) -> (line: String, picked: String) {
+        let (line, picked) = AnswerWords.read(s, in: answer)
+        return (line, Array(line.unicodeScalars)[picked].map(String.init).joined())
+    }
+
     @Test func aChipsFurnitureIsntQuoted() {
         // As `Inline.chip` sets a path: a badge, and joiners that keep it on one line.
-        let s = SelectedWords(before: "from \u{2009}\u{FFFC}\u{202F}src/\u{2060}st", picked: "ore.rs\u{2009} and \u{2009}warm()", after: "\u{2009}, then")
-        let (line, picked) = AnswerWords.read(s)
-        #expect(line == "from src/store.rs and warm(), then")
-        #expect(Array(line.unicodeScalars)[picked].map(String.init).joined() == "ore.rs and warm()")
-        // The answer's own narrow spaces stay.
-        #expect(AnswerWords.read(SelectedWords(picked: "10\u{2009}000 et 10\u{202F}000 !")).line == "10\u{2009}000 et 10\u{202F}000 !")
-        #expect(AnswerWords.read(SelectedWords(picked: "👩‍👩‍👧 ok")).line == "👩‍👩‍👧 ok")
+        let s = SelectedWords(before: "The cache is read from \u{2009}\u{FFFC}\u{202F}src/\u{2060}st", picked: "ore.rs\u{2009} and \u{2009}warm()",
+                              after: "\u{2009}, then closed.")
+        #expect(read(s, in: answer) == ("The cache is read from src/store.rs and warm(), then closed.", "ore.rs and warm()"))
+        // The badge alone is nothing to quote.
+        let badge = SelectedWords(before: "The cache is read from \u{2009}", picked: "\u{FFFC}\u{202F}",
+                                  after: "src/\u{2060}store.rs\u{2009} and \u{2009}warm()\u{2009}, then closed.")
+        #expect(AnswerWords.quote(badge, of: answer) == nil)
+    }
+
+    @Test func theAnswersOwnNarrowSpacesStay() {
+        for line in ["10\u{2009}000 et 10\u{202F}000 !", "It weighs 5\u{2009}kg", "👩‍👩‍👧 ok"] {
+            #expect(read(SelectedWords(picked: line), in: line) == (line, line))
+            // In code too.
+            #expect(read(SelectedWords(picked: line), in: "```\n\(line)\n```") == (line, line))
+        }
+        #expect(read(SelectedWords(picked: "Que vaut \u{FFFC}\u{202F}?"), in: "Que vaut $x^2$\u{202F}?").line == "Que vaut $x^2$\u{202F}?")
+        #expect(read(SelectedWords(picked: "\u{FFFC} is 5\u{2009}kg"), in: "$m$ is 5\u{2009}kg").line == "$m$ is 5\u{2009}kg")
+    }
+
+    @Test func linesThatDifferOnlyInTheirFormulasAreToldApart() {
+        let list = "- $a$ grows\n- $b$ grows"
+        var s = SelectedWords(picked: "\u{FFFC} grows", twin: 1, twins: 2)
+        #expect(read(s, in: list).line == "$b$ grows")
+        s.twin = 0
+        #expect(read(s, in: list).line == "$a$ grows")
+        // Which one isn't known: no formula, rather than the other's.
+        s.twins = 1
+        #expect(read(s, in: list).line == "… grows")
+        #expect(read(s, in: "- $a$ grows\n- $a$ grows").line == "$a$ grows")
+    }
+
+    @Test func aFormulaReadAloudIsQuotedAsWritten() {
+        #expect(AnswerWords.line("The set \\(\\{a, b\\}\\) is **closed**") == "The set \\(\\{a, b\\}\\) is closed")
+        #expect(AnswerWords.line("$a*b*c$ and `x`") == "$a*b*c$ and x")
     }
 
     @Test func aShortPickSaysWhatsBesideItInTheWholeAnswer() throws {
@@ -132,5 +164,27 @@ struct SelectionMenuTests {
         #expect(SelectedWords.holder(in: cell) == nil, "the selection goes")
         // Nowhere to send them: nothing of Trek's in the menu.
         #expect(AnswerMenu(answer: text, offers: { [] }, act: { _, _ in }).menu(in: cell) == nil)
+    }
+
+    /// As SwiftUI holds them: a table's cells that are a formula each.
+    @Test func theFormulaOfTheCellSelectedIsQuoted() async throws {
+        guard #available(iOS 27.0, *) else { return }
+        let text = "| $x^2$ | $y^3$ |\n|---|---|\n| $z^4$ | $w^5$ |"
+        let (cell, window) = try await selected(text)
+        defer { window.isHidden = true }
+        func inputs(_ v: UIView) -> [UIView & UITextInput] {
+            if let t = v as? UIView & UITextInput { return [t] }
+            return v.subviews.flatMap(inputs)
+        }
+        var got: Set<String> = []
+        for field in inputs(cell) {
+            #expect(field.becomeFirstResponder())
+            field.selectedTextRange = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument)
+            let at = field.convert(field.bounds, to: cell)
+            let quote = try #require(SelectedWords(in: cell).flatMap { AnswerWords.quote($0, of: text) })
+            got.insert(quote.text)
+            if at.minY < 20, at.minX < 40 { #expect(quote.text == "$x^2$") }
+        }
+        #expect(got == ["$x^2$", "$y^3$", "$z^4$", "$w^5$"])
     }
 }

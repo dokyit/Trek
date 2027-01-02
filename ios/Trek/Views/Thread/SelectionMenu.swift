@@ -64,12 +64,12 @@ struct AnswerMenu {
 
     /// The two for what's selected in `cell`; nil with no words of an answer selected there.
     func menu(in cell: UIView) -> UIMenu? {
-        guard let selected = SelectedWords(in: cell), !selected.picked.allSatisfy(\.isWhitespace) else { return nil }
+        // Made here, not at the tap: with only a chip's icon selected there's nothing to offer.
+        guard let selected = SelectedWords(in: cell), let quote = AnswerWords.quote(selected, of: answer) else { return nil }
         let offers = offers()
         guard !offers.isEmpty else { return nil }
         return UIMenu(options: .displayInline, children: offers.map { offer in
             UIAction(title: offer.title, image: UIImage(named: offer.symbol)) { [weak cell] _ in
-                guard let quote = AnswerWords.quote(selected, of: answer) else { return }
                 // The selection is done with: its handles would stay over the page.
                 cell.flatMap(SelectedWords.holder)?.resignFirstResponder()
                 act(offer, quote)
@@ -83,6 +83,11 @@ nonisolated struct SelectedWords: Equatable {
     var before = ""
     var picked: String
     var after = ""
+    /// Which of the cell's texts that read the same this is, from the top, and how many there are.
+    var twin = 0
+    var twins = 1
+
+    var line: String { before + picked + after }
 }
 
 extension SelectedWords {
@@ -93,6 +98,23 @@ extension SelectedWords {
             input.textRange(from: from, to: to).flatMap { input.text(in: $0) } ?? ""
         }
         self.init(before: text(input.beginningOfDocument, range.start), picked: picked, after: text(range.end, input.endOfDocument))
+        // A formula is a picture in every line: lines that differ only in theirs are told apart by
+        // where they stand.
+        guard line.unicodeScalars.contains(DrawnWords.picture) else { return }
+        let same = Self.texts(in: view).filter { t in
+            t.textRange(from: t.beginningOfDocument, to: t.endOfDocument).flatMap { t.text(in: $0) } == line
+        }.sorted { a, b in
+            let (a, b) = (a.convert(a.bounds, to: view), b.convert(b.bounds, to: view))
+            return abs(a.minY - b.minY) > 1 ? a.minY < b.minY : a.minX < b.minX
+        }
+        guard let at = same.firstIndex(where: { $0 === input }) else { return }
+        (twin, twins) = (at, same.count)
+    }
+
+    @MainActor private static func texts(in view: UIView) -> [UIView & UITextInput] {
+        if view is WKWebView || view is UITextField || view is UITextView { return [] }
+        if let text = view as? UIView & UITextInput { return [text] }
+        return view.subviews.flatMap(texts)
     }
 
     /// The view in `view` with the focus, when that's an answer's text: not a field being typed in
@@ -109,11 +131,45 @@ extension SelectedWords {
 
 // MARK: The words as they read
 
+/// A line as SwiftUI holds it once it's set, beside its words: a code chip has padding, a path's a badge
+/// and joiners too, and a formula is a picture.
+nonisolated enum DrawnWords {
+    struct Mark: Equatable {
+        var drawn: Unicode.Scalar
+        /// What it is in the words; empty for what's only there to set them.
+        var words: String
+    }
+
+    /// What a picture is in a `Text`'s characters.
+    static let picture: Unicode.Scalar = "\u{FFFC}"
+    static let joiner: Unicode.Scalar = "\u{2060}"
+
+    /// `set`, which is `words` with joiners put in.
+    static func joined(_ set: String, as words: String) -> [Mark] {
+        var rest = words.unicodeScalars[...]
+        return set.unicodeScalars.map { c in
+            guard rest.first == c else { return Mark(drawn: c, words: "") }
+            rest.removeFirst()
+            return Mark(drawn: c, words: String(c))
+        }
+    }
+
+    @MainActor static func of(_ markdown: String) -> [Mark] {
+        if MathInline.hasMath(markdown) { return MathInline.drawn(markdown) }
+        let read = Inline.parsed(markdown)
+        return read.runs.flatMap { run in
+            let words = String(read[run.range].characters)
+            return run.inlinePresentationIntent?.contains(.code) == true ? Inline.drawnChip(words) : joined(words, as: words)
+        }
+    }
+}
+
 nonisolated extension AnswerWords {
     /// The quote of `selected`, with what's beside it in `answer` when it's short, as the picker
     /// makes it.
     @MainActor static func quote(_ selected: SelectedWords, of answer: String) -> Quote? {
-        let (line, range) = read(selected, formulas: formulas(in: selected, of: answer))
+        let (line, range) = read(selected, in: answer)
+        guard !range.isEmpty else { return nil }
         // In the whole answer, where the line stands in it once: a short pick at a line's start
         // has words beside it too.
         let whole = text(pieces(answer))
@@ -127,51 +183,27 @@ nonisolated extension AnswerWords {
         return Quote.picked(from..<to, in: line)
     }
 
-    /// The `Text` `selected` is in without what only sets it (a chip's spaces, its badge and the
-    /// joiners in its path: `Inline.chip`), and where the picked words are in it, in scalars.
-    /// `formulas`: the source of each one drawn in it, in order.
-    static func read(_ selected: SelectedWords, formulas: [String] = []) -> (line: String, picked: Range<Int>) {
-        let held = Array((selected.before + selected.picked + selected.after).unicodeScalars)
+    /// The words of the `Text` `selected` is in, and where the picked ones are in them, in scalars.
+    @MainActor static func read(_ selected: SelectedWords, in answer: String) -> (line: String, picked: Range<Int>) {
+        let held = Array(selected.line.unicodeScalars)
         let start = selected.before.unicodeScalars.count
         let end = start + selected.picked.unicodeScalars.count
-        var out = String.UnicodeScalarView()
-        var size = 0, from = 0, to = 0, drawn = 0
-        func digit(_ i: Int) -> Bool { held.indices.contains(i) && ("0"..."9").contains(held[i]) }
-        for (i, c) in held.enumerated() {
-            if i == start { from = size }
-            if i == end { to = size }
-            let kept: String
-            switch c {
-            case "\u{2060}": kept = ""
-            // Beside a chip; between digits it's the answer's own ("10 000").
-            case "\u{2009}": kept = digit(i - 1) && digit(i + 1) ? String(c) : ""
-            case "\u{202F}": kept = i > 0 && held[i - 1] == picture ? "" : String(c)
-            case picture where i + 1 < held.count && held[i + 1] == "\u{202F}": kept = ""
-            case picture:
-                kept = drawn < formulas.count ? formulas[drawn] : "…"
-                drawn += 1
-            default: kept = String(c)
-            }
-            out.append(contentsOf: kept.unicodeScalars)
-            size += kept.unicodeScalars.count
-        }
-        if start == held.count { from = size }
-        if end == held.count { to = size }
-        return (String(out), from..<to)
+        let words = words(held, selected, in: answer)
+        func count(_ upTo: Int) -> Int { words[..<upTo].reduce(0) { $0 + $1.unicodeScalars.count } }
+        return (words.joined(), count(start)..<count(end))
     }
 
-    /// What a picture in a `Text` is in its words.
-    private static let picture: Unicode.Scalar = "\u{FFFC}"
-
-    /// The sources of the formulas drawn in the line `selected` is in, found by the rest of it.
-    @MainActor private static func formulas(in selected: SelectedWords, of answer: String) -> [String] {
-        guard (selected.before + selected.picked + selected.after).unicodeScalars.contains(picture) else { return [] }
-        let line = read(selected).line
-        for markdown in Markdown.blocks(answer).flatMap(\.inlines) where MathInline.hasMath(markdown) {
-            let (words, sources) = MathInline.words(markdown)
-            if words == line { return sources }
+    /// What each character of a line is in the answer's words.
+    @MainActor private static func words(_ held: [Unicode.Scalar], _ selected: SelectedWords, in answer: String) -> [String] {
+        let lines = Markdown.blocks(answer).flatMap(\.inlines).map(DrawnWords.of).filter { $0.map(\.drawn) == held }
+        // Code, and what isn't the answer's own Markdown, is as it's held.
+        guard let first = lines.first else {
+            return held.map { $0 == DrawnWords.picture || $0 == DrawnWords.joiner ? "" : String($0) }
         }
-        return []
+        if lines.allSatisfy({ $0 == first }) { return first.map(\.words) }
+        if lines.count == selected.twins { return lines[selected.twin].map(\.words) }
+        // Which of them it is can't be told: no formula rather than another line's.
+        return first.map { $0.drawn == DrawnWords.picture && !$0.words.isEmpty ? "…" : $0.words }
     }
 }
 

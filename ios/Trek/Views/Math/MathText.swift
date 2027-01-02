@@ -211,9 +211,9 @@ struct RichMathText: View {
 enum MathInline {
     /// What stands in for the `n`th formula while Markdown reads the text: a character from the
     /// supplementary private use area, which nothing writes and Markdown leaves alone.
-    private static func placeholder(_ n: Int) -> Character { Character(Unicode.Scalar(0xF0000 + UInt32(n))!) }
+    private nonisolated static func placeholder(_ n: Int) -> Character { Character(Unicode.Scalar(0xF0000 + UInt32(n))!) }
 
-    private static func index(_ c: Character) -> Int? {
+    private nonisolated static func index(_ c: Character) -> Int? {
         guard c.unicodeScalars.count == 1, let v = c.unicodeScalars.first?.value, v >= 0xF0000, v < 0xFFFFE else { return nil }
         return Int(v - 0xF0000)
     }
@@ -284,7 +284,7 @@ enum MathInline {
     }
 
     /// `b` read as Markdown, with each formula a placeholder.
-    private static func masked(_ b: [UInt8], _ regions: [MathDetect.Region]) -> AttributedString {
+    private nonisolated static func masked(_ b: [UInt8], _ regions: [MathDetect.Region]) -> AttributedString {
         var masked = [UInt8]()
         masked.reserveCapacity(b.count)
         var at = 0
@@ -297,23 +297,43 @@ enum MathInline {
         return Inline.parsed(String(decoding: masked, as: UTF8.self))
     }
 
-    /// The words `text(…)` shows, with "…" for each formula it draws, and those formulas' sources
-    /// (one it can't draw shows its source).
-    static func words(_ markdown: String) -> (words: String, drawn: [String]) {
+    /// What `text(…)` sets, character by character, with what each is in the words: a drawn formula is
+    /// one picture, and its source there.
+    static func drawn(_ markdown: String) -> [DrawnWords.Mark] {
         let b = Array(markdown.utf8)
         let regions = MathDetect.regions(b)
-        var words = "", drawn: [String] = []
-        for c in masked(b, regions).characters {
-            guard let n = index(c), n < regions.count else { words.append(c); continue }
-            let source = regions[n].source(b)
-            if regions[n].closed, MathRender.image(regions[n].tex(b), display: false, em: 16 * MathRender.scale) != nil {
-                words += "…"
-                drawn.append(source)
-            } else {
-                words += source
+        let read = masked(b, regions)
+        return read.runs.flatMap { run -> [DrawnWords.Mark] in
+            let words = String(read[run.range].characters)
+            if run.inlinePresentationIntent?.contains(.code) == true { return Inline.drawnChip(words) }
+            return words.flatMap { c -> [DrawnWords.Mark] in
+                guard let n = index(c), n < regions.count else { return DrawnWords.joined(String(c), as: String(c)) }
+                let source = regions[n].source(b)
+                guard regions[n].closed else { return DrawnWords.joined(source, as: source) }
+                // Whether it draws is the same at any size.
+                if MathRender.image(regions[n].tex(b), display: false, em: 16 * MathRender.scale) != nil {
+                    return [DrawnWords.Mark(drawn: DrawnWords.picture, words: source)]
+                }
+                let pad = Inline.pad.unicodeScalars.map { DrawnWords.Mark(drawn: $0, words: "") }
+                return pad + DrawnWords.joined(unbroken(source), as: source) + pad
             }
         }
-        return (words, drawn)
+    }
+
+    /// `markdown` read by `Inline`, its formulas as they're written: Markdown would take the
+    /// backslashes and asterisks in them for its own.
+    nonisolated static func asWritten(_ markdown: String) -> AttributedString {
+        let b = Array(markdown.utf8)
+        let regions = MathDetect.regions(b)
+        let read = masked(b, regions)
+        var out = AttributedString()
+        for run in read.runs {
+            let words = read[run.range].characters.map { c in
+                index(c).flatMap { $0 < regions.count ? regions[$0].source(b) : nil } ?? String(c)
+            }.joined()
+            out += AttributedString(words, attributes: run.attributes)
+        }
+        return out
     }
 
     /// `parts` as one `Text`, nested about log₂(n) deep rather than n: each `Text("\(a)\(b)")` is
@@ -337,16 +357,19 @@ enum MathInline {
         return Text(Image(uiImage: drawn.image).renderingMode(.template)).baselineOffset(-drawn.baseline)
     }
 
+    /// Word joiners after the opening delimiter and before the closing one: `$\foo$` never breaks
+    /// next to its dollars.
+    private static func unbroken(_ source: String) -> String {
+        let open = source.hasPrefix("$$") ? 2 : source.hasPrefix("$") ? 1 : 2
+        let close = source.hasSuffix("$$") ? 2 : source.hasSuffix("$") ? 1 : 2
+        return source.count > open + close
+            ? "\(source.prefix(open))\u{2060}\(source.dropFirst(open).dropLast(close))\u{2060}\(source.suffix(close))" : source
+    }
+
     /// A formula Trek can't draw: its TeX in a quiet code chip, as `code` in an answer looks.
     static func sourceChip(_ source: String, size: CGFloat) -> Text {
         let n = FileTint.neutral
-        // Word joiners after the opening delimiter and before the closing one: `$\foo$` never
-        // breaks next to its dollars.
-        let open = source.hasPrefix("$$") ? 2 : source.hasPrefix("$") ? 1 : 2
-        let close = source.hasSuffix("$$") ? 2 : source.hasSuffix("$") ? 1 : 2
-        let joined = source.count > open + close
-            ? "\(source.prefix(open))\u{2060}\(source.dropFirst(open).dropLast(close))\u{2060}\(source.suffix(close))" : source
-        let body = Text(verbatim: joined).font(.code(size: size * 0.86, weight: .medium)).foregroundStyle(Trek.foreground.opacity(0.92))
+        let body = Text(verbatim: unbroken(source)).font(.code(size: size * 0.86, weight: .medium)).foregroundStyle(Trek.foreground.opacity(0.92))
         return Text("\u{2009}\(body.customAttribute(ChipAttribute(fill: n.fill, edge: n.edge)))\u{2009}")
     }
 }
