@@ -576,6 +576,7 @@ fn scrubbed(text: Said, secrets: &[(String, String)]) -> Said {
 pub(super) fn scrub_event(ev: &mut AgentEvent, secrets: &[(String, String)]) {
     use session_secrets::scrub_string as clean;
     use trek_agents::{Billing, LimitScope, TaskEntry};
+    use trek_core::steps::Change;
 
     match ev {
         AgentEvent::TextDelta(t) | AgentEvent::TextDone(t) | AgentEvent::ReasoningDelta(t) => {
@@ -678,6 +679,16 @@ pub(super) fn scrub_event(ev: &mut AgentEvent, secrets: &[(String, String)]) {
                 clean(&mut task.title, secrets);
             }
         }
+        AgentEvent::Steps(change) => match change {
+            Change::All(list) => list.iter_mut().for_each(|s| clean(&mut s.text, secrets)),
+            Change::Add(said) => clean(&mut said.text, secrets),
+            Change::Set { text, .. } => {
+                if let Some(text) = text {
+                    clean(text, secrets);
+                }
+            }
+            Change::Remove(_) => {}
+        },
         // Acknowledgments must match the original message. Session, tool and task
         // identifiers must also round-trip unchanged.
         AgentEvent::Read(_)

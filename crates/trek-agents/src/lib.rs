@@ -6,6 +6,7 @@ mod title;
 pub use title::{generate_commit_message, generate_title};
 mod acp;
 mod claude;
+mod claude_steps;
 mod codex;
 mod codex_reads;
 mod direct;
@@ -1001,6 +1002,9 @@ pub enum AgentEvent {
     /// The work the agent has running in the background now, all of it: it replaces the last
     /// set. A turn can end with some still running.
     Background(Vec<BackgroundTask>),
+    /// What changed of the list of steps the agent works through. Its rows say the same in the
+    /// transcript, as it's sent; this is the list as it stands.
+    Steps(trek_core::steps::Change),
     /// The session goes on in a new process, and what the last one had running in the background
     /// ended with it.
     BackgroundGone,
@@ -1584,11 +1588,16 @@ pub fn diff_stat(diff: &str) -> (i64, i64) {
 }
 
 /// Where a step of an agent's running plan (to-do list) stands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Step {
-    Pending,
-    Active,
-    Done,
+pub(crate) use trek_core::steps::State as Step;
+
+/// An agent's whole list, sent again: what its row says for the transcript, said as data.
+pub(crate) fn plan_event(steps: &[(String, Step)]) -> AgentEvent {
+    let steps = steps.iter().map(|(text, state)| trek_core::steps::Said {
+        id: None,
+        text: text.clone(),
+        state: *state,
+    });
+    AgentEvent::Steps(trek_core::steps::Change::All(steps.collect()))
 }
 
 /// A plan update as a tool row: `(detail, output)`. The detail names the step in progress; the

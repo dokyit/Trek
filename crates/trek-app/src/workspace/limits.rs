@@ -269,7 +269,7 @@ impl Workspace {
         if let Some(l) = self.live.get_mut(id) {
             l.revision += 1;
         }
-        self.note_account_limited(&thread, &scope, resets_at, news_from);
+        self.note_account_limited(&thread, &scope, resets_at, news_from, hit.wrapped);
         // The agent's usage windows may say when it resets: ask them now rather than in minutes.
         // Read whether or not the Usage card shows it.
         if let (true, Some(account)) = (unknown, &thread.account) {
@@ -343,7 +343,12 @@ impl Workspace {
                 }
             }
         }
-        self.lift_reset_early(&agent, account.as_deref(), &said, self.now(), cx);
+        let now = self.now();
+        let login = login_key(&agent, account.as_deref());
+        for l in &said {
+            (self.windows_said_at).insert((login.clone(), l.label.clone()), now);
+        }
+        self.lift_reset_early(&agent, account.as_deref(), &said, now, cx);
         let model = self.thread(id).and_then(|t| t.model.as_deref());
         let applying = windows.into_iter().filter(|w| {
             if trek_agents::limits::is_fable_model(model) {
