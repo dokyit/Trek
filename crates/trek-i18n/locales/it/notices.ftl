@@ -177,6 +177,7 @@ notice-rule-stopped-push = Trek ha bloccato `{ $what }`: questo bot modifica il 
 notice-rule-stopped-pages = Trek ha bloccato `{ $what }`: questo bot legge le pagine tramite Trek.
 notice-rule-stopped-own-apps = Trek ha bloccato `{ $what }`: i comandi di un bot non usano i tuoi messaggi, contatti, calendario o promemoria.
 notice-rule-stopped-keychain = Trek ha bloccato `{ $what }`: gli agenti non leggono i dati di Trek nel portachiavi.
+notice-rule-stopped-long = Trek ha bloccato `{ $what }`: è troppo lungo o complesso perché Trek possa controllarlo tutto.
 
 ## A turn cut off, and what Trek does about one that failed
 

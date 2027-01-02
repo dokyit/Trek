@@ -4981,6 +4981,17 @@ mod tests {
             .map(|v| crate::permission_rules::refusal_for(&rule, &v))
             .unwrap_or_default();
         assert_eq!(ended(false, &unsure), ToolStatus::Denied, "{unsure}");
+        // So is one that stops a line for its length. One of Trek's own is nobody's no.
+        let long = format!("{}gh pr view 1", "nice ".repeat(5000));
+        let call = crate::permission_rules::Call::command("Bash", &long);
+        let own = crate::permission_rules::built_in().remove(0);
+        for (rule, status) in [(rule, ToolStatus::Denied), (own, ToolStatus::Failed)] {
+            let v = crate::permission_rules::decide(std::slice::from_ref(&rule), &call, None)
+                .expect("refused");
+            let said = crate::permission_rules::refusal_for(&rule, &v);
+            assert!(v.too_long && said.contains("too long"), "{said}");
+            assert_eq!(ended(false, &said), status, "{said}");
+        }
         // Words like those inside a failure's output (a grep that found them) aren't a no.
         assert_eq!(
             ended(false, "src/a.rs:3: \"The user declined this action.\""),

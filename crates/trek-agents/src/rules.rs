@@ -48,7 +48,7 @@ pub(crate) fn ruling(
         let rule = &list[v.rule];
         return Ruling::Refuse {
             message: rules::refusal_for(rule, v),
-            note: rules::stopped_note(rule, call),
+            note: rules::stopped_note(rule, v, call),
         };
     }
     if named(RuleAction::Ask).is_some() {
