@@ -308,6 +308,8 @@ extension AppModel {
                 let words = why ?? text
                 self?.heldFailed(on: link, why: words)
                 link.wakeFailed = "Couldn't wake \(link.name): \(words.asSentence)"
+                // A look held back meanwhile: it may be up, and can't say so.
+                if link.sleeps { link.backend.wake() }
             }
         }
     }
