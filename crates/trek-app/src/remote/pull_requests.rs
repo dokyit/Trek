@@ -205,7 +205,7 @@ impl Workspace {
                 continue;
             }
             read_at = Some(read_at.map_or(reading.at, |at| at.min(reading.at)));
-            let pulls = reading.told();
+            let pulls = reading.told(now);
             left_out =
                 left_out.saturating_add(
                     (pulls.open_count as usize).saturating_sub(pulls.open.len()) as u32,
@@ -214,7 +214,13 @@ impl Workspace {
             let theirs = |p: &Pull| threads.of(l, p).is_some();
             for group in stacks::groups(&pulls, self.pulls.viewer(&l.repo), &theirs) {
                 let (needs, at) = (group.needs_you(), group.at);
-                gaps |= group.rows.iter().any(|r| r.may_be_ready);
+                // One GitHub is working out isn't read yet; one it can't tell of is a gap.
+                for r in group.rows.iter().filter(|r| r.may_be_ready) {
+                    match reading.works_out(r.number, now) {
+                        true => unread = true,
+                        false => gaps = true,
+                    }
+                }
                 let mut rows: Vec<PullRow> = (group.rows.iter())
                     .filter_map(|placed| {
                         let pull = by_number.get(&placed.number)?;

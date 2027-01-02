@@ -25,7 +25,7 @@ use trek_core::store::{Store, now_ms};
 /// or a project changed what the rows say.
 const TICK: Duration = Duration::from_secs(5);
 const MINUTE_MS: i64 = 60_000;
-/// The least time between two readings of a project, whoever asks.
+/// The least time between two readings of a project, whoever asks (but [`AGAIN_MS`]).
 pub const GAP_MS: i64 = 30_000;
 /// The most repositories that are read.
 const REPOS: usize = 40;
@@ -34,19 +34,35 @@ const GITHUB: &str = "github.com";
 /// How long the thread of a pull request that's over is remembered: longer than it's listed.
 const LINKS_MS: i64 = 30 * 24 * 60 * MINUTE_MS;
 /// How many readings in a row come soon because GitHub hasn't worked out yet what can be merged:
-/// it starts to when it's asked.
+/// it starts to when it's asked, and anew after each merge.
 const UNKNOWN_TRIES: u32 = 3;
+/// How long after the first of them the second comes: that's mostly enough for GitHub.
+pub const AGAIN_MS: i64 = 10_000;
 
 /// How long until a repository's next reading. `soon`: checks run there. `left`: how much of
 /// GitHub's limit is, in percent.
 pub fn next_ms(soon: bool, left: u64) -> i64 {
-    let every = if soon { MINUTE_MS } else { 5 * MINUTE_MS };
-    every
-        * match left {
-            0..35 => 4,
-            35..50 => 2,
-            _ => 1,
-        }
+    slower(if soon { MINUTE_MS } else { 5 * MINUTE_MS }, left)
+}
+
+fn slower(ms: i64, left: u64) -> i64 {
+    ms * match left {
+        0..35 => 4,
+        35..50 => 2,
+        _ => 1,
+    }
+}
+
+/// A pull request GitHub hadn't worked out yet: whether it can be merged.
+#[derive(Debug, Clone)]
+struct Unknown {
+    oid: String,
+    base: String,
+    /// How many readings in a row, and when the first was.
+    looks: u32,
+    first: i64,
+    /// What GitHub last said of the same commit and base, where that's enough to go by.
+    was: Option<(Mergeable, bool)>,
 }
 
 /// What a repository's pull requests were when they were last read.
@@ -59,7 +75,8 @@ pub struct Reading {
     pub refused: Option<Refused>,
     tried_at: i64,
     next_at: i64,
-    unknown: u32,
+    /// By number.
+    unknown: HashMap<u64, Unknown>,
     /// One of them was merged or closed while an answer was on its way, which may not know.
     moved: bool,
     /// The names of failed checks, by pull request: its commit and counts, and what was said.
@@ -89,11 +106,59 @@ impl Reading {
         pull.and_then(|p| self.failed(p)).map_or(&[], |f| &f.names)
     }
 
+    /// GitHub didn't know yet whether some can be merged, and hasn't been asked again.
+    fn asks_again(&self) -> bool {
+        self.unknown.values().any(|u| u.looks == 1)
+    }
+
+    /// `pull`, which GitHub hasn't worked out, was looked at.
+    fn looked(&self, pull: &Pull, now: i64) -> Unknown {
+        let same = |oid: &str, base: &str| (oid, base) == (pull.oid.as_str(), pull.base.as_str());
+        let before = self.unknown.get(&pull.number);
+        match before.filter(|u| same(&u.oid, &u.base)).cloned() {
+            Some(u) if u.looks > 1 || now - u.first < MINUTE_MS => Unknown {
+                looks: u.looks + 1,
+                ..u
+            },
+            // Long ago: GitHub may have begun anew since.
+            Some(u) => Unknown { first: now, ..u },
+            None => {
+                let mut was = self.pulls.open.iter();
+                let was = was.find(|p| p.number == pull.number && same(&p.oid, &p.base));
+                Unknown {
+                    oid: pull.oid.clone(),
+                    base: pull.base.clone(),
+                    looks: 1,
+                    first: now,
+                    // (One that couldn't be merged for its checks may be by now.)
+                    was: was
+                        .filter(|p| p.clean || p.mergeable == Mergeable::Conflicts)
+                        .map(|p| (p.mergeable, p.clean)),
+                }
+            }
+        }
+    }
+
+    /// The pull request `number`, while GitHub works out whether it can be merged and is asked
+    /// again in a moment. Not when it didn't know at a second look either, or none came.
+    fn working_out(&self, number: u64, now: i64) -> Option<&Unknown> {
+        let u = self.unknown.get(&number)?;
+        (u.looks == 1 && now - u.first < MINUTE_MS && self.refused.is_none()).then_some(u)
+    }
+
+    pub fn works_out(&self, number: u64, now: i64) -> bool {
+        self.working_out(number, now).is_some()
+    }
+
     /// The pull requests with what the names told: a check that fails only because its run was
-    /// cancelled isn't a failed one.
-    pub fn told(&self) -> github::Pulls {
+    /// cancelled isn't a failed one. After a merge GitHub works out anew whether the others can be
+    /// merged: until the second look they stand as they were last known.
+    pub fn told(&self, now: i64) -> github::Pulls {
         let mut pulls = self.pulls.clone();
         for p in &mut pulls.open {
+            if let Some(was) = self.working_out(p.number, now).and_then(|u| u.was) {
+                (p.mergeable, p.clean) = was;
+            }
             if let Some(f) = self.failed(p).filter(|f| f.whole).cloned()
                 && let Some(c) = p.checks.as_mut()
             {
@@ -186,6 +251,7 @@ impl PullList {
         for r in self.read.values_mut() {
             r.tried_at -= ms;
             r.next_at -= ms;
+            r.unknown.values_mut().for_each(|u| u.first -= ms);
         }
     }
 
@@ -264,19 +330,22 @@ impl PullList {
                         pulls.open.extend(kept);
                     }
                 }
-                let unknown = |p: &Pull| p.mergeable == Mergeable::Unknown;
-                let soon = stacks::running(&pulls);
-                r.unknown = match pulls.open.iter().any(unknown) {
-                    true => r.unknown + 1,
-                    false => 0,
+                let unknown = pulls.open.iter();
+                let unknown = unknown.filter(|p| p.mergeable == Mergeable::Unknown);
+                let looks = |p: &Pull| (p.number, r.looked(p, now));
+                r.unknown = unknown.map(looks).collect();
+                let soon = stacks::running(&pulls)
+                    || (r.unknown.values()).any(|u| (1..=UNKNOWN_TRIES).contains(&u.looks));
+                let next = match r.asks_again() {
+                    true => slower(AGAIN_MS, left),
+                    false => next_ms(soon, left),
                 };
-                let soon = soon || (1..=UNKNOWN_TRIES).contains(&r.unknown);
                 r.names
                     .retain(|n, _| pulls.open.iter().any(|p| p.number == *n));
                 (r.pulls, r.at, r.refused) = (pulls, at, None);
                 r.next_at = match std::mem::take(&mut r.moved) {
                     true => 0,
-                    false => now + next_ms(soon, left),
+                    false => now + next,
                 };
             }
             // What was there isn't to be shown to someone who has no access to it (any more).
@@ -389,6 +458,7 @@ impl Workspace {
         let at = |repo: &Repo| match self.pulls.read.get(repo) {
             None => 0,
             Some(r) if first => (r.tried_at + GAP_MS).min(r.next_at),
+            Some(r) if r.asks_again() => r.next_at.max(r.tried_at + AGAIN_MS),
             Some(r) => r.next_at.max(r.tried_at + GAP_MS),
         };
         let mut due: Vec<Repo> = (self.pulls_shown().repos.into_iter())

@@ -1821,7 +1821,10 @@ own pull requests: those they opened, and those a thread here is on. Where GitHu
 still working out whether it merges, this login may not read the checks, the one it stands on may be
 among those not read) the state is `open`, never `ready`, and `status.problems` has the project under
 `failed` when something about its open ones wasn't given, or one of the user's own may be ready and
-GitHub doesn't say enough to tell: one that needs the user may not be marked.
+GitHub doesn't say enough to tell: one that needs the user may not be marked. After each merge GitHub
+works out anew whether the others can be merged, and says nothing of it until then. They're read again
+ten seconds later. Until that second look, and for a minute at most, a pull request stands as it was
+last known for the same commit and base; where that isn't enough to go by, there's no `read_at` yet.
 Where GitHub says checks failed and not how many, the state is `failing` with no `failed`.
 
 `status.problems` says what couldn't be read: `no_gh` (the GitHub CLI isn't on the computer), `offline`

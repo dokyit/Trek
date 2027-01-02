@@ -246,7 +246,7 @@ fn the_names_of_what_failed_outlive_one_that_was_only_cancelled() {
         whole: true,
     };
     let reading = super::super::Reading::with(pull, failed);
-    let told = &reading.told().open[0];
+    let told = &reading.told(0).open[0];
     assert_eq!(told.checks.map(|c| (c.failed, c.cancelled)), Some((1, 1)));
     assert_eq!(reading.failing(7), ["clippy"]);
 }
