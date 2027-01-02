@@ -1601,7 +1601,7 @@ pub(crate) fn plan_event(steps: &[(String, Step)]) -> AgentEvent {
 }
 
 /// A plan update as a tool row: `(detail, output)`. The detail names the step in progress; the
-/// output is the whole checklist.
+/// output is the whole checklist, a line a step.
 pub(crate) fn plan_row(steps: &[(String, Step)]) -> (String, String) {
     let done = steps.iter().filter(|(_, s)| *s == Step::Done).count();
     let detail = match steps.iter().find(|(_, s)| *s == Step::Active) {
@@ -1617,7 +1617,10 @@ pub(crate) fn plan_row(steps: &[(String, Step)]) -> (String, String) {
                 Step::Active => "→",
                 Step::Pending => "○",
             };
-            format!("{mark} {text}")
+            let text: Vec<&str> = (text.lines().map(str::trim))
+                .filter(|l| !l.is_empty())
+                .collect();
+            format!("{mark} {}", text.join(" "))
         })
         .collect::<Vec<_>>()
         .join("\n");
@@ -3055,6 +3058,15 @@ mod tests {
         assert_eq!(plan_row(&done).0, "All 2 steps done");
         let waiting = vec![("A".to_string(), Step::Done), ("B".into(), Step::Pending)];
         assert_eq!(plan_row(&waiting).0, "1 of 2 steps done");
+        // A step an agent wrote over lines is one all the same.
+        let long = vec![
+            ("Read code:\n\n  the parser".to_string(), Step::Done),
+            ("Test".into(), Step::Pending),
+        ];
+        let (_, list) = plan_row(&long);
+        assert_eq!(list, "✓ Read code: the parser\n○ Test");
+        let steps = trek_core::team::Steps::read(&list).unwrap();
+        assert_eq!((steps.done, steps.all), (1, 2));
     }
 
     #[test]
