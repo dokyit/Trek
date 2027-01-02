@@ -15,6 +15,11 @@ export function findChrome() {
   return named.find((p) => p && existsSync(p)) || null;
 }
 
+// How long Chrome may take over one command. macOS can leave a page's process without the processor
+// for over half a minute when every core is busy (up to 61 s measured with this limit, on an 8 GB
+// Mac under heavy load); it then goes on as if nothing had happened. A page that hangs for good still fails, and says what Chrome was doing.
+const LIMIT = 90000;
+
 /** Chrome started with a profile of its own: its process, the profile's folder and the address of its
  * DevTools socket. On a busy machine it may quit as it starts, so it's started up to three times. */
 export async function start(path) {
@@ -40,7 +45,7 @@ export async function start(path) {
           setTimeout(left, 500).unref();
         });
       });
-      return { child, profile, address };
+      return { child, profile, address, said: () => err.trim().slice(-2000) || 'nothing' };
     } catch (e) {
       await quit(child, profile);
       if (tries === 3) throw new Error(`${e.message}, the third time too. Its last words: ${err.trim().slice(-2000) || 'none'}`);
@@ -53,24 +58,45 @@ export async function start(path) {
 /** Headless Chrome over its DevTools socket, for one page at a time: `go` there, `run` an expression
  * in it, `shoot` a picture of it, `close`. Nothing appears on screen. */
 export async function openChrome(path) {
-  const { child, profile, address } = await start(path);
+  const { child, profile, address, said } = await start(path);
   try {
     const ws = new WebSocket(address);
     await new Promise((ok, fail) => { ws.onopen = ok; ws.onerror = () => fail(new Error("Chrome's DevTools socket did not open")); });
     let id = 0;
+    let page = 'about:blank';
+    let gone = null;
     const waiting = new Map();
+    // Nothing answers any more: every command fails at once, and says why.
+    const lost = (why) => {
+      gone ??= Object.assign(new Error(`${why} at ${page}. Chrome's last words: ${said()}`), { lost: true });
+      for (const [, fail] of waiting.values()) fail(gone);
+      waiting.clear();
+    };
+    ws.onclose = () => lost('Chrome closed its DevTools socket');
     ws.onmessage = (e) => {
       const m = JSON.parse(e.data);
+      if (m.method === 'Inspector.targetCrashed') lost("The page's process crashed");
       if (!m.id || !waiting.has(m.id)) return;
       const [ok, fail] = waiting.get(m.id);
       waiting.delete(m.id);
       if (m.error) fail(new Error(m.error.message));
       else ok(m.result);
     };
-    const send = (method, params = {}, sessionId, limit = 30000) => Promise.race([
-      new Promise((ok, fail) => { const i = ++id; waiting.set(i, [ok, fail]); ws.send(JSON.stringify({ id: i, method, params, sessionId })); }),
-      new Promise((_, fail) => setTimeout(() => fail(new Error(`${method} took over ${limit / 1000} s`)), limit).unref()),
-    ]);
+    const ask = (method, params, sessionId) => new Promise((ok, fail) => {
+      if (gone) return fail(gone);
+      const i = ++id;
+      waiting.set(i, [ok, fail]);
+      ws.send(JSON.stringify({ id: i, method, params, sessionId }));
+    });
+    const answers = (method, params, sessionId) => Promise.race([ask(method, params, sessionId).then(() => 'answers', () => 'answers with an error'), new Promise((r) => setTimeout(r, 3000, 'is silent'))]);
+    const send = async (method, params = {}, sessionId, limit = LIMIT) => {
+      let timer;
+      const late = new Promise((r) => { timer = setTimeout(r, limit, 'late'); });
+      const got = await Promise.race([ask(method, params, sessionId), late]).finally(() => clearTimeout(timer));
+      if (got !== 'late') return got;
+      const [browser, tab] = await Promise.all([answers('Browser.getVersion'), answers('Runtime.evaluate', { expression: '1' }, sessionId)]);
+      throw Object.assign(new Error(`${method} took over ${limit / 1000} s at ${page}; Chrome itself ${browser}, the page ${tab}. Chrome's last words: ${said()}`), { lost: true });
+    };
     const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
     const run = async (expression, limit) => {
@@ -86,13 +112,16 @@ export async function openChrome(path) {
         return Buffer.from((await send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width, height, scale: 1 }, captureBeyondViewport: true }, sessionId)).data, 'base64');
       },
       async go(url, width, scheme, scale = 1) {
+        page = url;
         await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: scale, mobile: width < 700 }, sessionId);
         await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }] }, sessionId);
         await send('Page.navigate', { url }, sessionId);
         // The page asked for, loaded: asked of the page itself, so an earlier page's load can't answer.
         const there = `location.href.split('#')[0] === ${JSON.stringify(url)} && document.readyState === 'complete'`;
-        for (let i = 0; !(await run(there).catch(() => false)); i++) {
-          if (i > 400) throw new Error(`${url} did not load in 20 s`);
+        // An error is the page changing under the question, unless Chrome or the page is lost.
+        const until = Date.now() + LIMIT;
+        while (!(await run(there).catch((e) => { if (e.lost) throw e; return false; }))) {
+          if (Date.now() > until) throw new Error(`${url} did not load in ${LIMIT / 1000} s`);
           await new Promise((r) => setTimeout(r, 50));
         }
       },
