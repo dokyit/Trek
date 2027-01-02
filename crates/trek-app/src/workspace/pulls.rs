@@ -248,7 +248,22 @@ impl PullList {
         let r = self.read.entry(repo.clone()).or_default();
         r.tried_at = now;
         match answer {
-            Ok(pulls) => {
+            Ok(mut pulls) => {
+                // One that GitHub gave as nothing stays as it was last read, and the list is as
+                // old as that.
+                let mut at = now;
+                if pulls.lost {
+                    let given = |p: &Pull| {
+                        let mut all = pulls.open.iter().chain(&pulls.closed);
+                        all.any(|g| g.number == p.number)
+                    };
+                    let kept = r.pulls.open.iter().filter(|p| !given(p));
+                    let kept: Vec<Pull> = kept.cloned().collect();
+                    if !kept.is_empty() {
+                        at = r.at;
+                        pulls.open.extend(kept);
+                    }
+                }
                 let unknown = |p: &Pull| p.mergeable == Mergeable::Unknown;
                 let soon = stacks::running(&pulls);
                 r.unknown = match pulls.open.iter().any(unknown) {
@@ -258,7 +273,7 @@ impl PullList {
                 let soon = soon || (1..=UNKNOWN_TRIES).contains(&r.unknown);
                 r.names
                     .retain(|n, _| pulls.open.iter().any(|p| p.number == *n));
-                (r.pulls, r.at, r.refused) = (pulls, now, None);
+                (r.pulls, r.at, r.refused) = (pulls, at, None);
                 r.next_at = match std::mem::take(&mut r.moved) {
                     true => 0,
                     false => now + next_ms(soon, left),

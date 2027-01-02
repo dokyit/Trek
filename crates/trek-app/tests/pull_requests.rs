@@ -603,6 +603,52 @@ fn what_is_known_only_in_part_is_said_and_nothing_is_ready_on_a_guess() {
 }
 
 #[test]
+fn one_that_github_gives_as_nothing_stays_as_it_was_read() {
+    run(async |cx| {
+        let gh = Gh::new("lost");
+        let one = || pull(4, "a", "main", "Refresh sessions");
+        let two = || pull(5, "b", "main", "Sign out every device");
+        let merged = json!({"number": 5, "title": "Sign out every device", "state": "MERGED",
+            "closedAt": chrono_now(), "baseRefName": "main", "headRefName": "b", "headRefOid": "c5",
+            "isCrossRepository": false, "author": {"login": "sample-me"}});
+        gh.says(&[(&[one(), two()], &[])]);
+        let trek = trek(&gh, cx);
+        ask(&trek, false, cx);
+        let whole = read(&trek, cx).await;
+        assert_eq!(whole.pulls.len(), 2);
+
+        let refused =
+            || json!([{"path": ["r0", "open", "nodes", 1], "message": "Something went wrong"}]);
+        gh.says_with(&[(&[one(), Value::Null], &[])], 4_900, refused());
+        for _ in 0..2 {
+            let list = later(&trek, 5 * MINUTE, cx).await;
+            assert_eq!(states(&list), states(&whole));
+            assert_eq!(problems(&list), ["failed"]);
+            assert_eq!(list.status.left_out, 0);
+            assert_eq!(
+                list.status.read_at, whole.status.read_at,
+                "as old as its oldest row"
+            );
+        }
+
+        // Merged, or not among the open ones any more in an answer that has them all: it goes.
+        gh.says_with(&[(&[one(), Value::Null], &[merged])], 4_900, refused());
+        let list = later(&trek, 5 * MINUTE, cx).await;
+        assert_eq!(
+            states(&list),
+            [
+                (4, PullState::Ready, "needs_you"),
+                (5, PullState::Merged, "closed")
+            ]
+        );
+        gh.says(&[(&[one()], &[])]);
+        let list = later(&trek, 5 * MINUTE, cx).await;
+        assert_eq!(states(&list), [(4, PullState::Ready, "needs_you")]);
+        assert!(problems(&list).is_empty() && list.status.read_at > whole.status.read_at);
+    });
+}
+
+#[test]
 fn one_that_github_is_still_working_out_is_not_left_out_quietly() {
     run(async |cx| {
         let gh = Gh::new("unknown");

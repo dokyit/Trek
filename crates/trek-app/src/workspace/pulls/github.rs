@@ -153,6 +153,8 @@ pub struct Pulls {
     /// Something about an open one is missing (this login may not read the checks): one that waits
     /// for the user may not be known as that.
     pub gaps: bool,
+    /// Some that are open were given as nothing at all.
+    pub lost: bool,
     pub closed: Vec<Pull>,
     /// All that are closed were given.
     pub closed_whole: bool,
@@ -392,6 +394,7 @@ fn pulls(repo: &Value, gaps: bool) -> Pulls {
         nodes.into_iter().filter(|n| n["number"].is_u64())
     };
     let open: Vec<Pull> = nodes("open").map(|n| open_pull(&n, gaps)).collect();
+    let lost = (repo["open"]["nodes"].as_array()).is_some_and(|n| n.len() > open.len());
     let named = (repo["nameWithOwner"].as_str())
         .and_then(|n| n.split_once('/'))
         .filter(|(owner, name)| plain(owner) && plain(name));
@@ -403,7 +406,8 @@ fn pulls(repo: &Value, gaps: bool) -> Pulls {
         open_count: repo["open"]["totalCount"]
             .as_u64()
             .map_or(u32::MAX, |n| n.min(u32::MAX as u64) as u32),
-        gaps: gaps || open.iter().any(|p| p.checks.is_none()),
+        gaps: gaps || lost || open.iter().any(|p| p.checks.is_none()),
+        lost,
         open,
         closed: nodes("closed")
             .map(|n| Pull {
