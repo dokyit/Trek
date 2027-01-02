@@ -999,8 +999,24 @@ impl Workspace {
             }
             "happen" => {
                 demo_happens(true);
-                self.bots.events.looked.remove(&wren);
-                self.events_look(&wren, now_ms(), cx);
+                // A look that's under way may have read from before it happened, and another isn't
+                // begun beside it: this one waits for its end.
+                cx.spawn(async move |this, cx| {
+                    let look = |ws: &mut Self, cx: &mut Context<Self>| {
+                        let free = !ws.bots.events.busy.contains(&wren);
+                        if free {
+                            ws.bots.events.looked.remove(&wren);
+                            ws.events_look(&wren, now_ms(), cx);
+                        }
+                        free
+                    };
+                    while !this.update(cx, look).unwrap_or(true) {
+                        (cx.background_executor())
+                            .timer(std::time::Duration::from_millis(100))
+                            .await;
+                    }
+                })
+                .detach();
             }
             "started" => {
                 let n = self.bot_events(&wren).threads.len();
