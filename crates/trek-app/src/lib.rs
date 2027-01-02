@@ -18,6 +18,7 @@ pub mod changes_card;
 pub mod chrome;
 mod clipboard;
 pub mod clone_dialog;
+pub mod come_back;
 pub mod command_palette;
 pub mod composer;
 pub mod context_popover;
@@ -545,6 +546,8 @@ pub fn run() {
             single_instance::no_window(&why);
         }
         perf::phase("window");
+        // After an update: the panel, and the threads that had windows of their own.
+        come_back::finish(&ws, !background, cx);
         // After the main window: the card asking about usage data goes up in it.
         privacy::start(&ws, cx);
         bots::runs_on::ask(&ws, cx);

@@ -246,6 +246,29 @@ pub enum SettingsPage {
 }
 
 impl SettingsPage {
+    pub const ALL: [SettingsPage; 20] = [
+        SettingsPage::Project,
+        SettingsPage::GetSetUp,
+        SettingsPage::General,
+        SettingsPage::Appearance,
+        SettingsPage::Notifications,
+        SettingsPage::Shortcuts,
+        SettingsPage::Snapshots,
+        SettingsPage::Plugins,
+        SettingsPage::Agents,
+        SettingsPage::Models,
+        SettingsPage::Permissions,
+        SettingsPage::Skills,
+        SettingsPage::Connections,
+        SettingsPage::Tools,
+        SettingsPage::Passwords,
+        SettingsPage::Mobile,
+        SettingsPage::Import,
+        SettingsPage::Updates,
+        SettingsPage::Privacy,
+        SettingsPage::About,
+    ];
+
     pub fn label(self) -> &'static str {
         match self {
             SettingsPage::Project => "Project",
@@ -2970,6 +2993,8 @@ pub struct Workspace {
     ide_prev_route: Option<Route>,
     /// Threads open in windows of their own.
     pub thread_windows: HashMap<String, AnyWindowHandle>,
+    /// Where the user was before the update that started this Trek (`come_back`).
+    pub came_back: crate::come_back::CameBack,
     /// Agents using the computer in the background, and the picture-in-picture window that
     /// shows them (`background_use`).
     pub background_use: Entity<crate::background_use::BackgroundUse>,
@@ -3197,6 +3222,8 @@ impl Workspace {
                 })
                 .detach();
         }
+        // Read, and gone, before anything else a broken launch could trip over.
+        let back = crate::come_back::note_for_this_launch(alone);
         // TREK_ONBOARDING=1 replays onboarding without resetting anything (design review, support).
         let replay = std::env::var("TREK_ONBOARDING").is_ok_and(|v| v == "1");
         let mut this = Self::build(store, settings, alone, true, cx);
@@ -3205,6 +3232,9 @@ impl Workspace {
         this.seal_begin(cx);
         if replay {
             this.route = Route::Onboarding;
+        }
+        if let Some(note) = back {
+            this.come_back(note, cx);
         }
         this.detect_agents(cx);
         this.look_for_on_device_model(false, cx);
@@ -3584,6 +3614,7 @@ impl Workspace {
             lsp_servers: Default::default(),
             ide_prev_route: None,
             thread_windows: HashMap::new(),
+            came_back: Default::default(),
             background_use: {
                 let ws = cx.entity().downgrade();
                 cx.new(|_| crate::background_use::BackgroundUse::new(ws))
@@ -14547,6 +14578,12 @@ impl Workspace {
     }
 
     fn install_update(&mut self, staged: PathBuf, cx: &mut Context<Self>) {
+        let version = match &self.updater.status {
+            UpdateStatus::Ready { version, .. } | UpdateStatus::RestartPending { version, .. } => {
+                Some(version.clone())
+            }
+            _ => None,
+        };
         let installed = match trek_core::update::install(&staged) {
             Ok(installed) => installed,
             Err(e) => {
@@ -14574,8 +14611,16 @@ impl Workspace {
             cx.notify();
             return;
         }
-        self.shutdown_sessions();
-        cx.quit();
+        // Once this update is over: where the user is, is the windows' to say, and one of them may
+        // be what asked for the restart.
+        let ws = cx.entity();
+        cx.defer(move |cx| {
+            if let Some(version) = version {
+                crate::come_back::leave(&ws, version, cx);
+            }
+            ws.update(cx, |ws, _| ws.shutdown_sessions());
+            cx.quit();
+        });
     }
 
     /// Start Trek again: the way back to its permissions once its bundle was replaced on disk

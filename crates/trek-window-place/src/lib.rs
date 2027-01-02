@@ -133,6 +133,20 @@ pub fn restore(
     ))
 }
 
+/// [`restore`], among the displays there are now.
+pub fn restore_here(
+    saved: &Placement,
+    min: Size<Pixels>,
+    cx: &App,
+) -> Option<(DisplayId, WindowBounds)> {
+    let displays: Vec<_> = cx
+        .displays()
+        .iter()
+        .filter_map(|d| Some((d.uuid().ok()?.to_string(), d.id(), d.bounds())))
+        .collect();
+    restore(saved, &displays, min)
+}
+
 fn file(dir: &Path) -> PathBuf {
     dir.join(FILE)
 }
@@ -162,12 +176,7 @@ pub fn initial(
     focus: bool,
     cx: &App,
 ) -> (Option<DisplayId>, WindowBounds) {
-    let displays: Vec<_> = cx
-        .displays()
-        .iter()
-        .filter_map(|d| Some((d.uuid().ok()?.to_string(), d.id(), d.bounds())))
-        .collect();
-    match load(&trek_core::paths::data_dir()).and_then(|saved| restore(&saved, &displays, min)) {
+    match load(&trek_core::paths::data_dir()).and_then(|saved| restore_here(&saved, min, cx)) {
         Some((id, WindowBounds::Maximized(b))) if !focus => (Some(id), WindowBounds::Windowed(b)),
         Some((id, bounds)) => (Some(id), bounds),
         None => (None, WindowBounds::centered(default, cx)),
