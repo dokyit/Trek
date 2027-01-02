@@ -172,6 +172,17 @@ fn what_a_worker_there_starts_is_on_the_job_and_stops_with_it() {
             "{:?}",
             stands(&trek, cx, &lead)
         );
+        // In its starter's transcript too.
+        let rows = trek.items(cx, &lead);
+        let row = trek.read(cx, |ws, _| {
+            (rows.iter()).find_map(|i| match i {
+                Item::Tool { id, detail, .. } => {
+                    trek_app::workspace::LineageRow::read(ws, id, detail)
+                }
+                _ => None,
+            })
+        });
+        assert!(row.expect("the row of what it started").stopped);
         pass_by(cx);
         assert!(!(ended.lock().unwrap().stops).contains(&"t-9".to_string()));
         assert_eq!(trek.run_state(cx, &lead), RunState::Idle);

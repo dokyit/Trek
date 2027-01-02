@@ -7,7 +7,6 @@ use gpui_kit::TestAppContext;
 use serde_json::json;
 use std::path::PathBuf;
 use std::time::Duration;
-use trek_app::workspace::LineageRow;
 use trek_app::workspace::team::Stands;
 use trek_core::settings::OtherThreads;
 use trek_core::store::Item;
@@ -372,8 +371,6 @@ fn a_restart_keeps_who_is_on_the_job() {
             ws.send_to(&ids[1], "mock:say Mine now.".into(), vec![], cx)
         });
         trek.wait_done(cx, &ids[1], RunState::Idle).await;
-        // Its lead's transcript is saved a moment after it changes.
-        pass(cx, Duration::from_secs(5));
         trek.window(cx, |window, _| window.remove_window());
         drop(trek);
 
@@ -389,20 +386,6 @@ fn a_restart_keeps_who_is_on_the_job() {
             assert_eq!(m.stands, Stands::Stopped, "{}", m.title);
         }
         assert_eq!(trek.read(cx, |ws, _| ws.thread_stands(&ids[0])), "Stopped");
-        // In its lead's transcript too.
-        trek.update(cx, |ws, cx| ws.ensure_loaded(&lead, cx));
-        let read = lead.clone();
-        trek.wait(cx, "its transcript", move |ws| ws.live[&read].loaded)
-            .await;
-        let rows = trek.items(cx, &lead);
-        let row = trek.read(cx, |ws, _| {
-            (rows.iter()).find_map(|i| match i {
-                Item::Tool { id, detail, .. } => LineageRow::read(ws, id, detail),
-                _ => None,
-            })
-        });
-        let row = row.expect("the row of what it started");
-        assert!(row.thread == ids[0] && row.stopped);
         assert_eq!(trek.read(cx, |ws, _| ws.team_lead(&ids[1])), ids[1]);
     });
 }

@@ -374,13 +374,17 @@ fn news_follows_nobody_off_the_job() {
         let at = ids[1].clone();
         let running = trek_core::store::ToolStatus::Running;
         trek.wait(cx, "a step of its work", move |ws| {
-            (ws.live[&at].items.iter())
-                .any(|i| matches!(i, Item::Tool { status, .. } if *status == running))
+            let l = &ws.live[&at];
+            l.turn_started.is_some()
+                && l.commands.is_some()
+                && (l.items.iter().rev())
+                    .take_while(|i| !matches!(i, Item::User { .. }))
+                    .any(|i| matches!(i, Item::Tool { status, .. } if *status == running))
         })
         .await;
         trek.update(cx, |ws, cx| ws.interrupt(&ids[0], cx));
         trek.wait_done(cx, &ids[0], RunState::Idle).await;
-        heard_out(&trek, cx, &lead).await;
+        trek.wait_done(cx, &lead, RunState::Idle).await;
         let of = |cx: &TestAppContext| trek.read(cx, |ws, _| ws.team_lead(&ids[1]));
         let found = |text: &str| json!({ "kind": "found", "text": text });
         call(&trek, cx, &ids[0], "team_post", found("Dates are in UTC."))

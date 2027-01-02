@@ -456,7 +456,10 @@ impl Workspace {
         };
         match self.stands(t) {
             Stands::Paused => Some(Kept::Paused),
-            _ if l.stop_asked.is_some() || l.stopped => Some(Kept::Stopping),
+            // (A stop asked of an earlier turn is over.)
+            _ if l.stopped || l.stop_asked.is_some() && l.stop_asked == l.turn_started => {
+                Some(Kept::Stopping)
+            }
             Stands::NeedsYou => Some(Kept::NeedsYou),
             _ if !l.permissions.is_empty() => Some(Kept::NeedsYou),
             _ if l.turn_started.is_none() || l.commands.is_none() || self.holds_messages(&t.id) => {
