@@ -569,18 +569,25 @@ pub fn default_microphone() -> ::windows::core::Result<String> {
     }
 }
 
+/// The languages Windows' online recognizer takes dictation in, by their tags.
+pub(super) fn languages() -> ::windows::core::Result<Vec<String>> {
+    Ok(SpeechRecognizer::SupportedTopicLanguages()?
+        .into_iter()
+        .filter_map(tag)
+        .collect())
+}
+
+fn tag(language: Language) -> Option<String> {
+    language.LanguageTag().map(|t| t.to_string_lossy()).ok()
+}
+
 /// A recognizer for the language chosen for dictation, else for the system's speech language.
 fn recognizer() -> ::windows::core::Result<SpeechRecognizer> {
     let Some(chosen) = tongues::chosen() else {
         return SpeechRecognizer::new();
     };
-    let tag = |l: Language| l.LanguageTag().map(|tag| tag.to_string_lossy()).ok();
     let system = SpeechRecognizer::SystemSpeechLanguage().ok().and_then(tag);
-    let known: Vec<String> = SpeechRecognizer::SupportedTopicLanguages()?
-        .into_iter()
-        .filter_map(tag)
-        .collect();
-    let wanted = tongues::among(&chosen, system.as_slice(), &known);
+    let wanted = tongues::among(&chosen, system.as_slice(), &languages()?);
     SpeechRecognizer::Create(&Language::CreateLanguage(&HSTRING::from(wanted))?)
 }
 

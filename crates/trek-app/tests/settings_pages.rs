@@ -836,3 +836,144 @@ fn a_short_windows_settings_list_scrolls_to_its_last_pages() {
         );
     });
 }
+
+/// General, drawn tall enough for every row, and what its rows say.
+fn general_page(trek: &Trek, cx: &mut TestAppContext) -> Vec<String> {
+    cx.simulate_window_resize(
+        trek.window,
+        gpui_kit::size(gpui_kit::px(1280.), gpui_kit::px(3000.)),
+    );
+    trek.update(cx, |ws, cx| {
+        ws.navigate(Route::Settings(SettingsPage::General), cx)
+    });
+    trek.render(cx);
+    trek_app::settings_view::shown::take();
+    trek.render(cx);
+    trek_app::settings_view::shown::take()
+}
+
+/// The names of what a tree holds of `role`, in order.
+fn named(trek: &Trek, cx: &mut TestAppContext, role: gpui_kit::accesskit::Role) -> Vec<String> {
+    fn walk(
+        node: accesskit_consumer::Node,
+        role: gpui_kit::accesskit::Role,
+        out: &mut Vec<String>,
+    ) {
+        if node.role() == role {
+            out.push(node.label().unwrap_or_default());
+        }
+        for child in node.children() {
+            walk(child, role, out);
+        }
+    }
+    let mut out = Vec::new();
+    walk(trek.a11y_tree(cx).state().root(), role, &mut out);
+    out
+}
+
+/// The menu of Dictation language, opened.
+fn dictation_languages(trek: &Trek, cx: &mut TestAppContext) -> Vec<String> {
+    trek.click(cx, "dictation-language");
+    trek.render(cx);
+    named(trek, cx, gpui_kit::accesskit::Role::MenuItem)
+}
+
+/// Pick the `nth` of the open menu by the keyboard, and draw the page again.
+fn pick(trek: &Trek, cx: &mut TestAppContext, nth: usize) {
+    for _ in 0..=nth {
+        trek.press(cx, "down");
+    }
+    trek.press(cx, "enter");
+    trek.render(cx);
+}
+
+/// What Settings has, and what its file has.
+fn dictates_in(trek: &Trek, cx: &TestAppContext) -> Option<String> {
+    let now = trek.read(cx, |ws, _| ws.settings.general.dictation_language.clone());
+    let saved = trek_core::settings::Settings::load()
+        .general
+        .dictation_language;
+    assert_eq!(now, saved, "saved as it's chosen");
+    now
+}
+
+/// On Windows and Linux the language is worked out unless one is chosen: the row says Detect,
+/// lists every language the speech model knows with the computer's own first, and the next take is
+/// asked for in the one chosen, without a restart. The speech model's row stands right below.
+#[test]
+fn dictation_detects_the_language_until_one_is_chosen() {
+    use trek_app::dictate::{fake, tongues};
+    run(async |cx| {
+        let _windows = trek_app::words::pretend(true);
+        let dictation = fake::install();
+        dictation.keep_model(148_000_000);
+        let trek = open(cx);
+        let said = general_page(&trek, cx);
+        let at = |title: &str| {
+            said.iter()
+                .position(|s| s == title)
+                .unwrap_or_else(|| panic!("no {title} in {said:?}"))
+        };
+        // Each row says its title and its description.
+        assert_eq!(at("Dictation language"), at("Send by voice") + 2);
+        assert_eq!(at("Dictation"), at("Dictation language") + 2);
+        assert!(trek.visible(cx, "dictation-model-remove"));
+        let note = &said[at("Dictation language") + 1];
+        assert!(note.contains("Detect") && !note.contains("Apple"), "{note}");
+
+        let listed = dictation_languages(&trek, cx);
+        assert_eq!(listed[..3], ["Detect", "English", "Afrikaans"]);
+        assert_eq!(listed.len(), 1 + tongues::ALL.len());
+        pick(&trek, cx, 2);
+        assert_eq!(dictates_in(&trek, cx).as_deref(), Some("af"));
+        let ask = |cx: &mut TestAppContext| {
+            trek.update(cx, |ws, cx| ws.new_thread(cx));
+            trek.render(cx);
+            trek.click(cx, "dictate");
+            trek.click(cx, "voice-cancel");
+            dictation.asked_in()
+        };
+        assert_eq!(ask(cx).as_deref(), Some("af"), "the next take");
+
+        general_page(&trek, cx);
+        dictation_languages(&trek, cx);
+        pick(&trek, cx, 0);
+        assert_eq!(dictates_in(&trek, cx), None, "Detect again");
+        assert_eq!(ask(cx), None);
+    });
+}
+
+/// Apple's recognizer can't work a language out: unless one is chosen it's the system's, which the
+/// menu names, and only the languages Apple has are there to choose.
+#[test]
+fn on_a_mac_dictation_lists_what_apples_recognizer_knows() {
+    use trek_app::dictate::{Recognizer, fake};
+    run(async |cx| {
+        let _mac = trek_app::words::pretend(false);
+        let dictation = fake::install();
+        dictation.recognizes(Recognizer::Apple, &["de-AT", "de-DE", "nb-NO", "en-GB"]);
+        let trek = open(cx);
+        let said = general_page(&trek, cx);
+        let row = said.iter().position(|s| s == "Dictation language");
+        let note = &said[row.expect("the row") + 1];
+        assert!(note.contains("Apple") && !note.contains("Detect"), "{note}");
+        assert!(!said.iter().any(|s| s == "Dictation"), "no model to remove");
+        assert_eq!(
+            dictation_languages(&trek, cx),
+            ["Same as system (English)", "English", "Deutsch", "Norsk"]
+        );
+        pick(&trek, cx, 2);
+        assert_eq!(dictates_in(&trek, cx).as_deref(), Some("de"));
+    });
+}
+
+/// Where Trek can't take dictation there's no language to choose for it.
+#[test]
+fn without_dictation_there_is_no_language_row() {
+    run(async |cx| {
+        let trek = open(cx);
+        let said = general_page(&trek, cx);
+        assert!(said.iter().any(|s| s == "Send by voice"));
+        assert!(!said.iter().any(|s| s == "Dictation language"), "{said:?}");
+    });
+}

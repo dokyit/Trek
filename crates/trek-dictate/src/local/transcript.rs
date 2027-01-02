@@ -305,7 +305,7 @@ pub fn plain_english(language: Option<&str>, text: &str) -> bool {
 
 /// The take's language: the one chosen in Settings, else Whisper's guess. One it's sure of is kept,
 /// so later passes skip guessing (it costs a pass of the encoder) and a short pause can't flip it.
-/// Until then it guesses again as there's more speech to go on, up to the take's last pass, and its
+/// Until then it guesses again in a pass with more speech to go on, up to the take's last, and its
 /// guesses are weighed together, so no single one decides.
 #[derive(Debug, Default)]
 pub struct Language {
@@ -373,6 +373,32 @@ impl Language {
         };
         let more = if last { !self.sure } else { speech >= from };
         self.kept.is_none() && speech > self.on && more
+    }
+
+    /// Whisper settled on a language by itself, in a pass it was given none for: the take's until
+    /// there's a guess to go by.
+    pub fn told(&mut self, id: i32) {
+        if self.best().is_none() && (0..LANGUAGES as i32).contains(&id) {
+            self.last = Some(id);
+        }
+    }
+
+    /// Guess in a pass over `speech` samples of speech, where one is [`due`](Self::due): `ask` is
+    /// Whisper's chances. A guess that fails costs the take nothing: it goes on with what it knows
+    /// of its language so far, and a later pass asks again.
+    pub fn listen(
+        &mut self,
+        speech: usize,
+        last: bool,
+        ask: impl FnOnce() -> Result<Vec<f32>, String>,
+    ) {
+        if !self.due(speech, last) {
+            return;
+        }
+        match ask() {
+            Ok(chances) => self.guessed(&chances, speech),
+            Err(e) => tracing::warn!("dictation: no guess at the language: {e}"),
+        }
     }
 
     /// Whisper gave each language these `chances` (by its id) after `speech` samples of speech.
@@ -629,6 +655,25 @@ mod tests {
             all[*id] = *chance;
         }
         all
+    }
+
+    #[test]
+    fn a_guess_that_fails_doesnt_end_the_take() {
+        let fails = || Err("the encoder failed".to_string());
+        let mut l = Language::new(None, vec![]);
+        l.listen(SECOND, false, fails);
+        assert_eq!(l.best(), None, "left to Whisper's own pass");
+        l.told(LANGUAGES as i32);
+        assert_eq!(l.best(), None, "Cantonese isn't one of them");
+        l.told(0);
+        assert_eq!(l.best(), Some(0), "and what that heard it as");
+        let mut german = vec![0.; LANGUAGES];
+        german[2] = 1.;
+        l.listen(SECOND, false, || Ok(german));
+        assert_eq!(l.best(), Some(2), "asked again in the next pass");
+        l.listen(3 * LONG, false, fails);
+        assert_eq!(l.best(), Some(2), "what was heard before stands");
+        l.listen(SECOND, false, || panic!("nothing new to go on"));
     }
 
     /// The fault: whatever two seconds of speech sounded like was the take's language to its end,

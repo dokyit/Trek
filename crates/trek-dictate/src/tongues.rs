@@ -69,6 +69,23 @@ pub fn whisper_id(tag: &str) -> Option<i32> {
     ALL.iter().position(|t| t.code == base).map(|i| i as i32)
 }
 
+/// The languages a recognizer has, given the tags it has them by ("de-AT", "de-DE"): each once.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+pub(crate) fn named(tags: &[String]) -> Vec<Tongue> {
+    let has = |t: &Tongue| tags.iter().any(|tag| base(tag) == t.code);
+    ALL.into_iter().filter(has).collect()
+}
+
+/// `known` in the order Settings lists it: the languages the `system` is set to first, then the
+/// rest by their own names.
+pub fn listed(mut known: Vec<Tongue>, system: &[String]) -> Vec<Tongue> {
+    known.sort_by_cached_key(|t| {
+        let own = system.iter().position(|tag| base(tag) == t.code);
+        (own.unwrap_or(usize::MAX), t.name.to_lowercase())
+    });
+    known
+}
+
 /// What Settings has chosen; `None` leaves it to the recognizer, or to the system.
 static CHOSEN: Mutex<Option<String>> = Mutex::new(None);
 
@@ -158,6 +175,22 @@ mod tests {
             "fi",
             "asked for all the same, so Windows says what's missing"
         );
+    }
+
+    #[test]
+    fn a_recognizers_tags_name_each_language_once() {
+        let tags = ["de-AT", "nb-NO", "de-DE", "yue-CN", "zh-TW", "wuu-CN"].map(String::from);
+        let codes: Vec<&str> = named(&tags).iter().map(|t| t.code).collect();
+        assert_eq!(codes, ["zh", "de", "no"]);
+    }
+
+    #[test]
+    fn the_systems_languages_are_listed_first() {
+        let system = ["ja-JP".to_string(), "en-GB".to_string()];
+        let listed = listed(ALL.to_vec(), &system);
+        let codes: Vec<&str> = listed.iter().map(|t| t.code).collect();
+        assert_eq!(codes[..3], ["ja", "en", "af"], "then by name");
+        assert_eq!(listed.len(), ALL.len());
     }
 
     #[test]

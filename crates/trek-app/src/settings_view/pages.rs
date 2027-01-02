@@ -391,6 +391,78 @@ impl SettingsView {
             .into_any_element()
     }
 
+    /// The language dictation listens for. Whisper (Windows and Linux) works it out unless one is
+    /// chosen; Apple's and Windows' own recognizers take one language, the system's unless another
+    /// is chosen, and only what they know is listed.
+    fn dictation_language_row(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        use crate::dictate::{Recognizer, tongues};
+        let recognizer = crate::dictate::recognizer()?;
+        let known = if recognizer == Recognizer::Whisper {
+            tongues::ALL.to_vec()
+        } else {
+            self.probe(
+                |this| &mut this.dictation_languages,
+                crate::dictate::languages,
+                cx,
+            );
+            self.dictation_languages.value.clone().unwrap_or_default()
+        };
+        let system = crate::i18n::system_languages();
+        let (unchosen, first, note) = match recognizer {
+            Recognizer::Whisper => (
+                t!("settings-general-dictation-detect"),
+                t!("settings-general-dictation-detect"),
+                t!("settings-general-dictation-language-note"),
+            ),
+            Recognizer::Apple => (
+                t!("settings-general-language-system"),
+                match system.first().and_then(|tag| tongues::by_tag(tag)) {
+                    Some(own) => t!("settings-general-language-system-is", language = own.name),
+                    None => t!("settings-general-language-system"),
+                },
+                t!("settings-general-dictation-language-note-apple"),
+            ),
+            // Windows' speech language is a setting of its own, not always its display language.
+            Recognizer::Windows => (
+                t!("settings-general-language-system"),
+                t!("settings-general-language-system"),
+                t!("settings-general-dictation-language-note-windows"),
+            ),
+        };
+        let general = &self.workspace.read(cx).settings.general;
+        let chosen = general
+            .dictation_language
+            .as_deref()
+            .and_then(tongues::by_tag);
+        let mut options: Vec<(Option<String>, String)> = vec![(None, first)];
+        options.extend(
+            tongues::listed(known, &system)
+                .into_iter()
+                .map(|t| (Some(t.code.to_string()), t.name.to_string())),
+        );
+        let w = self.workspace.clone();
+        let control = picker(
+            "dictation-language",
+            None,
+            chosen.map_or(unchosen, |t| t.name.to_string()),
+            options,
+            Some(chosen.map(|t| t.code.to_string())),
+            move |choice: Option<String>, cx| {
+                w.update(cx, |ws, cx| {
+                    ws.settings.general.dictation_language = choice;
+                    ws.save_settings(cx);
+                })
+            },
+            cx,
+        );
+        Some(Self::row(
+            t!("settings-general-dictation-language"),
+            note,
+            control,
+            cx,
+        ))
+    }
+
     /// Where dictation runs a speech model of its own (Windows and Linux, on the computer): which
     /// one, whether it's downloaded, and a way to remove it (the mic downloads it again when it's
     /// next used).
@@ -778,6 +850,11 @@ impl SettingsView {
                         }),
                         cx,
                     ),
+                ]
+                .into_iter()
+                .chain(self.dictation_language_row(cx))
+                .chain(self.dictation_row(cx))
+                .chain([
                     self.prediction_row(cx),
                     Self::row(
                         t!("settings-general-compact"),
@@ -857,9 +934,7 @@ impl SettingsView {
                         self.usage_shown_picker(cx),
                         cx,
                     ),
-                ]
-                .into_iter()
-                .chain(self.dictation_row(cx))
+                ])
                 .collect(),
                 cx,
             ),

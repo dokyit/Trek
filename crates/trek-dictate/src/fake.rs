@@ -11,7 +11,8 @@
 //! abandoning it gives it up, as the engine stops the download.
 
 use crate::names::Names;
-use crate::{Access, Heard, Progress};
+use crate::tongues::{self, Tongue};
+use crate::{Access, Heard, Progress, Recognizer};
 use async_channel::Sender;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -54,6 +55,13 @@ struct State {
     /// A model to say yes to first, and whether the test's user has.
     offer: Option<crate::Model>,
     agreed: bool,
+    /// The speech model kept here (`model`).
+    model: Option<crate::Model>,
+    recognizer: Recognizer,
+    languages: Vec<Tongue>,
+    /// The language chosen, as the app last said, and as the last ask found it.
+    language: Option<String>,
+    asked_in: Option<String>,
 }
 
 /// The fake for this thread, while it lives.
@@ -83,6 +91,11 @@ pub fn install() -> Fake {
         progress: None,
         offer: None,
         agreed: false,
+        model: None,
+        recognizer: Recognizer::Whisper,
+        languages: tongues::ALL.to_vec(),
+        language: None,
+        asked_in: None,
     }));
     FAKE.with(|f| *f.borrow_mut() = Some(state.clone()));
     Fake(state)
@@ -124,6 +137,28 @@ impl Fake {
             on_disk: false,
             folder: None,
         });
+    }
+
+    /// Dictation runs a speech model of `bytes`, downloaded already.
+    pub fn keep_model(&self, bytes: u64) {
+        self.0.borrow_mut().model = Some(crate::Model {
+            name: said!("dictation-model"),
+            bytes,
+            on_disk: true,
+            folder: None,
+        });
+    }
+
+    /// `recognizer` hears the takes, and knows the languages `tags` name.
+    pub fn recognizes(&self, recognizer: Recognizer, tags: &[&str]) {
+        let mut s = self.0.borrow_mut();
+        s.recognizer = recognizer;
+        s.languages = tongues::named(&tags.iter().map(|t| t.to_string()).collect::<Vec<_>>());
+    }
+
+    /// The language the last ask was to be heard in (`None`: the recognizer's to settle).
+    pub fn asked_in(&self) -> Option<String> {
+        self.0.borrow().asked_in.clone()
     }
 
     /// The model's download was said yes to.
@@ -245,6 +280,22 @@ pub(crate) fn available() -> bool {
     installed().is_some_and(|s| s.borrow().available)
 }
 
+pub(crate) fn recognizer() -> Option<Recognizer> {
+    let state = installed()?;
+    let s = state.borrow();
+    s.available.then_some(s.recognizer)
+}
+
+pub(crate) fn languages() -> Vec<Tongue> {
+    installed().map_or(Vec::new(), |s| s.borrow().languages.clone())
+}
+
+pub(crate) fn speak_in(tag: Option<&str>) {
+    if let Some(state) = installed() {
+        state.borrow_mut().language = tag.map(String::from);
+    }
+}
+
 pub(crate) fn fallback() -> Option<Said> {
     let s = installed()?;
     let s = s.borrow();
@@ -265,6 +316,7 @@ pub(crate) fn ensure_permission(reply: Sender<Result<(), Said>>) {
     let holding = {
         let mut s = state.borrow_mut();
         s.asked += 1;
+        s.asked_in = s.language.clone();
         s.holding
     };
     if holding {
@@ -329,7 +381,7 @@ pub(crate) fn getting_ready() -> Option<Progress> {
 }
 
 pub(crate) fn model() -> Option<crate::Model> {
-    None
+    installed()?.borrow().model.clone()
 }
 
 pub(crate) fn offer() -> Option<crate::Model> {

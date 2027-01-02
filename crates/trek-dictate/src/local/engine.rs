@@ -950,9 +950,7 @@ fn pass(
             .min(window.end)
             .saturating_sub(h.start.max(window.start))
     });
-    if language.due(spoken, last) {
-        language.guessed(&decoder.languages(&sound)?, spoken);
-    }
+    language.listen(spoken, last, || decoder.languages(&sound));
     let mut stop = vec![control.cancel.clone()];
     if !last {
         stop.push(control.finish.clone());
@@ -972,6 +970,7 @@ fn pass(
     else {
         return Ok(None);
     };
+    language.told(decoded.language);
     text.heard(window.clone(), decoded.segments);
     Ok(Some(window.end))
 }

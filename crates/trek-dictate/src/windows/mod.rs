@@ -87,6 +87,25 @@ mod live {
         engine() != Engine::None
     }
 
+    pub fn recognizer() -> Option<crate::Recognizer> {
+        match engine() {
+            Engine::Windows => Some(crate::Recognizer::Windows),
+            Engine::Local => Some(crate::Recognizer::Whisper),
+            Engine::None => None,
+        }
+    }
+
+    pub fn languages() -> Vec<crate::tongues::Tongue> {
+        match engine() {
+            Engine::Windows => crate::tongues::named(&winrt::languages().unwrap_or_else(|e| {
+                tracing::warn!("dictation: Windows didn't say its languages: {e}");
+                Vec::new()
+            })),
+            Engine::Local => crate::tongues::ALL.to_vec(),
+            Engine::None => Vec::new(),
+        }
+    }
+
     /// This process runs with package identity (an MSIX, or a sparse package for its exe).
     pub(crate) fn packaged() -> bool {
         use ::windows::Win32::Foundation::APPMODEL_ERROR_NO_PACKAGE;
