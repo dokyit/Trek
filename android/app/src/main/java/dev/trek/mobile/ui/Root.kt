@@ -169,7 +169,8 @@ fun TrekRoot(model: AppModel, startTab: Tab = Tab.Threads, start: List<Screen> =
             // A note draws its own fade, under its format bar; New thread stays out of its way too.
             val note = open.lastOrNull()?.route == Places.NOTE
             val bars = rememberBottomBars()
-            bars.starts = ui.hosts.any { it.canStart }
+            // The pull requests have nothing of their own to start.
+            bars.starts = ui.hosts.any { it.canStart } && open.lastOrNull()?.route != Places.PULL_REQUESTS
             bars.follows = !note
             // Another page starts at its top, with the bars open.
             LaunchedEffect(tab, open.size) { bars.open() }
@@ -200,9 +201,9 @@ fun TrekRoot(model: AppModel, startTab: Tab = Tab.Threads, start: List<Screen> =
                 // feedback; the other pages opened over a tab go on under them. Usage and a note stand
                 // on the window's ground, the grouped pages on the lists'.
                 val over = open.lastOrNull()?.route
-                val grouped = if (over == null) tab == Tab.Settings else over !in setOf(Places.USAGE, Places.NOTE, Places.BOTS)
+                val grouped = if (over == null) tab == Tab.Settings else over !in setOf(Places.USAGE, Places.NOTE, Places.BOTS, Places.PULL_REQUESTS)
                 val ground = if (grouped) Trek.colors.sidebar else Trek.colors.window
-                if (over == null || over == Places.USAGE || over == Places.FEEDBACK || over == Places.BOTS) BottomFade(ground) { bars.room }
+                if (over == null || over == Places.USAGE || over == Places.FEEDBACK || over == Places.BOTS || over == Places.PULL_REQUESTS) BottomFade(ground) { bars.room }
                 if (over !in setOf(Places.BOT_CHAT, Places.BOT_NEW)) CompositionLocalProvider(LocalGlassGround provides ground) {
                     TabBar(bars, tabs, tab, kept.takeIf { it in tabs } ?: Tab.Threads, needsYou, onTab = { if (it == tab) pages.getValue(tab).clear() else tab = it })
                     // A note's format bar is there: New thread stays out of its way.

@@ -3833,6 +3833,7 @@ impl TrekWindow {
                                     .flex_1()
                                     .min_w_0()
                                     .h_full()
+                                    .child(Composer::in_pane(&self.composer, cx))
                                     .children(plugin_background(
                                         &self.workspace,
                                         self.workspace

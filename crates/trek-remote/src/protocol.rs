@@ -24,6 +24,7 @@ mod paper;
 mod parity;
 mod phone_sign_in;
 mod phone_update;
+mod pull_requests;
 mod rules;
 mod schedules;
 mod side_chat;
@@ -50,6 +51,7 @@ pub use paper::*;
 pub use parity::*;
 pub use phone_sign_in::*;
 pub use phone_update::*;
+pub use pull_requests::*;
 pub use rules::*;
 pub use schedules::*;
 pub use side_chat::*;
@@ -422,6 +424,11 @@ pub enum ClientMessage {
     Design(DesignRequest),
     /// A picture on a board (answered with `design_picture`).
     DesignPicture(DesignPictureRequest),
+    // Pull requests, to look at (`pull_requests.rs`; feature `pull_requests`).
+    /// Open the page on this connection, or look again (answered with `pull_requests`).
+    PullRequests(PullRequestsRequest),
+    /// Close it: no more changes come (answered with `ack`).
+    PullRequestsClose,
 }
 
 /// `web_push`. Neither field: only what's set now.
@@ -550,6 +557,8 @@ impl ClientMessage {
             Self::Designs => "designs",
             Self::Design(_) => "design",
             Self::DesignPicture(_) => "design_picture",
+            Self::PullRequests(_) => "pull_requests",
+            Self::PullRequestsClose => "pull_requests_close",
         }
     }
 }
@@ -598,6 +607,7 @@ impl ClientMessage {
                 | Self::Designs
                 | Self::Design(_)
                 | Self::DesignPicture(_)
+                | Self::PullRequests(_)
         )
     }
 }
@@ -970,6 +980,9 @@ pub mod feature {
     pub const MARK_UNREAD: &str = "mark_unread";
     /// `typing`: a thread's agent started while its next message is typed.
     pub const TYPING: &str = "typing";
+    /// `pull_requests` and `pull_requests_close`, with `pull_requests_changed` pushes: the projects'
+    /// pull requests, looked at (`pull_requests.rs`).
+    pub const PULL_REQUESTS: &str = "pull_requests";
     /// `thread_action` `delete`.
     pub const DELETE: &str = "delete";
     /// `thread_action` `regenerate_title`.
@@ -1189,6 +1202,7 @@ pub mod feature {
         LAST_SELECTED,
         DESIGNS,
         TYPING,
+        PULL_REQUESTS,
     ];
 }
 
@@ -1670,6 +1684,10 @@ pub enum ServerMessage {
     Design(DesignBoard),
     /// The reply to `design_picture`.
     DesignPicture(DesignPicture),
+    /// The reply to `pull_requests`.
+    PullRequests(PullRequests),
+    /// What changed in the list of pull requests, to the devices that have its page open.
+    PullRequestsChanged(PullRequestsChanged),
 }
 
 /// The reply to `search`: title matches first (best first), then message matches.

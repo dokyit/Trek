@@ -925,10 +925,11 @@ fn the_usage_card_says_how_long_the_plan_in_use_lasts() {
             let st = plan_of(now, &[("5-hour limit", 5, left, percent), week, fable]);
             trek.update(cx, |ws, cx| {
                 ws.agent_status.insert(AgentId::ClaudeCode.key(), st);
+                ws.limits_read(&AgentId::ClaudeCode, None, now, cx);
                 cx.notify();
             });
         };
-        trek.update(cx, |ws, _| {
+        trek.update(cx, |ws, cx| {
             ws.draft_prefs.agent = AgentId::ClaudeCode;
             ws.draft_prefs.model = Some("claude-opus-5-5".into());
             ws.agent_status.insert(
@@ -941,9 +942,11 @@ fn the_usage_card_says_how_long_the_plan_in_use_lasts() {
                     ],
                 ),
             );
+            ws.limits_read(&AgentId::Codex, None, now, cx);
             // More room still, but Devin isn't installed here: nobody can go on with it.
             ws.agent_status
                 .insert(devin().key(), plan("Devin Pro", 5., None));
+            ws.limits_read(&devin(), None, now, cx);
         });
         let says = |trek: &Trek, cx: &TestAppContext| trek.read(cx, |ws, _| ws.usage_summary());
         let name = || "Claude Code".to_string();
@@ -1031,6 +1034,9 @@ fn the_usage_sentence_names_the_account_and_leaves_old_figures_alone() {
                 .insert(AgentId::ClaudeCode.key(), roomy.clone());
             ws.accounts.status.insert(id.clone(), low.clone());
             ws.draft_prefs.account = Some(id.clone());
+            for account in [None, Some(id.as_str())] {
+                ws.limits_read(&AgentId::ClaudeCode, account, now, cx);
+            }
             id
         });
         let says = |trek: &Trek, cx: &TestAppContext| trek.read(cx, |ws, _| ws.usage_summary());
@@ -1074,5 +1080,156 @@ fn the_usage_sentence_names_the_account_and_leaves_old_figures_alone() {
                 .insert(AgentId::ClaudeCode.key(), kept(&roomy, 2 * HOUR));
         });
         assert_eq!(says(&trek, cx).expect("out").most_room, None);
+    });
+}
+
+/// A reading of `limits` for the mock agent, read at `now`, and a thread of its.
+async fn mock_read(
+    trek: &Trek,
+    cx: &mut TestAppContext,
+    now: i64,
+    limits: &[(&str, i64, i64, f32)],
+) -> String {
+    let id = trek.send(cx, "hello");
+    trek.wait_done(cx, &id, RunState::Idle).await;
+    mock_says(trek, cx, now, limits);
+    id
+}
+
+fn mock_says(trek: &Trek, cx: &mut TestAppContext, now: i64, limits: &[(&str, i64, i64, f32)]) {
+    let st = plan_of(now, limits);
+    trek.update(cx, |ws, cx| {
+        ws.agent_status.insert(mock().key(), st);
+        ws.limits_read(&mock(), None, now, cx);
+        cx.notify();
+    });
+}
+
+/// A limit that stopped a thread is out, whatever the last reading said of it: until it resets,
+/// or a newer reading shows room.
+#[test]
+fn the_usage_sentence_says_out_at_a_limit_a_thread_met() {
+    use trek_agents::AgentEvent;
+    use trek_agents::limits::Outlook;
+    use trek_app::workspace::Clock;
+    use trek_core::limit::LimitScope;
+    run(async |cx| {
+        let trek = open(cx);
+        let now = trek.read(cx, |ws, _| ws.now());
+        let at = |trek: &Trek, cx: &mut TestAppContext, later: i64| {
+            trek.update(cx, |ws, _| ws.clock = Clock::new(move || now + later));
+        };
+        at(&trek, cx, 0);
+        let fine = [
+            ("5-hour limit", 5, 142 * MINUTE, 42.),
+            ("Weekly limit", 168, 76 * HOUR, 41.),
+        ];
+        let id = mock_read(&trek, cx, now, &fine).await;
+        let outlook = |trek: &Trek, cx: &TestAppContext| {
+            trek.read(cx, |ws, _| ws.usage_summary())
+                .and_then(|s| s.outlook)
+                .map(|(_, outlook)| outlook)
+        };
+        assert_eq!(outlook(&trek, cx), Some(Outlook::Lasts));
+
+        let hit = |trek: &Trek, cx: &mut TestAppContext, scope, resets_at| {
+            trek.update(cx, |ws, cx| {
+                let message = "You've hit your limit".to_string();
+                let events = vec![
+                    AgentEvent::LimitReached {
+                        message: message.clone(),
+                        resets_at,
+                        scope,
+                    },
+                    AgentEvent::TurnComplete {
+                        error: Some(message.into()),
+                    },
+                ];
+                ws.apply_events(&id, events, cx);
+                assert!(ws.pause(&id).is_some(), "paused at the limit");
+            });
+        };
+        let reset = now + 142 * MINUTE;
+        hit(&trek, cx, LimitScope::Session, Some(reset));
+        assert_eq!(outlook(&trek, cx), Some(Outlook::Out(Some(reset))));
+        // Called off: the thread is free, the plan is as used up as before.
+        trek.update(cx, |ws, cx| ws.end_pause(&id, false, cx));
+        assert_eq!(outlook(&trek, cx), Some(Outlook::Out(Some(reset))));
+        // A newer reading that still has it nearly full is no news of a reset; one with room is.
+        at(&trek, cx, 5 * MINUTE);
+        let nearly = [("5-hour limit", 5, 137 * MINUTE, 97.), fine[1]];
+        mock_says(&trek, cx, now + 5 * MINUTE, &nearly);
+        assert!(matches!(outlook(&trek, cx), Some(Outlook::Out(Some(_)))));
+        at(&trek, cx, 6 * MINUTE);
+        let room = [("5-hour limit", 5, 136 * MINUTE, 12.), fine[1]];
+        mock_says(&trek, cx, now + 6 * MINUTE, &room);
+        assert_eq!(outlook(&trek, cx), Some(Outlook::Lasts));
+
+        // One nobody knows the reset of: out, with no time.
+        hit(&trek, cx, LimitScope::Other, None);
+        assert_eq!(outlook(&trek, cx), Some(Outlook::Out(None)));
+        // So it is after a restart, while the thread still waits.
+        trek.update(cx, |ws, _| ws.accounts = Default::default());
+        assert_eq!(outlook(&trek, cx), Some(Outlook::Out(None)));
+
+        // Past its reset, it's open again.
+        at(&trek, cx, 143 * MINUTE);
+        assert_eq!(outlook(&trek, cx), None);
+    });
+}
+
+/// What a running turn says of a window counts from when it said it: the time the plan runs out
+/// stays put as the minutes go by, and an old word says nothing. Nor does one of unknown age.
+#[test]
+fn a_reading_changed_by_a_turn_ages_from_then() {
+    use trek_agents::limits::Outlook;
+    use trek_agents::{AgentEvent, LimitScope};
+    use trek_app::workspace::Clock;
+    run(async |cx| {
+        let trek = open(cx);
+        let now = trek.read(cx, |ws, _| ws.now());
+        let at = |trek: &Trek, cx: &mut TestAppContext, later: i64| {
+            trek.update(cx, |ws, _| ws.clock = Clock::new(move || now + later));
+        };
+        at(&trek, cx, 0);
+        let session = [("5-hour limit", 5, 142 * MINUTE, 42.)];
+        let id = mock_read(&trek, cx, now, &session).await;
+        let outlook = |trek: &Trek, cx: &TestAppContext| {
+            trek.read(cx, |ws, _| ws.usage_summary())
+                .and_then(|s| s.outlook)
+                .map(|(_, outlook)| outlook)
+        };
+        at(&trek, cx, 10 * MINUTE);
+        let used = |trek: &Trek, cx: &mut TestAppContext, percent| {
+            let said = AgentEvent::LimitUsed {
+                scope: LimitScope::Session,
+                percent,
+                resets_at: Some(now + 142 * MINUTE),
+            };
+            trek.update(cx, |ws, cx| ws.apply_events(&id, vec![said], cx));
+        };
+        used(&trek, cx, 81.);
+        let Some(Outlook::RunsOut(end)) = outlook(&trek, cx) else {
+            panic!("running out");
+        };
+        at(&trek, cx, 20 * MINUTE);
+        assert_eq!(outlook(&trek, cx), Some(Outlook::RunsOut(end)));
+        at(&trek, cx, 41 * MINUTE);
+        assert_eq!(outlook(&trek, cx), None, "said half an hour ago");
+        // Said again, the same: it's news of now.
+        used(&trek, cx, 81.);
+        assert!(matches!(outlook(&trek, cx), Some(Outlook::RunsOut(at)) if at > end));
+
+        // Nobody knows when this was read.
+        trek.update(cx, |ws, _| {
+            ws.agent_status.insert(
+                devin().key(),
+                plan_of(now, &[("5-hour limit", 5, 142 * MINUTE, 42.)]),
+            );
+            ws.draft_prefs.agent = devin();
+        });
+        trek.update(cx, |ws, cx| ws.navigate(Route::Draft { project: None }, cx));
+        assert_eq!(trek.read(cx, |ws, _| ws.usage_in_use().0), devin());
+        assert_eq!(outlook(&trek, cx), None, "unknown");
     });
 }

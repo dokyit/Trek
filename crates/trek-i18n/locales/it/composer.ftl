@@ -370,6 +370,23 @@ composer-queued-from = Da { $name }
 composer-send-now = Invia ora
 composer-steer-now-tip = Interrompi l’attesa e invia subito il messaggio all’agente
 composer-queued-editing = In modifica · Esc per annullare
+## The agent's list of steps
+
+composer-steps-on = Passo { $step } di { $total }
+composer-steps-part = { $total ->
+    [one] { $done } di 1 passo completato
+   *[other] { $done } di { $total } passi completati
+}
+composer-steps-all = { $total ->
+    [one] 1 passo completato
+   *[other] Tutti i { $total } passi completati
+}
+composer-steps-added = aggiunto
+composer-steps-spoken = { $title }: { $step }
+composer-steps-list = Passi
+composer-steps-row-done = Completato: { $step }
+composer-steps-row-on = In corso: { $step }
+composer-steps-row-left = Da fare: { $step }
 ## Moving a thread to another agent
 
 composer-switch-next = Il prossimo messaggio passa a { $agent }

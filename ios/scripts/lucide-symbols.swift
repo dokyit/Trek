@@ -34,7 +34,7 @@ let column = { (i: Int) -> CGFloat in 559.711 + CGFloat(i) * 296.711 }
 
 func attrs(_ tag: String) -> [String: String] {
     var out: [String: String] = [:]
-    let re = try! NSRegularExpression(pattern: #"([a-zA-Z-]+)="([^"]*)""#)
+    let re = try! NSRegularExpression(pattern: #"([a-zA-Z0-9-]+)="([^"]*)""#)
     for m in re.matches(in: tag, range: NSRange(tag.startIndex..., in: tag)) {
         out[String(tag[Range(m.range(at: 1), in: tag)!])] = String(tag[Range(m.range(at: 2), in: tag)!])
     }

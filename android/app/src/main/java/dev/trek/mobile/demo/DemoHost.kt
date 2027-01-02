@@ -26,6 +26,8 @@ import dev.trek.mobile.proto.BackgroundOutput
 import dev.trek.mobile.proto.PreviewFile
 import dev.trek.mobile.proto.TurnPreview
 import dev.trek.mobile.proto.ClientMessage
+import dev.trek.mobile.proto.ClosePullRequests
+import dev.trek.mobile.proto.GetPullRequests
 import dev.trek.mobile.proto.HomeMessage
 import dev.trek.mobile.proto.HostInfo
 import dev.trek.mobile.proto.AskSwitchPreview
@@ -84,6 +86,10 @@ class DemoHost(
     private var data = DemoData(System.currentTimeMillis())
     private var reads = DemoReads(data)
     private var subAgents = DemoSubAgents(data.now)
+    /** The page of its pull requests is open: what changes is sent. */
+    private var pullsOpen = false
+    /** What changes a moment after it opens did. */
+    private var pullsChanged = false
     private val study = DemoStudy(data)
 
     // Once every thread is there, study's too.
@@ -236,6 +242,20 @@ class DemoHost(
                 later(m.threadId, 800) { streamViz(m.threadId) }
             }
             reply
+        }
+        is GetPullRequests -> {
+            pullsOpen = true
+            if (DemoSwitches.pulls == null && !m.again && !pullsChanged && !DemoSwitches.still) later("", 20_000) {
+                if (pullsOpen && !pullsChanged) {
+                    pullsChanged = true
+                    deliver(DemoPulls.later(System.currentTimeMillis()))
+                }
+            }
+            DemoPulls.list(DemoSwitches.pulls, System.currentTimeMillis(), pullsChanged)
+        }
+        ClosePullRequests -> {
+            pullsOpen = false
+            ack(null)
         }
         is ClientMessage.TranscriptBefore -> ServerMessage.TranscriptPage(null, m.threadId, emptyList(), false)
         is dev.trek.mobile.proto.BotSend -> {
@@ -899,7 +919,7 @@ class DemoHost(
             "diff_viewed", "secret_answer", "server_answer", "connections", "rules", "side_chat", "switch_preview",
             "queue_send", "turn_preview", "background", "compact_offer", AppUpdate.FEATURE,
             "approval_about", "usage_accounts", "stay_reachable", "turn_sign_in", "fast", "basecamp_waits", "last_selected",
-            Feature.FAILED_CHECKS, Feature.CONTEXT_CARD, Feature.BOT_SETUP, Feature.MACHINES,
+            Feature.FAILED_CHECKS, Feature.CONTEXT_CARD, Feature.BOT_SETUP, Feature.MACHINES, Feature.PULL_REQUESTS,
         )
 
         private val BETTER_TITLES = mapOf(

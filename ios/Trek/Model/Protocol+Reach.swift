@@ -123,6 +123,8 @@ nonisolated enum MacFeature: String, CaseIterable {
     case toolOutput = "tool_output"
     /// `wake_peers` and `wake`: it can wake another of this phone's computers (Wake.swift).
     case wake
+    /// The projects' pull requests in one list, to look at and to open (PullRequestsProtocol.swift).
+    case pullRequests = "pull_requests"
 }
 
 /// The Mac's snooze menu.

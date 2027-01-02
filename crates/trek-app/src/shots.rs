@@ -95,6 +95,7 @@ mod designs;
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 mod dns_sd;
 mod plugin_keys;
+mod pulls;
 
 pub fn init(workspace: Entity<Workspace>, cx: &mut App) {
     let Some(dir) = std::env::var_os("TREK_SHOT_DIR").map(PathBuf::from) else {
@@ -3287,6 +3288,9 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
     }
     if verb == "checks-demo" {
         return checks_demo(ws, arg, cx);
+    }
+    if verb == "pulls-demo" {
+        return pulls::run(ws, arg, cx);
     }
     // `update-task registered|gone` (Windows): the scheduled task that updates Trek while it's
     // closed, as Task Scheduler has it (the capture build's own name: never the installed Trek's).
@@ -7364,6 +7368,9 @@ fn usage_demo_in_use(ws: &Entity<Workspace>, state: &str, cx: &mut App) -> anyho
         };
         set(&AgentId::ClaudeCode, &[(percent, left), (41., 76 * 60)]);
         set(&AgentId::Codex, &[(12., 202), (18., 120 * 60)]);
+        for agent in [AgentId::ClaudeCode, AgentId::Codex] {
+            ws.limits_read(&agent, None, now, cx);
+        }
         ws.draft_prefs.agent = AgentId::ClaudeCode;
         ws.draft_prefs.model = Some("claude-opus-5-6".into());
         cx.notify();

@@ -1,5 +1,6 @@
 //! `fixture <verb> …` — the small utilities tests used to get from shell tools:
 //!   sleep <secs>           wait, then exit 0
+//!   leave <secs>           exit 0 at once, and leave a `sleep` behind that holds stdout and stderr
 //!   cat [--delay <secs>] [--stderr <text>]
 //!                          wait, then stdin to stdout, then `text` on stderr
 //!   ready-then-eof         "ready" on stdout, then read stdin to its end and exit 0
@@ -37,6 +38,16 @@ pub fn run() -> i32 {
         Some("sleep") => {
             let secs: f64 = args.next().and_then(|s| s.parse().ok()).unwrap_or(0.0);
             std::thread::sleep(std::time::Duration::from_secs_f64(secs));
+            0
+        }
+        Some("leave") => {
+            let secs = args.next().unwrap_or_default();
+            let me = std::env::current_exe().unwrap();
+            #[allow(clippy::zombie_processes)] // To outlive this is what it's for.
+            let _left = std::process::Command::new(me)
+                .args(["sleep", &secs])
+                .spawn()
+                .unwrap();
             0
         }
         Some("cat") => {
@@ -204,7 +215,8 @@ fn copied_as(name: &str) -> Option<std::path::PathBuf> {
 /// (`api .../annotations`) `notes.txt`, and every call is noted in `calls`
 /// (its arguments joined by spaces). `pr merge` puts `merged.json`, when there is one, in the place
 /// of `view.json`; with `refuse` there, it's refused for what that says. With `offline` there, it
-/// fails as `gh` does with no connection.
+/// fails as `gh` does with no connection, with `signed-out` as it does with no login, and with
+/// `signed-out-<host>` with none for that host.
 fn fake_gh(dir: &std::path::Path, args: &[String]) -> i32 {
     let mut calls = std::fs::OpenOptions::new()
         .create(true)
@@ -215,6 +227,12 @@ fn fake_gh(dir: &std::path::Path, args: &[String]) -> i32 {
     if dir.join("offline").exists() {
         eprintln!("error connecting to api.github.com");
         return 1;
+    }
+    let host = args.iter().skip_while(|a| *a != "--hostname").nth(1);
+    let no_login = |h: &String| dir.join(format!("signed-out-{h}")).exists();
+    if dir.join("signed-out").exists() || host.is_some_and(no_login) {
+        eprintln!("To get started with GitHub CLI, please run:  gh auth login");
+        return 4;
     }
     // Merged as GitHub has it from then on, when the test says what that looks like.
     if args.starts_with(&["pr".to_string(), "merge".to_string()]) {
@@ -236,6 +254,11 @@ fn fake_gh(dir: &std::path::Path, args: &[String]) -> i32 {
         (Some("run"), Some("view")) => "log.txt",
         (Some("run"), Some("list")) => "runs.json",
         (Some("api"), Some("rate_limit")) => "rate.json",
+        // The names of failed checks, which are asked for by number, or the lists themselves.
+        (Some("api"), Some("graphql")) if args.iter().any(|a| a.contains("pullRequest(")) => {
+            "names.json"
+        }
+        (Some("api"), Some("graphql")) => "graphql.json",
         (Some("api"), Some(path)) if path.ends_with("/annotations") => "notes.txt",
         _ => return 0,
     };

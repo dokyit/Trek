@@ -104,6 +104,8 @@ pub const PHONES: &[&str] = &[
     "designs",
     "design",
     "design_picture",
+    "pull_requests",
+    "pull_requests_close",
     // What the computer runs on, for its mark in the app. A phone isn't told the home folder
     // (`MachineInfo::for_a_phone`).
     "machine_info",
