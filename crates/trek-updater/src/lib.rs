@@ -9,6 +9,7 @@ use trek_core::settings::Channel;
 use trek_core::update::{AvailableUpdate, Blocker, Found};
 use trek_i18n::{Said, said, t};
 
+pub mod art;
 pub mod wait;
 
 /// A quarter of an hour between background checks, on every channel. Stable releases come out
