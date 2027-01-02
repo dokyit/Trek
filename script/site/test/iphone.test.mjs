@@ -188,7 +188,8 @@ async function chrome() {
       ws.send(JSON.stringify({ id: i, method, params, sessionId }));
     });
   return {
-    /** The page `url` leaves this device on, with its first heading, once it has settled. */
+    /** The page `url` leaves this device on, with its first heading, once it has settled. `/remote/`
+     * has no heading until its script has run, and that script may still send the device on. */
     async visit(url, userAgent, maxTouchPoints) {
       const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
       const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
@@ -197,7 +198,8 @@ async function chrome() {
       await send('Page.navigate', { url }, sessionId);
       const read = `JSON.stringify({ path: location.pathname, h1: document.querySelector('h1')?.textContent || '', ua: navigator.userAgent, touch: navigator.maxTouchPoints })`;
       let seen = null;
-      for (let i = 0; i < 200; i++) {
+      for (const until = Date.now() + 60_000; ; ) {
+        if (Date.now() > until) throw new Error(`no page settled in 60 s: ${JSON.stringify(seen)}`);
         await new Promise((r) => setTimeout(r, 50));
         const got = await send('Runtime.evaluate', { expression: read, returnByValue: true }, sessionId).catch(() => null);
         const now = got?.result?.value && JSON.parse(got.result.value);
