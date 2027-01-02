@@ -332,23 +332,31 @@ pub fn new_chat_dir() -> std::io::Result<PathBuf> {
 }
 
 /// Take away a folder [`new_chat_dir`] made that no thread got: only one with nothing in it but
-/// the empty repository it was made with. True where it should have gone and couldn't.
+/// the empty repository it was made with. True where it should have gone and couldn't: some of it
+/// may have gone then, and the rest goes when it's tried again.
 pub fn remove_unused_chat_dir(dir: &std::path::Path) -> bool {
     let only = |dir: &std::path::Path, names: &[&str]| {
         std::fs::read_dir(dir).is_ok_and(|mut all| {
             all.all(|e| e.is_ok_and(|e| names.iter().any(|n| e.file_name() == *n)))
         })
     };
+    let git = dir.join(".git");
+    // Or it went already, and something held what's left.
+    let only_or_gone = |rel: &str, names: &[&str]| {
+        let dir = git.join(rel);
+        !dir.exists() || only(&dir, names)
+    };
     let untouched = is_chat_dir(dir)
         && dir != chats_dir()
         && only(dir, &[".git"])
         // Nothing was ever added or committed: `git init` leaves these two folders, empty. (No
         // repository at all, where there's no git.)
-        && (!dir.join(".git").exists()
-            || (only(&dir.join(".git/objects"), &["info", "pack"])
-                && only(&dir.join(".git/objects/info"), &[])
-                && only(&dir.join(".git/objects/pack"), &[])
-                && !dir.join(".git/index").exists()));
+        && (!git.exists()
+            || (git.is_dir()
+                && only_or_gone("objects", &["info", "pack"])
+                && only_or_gone("objects/info", &[])
+                && only_or_gone("objects/pack", &[])
+                && !git.join("index").exists()));
     untouched && std::fs::remove_dir_all(dir).is_err() && dir.exists()
 }
 
@@ -581,6 +589,14 @@ mod tests {
         std::fs::remove_dir_all(bare.join(".git")).unwrap();
         assert!(!super::remove_unused_chat_dir(&bare));
         assert!(!bare.exists());
+
+        // Part of the repository went, and something held the rest (on Windows, a git that was
+        // still ending there): it's tried again, and goes.
+        let held = super::new_chat_dir().unwrap();
+        std::fs::create_dir_all(held.join(".git/refs")).unwrap();
+        let _ = std::fs::remove_dir_all(held.join(".git/objects"));
+        assert!(!super::remove_unused_chat_dir(&held));
+        assert!(!held.exists());
 
         // Something added, then its file deleted: git still has it.
         let added = super::new_chat_dir().unwrap();

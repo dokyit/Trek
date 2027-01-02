@@ -3051,6 +3051,14 @@ impl SettingsView {
                     cx,
                 ),
                 Self::row(
+                    t!("settings-team-board"),
+                    t!("settings-team-board-note"),
+                    self.switch("team-board", s.tools.team_board, |s, v| {
+                        s.tools.team_board = v
+                    }),
+                    cx,
+                ),
+                Self::row(
                     t!("settings-claude-extras"),
                     t!("settings-claude-extras-note"),
                     self.switch("claude-extra-tools", s.tools.claude_extra_tools, |s, v| {

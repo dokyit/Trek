@@ -307,7 +307,7 @@ impl Workspace {
     }
 
     /// When the user last wrote in `id` (wake-ups, other agents' messages and asides don't count).
-    fn last_asked(&self, id: &str) -> Option<i64> {
+    pub(super) fn last_asked(&self, id: &str) -> Option<i64> {
         self.live.get(id).and_then(|l| {
             l.items.iter().rev().find_map(|i| match i {
                 Item::User {
@@ -322,7 +322,7 @@ impl Workspace {
     }
 
     /// Messages `id` was sent that started its turns: its first (a brief, say) and the user's since.
-    fn prompts(&self, id: &str) -> usize {
+    pub(super) fn prompts(&self, id: &str) -> usize {
         let items = match self.live.get(id).filter(|l| l.loaded) {
             Some(l) => l.items.to_vec(),
             None => self.store.items(id).unwrap_or_default(),
@@ -461,6 +461,7 @@ impl Workspace {
             worktree,
             account,
         };
+        self.team_grows(caller);
         let by = caller.to_string();
         let named = title.clone();
         // What its starter knows is in its prompt.
@@ -486,6 +487,7 @@ impl Workspace {
                 cx,
             )
             .map_err(|e| e.to_string())?;
+        self.team_joins(caller, &id);
         let new_title = self
             .thread(&id)
             .map(|t| t.title.clone())
@@ -636,6 +638,8 @@ impl Workspace {
             .map_err(|e| format!("Couldn't start the new thread: {e}"))?;
         let (id, title) = (t.id.clone(), t.title.clone());
         self.reload(cx);
+        self.team_goes_over(caller);
+        self.team_joins(caller, &id);
         let (plan, fast) = self
             .live
             .get(caller)
@@ -766,23 +770,7 @@ impl Workspace {
             ));
         }
         let me = self.may_spawn(caller, "message other threads")?;
-        if me.editor_chat || me.for_board {
-            return Err(
-                "This is one of the editor's chats or a design's: it sends no messages to other threads."
-                    .into(),
-            );
-        }
-        if t.parent_id.is_some() || t.side_of.is_some() || t.editor_chat || t.for_board {
-            return Err("That's a sub-agent, a side chat, one of the editor's or a design's: it takes no messages from other threads.".into());
-        }
-        // As for another computer (`machine_start`): there, nothing would tell Muse's words from
-        // the user's work.
-        if self.muse_wrote_in(caller) || self.secret_muse_behind(caller) {
-            return Err(
-                "Muse had a say in this thread, so it can't send messages to other threads.".into(),
-            );
-        }
-        self.may_write(&me, t, self.plans(caller))?;
+        self.may_speak_to(&me, t, self.plans(caller))?;
         // Its answer would wake this thread by itself (`trek_core::google`).
         google::check(&me.agent, me.cwd.as_deref(), Driver::Orchestrator)?;
         // Whatever turn its agent has taken on its own since (`follow_ups`).
@@ -795,6 +783,35 @@ impl Workspace {
             ));
         }
         Ok(())
+    }
+
+    /// Whether what `me`'s agent says may be put in front of `t`'s, which it didn't start: as a
+    /// message, or as a post on the board they share (`team::board`). One rule for both. `planned`
+    /// as in `may_write`.
+    pub(super) fn may_speak_to(
+        &self,
+        me: &Thread,
+        t: &Thread,
+        planned: bool,
+    ) -> Result<(), String> {
+        self.may_spawn(&me.id, "message other threads")?;
+        if me.editor_chat || me.for_board {
+            return Err(
+                "This is one of the editor's chats or a design's: it sends no messages to other threads."
+                    .into(),
+            );
+        }
+        if t.parent_id.is_some() || t.side_of.is_some() || t.editor_chat || t.for_board {
+            return Err("That's a sub-agent, a side chat, one of the editor's or a design's: it takes no messages from other threads.".into());
+        }
+        // As for another computer (`machine_start`): there, nothing would tell Muse's words from
+        // the user's work.
+        if self.muse_wrote_in(&me.id) || self.secret_muse_behind(&me.id) {
+            return Err(
+                "Muse had a say in this thread, so it can't send messages to other threads.".into(),
+            );
+        }
+        self.may_write(me, t, planned)
     }
 
     /// Whether `me`'s agent may write to `t`, which it didn't start, as the setting and the two
@@ -892,6 +909,26 @@ impl Workspace {
         ThreadState::Finished
     }
 
+    /// Whether `id` ended as it did because the user stopped it.
+    pub fn stopped_by_user(&self, id: &str) -> bool {
+        self.live.get(id).is_some_and(|l| {
+            l.stopped
+                || matches!(l.items.last(), Some(Item::Notice { text }) if *text == trek_core::store::INTERRUPTED)
+        })
+    }
+
+    /// How `id` stands, in words: one the user stopped isn't finished, nor did it fail.
+    pub fn thread_stands(&self, id: &str) -> Said {
+        match self.thread_state(id) {
+            ThreadState::Finished | ThreadState::Failed
+                if self.stopped_by_user(id) || self.halted(id) =>
+            {
+                said!("notice-stopped")
+            }
+            state => state.label(),
+        }
+    }
+
     /// The agent that started `id` waits to hear how its work goes, over a restart too.
     pub(super) fn await_thread(&mut self, id: &str) {
         self.awaited.entry(id.to_string()).or_insert(None);
@@ -915,6 +952,9 @@ impl Workspace {
     /// `by`'s agent, which didn't start `id`, wrote there: it waits to hear how the turn its
     /// message goes to ends, over a restart too.
     pub(super) fn await_reply(&mut self, id: &str, by: &str) {
+        if self.team_hushed(by) {
+            return self.stop_awaiting_for(id, by);
+        }
         let waiting = self.awaited_by.entry(id.to_string()).or_default();
         if !waiting.iter().any(|w| w == by) {
             waiting.push(by.to_string());
@@ -1538,6 +1578,8 @@ impl Workspace {
         if self.thread_state(id) == ThreadState::NeedsApproval {
             return Err("It's waiting on the user (an approval or a question): only they can answer that. Try again once they have.".into());
         }
+        self.team_gives(caller, id, !peer);
+        self.team_told(caller, id, prompt);
         let from = self.sender(caller);
         let message = match peer {
             true => {
@@ -1961,6 +2003,8 @@ pub struct LineageRow {
     pub agent: Option<trek_core::AgentId>,
     /// "Working", "Finished"…; for the thread it came from, nothing.
     pub state: Option<ThreadState>,
+    /// The user stopped it there.
+    pub stopped: bool,
 }
 
 impl LineageRow {
@@ -1988,6 +2032,7 @@ impl LineageRow {
             state: t
                 .filter(|_| link.answers_a_call())
                 .map(|t| ws.thread_state(&t.id)),
+            stopped: ws.stopped_by_user(thread) || ws.halted(thread),
         })
     }
 
@@ -2005,7 +2050,10 @@ impl LineageRow {
 /// another project, Supervised unless the starter has Full access: an agent whose own edits
 /// outside its project ask (Auto-accept edits, Auto) would otherwise get them made there unasked
 /// by a thread it started.
-fn started_level(parent: trek_core::HandHolding, elsewhere: bool) -> trek_core::HandHolding {
+pub(super) fn started_level(
+    parent: trek_core::HandHolding,
+    elsewhere: bool,
+) -> trek_core::HandHolding {
     use trek_core::HandHolding;
     if elsewhere && parent != HandHolding::FullAccess {
         HandHolding::Supervised

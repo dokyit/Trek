@@ -15,6 +15,41 @@ tool-git-note = Changes, commits and branches
 tool-plugin-note = A plugin's panel
 tool-design = Design thread
 tool-design-note = What was asked on this board, and what came of it
+tool-team = Team
+tool-team-note = Everyone on this job
+# The agents working on one job, and how each stands.
+team-none = Nobody else works on this.
+team-stop = Stop all
+team-needs-you = Needs you
+team-paused = Paused
+team-failed = Failed
+team-stopped = Stopped
+team-finished = Finished
+# Those that are done, on one line that opens.
+team-folded = { $count } finished
+# How much of a job is done: steps of its agents' to-do lists, or agents.
+team-steps = { $done } of { $all } steps
+team-done = { $done } of { $all } done
+# Beside what one of them asks the user: opens it where it's answered.
+team-answer = Answer
+# Two agents said they're changing the same files. $who: the other, or others, by title.
+team-shared = { $files }, also changed by { $who }
+# What the job has used, where no price is known: "1.2M tokens".
+team-used = { $tokens } tokens
+# The same, where others worked on the job on other computers, whose part isn't known here:
+# "$1.24 at API prices on this computer".
+team-used-here = { $used } on this computer
+# What the agents told each other, newest first.
+team-board = Board
+# After an agent's name, above its question: to everyone, or to one of them.
+team-asks = asks
+team-asks-one = asks { $who }
+team-tells-one = to { $who }
+# Above what one agent asked another ($who, by title) who is at work no more, so that nobody
+# answers: how that one's work ended.
+team-over-finished = { $who } has finished
+team-over-stopped = { $who } was stopped
+team-over-failed = { $who } has failed
 tools-open = Open a tool
 tools-all-tabs = All tabs
 tools-to-side = Back to the side

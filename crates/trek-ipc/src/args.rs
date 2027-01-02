@@ -116,6 +116,10 @@ const ALIASES: &[(&str, &str, &[&str])] = &[
         &["prompt", "message", "text", "summary"],
     ),
     ("transcript_search", "query", &["q", "text", "search"]),
+    ("team_post", "text", &["message", "content", "body", "note"]),
+    ("team_post", "kind", &["type"]),
+    ("team_post", "files", &["paths", "file", "path"]),
+    ("team_post", "to", &["thread", "agent", "id"]),
     // Video.
     (
         "watch_video",

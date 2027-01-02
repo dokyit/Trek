@@ -7,6 +7,9 @@ connected service a thread, session or setting uses — nominative use; no
 affiliation or endorsement is implied. They must not be reused as your own product's branding, and a trademark
 holder may ask for its logo to be removed or replaced at any time.
 
+`bare/` has the marks that come as an app icon without that icon's plate, for where several agents
+stand together (`ui::agent_mark`).
+
 ## Where they come from
 
 Most files are SVGs taken from [thesvg](https://github.com/glincker/thesvg) (thesvg.org), an

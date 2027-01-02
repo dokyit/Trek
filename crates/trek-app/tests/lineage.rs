@@ -2275,8 +2275,14 @@ fn every_agent_can_search_its_thread_s_transcript_word_for_word() {
         assert!(read.as_str().unwrap().contains("Done elsewhere."), "{read}");
         // The notes every session gets say so.
         let notes = trek.read(cx, |ws, _| {
-            ws.session_notes(None, std::path::Path::new("/"), false)
-                .unwrap()
+            ws.session_notes(
+                &common::mock(),
+                None,
+                None,
+                std::path::Path::new("/"),
+                false,
+            )
+            .unwrap()
         });
         assert!(notes.contains(trek_core::session_log::AGENT_NOTE));
     });

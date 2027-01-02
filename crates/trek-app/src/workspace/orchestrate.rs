@@ -273,16 +273,7 @@ impl Workspace {
         // the user's secrets (`handle_call` refuses it them all the same).
         let of_muse = thread.is_some_and(|t| self.held_for_muse(t));
         let transcript = (mock || bin.is_some()) && !of_muse;
-        // A Google agent on a personal plan gets no sub-agent tools: their reports would come back
-        // to it by themselves, Trek driving it (`trek_core::google`).
-        let cwd = thread
-            .and_then(|t| self.thread(t))
-            .and_then(|t| t.cwd.clone());
-        // Nor does a bot: a sub-agent or a thread it started wouldn't be held to its access.
-        let orchestrate = self.settings.tools.orchestration
-            && transcript
-            && bot.is_none()
-            && !google::personal(agent, cwd.as_deref());
+        let orchestrate = transcript && self.orchestrates(agent, thread);
         let given = |server: &str| {
             bot.as_ref()
                 .is_none_or(|a| a.has(trek_core::bots::access::Conn::named(server)))
@@ -438,6 +429,11 @@ impl Workspace {
                     false => trek_ipc::TRANSCRIPT_ONLY,
                 };
                 env.push((trek_ipc::ENV_TOOLS.to_string(), tools.to_string()));
+            } else if self.settings.tools.team_board {
+                env.push((
+                    trek_ipc::ENV_TOOLS.to_string(),
+                    trek_ipc::team::TOOLS.to_string(),
+                ));
             }
             servers.push(McpServer {
                 tool_timeout_secs: Some(TOOL_TIMEOUT_SECS),
@@ -451,6 +447,17 @@ impl Workspace {
             });
         }
         (servers, Some(key))
+    }
+
+    /// Whether a session of `agent` in `thread` (`None`: it has none yet) may run other agents.
+    pub(super) fn orchestrates(&self, agent: &AgentId, thread: Option<&str>) -> bool {
+        let cwd = (thread.and_then(|t| self.thread(t))).and_then(|t| t.cwd.as_deref());
+        self.settings.tools.orchestration
+            // Not a bot: a sub-agent or a thread it started wouldn't be held to its access.
+            && thread.is_none_or(|t| self.thread_bot(t).is_none() && !self.held_for_muse(t))
+            // A Google agent on a personal plan gets no sub-agent tools: their reports would come
+            // back to it by themselves, Trek driving it (`trek_core::google`).
+            && !google::personal(agent, cwd)
     }
 
     /// Why an agent of `agent` can't consult other models (it wouldn't get `delegate_task`), for
@@ -583,6 +590,8 @@ impl Workspace {
             // A session can hold a key for background computer use alone: the key doesn't
             // bring the sub-agent tools with it.
             Err("Sub-agent tools are off in Trek's settings (Tools).".to_string())
+        } else if trek_ipc::team::is_method(&call.method) {
+            return self.team_call(call, cx);
         } else {
             match call.method.as_str() {
                 // Background computer use saying what it's doing, for its picture-in-picture window.
@@ -861,6 +870,7 @@ impl Workspace {
         } else {
             self.level_for(Some(caller), parent.hand_holding)
         };
+        self.team_grows(caller);
         // Its parent's project (none for a thread in a folder of its own: that folder isn't one).
         let project = self.project_dir(&parent);
         let mut child = self
@@ -901,6 +911,7 @@ impl Workspace {
                 _stop: None,
             },
         );
+        self.team_joins(caller, &id);
         // Its report reaches the parent one way or another, after a relaunch too.
         if let Err(e) = self.store.await_report(caller, &id) {
             tracing::warn!("keep the sub-agent's report due: {e:#}");
@@ -1190,11 +1201,9 @@ impl Workspace {
 
     /// `parent`'s sub-agents still in Trek's lists, oldest first.
     pub fn children(&self, parent: &str) -> Vec<&Thread> {
-        let mut out: Vec<&Thread> = self
-            .threads
-            .iter()
-            .filter(|t| t.parent_id.as_deref() == Some(parent))
-            .collect();
+        let mut out = self
+            .places
+            .children(&self.threads, self.threads_gen, parent);
         out.sort_by_key(|t| t.created_at);
         out
     }
@@ -1780,7 +1789,7 @@ impl Workspace {
 
     /// A sub-agent of `parent`'s that a usage limit paused won't resume: its parent has moved
     /// on (Stop, archiving).
-    fn forget_limited(&mut self, child: &str, cx: &mut Context<Self>) {
+    pub(super) fn forget_limited(&mut self, child: &str, cx: &mut Context<Self>) {
         let Some(d) = self.delegations.get_mut(child).filter(|d| d.limited) else {
             return;
         };
@@ -1861,6 +1870,7 @@ impl Workspace {
             let _ = self.store.drop_report(&parent, child);
             self.parent_may_be_done(&parent, cx);
         }
+        self.team_over(child, cx);
         cx.notify();
     }
 

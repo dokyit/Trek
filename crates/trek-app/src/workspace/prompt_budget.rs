@@ -77,13 +77,14 @@ fn servers(computer: bool) -> Vec<trek_agents::McpServer> {
 /// first message (`trek_agents::instructions_prompt`).
 fn variants() -> Vec<(&'static str, String)> {
     let settings = Settings::default();
-    let none = agent_notes(&settings, true, None, true, skills()).expect("notes");
-    let all = agent_notes(&settings, true, Some(project_notes()), true, skills()).expect("notes");
+    let none = agent_notes(&settings, true, true, None, true, skills()).expect("notes");
+    let all =
+        agent_notes(&settings, true, true, Some(project_notes()), true, skills()).expect("notes");
     let mut off = Settings::default();
     off.general.ask_recap = false;
     off.general.interactive_artifacts = false;
     off.tools.video = false;
-    let least = agent_notes(&off, true, None, true, skills()).expect("notes");
+    let least = agent_notes(&off, true, true, None, true, skills()).expect("notes");
     vec![
         ("default", none.clone()),
         ("all", all.clone()),
@@ -169,6 +170,7 @@ fn prompt_budget_notes_hold_each_piece_once() {
     let all = agent_notes(
         &Settings::default(),
         true,
+        true,
         Some(project_notes()),
         true,
         skills(),
@@ -183,6 +185,6 @@ fn prompt_budget_notes_hold_each_piece_once() {
         assert_eq!(all.matches(piece).count(), times, "{piece}");
     }
     // Without the tool server there's no watcher, so no word of it.
-    let bare = agent_notes(&Settings::default(), false, None, true, skills()).unwrap();
+    let bare = agent_notes(&Settings::default(), false, false, None, true, skills()).unwrap();
     assert!(!bare.contains(trek_core::media::AGENT_INSTRUCTIONS));
 }

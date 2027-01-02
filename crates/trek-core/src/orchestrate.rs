@@ -143,10 +143,16 @@ pub fn child_prompt(mode: Mode, prompt: &str) -> String {
     format!("{frame}\n\n<task>\n{}\n</task>", prompt.trim())
 }
 
+/// Whether `i` asked a sub-agent for something: not a word put in beside its work, its team's
+/// news (`team`) included.
+fn asked(i: &Item) -> bool {
+    matches!(i, Item::User { text, aside: false, .. } if !crate::team::is_news(text))
+}
+
 /// A sub-agent's answer: its last message in its last turn, after the plan it offered (advising
 /// in plan mode, an agent's plan is its advice). `None` when it said nothing.
 pub fn final_answer(items: &[Item], plan: Option<&str>) -> Option<String> {
-    let start = answer_start(items, |i| matches!(i, Item::User { aside: false, .. }));
+    let start = answer_start(items, asked);
     let last = items[start..].iter().rev().find_map(|i| match i {
         Item::Assistant { text } if !text.trim().is_empty() => Some(text.trim()),
         _ => None,
@@ -160,7 +166,7 @@ pub fn final_answer(items: &[Item], plan: Option<&str>) -> Option<String> {
 
 /// The error a sub-agent's last turn ended with.
 pub fn last_error(items: &[Item]) -> Option<String> {
-    let start = answer_start(items, |i| matches!(i, Item::User { aside: false, .. }));
+    let start = answer_start(items, asked);
     items[start..].iter().rev().find_map(|i| {
         if let Item::Error { text } = i {
             Some(text.trim().to_string())
@@ -274,7 +280,7 @@ impl Report {
     /// written `[not from Trek]`, and the title, model and id on one line: a wake-up message's
     /// notes and their lines are Trek's alone.
     fn quoted(&self) -> Report {
-        let q = |s: &str| s.replace(MARK, "[not from Trek]");
+        let q = unmarked;
         // Flat first: a mark split over a line break is one once joined.
         let line = |s: &str| q(&s.split_whitespace().collect::<Vec<_>>().join(" "));
         Report {
@@ -309,6 +315,11 @@ pub const WAKE_PREFIX: &str = "[Trek] ";
 
 /// Trek's mark, however it's followed: never in what others wrote that a wake-up quotes.
 const MARK: &str = "[Trek]";
+
+/// `text`, which another wrote, with Trek's mark in it written `[not from Trek]`.
+pub(crate) fn unmarked(text: &str) -> String {
+    text.replace(MARK, "[not from Trek]")
+}
 
 pub fn is_wake(text: &str) -> bool {
     text.starts_with(WAKE_PREFIX)
@@ -370,6 +381,9 @@ pub fn wake_text(reports: &[Report]) -> String {
 
 /// The wake-up note as the transcript shows it: "Sol reported back on “Review the cache”".
 pub fn wake_summary(text: &str) -> Said {
+    if crate::team::is_news(text) {
+        return crate::team::news_summary(text);
+    }
     // What the note names, or `else_` when it can't be read.
     let named = |name: Option<&str>, else_: Said| match name {
         Some(name) => SaidValue::from(name),
@@ -510,6 +524,8 @@ pub fn tool_label(title: &str) -> Option<Said> {
         _ if ours("thread_status") => said!("threads-status"),
         _ if ours("read_thread") => said!("threads-read"),
         _ if ours("send_to_thread") => said!("threads-send"),
+        _ if ours("team_post") => said!("team-tool-post"),
+        _ if ours("team_read") => said!("team-tool-read"),
         _ if ours("transcript_search") => said!("threads-search"),
         _ if ours("transcript_read") => said!("threads-transcript"),
         _ => return None,

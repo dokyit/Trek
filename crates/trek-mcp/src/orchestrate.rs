@@ -25,6 +25,8 @@ enum Offer {
     Transcript,
     /// A lead bot's: the staff's and the transcript's.
     Staff,
+    /// All, and the board the agents of a job share.
+    Team,
 }
 
 impl Orchestrate {
@@ -34,8 +36,17 @@ impl Orchestrate {
             offer: match std::env::var(trek_ipc::ENV_TOOLS).as_deref() {
                 Ok(trek_ipc::TRANSCRIPT_ONLY) => Offer::Transcript,
                 Ok(trek_ipc::staff::TOOLS) => Offer::Staff,
+                Ok(trek_ipc::team::TOOLS) => Offer::Team,
                 _ => Offer::All,
             },
+        }
+    }
+
+    #[cfg(test)]
+    pub fn with_team() -> Self {
+        Self {
+            client: None,
+            offer: Offer::Team,
         }
     }
 }
@@ -49,23 +60,23 @@ impl ToolSet for Orchestrate {
         match self.offer {
             Offer::Transcript => return TRANSCRIPT_INSTRUCTIONS,
             Offer::Staff => return trek_ipc::staff::INSTRUCTIONS,
-            Offer::All => {}
+            Offer::All | Offer::Team => {}
         }
         "Trek runs other agents and models for this thread (list_models). delegate_task starts a sub-agent for a scoped task whose answer comes back to you (advise: read-only; implement: may change files); follow it with task_status, task_result or cancel_task. start_thread starts a thread of the user's own in their sidebar, for work they'll follow by itself (optionally in another project or new git worktree); follow it with list_threads, thread_status or read_thread, and steer or stop it with send_to_thread. handoff moves this work to a fresh thread when your context runs low: write a brief, then end your turn. Sub-agents and threads see only the prompt or brief you give. transcript_search and transcript_read find this thread's exact earlier content. request_secret asks the user for a token by a private card; run_with_secrets runs a command with one from their password manager by reference (list_secrets), unseen."
     }
 
     fn tools(&self) -> Vec<ToolDef> {
-        let staff = match self.offer {
+        let own = match self.offer {
             Offer::Staff => trek_ipc::staff::tools(),
-            _ => vec![],
+            Offer::Team => trek_ipc::team::tools(),
+            Offer::All | Offer::Transcript => vec![],
         };
-        staff
-            .into_iter()
+        own.into_iter()
             .chain(
                 trek_ipc::tools()
                     .into_iter()
                     .filter(|(name, ..)| match self.offer {
-                        Offer::All => true,
+                        Offer::All | Offer::Team => true,
                         Offer::Transcript => trek_ipc::always_offered(name),
                         Offer::Staff => trek_ipc::TRANSCRIPT_TOOLS.contains(name),
                     }),
@@ -260,6 +271,14 @@ mod tests {
         let expected: Vec<&str> = trek_ipc::staff::TOOL_NAMES
             .into_iter()
             .chain(trek_ipc::TRANSCRIPT_TOOLS)
+            .collect();
+        assert_eq!(names, expected);
+        // With the board on, its two tools and all the usual ones.
+        let team = Orchestrate::with_team();
+        let names: Vec<&str> = team.tools().iter().map(|t| t.name).collect();
+        let expected: Vec<&str> = trek_ipc::team::TOOL_NAMES
+            .into_iter()
+            .chain(trek_ipc::TOOL_NAMES)
             .collect();
         assert_eq!(names, expected);
         assert!(

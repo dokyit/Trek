@@ -15,7 +15,10 @@
 
 use crate::activity::{self, ToolKind};
 use crate::fluent;
-use crate::scale::{radius, text, to_rems};
+use crate::panels::team::{TeamPanel, Went};
+use crate::scale::{radius, space, text, to_rems};
+use crate::ui::KeyboardReachable as _;
+use crate::workspace::team::Glance;
 use crate::workspace::{Scope, Workspace, WorkspaceEvent};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{
@@ -33,6 +36,8 @@ use trek_i18n::{Said, said, t};
 
 /// The header's height: the trail plus the gap above the composer.
 pub const HEIGHT: f32 = crate::mascot::HEIGHT + 6.;
+/// The job in it.
+const JOB: f32 = 24.;
 /// The live group: its summary line, a row per call, "+N earlier" over the rows when some
 /// scrolled away, and the space around them. The same on every platform, as a sub-agent's row
 /// lists its calls too.
@@ -69,9 +74,10 @@ pub struct WorkingBar {
     /// The ticker and the frame interval it runs at.
     _ticker: Option<(Duration, Task<()>)>,
     _subscriptions: Vec<Subscription>,
-    /// The list of its sub-agents at work is open (the header's "Waiting on 2 sub-agents" or
-    /// "· 2 sub-agents" opens it).
-    list_open: bool,
+    /// Who is on its job, while that's open: from the job at the header's end, or from its words
+    /// for the agent's own sub-agents ("· 2 sub-agents").
+    team: Option<Entity<TeamPanel>>,
+    _team_sub: Option<Subscription>,
 }
 
 /// The bar's inputs besides the clock.
@@ -95,7 +101,12 @@ struct Header {
     agent: AgentId,
     /// Its clock: when the turn started, or the wait began.
     started: Option<Instant>,
+    /// The agent's own sub-agents at work, where no thread of Trek's is.
     agents: usize,
+    /// The job it leads, while anyone works for it.
+    team: Option<Glance>,
+    /// It has no turn and waits on nothing: only its job goes on.
+    idle: bool,
     /// It waits on sub-agents rather than working itself (its turn is over, or blocked in a call
     /// for their answers): their logos, and "Waiting on Sol".
     waiting: Option<(Vec<AgentId>, Said)>,
@@ -408,7 +419,8 @@ impl WorkingBar {
             settled_len: 0,
             _ticker: None,
             _subscriptions: subscriptions,
-            list_open: false,
+            team: None,
+            _team_sub: None,
         };
         this.sync(cx);
         this
@@ -448,14 +460,20 @@ impl WorkingBar {
             .max()
             .map(|d| steady(Instant::now() - Duration::from_secs(d.as_secs()), shown));
         let working = thread.run_state == RunState::Working || ws.waiting(id);
-        let header = (working && live.permissions.is_empty()).then(|| Header {
+        let team = ws.team_glance(id);
+        let header = ((working || team.is_some()) && live.permissions.is_empty()).then(|| Header {
             agent: thread.agent.clone(),
+            idle: !working,
             started: if waiting.is_some() {
                 since
             } else {
                 live.turn_started
             },
-            agents: ws.sub_agents_at_work(id).len(),
+            agents: match team {
+                Some(_) => 0,
+                None => ws.sub_agents_at_work(id).len(),
+            },
+            team,
             waiting,
             behind: {
                 let b = ws.background_use.read(cx);
@@ -561,6 +579,13 @@ impl WorkingBar {
             }
         }
         self.arrived.retain(|_, at| at.elapsed() < SLIDE);
+        // Nobody is left to list, or another thread is in view.
+        let listed =
+            |s: &Shown| (s.header.as_ref()).is_some_and(|h| h.team.is_some() || h.agents > 0);
+        let same = |s: &Shown| self.shown.as_ref().is_some_and(|o| o.thread == s.thread);
+        if !shown.as_ref().is_some_and(|s| listed(s) && same(s)) {
+            self.team = None;
+        }
         if shown != self.shown {
             // The top's last frame: it may have had a group that's gone now.
             self.top.update(cx, |_, cx| cx.notify());
@@ -608,7 +633,9 @@ impl WorkingBar {
     /// shimmers aren't counted: they paint themselves (`Window::paint_live`), at `pace`.
     fn rate(&self) -> Option<Duration> {
         let s = self.shown.as_ref()?;
-        if s.header.as_ref().is_none_or(|h| h.started.is_none()) && s.folding.is_none() {
+        // Its workers' steps move on without a word from its own thread.
+        let clock = |h: &Header| h.started.is_some() || h.team.is_some();
+        if !s.header.as_ref().is_some_and(clock) && s.folding.is_none() {
             return None;
         }
         Some(if s.still {
@@ -661,7 +688,23 @@ impl WorkingBar {
                         if this.arrived.len() != sliding {
                             this.settle(cx);
                         }
-                        this.redraw(cx);
+                        let mut same = false;
+                        let lead = (this.shown.as_ref())
+                            .filter(|s| s.header.as_ref().is_some_and(|h| h.team.is_some()))
+                            .map(|s| s.thread.clone());
+                        if let Some(lead) = lead {
+                            let team = this.workspace.read(cx).team_glance(&lead);
+                            if let Some(h) = this.shown.as_mut().and_then(|s| s.header.as_mut()) {
+                                // No clock runs: a job can wait for an answer for hours.
+                                same = h.started.is_none() && h.team == team;
+                                h.team = team;
+                            }
+                        }
+                        let moves = (this.shown.as_ref())
+                            .is_some_and(|s| s.group.is_some() || s.folding.is_some());
+                        if !same || moves || sliding > 0 {
+                            this.redraw(cx);
+                        }
                         if let Some(s) = this.shown.as_mut()
                             && s.folding
                                 .as_ref()
@@ -1228,7 +1271,7 @@ impl Render for WorkingBar {
             .map(|t| t.elapsed());
         let clock = elapsed.map(|d| d.as_secs_f32()).unwrap_or(0.);
         let still = shown.still;
-        let (entity, list_open) = (cx.entity(), self.list_open);
+        let list_open = self.team.is_some();
         // The live rows past the settled ones (running, or sliding in).
         let rows = shown.group.as_ref().map(|g| {
             let settled = self.settled_len.min(g.rows.len());
@@ -1243,81 +1286,78 @@ impl Render for WorkingBar {
             .pb(px(GROUP_PAD))
         });
         let header = shown.header.as_ref().map(|h| {
-            let who =
-                match &h.waiting {
-                    // Their logos, stacked, and who they are; no shimmer: nothing to see here but time.
-                    Some((logos, label)) => h_flex()
-                        .min_w_0()
-                        .gap(px(6.))
-                        .child(h_flex().flex_none().children(logos.iter().enumerate().map(
-                            |(i, a)| {
-                                div()
-                                    .when(i > 0, |el| el.ml(px(-4.)))
-                                    .p(px(2.))
-                                    .rounded(px(radius::TAG))
-                                    .bg(theme.background)
-                                    .child(crate::ui::agent_logo(a, px(13.), cx))
-                            },
-                        )))
-                        .child(
+            let who = match &h.waiting {
+                // Their logos, stacked, and who they are; no shimmer: nothing to see here but time.
+                Some((logos, label)) => h_flex()
+                    .min_w_0()
+                    .gap(px(6.))
+                    // The job beside it wears them.
+                    .when(h.team.is_none(), |el| {
+                        el.child(crate::ui::logos(logos, 13., theme.background, cx))
+                    })
+                    .child(
+                        div()
+                            .id("waiting-on")
+                            .test_support()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(theme.foreground.opacity(0.88))
+                            .child(label.shown().into_owned()),
+                    )
+                    .children(elapsed.map(|d| {
+                        div()
+                            .flex_none()
+                            .text_color(crate::palette::working(cx))
+                            .child(format!("· {}", crate::time::elapsed(d)))
+                    }))
+                    .into_any_element(),
+                None => h_flex()
+                    .min_w_0()
+                    .gap(px(6.))
+                    // The logo says which agent; the composer's pill names the model.
+                    .child(crate::ui::agent_logo(&h.agent, px(14.), cx))
+                    .child(div().min_w_0().truncate().child(shimmer(
+                        trail_word(&shown.thread, elapsed).into(),
+                        clock,
+                        still,
+                        theme.foreground.opacity(0.88),
+                        theme.foreground,
+                    )))
+                    .children(elapsed.map(|d| {
+                        div()
+                            .flex_none()
+                            .text_color(crate::palette::working(cx))
+                            .child(crate::time::elapsed(d))
+                    }))
+                    .when(h.agents > 0, |el| {
+                        el.child(
                             div()
-                                .id("waiting-on")
-                                .test_support()
-                                .min_w_0()
-                                .truncate()
-                                .text_color(theme.foreground.opacity(0.88))
-                                .child(label.shown().into_owned()),
+                                .flex_none()
+                                .text_color(muted)
+                                .child(agents_out(h.agents)),
                         )
-                        .children(elapsed.map(|d| {
-                            div()
-                                .flex_none()
-                                .text_color(crate::palette::working(cx))
-                                .child(format!("· {}", crate::time::elapsed(d)))
-                        }))
-                        .into_any_element(),
-                    None => h_flex()
-                        .min_w_0()
-                        .gap(px(6.))
-                        // The logo says which agent; the composer's pill names the model.
-                        .child(crate::ui::agent_logo(&h.agent, px(14.), cx))
-                        .child(div().min_w_0().truncate().child(shimmer(
-                            trail_word(&shown.thread, elapsed).into(),
-                            clock,
-                            still,
-                            theme.foreground.opacity(0.88),
-                            theme.foreground,
-                        )))
-                        .children(elapsed.map(|d| {
-                            div()
-                                .flex_none()
-                                .text_color(crate::palette::working(cx))
-                                .child(crate::time::elapsed(d))
-                        }))
-                        .when(h.agents > 0, |el| {
-                            el.child(
-                                div()
-                                    .flex_none()
-                                    .text_color(muted)
-                                    .child(agents_out(h.agents)),
-                            )
-                        })
-                        .into_any_element(),
-                };
-            // Its sub-agents at work open a list: each goes to its row in the transcript.
-            let who = if h.agents > 0 {
-                let entity = entity.clone();
+                    })
+                    .into_any_element(),
+            };
+            // Who is on the job opens over the composer: from the words for the agent's own
+            // sub-agents, or from the job.
+            let opens = |id: &'static str, says: String, anchor: Anchor, el: AnyElement| {
+                let entity = cx.entity();
                 Popover::new("sub-agents-list")
-                    .anchor(Anchor::BottomLeft)
+                    .anchor(anchor)
                     .appearance(false)
                     .open(list_open)
                     .on_open_change(cx.listener(|this, open: &bool, _, cx| {
-                        this.list_open = *open;
-                        cx.notify();
+                        this.open_team(*open, cx);
                     }))
                     .trigger(ListTrigger {
                         open: list_open,
                         el: div()
-                            .id("sub-agents-at-work")
+                            .id(id)
+                            .role(Role::Button)
+                            .aria_label(says)
+                            .aria_expanded(list_open)
+                            .keyboard_reachable(cx)
                             .test_support()
                             .min_w_0()
                             .px(px(4.))
@@ -1325,18 +1365,46 @@ impl Render for WorkingBar {
                             .rounded(px(fluent::control(radius::CONTROL)))
                             .cursor_pointer()
                             .hover(|el| el.bg(theme.foreground.opacity(0.06)))
-                            .child(who)
+                            .child(el)
                             .into_any_element(),
                     })
-                    .content(move |_, _, cx| entity.update(cx, |this, cx| this.sub_agents_list(cx)))
+                    .content(move |_, _, cx| team_over(&entity, cx))
                     .into_any_element()
+            };
+            let job = h.team.as_ref().map(|g| {
+                // Open, it's all in the card that stands here.
+                let el = h_flex()
+                    .h(px(JOB))
+                    .gap(px(space::S))
+                    .when(!list_open, |el| {
+                        el.child(crate::panels::team::glance(g, cx)).child(
+                            Icon::new(IconName::ChevronUp)
+                                .size(px(12.))
+                                .text_color(muted),
+                        )
+                    });
+                let side = if h.idle {
+                    Anchor::BottomLeft
+                } else {
+                    Anchor::BottomRight
+                };
+                opens("team-glance", t!("tool-team"), side, el.into_any_element())
+            });
+            let who = if h.agents > 0 {
+                let says = t!("workers-count", count = h.agents);
+                opens("sub-agents-at-work", says, Anchor::BottomLeft, who)
             } else {
                 who
             };
             // Working or waiting on its sub-agents, the hiker walks the whole trail by itself: it
             // paces while it waits (`mascot::PACE`), strolls while it works — and a change between
             // them moves its pace, never its place.
-            let trail = if still {
+            // With the job open, nobody walks under it.
+            let trail = if list_open {
+                let (walk, _) = self.walk.get();
+                self.walk.set((walk, None));
+                div().into_any_element()
+            } else if still {
                 let (walk, _) = self.walk.get();
                 self.walk.set((walk, None));
                 crate::mascot::trail(walk, &Default::default(), true, cx)
@@ -1359,16 +1427,19 @@ impl Render for WorkingBar {
                         .px(px(4.))
                         .gap(px(12.))
                         .items_end()
-                        .child(
-                            h_flex()
-                                .flex_none()
-                                // Fixed width so the trail doesn't jump as the clock grows.
-                                .w(px(300.))
-                                .pb(px(4.))
-                                .text_size(px(text::BODY))
-                                .child(who),
-                        )
-                        .child(div().flex_1().min_w_0().child(trail))
+                        .when(!h.idle, |el| {
+                            el.child(
+                                h_flex()
+                                    .flex_none()
+                                    // Fixed width so the trail doesn't jump as the clock grows.
+                                    .w(px(300.))
+                                    .pb(px(4.))
+                                    .text_size(px(text::BODY))
+                                    .child(who),
+                            )
+                            .child(div().flex_1().min_w_0().child(trail))
+                        })
+                        .children(job)
                         .children(h.behind.clone().map(|(label, showing)| {
                             behind_chip(&label, showing, &self.workspace, cx)
                         })),
@@ -1386,51 +1457,42 @@ impl Render for WorkingBar {
 }
 
 impl WorkingBar {
-    /// The thread's sub-agents at work, as the sidebar and the transcript have them: each with
-    /// its logo, what it's doing and for how long; a click goes to its row and opens it.
-    fn sub_agents_list(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(thread) = self.shown.as_ref().map(|s| s.thread.clone()) else {
-            return div().into_any_element();
-        };
-        let at_work = self.workspace.read(cx).sub_agents_at_work(&thread);
-        let theme = cx.theme().clone();
-        let muted = theme.muted_foreground;
-        let workspace = self.workspace.clone();
-        crate::ui::menu_surface(cx)
-            .id("sub-agents-list-card")
-            .test_support()
-            .w(px(380.))
-            .p(px(6.))
-            .gap(px(2.))
-            .children(at_work.into_iter().enumerate().map(|(i, a)| {
-                let (ws, thread, row) = (workspace.clone(), thread.clone(), a.row.clone());
-                h_flex()
-                    .id(("sub-agent-entry", i))
-                    .test_support()
-                    .gap(px(8.))
-                    .px(px(8.))
-                    .py(px(6.))
-                    .rounded(px(fluent::control(radius::BUTTON)))
-                    .text_size(px(text::BODY))
-                    .cursor_pointer()
-                    .hover(|el| el.bg(theme.foreground.opacity(0.06)))
-                    .child(crate::ui::agent_logo(&a.agent, px(16.), cx))
-                    .child(div().flex_1().min_w_0().truncate().child(a.name.clone()))
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_size(to_rems(text::META))
-                            .text_color(muted)
-                            .child(crate::time::elapsed(a.elapsed)),
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.list_open = false;
-                        ws.update(cx, |ws, cx| ws.reveal_sub_agent(&thread, &row, cx));
-                        cx.notify();
-                    }))
-            }))
-            .into_any_element()
+    /// Open or close who is on the job.
+    fn open_team(&mut self, open: bool, cx: &mut Context<Self>) {
+        let thread = self.shown.as_ref().map(|s| s.thread.clone());
+        self.team = (thread.filter(|_| open)).map(|thread| {
+            let ws = self.workspace.clone();
+            let own_window = matches!(self.scope, Scope::Thread(_));
+            let team = cx.new(|cx| TeamPanel::of(ws, thread, own_window, cx));
+            self._team_sub = Some(cx.subscribe(&team, |this, _, _: &Went, cx| {
+                this.open_team(false, cx);
+            }));
+            team
+        });
+        cx.notify();
     }
+}
+
+/// Who is on the job, over the composer (`TeamPanel`).
+fn team_over(bar: &Entity<WorkingBar>, cx: &App) -> AnyElement {
+    let Some(team) = bar.read(cx).team.clone() else {
+        return div().into_any_element();
+    };
+    let shown = bar.read(cx).shown.as_ref();
+    let idle = shown
+        .and_then(|s| s.header.as_ref())
+        .is_some_and(|h| h.idle || h.agents > 0);
+    crate::ui::menu_surface(cx)
+        .id("sub-agents-list-card")
+        .test_support()
+        // Its edge is the job's, and the composer's.
+        .relative()
+        .left(px(if idle { -4. } else { 4. }))
+        // Where the job stood in the bar: it opens from there, and folds back.
+        .top(px(JOB))
+        .p(px(space::M))
+        .child(team)
+        .into_any_element()
 }
 
 /// What opens the list of sub-agents: the header's words for them.
@@ -1620,11 +1682,15 @@ pub fn agents_out(n: usize) -> String {
 
 #[cfg(any(test, feature = "test-support"))]
 impl WorkingBar {
-    /// The header as shown: "Breaking trail… 4s · 2 sub-agents", "Waiting on Sol · 2s", or
-    /// `None` when hidden.
+    /// The header as shown: "Breaking trail… 4s · 2 sub-agents", "Waiting on Sol · 2s", "3 of
+    /// 12 done", or `None` when hidden.
     pub fn label(&self) -> Option<String> {
         let s = self.shown.as_ref()?;
         let h = s.header.as_ref()?;
+        // Only the job shows then.
+        if let Some(g) = h.team.as_ref().filter(|_| h.idle) {
+            return Some(crate::panels::team::done(g));
+        }
         let elapsed = h.started.map(|t| t.elapsed());
         if let Some((_, label)) = &h.waiting {
             return Some(match elapsed {
