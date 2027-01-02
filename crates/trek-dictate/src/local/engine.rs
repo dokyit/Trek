@@ -15,7 +15,8 @@
 use super::audio::{self, Resampler};
 use super::model::{self, BASE, Fetch};
 use super::recording::{Capture, Shared};
-use super::transcript::{Language, Speech, Transcript};
+use super::transcript::{Language, Transcript};
+use super::voice::Spoken;
 use super::whisper::{self, Decoded, Model, Pass};
 use crate::host::{say, settle};
 use crate::problem::Problem;
@@ -804,7 +805,7 @@ fn decode(model: &Model, rec: &Shared, control: &Control, heard: &Sender<Heard>,
         Ok(decoder) => decoder,
         Err(e) => return fail(e),
     };
-    let mut speech = Speech::default();
+    let mut speech = Spoken::default();
     let mut text = Transcript::default();
     let mut language = Language::default();
     // Samples given to `speech`; where the last pass ended; the text last said.
@@ -927,7 +928,7 @@ fn pass(
     decoder: &mut whisper::Decoder,
     rec: &Shared,
     text: &mut Transcript,
-    speech: &Speech,
+    speech: &Spoken,
     language: &mut Language,
     recorded: usize,
     last: bool,
@@ -1405,7 +1406,8 @@ mod tests {
     #[cfg(windows)] // Its words, and their timing, are Windows' synthesizer's.
     #[test]
     fn a_spoken_sentence_is_heard() {
-        use super::super::transcript::{Language, Speech, Transcript};
+        use super::super::transcript::{Language, Transcript};
+        use super::super::voice::Spoken;
         use super::{audio, model, whisper};
         let found = std::env::var_os("TREK_DICTATE_MODEL")
             .map(std::path::PathBuf::from)
@@ -1450,7 +1452,7 @@ mod tests {
         let loaded = loading.elapsed();
         let mut decoder = model.decoder().expect("a decoder");
         let rec = super::Shared::recorded(sound.clone());
-        let mut speech = Speech::default();
+        let mut speech = Spoken::default();
         speech.push(&sound);
         assert!(speech.heard().is_some(), "the voice is heard as speech");
         let control = super::Control::default();

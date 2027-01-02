@@ -115,15 +115,14 @@ impl Speech {
     pub fn heard(&self) -> Option<Range<usize>> {
         self.heard.clone()
     }
+}
 
-    /// The take should end on its own: a minute with nothing said, from its start or since the
-    /// last words.
-    pub fn over(&self) -> bool {
-        let now = self.samples();
-        match &self.heard {
-            None => now >= FIRST_WORDS,
-            Some(h) => now.saturating_sub(h.end) >= SILENCE,
-        }
+/// A take `recorded` this far, with speech where it was `heard`, should end on its own: a minute
+/// with nothing said, from its start or since the last words.
+pub fn unspoken(recorded: usize, heard: Option<&Range<usize>>) -> bool {
+    match heard {
+        None => recorded >= FIRST_WORDS,
+        Some(h) => recorded.saturating_sub(h.end) >= SILENCE,
     }
 }
 
@@ -429,19 +428,20 @@ mod tests {
 
     #[test]
     fn a_minute_with_nothing_said_ends_the_take() {
+        let over = |s: &Speech| unspoken(s.samples(), s.heard().as_ref());
         let mut s = Speech::default();
         s.push(&sound(-70., 59.9));
-        assert!(!s.over());
+        assert!(!over(&s));
         s.push(&sound(-70., 0.2));
-        assert!(s.over(), "no first words in a minute");
+        assert!(over(&s), "no first words in a minute");
 
         let mut s = Speech::default();
         s.push(&sound(-70., 30.));
         s.push(&sound(-25., 2.));
         s.push(&sound(-70., 59.));
-        assert!(!s.over(), "a long pause to think");
+        assert!(!over(&s), "a long pause to think");
         s.push(&sound(-70., 1.5));
-        assert!(s.over(), "a minute since the last words");
+        assert!(over(&s), "a minute since the last words");
     }
 
     #[test]
