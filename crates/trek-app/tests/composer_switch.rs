@@ -134,6 +134,8 @@ fn fast_mode_goes_with_a_model_that_has_it() {
                 tier: 0,
                 context: None,
                 caps: None,
+                about: None,
+                older: false,
             };
             let models = vec![
                 model("mock-deep", Some("settings")),

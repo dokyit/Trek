@@ -35,7 +35,11 @@ struct Limited {
     /// A usage reading asked for after this is news of it (`Pause::news_from`).
     news_from: i64,
     until: i64,
+    /// `until` is when it resets, as far as anyone said; else how long it counts for.
+    known: bool,
     scope: LimitScope,
+    /// The agent stopped by itself ahead of it: nearly used up, not quite (`Pause::wrapped`).
+    wrapped: bool,
 }
 
 /// What accounts have said, by account id. The user's normal login has `agent_status` for this.
@@ -576,6 +580,30 @@ impl Workspace {
             .is_some_and(|met| met.iter().any(|l| l.until > now))
     }
 
+    /// The limits threads met on `account` of `agent` that haven't reset since, with when each
+    /// does where that's known: those of this run, and those a thread paused in an earlier one
+    /// still waits for.
+    pub(super) fn limits_met(
+        &self,
+        agent: &AgentId,
+        account: Option<&str>,
+        now: i64,
+    ) -> Vec<(LimitScope, Option<i64>)> {
+        let met = self.accounts.limited.get(&login_key(agent, account));
+        let met = (met.into_iter().flatten())
+            .filter(|l| !l.wrapped && l.until > now)
+            .map(|l| (l.scope.clone(), l.known.then_some(l.until)));
+        let waiting = (self.threads.iter())
+            .filter(|t| t.agent == *agent && t.account.as_deref() == account)
+            // One on another machine met that machine's.
+            .filter(|t| !crate::machines::is_remote(&t.id))
+            .filter_map(|t| Some((t, t.paused.as_ref()?)))
+            .filter(|(t, p)| !p.offline && !p.wrapped && !self.pause_outdated(t, p))
+            .filter(|(_, p)| p.resets_at.unwrap_or(p.since + LIMITED_FOR_MS) > now)
+            .map(|(_, p)| (p.scope.clone(), p.resets_at));
+        met.chain(waiting).collect()
+    }
+
     /// The account to carry `id` on with, when a limit stops it: the one with most room of those
     /// signed in, other than the one it's on. Not one that has met a limit and hasn't reset, or
     /// has used up a window this thread needs. `None`: nowhere to go.
@@ -623,17 +651,16 @@ impl Workspace {
     }
 
     /// A limit in `scope` stopped a turn of `t`: its account isn't offered as a way on until
-    /// `resets_at`. A usage reading asked for from `news_from` on may say otherwise.
+    /// `resets_at`, and the Usage card says it's out. A usage reading asked for from `news_from`
+    /// on may say otherwise. `wrapped`: it stopped by itself, ahead of the limit.
     pub(super) fn note_account_limited(
         &mut self,
         t: &Thread,
         scope: &LimitScope,
         resets_at: Option<i64>,
         news_from: i64,
+        wrapped: bool,
     ) {
-        if !self.has_accounts(&t.agent) {
-            return;
-        }
         let now = self.now();
         let met = (self.accounts.limited)
             .entry(login_key(&t.agent, t.account.as_deref()))
@@ -642,7 +669,9 @@ impl Workspace {
         met.push(Limited {
             news_from,
             until: resets_at.unwrap_or(now + LIMITED_FOR_MS),
+            known: resets_at.is_some(),
             scope: scope.clone(),
+            wrapped,
         });
     }
 

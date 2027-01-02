@@ -5,8 +5,8 @@ use crate::codex_reads::Reads;
 use crate::rules::Ruling;
 use crate::{
     AgentEvent, BatchHandOff, Billing, Command, Decision, GroupChild, Prompt, Question,
-    SessionConfig, StderrTail, Step, TaskEntry, clip, diff_stat, mcp_servers_json, plan_row,
-    plan_title,
+    SessionConfig, StderrTail, Step, TaskEntry, clip, diff_stat, mcp_servers_json, plan_event,
+    plan_row, plan_title,
 };
 use anyhow::{Context as _, Result, anyhow, bail};
 use serde_json::{Value, json};
@@ -2553,6 +2553,7 @@ impl Session {
             })
             .collect();
         if steps.is_empty() {
+            out.events.push(plan_event(&steps));
             return;
         }
         self.plan_updates += 1;
@@ -2575,6 +2576,7 @@ impl Session {
             output,
             ok: true,
         });
+        out.events.push(plan_event(&steps));
     }
 
     /// Multi-agent v2: a sub-agent started, was given more work, finished or was interrupted.
@@ -3102,6 +3104,7 @@ pub(crate) async fn fetch_models(
     backlog: &mut Vec<Value>,
 ) -> Result<Vec<ModelInfo>> {
     let mut out = Vec::new();
+    let mut default: Option<String> = None;
     let mut cursor: Option<String> = None;
     for _ in 0..8 {
         let mut params = json!({});
@@ -3114,61 +3117,76 @@ pub(crate) async fn fetch_models(
             await_response(lines, id, backlog),
         )
         .await??;
-        for m in result["data"].as_array().into_iter().flatten() {
-            // Codex in Trek means OpenAI's models; `provider/model` ids come from custom routing.
-            if m["hidden"] == true
-                || m["id"]
-                    .as_str()
-                    .or(m["model"].as_str())
-                    .is_some_and(|id| id.contains('/'))
-            {
-                continue;
-            }
-            let efforts: Vec<Effort> = m["supportedReasoningEfforts"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|e| {
-                    e["reasoningEffort"].as_str().and_then(|s| {
-                        if s == "none" {
-                            Some(Effort::Off)
-                        } else {
-                            Effort::parse(s)
-                        }
-                    })
-                })
-                .collect();
-            let fast = m["serviceTiers"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|t| t["id"].as_str())
-                .find(|t| *t != "default")
-                .map(String::from);
-            let id = m["id"]
-                .as_str()
-                .or(m["model"].as_str())
-                .unwrap_or_default()
-                .to_string();
-            out.push(ModelInfo {
-                name: m["displayName"]
-                    .as_str()
-                    .map(trek_core::catalog::codex_model_name)
-                    .unwrap_or_else(|| id.clone()),
-                id,
-                efforts,
-                tier: out.len().min(255) as u8,
-                fast,
-                context: None,
-                caps: None,
-            });
-        }
+        add_page(&result, &mut out, &mut default);
         cursor = result["nextCursor"].as_str().map(String::from);
         if cursor.is_none() {
             break;
         }
     }
+    // Once every page is in: a line's newest may be on another one.
+    trek_core::catalog::mark_older_codex(&mut out, default.as_deref());
     Ok(out)
+}
+
+/// The models on one page of `model/list`, added to `out`, and the one Codex starts on.
+fn add_page(result: &Value, out: &mut Vec<ModelInfo>, default: &mut Option<String>) {
+    for m in result["data"].as_array().into_iter().flatten() {
+        // Codex in Trek means OpenAI's models; `provider/model` ids come from custom routing.
+        if m["hidden"] == true
+            || m["id"]
+                .as_str()
+                .or(m["model"].as_str())
+                .is_some_and(|id| id.contains('/'))
+        {
+            continue;
+        }
+        let efforts: Vec<Effort> = m["supportedReasoningEfforts"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|e| {
+                e["reasoningEffort"].as_str().and_then(|s| {
+                    if s == "none" {
+                        Some(Effort::Off)
+                    } else {
+                        Effort::parse(s)
+                    }
+                })
+            })
+            .collect();
+        let fast = m["serviceTiers"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|t| t["id"].as_str())
+            .find(|t| *t != "default")
+            .map(String::from);
+        let id = m["id"]
+            .as_str()
+            .or(m["model"].as_str())
+            .unwrap_or_default()
+            .to_string();
+        if m["isDefault"] == true {
+            *default = Some(id.clone());
+        }
+        let name = m["displayName"]
+            .as_str()
+            .map(trek_core::catalog::codex_model_name)
+            .unwrap_or_else(|| id.clone());
+        out.push(ModelInfo {
+            about: m["description"]
+                .as_str()
+                .and_then(|d| trek_core::catalog::maker_words(d, &name)),
+            name,
+            id,
+            efforts,
+            tier: out.len().min(255) as u8,
+            fast,
+            context: None,
+            caps: None,
+            older: false,
+        });
+    }
 }
 
 #[cfg(test)]
@@ -3250,6 +3268,40 @@ mod tests {
         );
         assert!(left_out.is_empty());
         out
+    }
+
+    /// Recorded from codex-cli 0.180.0, over two pages.
+    #[test]
+    fn codexs_list_says_what_each_model_is_for() {
+        let (mut models, mut default) = (vec![], None);
+        for page in [
+            json!({"data":[
+                {"id":"gpt-6.3-astra","displayName":"GPT-6.3-Astra","description":"Our most capable and intuitive model.","isDefault":true},
+                {"id":"gpt-6.1-sol","displayName":"GPT-6.1-Sol","description":"Previous generation model for coding and everyday work."},
+                {"id":"gpt-hidden","displayName":"Hidden","hidden":true}
+            ]}),
+            json!({"data":[{"id":"gpt-6.2-sol","displayName":"GPT-6.2-Sol"}]}),
+        ] {
+            add_page(&page, &mut models, &mut default);
+        }
+        assert_eq!(default.as_deref(), Some("gpt-6.3-astra"));
+        let said: Vec<_> = (models.iter())
+            .map(|m| (m.name.as_str(), m.about.as_deref()))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                (
+                    "GPT-6.3 Astra",
+                    Some("Our most capable and intuitive model")
+                ),
+                (
+                    "GPT-6.1 Sol",
+                    Some("Previous generation model for coding and everyday work")
+                ),
+                ("GPT-6.2 Sol", None),
+            ]
+        );
     }
 
     #[test]
@@ -5228,6 +5280,7 @@ mod tests {
 
     #[test]
     fn plan_updates_become_checklist_rows() {
+        use trek_core::steps::Change;
         // Shape from the app-server schema (TurnPlanUpdatedNotification).
         let mut s = session("t", false);
         let out = s.incoming(&json!({"method":"turn/plan/updated","params":{"threadId":"t","turnId":"u","explanation":null,"plan":[
@@ -5245,8 +5298,32 @@ mod tests {
                     output: "✓ List files\n→ Count files\n○ Report".into(),
                     ok: true
                 },
+                AgentEvent::Steps(Change::All(vec![
+                    said("List files", Step::Done),
+                    said("Count files", Step::Active),
+                    said("Report", Step::Pending),
+                ])),
             ]
         );
+        // A plan dropped has no row, and there's no list any more.
+        let out = s.incoming(
+            &json!({"method":"turn/plan/updated","params":{"threadId":"t","turnId":"u","plan":[]}}),
+        );
+        assert_eq!(out.events, vec![AgentEvent::Steps(Change::All(vec![]))]);
+        // A sub-agent's plan is its own.
+        let out = s.incoming(
+            &json!({"method":"turn/plan/updated","params":{"threadId":"kid","turnId":"k","plan":[
+            {"step":"Look","status":"inProgress"}]}}),
+        );
+        assert!(!out.events.iter().any(|e| matches!(e, AgentEvent::Steps(_))));
+    }
+
+    fn said(text: &str, state: Step) -> trek_core::steps::Said {
+        trek_core::steps::Said {
+            id: None,
+            text: text.into(),
+            state,
+        }
     }
 
     /// What Codex 0.177.3 sends before it runs an MCP tool.

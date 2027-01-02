@@ -52,6 +52,7 @@ mod machine_wake;
 pub mod pickers;
 mod queue;
 pub(crate) use queue::sender_label;
+mod steps_bar;
 mod switch_bar;
 pub mod voice;
 
@@ -93,6 +94,8 @@ pub struct Composer {
     switch_preview: Option<switch_bar::Preview>,
     /// The switch bar's card with the text is open.
     switch_preview_open: bool,
+    /// The agent's list of steps, above the prompt.
+    steps: steps_bar::Shown,
     /// How many of the bars above the prompt this frame has drawn (`bar_corners`).
     bars_drawn: usize,
     /// Threads whose Compact chip was dismissed, with their last activity then: it stays gone
@@ -246,11 +249,13 @@ pub fn model_name(models: &[ModelInfo], id: &str) -> String {
 }
 
 /// The agent's default when the thread hasn't picked one: the newest Opus for Claude (5.6, or 5.5
-/// where the list has no 5.6), the first live model otherwise.
+/// where the list has no 5.6), the first live model otherwise; an older one only where there's
+/// nothing else.
 pub fn default_model(models: &[ModelInfo]) -> Option<&ModelInfo> {
     ["claude-opus-5-6", "claude-opus-5-5"]
         .iter()
-        .find_map(|id| models.iter().find(|m| m.id == *id))
+        .find_map(|id| models.iter().find(|m| m.id == *id && !m.older))
+        .or_else(|| models.iter().find(|m| !m.older))
         .or_else(|| models.first())
 }
 
@@ -323,13 +328,14 @@ pub fn find_model(ws: &crate::workspace::Workspace, query: &str) -> Option<(Agen
         ]
         .contains(&q)
     };
+    let partly = |(_, m): &&(AgentId, ModelInfo)| {
+        m.name.to_lowercase().contains(&q) || m.id.to_lowercase().contains(&q)
+    };
+    // "sol" is the current Sol, wherever an older one comes in the list.
     all.iter()
         .find(named)
-        .or_else(|| {
-            all.iter().find(|(_, m)| {
-                m.name.to_lowercase().contains(&q) || m.id.to_lowercase().contains(&q)
-            })
-        })
+        .or_else(|| all.iter().filter(|(_, m)| !m.older).find(partly))
+        .or_else(|| all.iter().find(partly))
         .cloned()
 }
 
@@ -348,7 +354,7 @@ pub fn consult_agents(ws: &crate::workspace::Workspace) -> Vec<AgentId> {
 }
 
 /// Every model on offer for an arena, each agent's default first, then its others, smartest
-/// first.
+/// first; the older ones after every current one, so that none is taken in its place.
 pub fn arena_options(ws: &crate::workspace::Workspace) -> Vec<(AgentId, ModelInfo)> {
     let (mut defaults, mut others) = (vec![], vec![]);
     for agent in consult_agents(ws) {
@@ -363,6 +369,7 @@ pub fn arena_options(ws: &crate::workspace::Workspace) -> Vec<(AgentId, ModelInf
             }
         }
     }
+    others.sort_by_key(|(_, m)| m.older);
     defaults.append(&mut others);
     defaults
 }
@@ -579,6 +586,7 @@ impl Composer {
             queue_edit: None,
             switch_preview: None,
             switch_preview_open: false,
+            steps: Default::default(),
             bars_drawn: 0,
             compact_dismissed: Default::default(),
             _cache_lapse: None,
@@ -7069,6 +7077,9 @@ impl Render for Composer {
         let switch_bar = thread
             .as_ref()
             .and_then(|t| self.switch_bar(&t.id, compact, cx));
+        let steps_bar = thread
+            .as_ref()
+            .and_then(|t| self.steps_bar(&t.id, window, cx));
         let queue_bar = thread
             .as_ref()
             .and_then(|t| self.queue_bar(&t.id, compact, cx));
@@ -7091,6 +7102,7 @@ impl Render for Composer {
             .children(interrupted_bar)
             .children(checks_bar)
             .children(switch_bar)
+            .children(steps_bar)
             .children(queue_bar)
             .child(card)
             .when(picker.is_none(), |el| el.children(status_chips))
@@ -7846,6 +7858,8 @@ mod tests {
             fast: None,
             context: None,
             caps: None,
+            about: None,
+            older: false,
         };
         // A thread on the plain id, with only the 1M one listed: named, not shown raw.
         assert_eq!(

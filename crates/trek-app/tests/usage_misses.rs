@@ -466,3 +466,71 @@ fn a_limit_left_out_doesnt_wake_a_thread_that_met_it() {
         assert!(!holds(&trek, cx), "a newer word on it does");
     });
 }
+
+/// A model's limit an answer left out is as old as it was: the sentence on the card says nothing
+/// of its pace from that. Met by a thread, it's out until a newer word on it shows room, and an
+/// answer without it is none.
+#[test]
+fn a_limit_left_out_is_neither_lately_read_nor_open_again() {
+    use trek_agents::limits::Outlook;
+    use trek_agents::{AgentEvent, LimitScope};
+    run(async |cx| {
+        let trek = open(cx);
+        let now = now_ms();
+        let id = trek.send(cx, "hello");
+        trek.wait_done(cx, &id, trek_core::RunState::Idle).await;
+        let answer = Rc::new(RefCell::new(nothing()));
+        let gives = answer.clone();
+        trek.update(cx, |ws, _| {
+            ws.settings.usage.shown = Some(vec![mock().key()]);
+            ws.usage_fetch = Some(Rc::new(move |_, _, _| {
+                let (tx, rx) = async_channel::bounded(1);
+                tx.try_send(Ok(gives.borrow().clone())).unwrap();
+                rx
+            }));
+            let thread = ws.threads.iter_mut().find(|t| t.id == id);
+            thread.expect("the thread").model = Some("claude-fable-5-2".into());
+        });
+        let said = |trek: &Trek, cx: &mut TestAppContext, at: i64, st: AgentStatus| {
+            *answer.borrow_mut() = st;
+            trek.update(cx, |ws, cx| {
+                ws.clock = Clock::new(move || at);
+                ws.refresh_usage_now(cx);
+            });
+            cx.run_until_parked();
+            trek.read(cx, |ws, _| ws.usage_summary())
+                .and_then(|s| s.outlook)
+                .map(|(_, outlook)| outlook)
+        };
+        let full = |fable| limits(&[(WEEK, 20.), (FABLE, fable)]);
+        assert_eq!(
+            said(&trek, cx, now - 3 * HOUR, full(7.)),
+            Some(Outlook::Lasts)
+        );
+        assert_eq!(said(&trek, cx, now - HOUR, no_list(25.)), None);
+        let older = row(&trek, cx).older;
+        assert_eq!(older, [(FABLE.to_string(), now - 3 * HOUR)]);
+
+        let reset = now + 80 * HOUR;
+        trek.update(cx, |ws, cx| {
+            let message = "You've hit your Fable limit".to_string();
+            let hit = AgentEvent::LimitReached {
+                message: message.clone(),
+                resets_at: Some(reset),
+                scope: LimitScope::Model("Fable".into()),
+            };
+            let done = AgentEvent::TurnComplete {
+                error: Some(message.into()),
+            };
+            ws.apply_events(&id, vec![hit, done], cx);
+        });
+        let out = Some(Outlook::Out(Some(reset)));
+        assert_eq!(said(&trek, cx, now, no_list(26.)), out);
+        // Nor once nobody waits for it.
+        trek.update(cx, |ws, cx| ws.end_pause(&id, false, cx));
+        assert_eq!(said(&trek, cx, now + MINUTE, no_list(26.)), out);
+        assert_eq!(said(&trek, cx, now + 2 * MINUTE, nothing()), out);
+        let read = said(&trek, cx, now + HOUR, full(1.));
+        assert_eq!(read, Some(Outlook::Lasts), "a newer word on it");
+    });
+}

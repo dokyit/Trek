@@ -271,6 +271,8 @@ fn a_model_nobody_named_is_the_default_and_on_openrouter_a_free_one() {
             tools: Some(t),
             ..Default::default()
         }),
+        about: None,
+        older: false,
     };
     run(async |cx| {
         let trek = open(cx);

@@ -269,7 +269,7 @@ impl Workspace {
         if let Some(l) = self.live.get_mut(id) {
             l.revision += 1;
         }
-        self.note_account_limited(&thread, &scope, resets_at, news_from);
+        self.note_account_limited(&thread, &scope, resets_at, news_from, hit.wrapped);
         // The agent's usage windows may say when it resets: ask them now rather than in minutes.
         // Read whether or not the Usage card shows it.
         if let (true, Some(account)) = (unknown, &thread.account) {

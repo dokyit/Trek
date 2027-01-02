@@ -494,3 +494,98 @@ fn a_new_threads_model_menu_stays_put_when_its_tall_panel_opens() {
         }
     });
 }
+
+/// Claude Code ready, with the list Trek has before it answers, and a new thread on one of them.
+fn on_claude(trek: &common::Trek, cx: &mut gpui_kit::TestAppContext) -> Option<String> {
+    use trek_core::AgentId;
+    use trek_core::detect::{Availability, DetectedAgent};
+    let model = Some("claude-opus-5-6".to_string());
+    trek.update(cx, |ws, cx| {
+        ws.agents.push(DetectedAgent {
+            name: AgentId::ClaudeCode.display_name(),
+            agent: AgentId::ClaudeCode,
+            path: None,
+            version: None,
+            availability: Availability::Ready,
+            models: vec![],
+            install_hint: None,
+        });
+        let prefs = trek_app::workspace::Prefs {
+            agent: AgentId::ClaudeCode,
+            model: model.clone(),
+            ..ws.prefs()
+        };
+        ws.set_prefs(prefs, cx);
+    });
+    model
+}
+
+/// In a window with no room beside the menu for its panels (narrow, or with large text), pointing
+/// at Model used to slide the menu aside as its list opened: the list came under the pointer, and
+/// the click meant for Model picked the model there.
+#[test]
+fn a_click_on_model_in_a_narrow_window_picks_no_model() {
+    run(async |cx| {
+        let trek = open(cx);
+        let model = on_claude(&trek, cx);
+        cx.simulate_window_resize(trek.window, size(px(780.), px(900.)));
+        trek.render(cx);
+        trek.click(cx, "model-pill");
+        trek.render(cx);
+        trek.click(cx, "mm-model");
+        trek.render(cx);
+        assert_eq!(trek.read(cx, |ws, _| ws.prefs().model), model);
+        assert!(trek.visible(cx, "model-source"), "its list is open");
+    });
+}
+
+/// So the menu is where it stays from the start, whichever panel opens; and a click in the room it
+/// keeps for them closes it, as a click anywhere beside it does.
+#[test]
+fn a_narrow_windows_model_menu_stays_put_when_its_panels_open() {
+    use gpui_kit::{MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, point};
+    run(async |cx| {
+        let trek = open(cx);
+        on_claude(&trek, cx);
+        for width in [trek_app::window_place::MAIN_MIN_WIDTH_PX, 780., 900., 1100.] {
+            cx.simulate_window_resize(trek.window, size(px(width), px(900.)));
+            trek.render(cx);
+            trek.click(cx, "model-pill");
+            trek.render(cx);
+            let left = |cx: &mut gpui_kit::TestAppContext| {
+                ["mm-effort", "mm-model"].map(|id| trek.bounds(cx, id).expect("a row").left())
+            };
+            let before = left(cx);
+            for row in ["mm-effort", "mm-model", "mm-effort"] {
+                trek.click(cx, row);
+                trek.render(cx);
+                trek.render(cx);
+                assert_eq!(left(cx), before, "at {width} pt, with {row}'s panel");
+            }
+            let list = trek.bounds(cx, "eff-high").expect("the effort panel");
+            assert!(list.right() <= px(width), "at {width} pt: {list:?}");
+            // Past the effort panel, level with the menu.
+            let model = trek.bounds(cx, "mm-model").unwrap();
+            let position = point(list.right() + px(60.), model.center().y);
+            let down = PlatformInput::MouseDown(MouseDownEvent {
+                button: MouseButton::Left,
+                position,
+                modifiers: Default::default(),
+                click_count: 1,
+                first_mouse: false,
+            });
+            let up = PlatformInput::MouseUp(MouseUpEvent {
+                button: MouseButton::Left,
+                position,
+                modifiers: Default::default(),
+                click_count: 1,
+            });
+            trek.window(cx, |window, cx| {
+                window.dispatch_event(down, cx);
+                window.dispatch_event(up, cx);
+            });
+            trek.render(cx);
+            assert!(!trek.visible(cx, "mm-model"), "at {width} pt: closed");
+        }
+    });
+}

@@ -44,7 +44,7 @@ impl Workspace {
 
     /// Refused for a model with no fast mode, which the composer here doesn't offer it for either.
     pub(super) fn has_fast(&self, agent: &AgentId, model: Option<&str>) -> tr::HostResult<()> {
-        match crate::composer::fast_tier(&self.models_for(agent), model) {
+        match crate::composer::fast_tier(&self.models_with(agent, model), model) {
             Some(_) => Ok(()),
             None => Err(tr::HostError::bad_request(format!(
                 "{} has no fast mode",

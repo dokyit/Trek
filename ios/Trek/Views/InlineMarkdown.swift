@@ -71,7 +71,7 @@ nonisolated struct ChipRenderer: TextRenderer {
 
 enum Inline {
     /// A chip's padding from its neighbours: a thin space on each side, outside the chip.
-    private static let pad = "\u{2009}"
+    nonisolated static let pad = "\u{2009}"
 
     private nonisolated struct Key: Hashable {
         var markdown: String
@@ -176,6 +176,18 @@ enum Inline {
         }
     }
 
+    nonisolated private static func unbroken(_ code: String) -> String {
+        code.replacingOccurrences(of: "/", with: "/\u{2060}").replacingOccurrences(of: "-", with: "\u{2060}-\u{2060}")
+    }
+
+    /// What `chip(code)` sets, character by character, with what each is in the words: nothing, for
+    /// its padding, its badge and the joiners in a path.
+    nonisolated static func drawnChip(_ code: String) -> [DrawnWords.Mark] {
+        let path = FileType.looksLikePath(code)
+        let furniture = { (s: String) in s.unicodeScalars.map { DrawnWords.Mark(drawn: $0, words: "") } }
+        return furniture(path ? pad + "\u{FFFC}\u{202F}" : pad) + DrawnWords.joined(path ? unbroken(code) : code, as: code) + furniture(pad)
+    }
+
     /// `code`, or a file or folder in its type's chip.
     static func chip(_ code: String, size: CGFloat, dark: Bool, projectHue: Int?) -> Text {
         let mono = Font.code(size: size * 0.86, weight: .medium)
@@ -192,7 +204,7 @@ enum Inline {
         // A narrow no-break space: the badge never wraps away from the name.
         let gap = Text(verbatim: "\u{202F}").font(mono)
         // Word joiners after slashes and hyphens: a path breaks only where it must, not at every `/`.
-        let unbroken = code.replacingOccurrences(of: "/", with: "/\u{2060}").replacingOccurrences(of: "-", with: "\u{2060}-\u{2060}")
+        let unbroken = unbroken(code)
         let name = Text(verbatim: unbroken).font(mono).foregroundStyle(tint.ink)
         return Text("\(pad)\(badge.customAttribute(attr))\(gap.customAttribute(attr))\(name.customAttribute(attr))\(pad)")
     }

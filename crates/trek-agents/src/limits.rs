@@ -655,19 +655,21 @@ pub fn window_behind(
         .filter(|s| *s != LimitScope::Other)
 }
 
+/// Whether `l` is the window of a limit in `scope`. None is of a limit that named no window.
+pub fn is_about(l: &UsageLimit, scope: &LimitScope) -> bool {
+    match scope {
+        LimitScope::Session | LimitScope::Weekly => window_scope(l) == *scope,
+        LimitScope::Model(name) => l.label.to_lowercase().contains(&name.to_lowercase()),
+        LimitScope::Other => false,
+    }
+}
+
 /// Whether usage windows read after a limit in `scope` stopped a thread show that limit
 /// gone: the windows it's about are among them, all less than `below` percent used. Windows that
 /// don't include it say nothing of it, nor do any of a limit with no named window: that may be a
 /// rate limit they don't measure (`window_behind` names the window where one can be told).
 pub fn shows_room(limits: &[UsageLimit], scope: &LimitScope, below: f32) -> bool {
-    let mut about = limits
-        .iter()
-        .filter(|l| match scope {
-            LimitScope::Session | LimitScope::Weekly => window_scope(l) == *scope,
-            LimitScope::Model(name) => l.label.to_lowercase().contains(&name.to_lowercase()),
-            LimitScope::Other => false,
-        })
-        .peekable();
+    let mut about = limits.iter().filter(|l| is_about(l, scope)).peekable();
     about.peek().is_some() && about.all(|l| l.percent < below)
 }
 
