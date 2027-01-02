@@ -922,6 +922,12 @@ final class TranscriptController: UIViewController, UICollectionViewDataSource, 
             .id(row.id)
         let view = environment.map { AnyView($0.apply(content)) } ?? AnyView(content)
         cell.configure(view, id: row.id, parent: self)
+        cell.answerMenu = row.answer.map { text, r in
+            AnswerMenu(answer: text, part: r.part?.text, offers: { [weak self] in
+                guard let env = self?.environment else { return [] }
+                return env.model.wordsActions(in: r.threadID, botChat: env.botChat)
+            }, act: { r.act(.words($0, $1)) })
+        }
         return cell
     }
 
@@ -1187,6 +1193,8 @@ final class TranscriptCell: UICollectionViewCell {
     private var host: UIHostingController<AnyView>?
     private var container: HostContainer?
     private(set) var rowID: String?
+    /// The row is an answer: what the menu over words selected in it has ahead of Copy.
+    var answerMenu: AnswerMenu?
     /// The height measured for the content as it is, and the width it was measured at.
     private var size: (width: CGFloat, height: CGFloat)?
 
@@ -1227,6 +1235,11 @@ final class TranscriptCell: UICollectionViewCell {
         hc.didMove(toParent: parent)
         host = hc
         container = box
+    }
+
+    override func buildMenu(with builder: any UIMenuBuilder) {
+        super.buildMenu(with: builder)
+        answerMenu?.add(to: builder, in: self)
     }
 
     /// Its content is about to change: what it measured before doesn't stand.

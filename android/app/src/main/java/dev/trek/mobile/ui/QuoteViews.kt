@@ -115,13 +115,17 @@ internal class PickedWords {
 internal fun PickableText(text: AnnotatedString, style: TextStyle, range: TextRange, onRange: (TextRange) -> Unit) =
     BasicTextField(TextFieldValue(text, range), { onRange(it.selection) }, Modifier.fillMaxWidth(), readOnly = true, textStyle = style)
 
-/** Around [PickableText]s: Quote is first in the menu over a selection, and starting one leaves the page where it is. */
+/**
+ * Around [PickableText]s: Quote and Consult are first in the menu over a selection, as on the iPhone,
+ * and starting one leaves the page where it is. [onConsult] is null where the words can't go to other models.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun PicksToQuote(onQuote: () -> Unit, content: @Composable () -> Unit) {
+internal fun PicksToQuote(onQuote: () -> Unit, onConsult: (() -> Unit)? = null, content: @Composable () -> Unit) {
     val view = LocalView.current
     val quote by rememberUpdatedState(onQuote)
-    val toolbar = remember(view) { QuoteToolbar(view) { quote() } }
+    val consult by rememberUpdatedState(onConsult)
+    val toolbar = remember(view) { QuoteToolbar(view, { quote() }, { consult }) }
     CompositionLocalProvider(LocalTextToolbar provides toolbar, LocalBringIntoViewSpec provides StaysPut, content = content)
 }
 
@@ -131,8 +135,8 @@ private object StaysPut : BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
 }
 
-/** The system's menu over a selection, with Quote ahead of Copy and Select all. */
-private class QuoteToolbar(private val view: View, private val onQuote: () -> Unit) : TextToolbar {
+/** The system's menu over a selection, with Quote and Consult ahead of Copy and Select all. [onConsult] is asked as the menu fills: null leaves it out. */
+internal class QuoteToolbar(private val view: View, private val onQuote: () -> Unit, private val onConsult: () -> (() -> Unit)?) : TextToolbar {
     private var shown: ActionMode? = null
     private var over = Rect.Zero
     private var onCopy: (() -> Unit)? = null
@@ -156,6 +160,7 @@ private class QuoteToolbar(private val view: View, private val onQuote: () -> Un
         override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
             val act = when (item.itemId) {
                 QUOTE -> onQuote
+                CONSULT -> onConsult()
                 COPY -> onCopy
                 SELECT_ALL -> onSelectAll
                 else -> null
@@ -179,9 +184,10 @@ private class QuoteToolbar(private val view: View, private val onQuote: () -> Un
         // With nothing selected there's nothing to copy, or to quote.
         if (onCopy != null) {
             menu.add(Menu.NONE, QUOTE, 0, "Quote").setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
-            menu.add(Menu.NONE, COPY, 1, android.R.string.copy).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+            if (onConsult() != null) menu.add(Menu.NONE, CONSULT, 1, "Consult").setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+            menu.add(Menu.NONE, COPY, 2, android.R.string.copy).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
         }
-        if (onSelectAll != null) menu.add(Menu.NONE, SELECT_ALL, 2, android.R.string.selectAll).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+        if (onSelectAll != null) menu.add(Menu.NONE, SELECT_ALL, 3, android.R.string.selectAll).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
     }
 
     override fun showMenu(
@@ -208,6 +214,7 @@ private class QuoteToolbar(private val view: View, private val onQuote: () -> Un
         const val QUOTE = 1
         const val COPY = 2
         const val SELECT_ALL = 3
+        const val CONSULT = 4
     }
 }
 

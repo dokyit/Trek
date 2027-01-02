@@ -73,10 +73,11 @@ fun LongTextSheet(title: String, text: String, onDismiss: () -> Unit) {
  * An answer to select part of. The transcript sets it in many texts, and Android copies a
  * selection over several run together, with the marks its chips stand on: here it's one text,
  * its paragraphs, lists and tables apart. What's selected can go with the next message: [onQuote]
- * says whether it still fits. [quotes]: it was opened to quote from, and its bar has only that.
+ * says whether it still fits. [onConsult] is the same with other models asked too, null where they
+ * can't be. [quotes]: it was opened to quote from, and its bar has only that.
  */
 @Composable
-fun SelectAnswerSheet(text: String, quotes: Boolean = false, onQuote: (Quote) -> Boolean, onDismiss: () -> Unit) {
+fun SelectAnswerSheet(text: String, quotes: Boolean = false, onQuote: (Quote) -> Boolean, onConsult: ((Quote) -> Boolean)? = null, onDismiss: () -> Unit) {
     val c = Trek.colors
     val body = TrekType.conversation(16f, extraLine = 3f).copy(color = c.text)
     val code = SpanStyle(fontFamily = JetBrainsMono, fontWeight = FontWeight.Medium, fontSize = body.fontSize * 0.86f)
@@ -84,7 +85,7 @@ fun SelectAnswerSheet(text: String, quotes: Boolean = false, onQuote: (Quote) ->
     val pieces by produceState<List<AnnotatedString>?>(null, text, link) {
         value = withContext(Dispatchers.Default) { AnswerText.pieces(text, code, link) }
     }
-    SelectSheet(if (quotes) "Quote" else "Select text", if (quotes) "Pick the words to ask about" else null, text, pieces, body, "select-answer", onDismiss, quotes, onQuote)
+    SelectSheet(if (quotes) "Quote" else "Select text", if (quotes) "Pick the words to ask about" else null, text, pieces, body, "select-answer", onDismiss, quotes, onQuote, onConsult)
 }
 
 /** Held, an answer opens to select from. Its links, buttons and sideways scrolling take their own touches first. */
@@ -102,7 +103,7 @@ fun Modifier.holdToSelect(onSelect: () -> Unit): Modifier {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SelectSheet(title: String, detail: String?, copied: String, pieces: List<AnnotatedString>?, style: TextStyle, tag: String, onDismiss: () -> Unit, quotes: Boolean = false, onQuote: ((Quote) -> Boolean)? = null) {
+private fun SelectSheet(title: String, detail: String?, copied: String, pieces: List<AnnotatedString>?, style: TextStyle, tag: String, onDismiss: () -> Unit, quotes: Boolean = false, onQuote: ((Quote) -> Boolean)? = null, onConsult: ((Quote) -> Boolean)? = null) {
     val c = Trek.colors
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
@@ -113,11 +114,11 @@ private fun SelectSheet(title: String, detail: String?, copied: String, pieces: 
     val snack = remember { ToastState() }
     val picked = remember { PickedWords() }
     var quoted by remember { mutableStateOf(false) }
-    fun quote() {
+    fun take(into: ((Quote) -> Boolean)?) {
         val piece = pieces?.getOrNull(picked.piece)?.text ?: return
-        if (quoted || onQuote == null) return
+        if (quoted || into == null) return
         val words = Quote.picked(piece, picked.range.min, picked.range.max) ?: return
-        if (onQuote(words)) {
+        if (into(words)) {
             // The sheet has done what it's for.
             quoted = true
             scope.launch { try { state.hide() } finally { onDismiss() } }
@@ -126,6 +127,7 @@ private fun SelectSheet(title: String, detail: String?, copied: String, pieces: 
             scope.launch { snack.show(Toast("That's too long to quote. Pick a shorter part.")) }
         }
     }
+    fun quote() = take(onQuote)
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     FullSheet(state, onDismiss, c.window, Modifier.testTag(tag)) {
         Column(Modifier.fillMaxSize()) {
@@ -153,7 +155,7 @@ private fun SelectSheet(title: String, detail: String?, copied: String, pieces: 
                 // Each piece is selected within: a selection can't run on into one that isn't laid out.
                 if (onQuote == null) LazyColumn(Modifier.fillMaxSize().testTag("select-text"), contentPadding = room) {
                     items(pieces) { piece -> SelectionContainer { Text(piece, style = style, modifier = Modifier.fillMaxWidth()) } }
-                } else PicksToQuote(::quote) {
+                } else PicksToQuote(::quote, onConsult?.let { { take(it) } }) {
                     LazyColumn(Modifier.fillMaxSize().testTag("select-text"), contentPadding = room) {
                         itemsIndexed(pieces) { i, piece -> PickableText(piece, style, picked.within(i)) { picked.moved(i, it) } }
                     }

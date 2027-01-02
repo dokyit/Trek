@@ -294,6 +294,7 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
     var busy by remember(key) { mutableStateOf(false) }
     // Who to consult with the next message: kept on the phone, cleared once it goes.
     var consult by remember(key) { mutableStateOf(Consult()) }
+    var consultOpen by remember(key) { mutableStateOf(false) }
     // Photos, videos and files to send with it.
     val attached = remember(key) { model.attachments(key) }
     // The draft changed behind this screen (a message with files went, or one came back): shown as it is.
@@ -647,7 +648,7 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                     if (botHeader == null) row?.let { r ->
                         ThreadChips(
                             r.thread, agents, fullAccessAllowed = r.hostId in ui.fullAccess, canConsult = canConsult,
-                            consult = consult, onConsult = { consult = it },
+                            consulting = consult.with.isNotEmpty(), onConsult = { consultOpen = true },
                             onPrefs = { model.setPrefs(key, it) }, onNotice = model::notice, onPhone = host?.isPhone == true,
                             servesFast = serves(Feature.FAST),
                         )
@@ -822,21 +823,23 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
         diff?.let { (files, path, turn) -> DiffSheet(model, key, files, path, turn = turn, onDismiss = { diff = null }) }
         sideAsk?.let { q -> SideChatSheet(model, key, q, onDismiss = { sideAsk = null }) }
         selecting?.let { (answer, quotes) ->
-            val quoted = remember { booleanArrayOf(false) }
+            // What the words went for, done once the sheet is down: a question typed, or models picked.
+            var next by remember { mutableStateOf<(() -> Unit)?>(null) }
+            fun quote(q: Quote, then: () -> Unit): Boolean {
+                val more = composed.quoting(q) ?: return false
+                compose(more, secret = secret)
+                next = then
+                return true
+            }
             SelectAnswerSheet(
                 answer, quotes,
-                onQuote = { q ->
-                    val more = composed.quoting(q)
-                    if (more != null) {
-                        compose(more, secret = secret)
-                        quoted[0] = true
-                    }
-                    more != null
-                },
-                // With a quote, what to ask about it is typed next, once the sheet is down.
-                onDismiss = { selecting = null; if (quoted[0]) focusRequest++ },
+                onQuote = { q -> quote(q) { focusRequest++ } },
+                // Whoever is picked already stays picked.
+                onConsult = if (chatBot == null && host?.consults(ui.agents[host.hostId].orEmpty()) == true) ({ q -> quote(q) { consultOpen = true } }) else null,
+                onDismiss = { selecting = null; next?.invoke() },
             )
         }
+        if (consultOpen) ConsultSheet(ui.agents[row?.hostId].orEmpty(), consult, { consult = it }, onDismiss = { consultOpen = false })
         if (previewing) SwitchPreviewSheet(model, key, onDismiss = { previewing = false })
         confirming?.let { c ->
             ConfirmTurn(

@@ -52,6 +52,7 @@ struct CodeBlockView: View {
                     .scaledFont(size * 0.8, design: .monospaced)
                     .foregroundStyle(Trek.foreground)
                     .padding(12)
+                    .modifier(SpokenWordsActions { code })
             }
         }
         // The one ground for code: the same under a command in a request card.

@@ -122,6 +122,11 @@ data class HostUi(
 ) {
     val kind: MachineKind get() = MachineKind.of(platform)
     val connected: Boolean get() = state is ConnectionState.Connected
+    /**
+     * Words of an answer can go to other models too: it answers, takes consultants (the composer's
+     * consult chip goes by the same) and has models to pick from. The iPhone's `wordsActions`.
+     */
+    fun consults(agents: List<AgentOption>): Boolean = connected && "consult" in features && agents.isNotEmpty()
     /** It should be there and isn't. The demo coming up is neither. */
     val isAway: Boolean get() = !connected && state != ConnectionState.Stopped && !(hostId == DemoHost.ID && version == null)
     /** No "New thread" while the computer can't be trusted or has refused this phone. */

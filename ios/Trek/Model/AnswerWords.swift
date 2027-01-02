@@ -53,8 +53,11 @@ nonisolated enum AnswerWords {
         }, list.loose ? "\n\n" : "\n")
     }
 
+    /// A paragraph's or a heading's words.
+    static func line(_ markdown: String) -> String { text(inline(markdown)) }
+
     private static func inline(_ markdown: String) -> [Piece] {
-        let parsed = Inline.parsed(markdown)
+        let parsed = MathInline.hasMath(markdown) ? MathInline.asWritten(markdown) : Inline.parsed(markdown)
         return parsed.runs.map { run in
             let intent = run.inlinePresentationIntent ?? []
             let style: Style = if intent.contains(.code) { .code } else if run.link != nil { .link }

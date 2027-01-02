@@ -91,4 +91,26 @@ struct AnswerWrapTests {
         #expect(abs(got - full) < 1,
                 "\(look) at \(Int(width)) pt: the answer had \(Int(got)) pt of the \(Int(full)) its lines take, so some were cut with …")
     }
+
+    /// What scrolls sideways keeps its lines too: laid out in less than it takes, a code block dropped
+    /// its last ones for "…" (`t-markdown`'s fence that holds another fence ended at "```sh…").
+    @Test func codeAndTablesKeepTheirHeight() {
+        let fence = "````markdown\nReload the cache with:\n\n```sh\ntrek cache reload\n```\n````"
+        for text in [fence, "| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |"] {
+            let hc = host(MarkdownText(text: text, size: 15))
+            let full = hc.sizeThatFits(in: CGSize(width: 353, height: CGFloat.greatestFiniteMagnitude)).height
+            let squeezed = hc.sizeThatFits(in: CGSize(width: 353, height: 60)).height
+            #expect(full > 60)
+            #expect(abs(squeezed - full) < 1, "\(Int(squeezed)) pt of \(Int(full)) in a shorter space: \(text.prefix(12))")
+        }
+    }
+
+    /// The whole of that answer, in the row it was measured for.
+    @Test func anAnswerWithAFenceInAFenceKeepsItsRoom() async {
+        let text = DemoMac.markdownAnswer.split(separator: "\n", omittingEmptySubsequences: false)
+            .filter { !$0.hasPrefix("![") }.joined(separator: "\n")
+        let full = whole(text, width: 440)
+        let got = await laidOut(text, width: 440)
+        #expect(abs(got - full) < 1, "\(Int(got)) pt of \(Int(full))")
+    }
 }
