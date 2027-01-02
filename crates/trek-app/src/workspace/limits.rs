@@ -343,7 +343,12 @@ impl Workspace {
                 }
             }
         }
-        self.lift_reset_early(&agent, account.as_deref(), &said, self.now(), cx);
+        let now = self.now();
+        let login = login_key(&agent, account.as_deref());
+        for l in &said {
+            (self.windows_said_at).insert((login.clone(), l.label.clone()), now);
+        }
+        self.lift_reset_early(&agent, account.as_deref(), &said, now, cx);
         let model = self.thread(id).and_then(|t| t.model.as_deref());
         let applying = windows.into_iter().filter(|w| {
             if trek_agents::limits::is_fable_model(model) {
@@ -604,13 +609,10 @@ impl Workspace {
         asked: i64,
         cx: &mut Context<Self>,
     ) {
-        let Some(limits) = self
-            .status_on(agent, account)
-            .map(|s| s.limits.clone())
-            .filter(|l| !l.is_empty())
-        else {
+        let limits = self.limits_since(agent, account, asked);
+        if limits.is_empty() {
             return;
-        };
+        }
         if self.read_since(agent, account, asked) {
             return;
         }
@@ -638,6 +640,18 @@ impl Workspace {
         self.lift_reset_early(agent, account, &limits, asked, cx);
     }
 
+    /// What `account` of `agent` says of its limits, without those its answers since `at` left out:
+    /// they're shown as they were (`usage::with_last_limits`), and say nothing of a limit met since.
+    fn limits_since(&self, agent: &AgentId, account: Option<&str>, at: i64) -> Vec<UsageLimit> {
+        let older = self.kept_of(agent, account).map(|s| &s.older);
+        let since = |l: &&UsageLimit| {
+            (older.and_then(|o| o.get(&l.label))).is_none_or(|read_at| *read_at >= at)
+        };
+        (self.status_on(agent, account).into_iter())
+            .flat_map(|s| s.limits.iter().filter(since).cloned())
+            .collect()
+    }
+
     /// Whether a usage reading newer than `t`'s pause shows room in the window it's paused at.
     pub(super) fn pause_outdated(&self, t: &Thread, p: &Pause) -> bool {
         use trek_agents::limits::shows_room;
@@ -646,9 +660,11 @@ impl Workspace {
         let asked = self.limits_read_at.get(&login_key(&t.agent, account));
         p.cleared
             || asked.is_some_and(|at| p.outdated_by(*at))
-                && self
-                    .status_on(&t.agent, account)
-                    .is_some_and(|s| shows_room(&s.limits, &p.scope, below))
+                && shows_room(
+                    &self.limits_since(&t.agent, account, p.news_from()),
+                    &p.scope,
+                    below,
+                )
     }
 
     /// `said`, windows of `account` of `agent` as they stood at `asked`, may show limits that
@@ -1036,11 +1052,11 @@ impl Workspace {
                         now,
                     )
                 });
-                let read = status.is_some();
-                let newest = !this.read_since(&t.agent, t.account.as_deref(), asked);
-                if let Some(s) = status.filter(|_| newest) {
-                    this.set_status_on(&t.agent, t.account.as_deref(), s);
-                }
+                let account = t.account.as_deref();
+                let newest = !this.read_since(&t.agent, account, asked);
+                let came = (status.filter(|_| newest))
+                    .map(|s| this.take_usage(&t.agent, account, s, asked, cx));
+                let read = came.is_some_and(|came| came != super::usage::Came::Nothing);
                 match still {
                     Some(at) => this.update_pause(&id, cx, |p| p.resets_at = Some(at)),
                     None => this.resume_now(&id, cx),

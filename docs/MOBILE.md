@@ -783,8 +783,11 @@ order. A Mac too old for one answers `bad_request` ("Unknown message type").
 **Usage**, as the Mac's Usage card shows it: the providers it shows, in its order (three at most,
 picked on the Mac; `picked` says whether by the user or by Trek). Asking refreshes it as opening
 the card does: the agents at most every 30 s, Devin every 10 min; the Mac waits up to 15 s for
-them, and `loading` says one hadn't answered yet. A provider kept from an earlier run says when
-(`as_of`); one with no limits to show says what Trek recorded today (`today`); `no_limits` when it
+them, and `loading` says one hadn't answered yet. A provider whose
+limits weren't read lately says when the oldest was (`as_of`); a limit read well before the others,
+as the last answer left it out, says so itself (`as_of` in it), and a phone that shows that leaves out
+the provider's. Numbers over an hour old that couldn't be read again come with an `error` that says
+how old they are. One with no limits to show says what Trek recorded today (`today`); `no_limits` when it
 said it has none; `resets` are Codex's granted rate-limit resets, which `use_reset` spends.
 
 ```json

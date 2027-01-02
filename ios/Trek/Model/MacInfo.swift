@@ -27,7 +27,7 @@ nonisolated struct ProviderUsage: Codable, Hashable, Identifiable {
     var error: String? = nil
     /// It said it has no plan limits.
     var noLimits: Bool? = nil
-    /// Kept from an earlier run, read at this time (ms).
+    /// When the oldest of its limits was read (ms), where that is worth saying.
     var asOf: Int64? = nil
     /// With no limits to show: "Today in Trek: 12K tokens".
     var today: String? = nil
@@ -77,6 +77,8 @@ nonisolated struct UsageLimit: Codable, Hashable, Identifiable {
     var resetsAt: Int64? = nil
     /// "5h", "7d".
     var window: String? = nil
+    /// When this one was read (ms), where that is well before the others. An older computer doesn't say.
+    var asOf: Int64? = nil
     var id: String { label }
 
     /// How far through its window it is at `now` (0 to 1): where its use would stand at an even

@@ -19,14 +19,16 @@ pub(super) fn about(ws: &Workspace, id: &str, p: &PendingPermission) -> Option<S
     about_line_in_english(&ws.thread(id)?.agent.display_name(), p)
 }
 
-pub(super) fn usage_limits(limits: &[trek_agents::UsageLimit]) -> Vec<tr::UsageLimit> {
-    limits
+/// A row's limits, each with when it was read where that's before the others.
+pub(super) fn usage_limits(row: &UsageRow) -> Vec<tr::UsageLimit> {
+    row.limits
         .iter()
         .map(|l| tr::UsageLimit {
             label: l.label.clone(),
             percent: l.percent,
             resets_at: l.resets_at,
             window: l.window.clone(),
+            as_of: row.older_than_the_rest(&l.label),
         })
         .collect()
 }
@@ -70,15 +72,17 @@ impl Workspace {
         let row = |u: UsageRow| {
             Some(tr::AccountUsage {
                 label: self.usage_row_label(&u)?,
-                limits: usage_limits(&u.limits),
+                limits: usage_limits(&u),
                 plan: u.plan,
                 note: u.note.map(String::from),
                 // An agent's own words may quote its config folder, which is named by the
                 // account's id: they stay here.
-                error: u.error.map(|e| match e == not_signed_in() {
-                    true => e.into(),
-                    false => "Couldn't read its usage".to_string(),
-                }),
+                error: u
+                    .error
+                    .map(|e| match u.old.is_some() || e == not_signed_in() {
+                        true => e.into(),
+                        false => "Couldn't read its usage".to_string(),
+                    }),
                 no_limits: u.no_limits,
                 as_of: u.as_of,
             })

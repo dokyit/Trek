@@ -439,7 +439,7 @@ fn only_the_providers_on_the_card_have_their_usage_read_the_others_commands_stil
                     read_at: now - 3_600_000,
                     plan: Some("Claude Max".into()),
                     limits: vec![kept],
-                    note: None,
+                    ..Default::default()
                 },
             );
         });
@@ -876,13 +876,7 @@ fn a_usage_read_that_runs_late_keeps_the_last_reading() {
             })
             .expect("a status");
         assert_eq!(st.limits.len(), 1, "the last reading stays");
-        assert!(
-            st.error
-                .as_deref()
-                .is_some_and(|e| e.contains("last reading")),
-            "{:?}",
-            st.error
-        );
+        assert_eq!(st.error, None, "one miss says nothing");
         assert!(answers.borrow().is_empty(), "both answers were used");
     });
 }
@@ -923,10 +917,11 @@ fn the_usage_card_says_how_long_the_plan_in_use_lasts() {
             let st = plan_of(now, &[("5-hour limit", 5, left, percent), week, fable]);
             trek.update(cx, |ws, cx| {
                 ws.agent_status.insert(AgentId::ClaudeCode.key(), st);
+                ws.limits_read(&AgentId::ClaudeCode, None, now, cx);
                 cx.notify();
             });
         };
-        trek.update(cx, |ws, _| {
+        trek.update(cx, |ws, cx| {
             ws.draft_prefs.agent = AgentId::ClaudeCode;
             ws.draft_prefs.model = Some("claude-opus-5-5".into());
             ws.agent_status.insert(
@@ -939,9 +934,11 @@ fn the_usage_card_says_how_long_the_plan_in_use_lasts() {
                     ],
                 ),
             );
+            ws.limits_read(&AgentId::Codex, None, now, cx);
             // More room still, but Devin isn't installed here: nobody can go on with it.
             ws.agent_status
                 .insert(devin().key(), plan("Devin Pro", 5., None));
+            ws.limits_read(&devin(), None, now, cx);
         });
         let says = |trek: &Trek, cx: &TestAppContext| trek.read(cx, |ws, _| ws.usage_summary());
         let name = || "Claude Code".to_string();
@@ -1029,6 +1026,9 @@ fn the_usage_sentence_names_the_account_and_leaves_old_figures_alone() {
                 .insert(AgentId::ClaudeCode.key(), roomy.clone());
             ws.accounts.status.insert(id.clone(), low.clone());
             ws.draft_prefs.account = Some(id.clone());
+            for account in [None, Some(id.as_str())] {
+                ws.limits_read(&AgentId::ClaudeCode, account, now, cx);
+            }
             id
         });
         let says = |trek: &Trek, cx: &TestAppContext| trek.read(cx, |ws, _| ws.usage_summary());
@@ -1044,7 +1044,7 @@ fn the_usage_sentence_names_the_account_and_leaves_old_figures_alone() {
             read_at: now - ago,
             plan: limits.plan.clone(),
             limits: limits.limits.clone(),
-            note: None,
+            ..Default::default()
         };
         trek.update(cx, |ws, _| {
             ws.accounts.status.remove(&work);

@@ -517,17 +517,17 @@ pub fn outlook(l: &UsageLimit, read_at: Option<i64>, now: i64) -> Option<Outlook
     (at > now).then_some(Outlook::RunsOut(at))
 }
 
-/// Where a plan is heading, by those of its `limits` that count, all read at `read_at`, and the
+/// Where a plan is heading, by those of its `limits` that count, each read at `read_at`, and the
 /// limit that decides it: one that's used up (the last to open again; the account's before a
 /// model's own), else the first to run out. It lasts only where every one of them is known to.
 pub fn plan_outlook<'a>(
     limits: impl IntoIterator<Item = &'a UsageLimit>,
-    read_at: Option<i64>,
+    read_at: impl Fn(&UsageLimit) -> Option<i64>,
     now: i64,
 ) -> Option<(Outlook, &'a UsageLimit)> {
     let all: Vec<_> = limits
         .into_iter()
-        .map(|l| (outlook(l, read_at, now), l))
+        .map(|l| (outlook(l, read_at(l), now), l))
         .collect();
     let out = all
         .iter()
@@ -901,7 +901,7 @@ mod tests {
     #[test]
     fn a_plan_is_as_its_limits_together_say() {
         let plan = |limits: &[UsageLimit]| {
-            plan_outlook(limits, Some(AT), AT).map(|(o, l)| (o, l.label.clone()))
+            plan_outlook(limits, |_| Some(AT), AT).map(|(o, l)| (o, l.label.clone()))
         };
         let week = |percent| spent("Weekly limit", 168, 90 * 60, percent);
         let soon = spent("5-hour limit", 5, 209, 81.);
