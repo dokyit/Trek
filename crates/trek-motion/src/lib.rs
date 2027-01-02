@@ -111,6 +111,12 @@ fn stretch(d: Duration, pace: f32) -> Duration {
     }
 }
 
+/// How long `d` on the app's clock (`now`) is in real time, for a timer that waits for an
+/// animation: the same, but in the design-review build's slow motion.
+pub fn real_time(d: Duration) -> Duration {
+    d.mul_f32(slow())
+}
+
 /// How many times slower than real time the design-review build runs (`TREK_SLOW_MOTION`), 1
 /// otherwise.
 fn slow() -> f32 {

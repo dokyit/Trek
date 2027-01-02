@@ -75,6 +75,7 @@ pub mod sub_agents;
 pub mod switching;
 pub(crate) mod turn_changes;
 pub mod unsent;
+pub mod update_card;
 pub mod usage;
 mod verification;
 #[cfg(any(test, feature = "test-support", feature = "shots"))]
@@ -248,6 +249,29 @@ pub enum SettingsPage {
 }
 
 impl SettingsPage {
+    pub const ALL: [SettingsPage; 20] = [
+        SettingsPage::Project,
+        SettingsPage::GetSetUp,
+        SettingsPage::General,
+        SettingsPage::Appearance,
+        SettingsPage::Notifications,
+        SettingsPage::Shortcuts,
+        SettingsPage::Snapshots,
+        SettingsPage::Plugins,
+        SettingsPage::Agents,
+        SettingsPage::Models,
+        SettingsPage::Permissions,
+        SettingsPage::Skills,
+        SettingsPage::Connections,
+        SettingsPage::Tools,
+        SettingsPage::Passwords,
+        SettingsPage::Mobile,
+        SettingsPage::Import,
+        SettingsPage::Updates,
+        SettingsPage::Privacy,
+        SettingsPage::About,
+    ];
+
     pub fn label(self) -> &'static str {
         match self {
             SettingsPage::Project => "Project",
@@ -543,6 +567,9 @@ pub struct LiveThread {
     pub context: Option<(u64, u64)>,
     /// Its agent's list of steps (`workspace::steps`).
     steps: Option<trek_core::steps::Steps>,
+    /// What happened to it since the store last could be read, and whether the store lacks any of it.
+    steps_happened: Vec<steps::Happened>,
+    steps_unsaved: bool,
     /// How many tokens the context holds when the agent compacts by itself, where it says
     /// (`AgentEvent::CompactsAt`): the context card counts down to it.
     pub compacts_at: Option<u64>,
@@ -2194,6 +2221,11 @@ pub enum EditorCommand {
 }
 
 pub enum WorkspaceEvent {
+    /// Open the update card over the main window (`crate::update_card`).
+    /// `whats_new`: on what the version running brought.
+    OpenUpdateCard {
+        whats_new: bool,
+    },
     /// Open a plugin's panel beside the thread (`crate::plugins::open_panel`).
     OpenPluginPanel {
         plugin: String,
@@ -2952,6 +2984,10 @@ pub struct Workspace {
     cut_short: HashMap<String, i64>,
     /// A Trek menu is open over the window; native views (the browser) hide so they don't cover it.
     pub overlay_open: bool,
+    /// The update card is open (`crate::update_card`).
+    pub update_card_open: bool,
+    /// An update is in and Trek is quitting for it.
+    pub leaving: bool,
     pub main_window: Option<AnyWindowHandle>,
     /// The threads that boards of designs had started: the board says what came of them.
     board_work: Vec<design::BoardWork>,
@@ -2997,6 +3033,8 @@ pub struct Workspace {
     ide_prev_route: Option<Route>,
     /// Threads open in windows of their own.
     pub thread_windows: HashMap<String, AnyWindowHandle>,
+    /// Where the user was before the update that started this Trek (`come_back`).
+    pub came_back: crate::come_back::CameBack,
     /// Agents using the computer in the background, and the picture-in-picture window that
     /// shows them (`background_use`).
     pub background_use: Entity<crate::background_use::BackgroundUse>,
@@ -3072,6 +3110,10 @@ pub struct Workspace {
     limits_read_at: HashMap<String, i64>,
     /// When a running turn last said how full a window is, by login and the window's label.
     windows_said_at: HashMap<(String, String), i64>,
+    /// How many times in a row each login's usage didn't come (`Workspace::note_missed`).
+    usage_missed: HashMap<String, u32>,
+    /// When `refresh_usage_when_due` last asked (unix ms).
+    usage_asked_at: i64,
     /// Looks for the connection coming back while a thread waits for it (`watch_network`).
     network_watch: Option<Task<()>>,
     /// The waiting threads whose last look found no connection.
@@ -3226,6 +3268,12 @@ impl Workspace {
                 })
                 .detach();
         }
+        // Read, and gone, before anything else a broken launch could trip over.
+        let back = crate::come_back::note_for_this_launch(alone);
+        // Made beside the rest of the launch, which never waits for it.
+        let painting = back.as_ref().and_then(|note| {
+            crate::cover::Making::at_launch(note.cover.as_ref(), trek_core::VERSION, &settings)
+        });
         // TREK_ONBOARDING=1 replays onboarding without resetting anything (design review, support).
         let replay = std::env::var("TREK_ONBOARDING").is_ok_and(|v| v == "1");
         let mut this = Self::build(store, settings, alone, true, cx);
@@ -3234,6 +3282,10 @@ impl Workspace {
         this.seal_begin(cx);
         if replay {
             this.route = Route::Onboarding;
+        }
+        if let Some(note) = back {
+            this.come_back(note, cx);
+            this.came_back.painting = painting;
         }
         this.detect_agents(cx);
         this.look_for_on_device_model(false, cx);
@@ -3311,17 +3363,7 @@ impl Workspace {
         }
         if let Some(from) = after_update {
             tracing::info!("updated from {from} to {}", trek_core::VERSION);
-            // Spawned so it lands after the window has subscribed to workspace events.
-            let message = t!("launch-updated", version = trek_core::VERSION, from = from);
-            cx.spawn(async move |this, cx| {
-                let _ = this.update(cx, |_, cx| {
-                    cx.emit(WorkspaceEvent::Toast {
-                        message,
-                        undo: None,
-                    })
-                });
-            })
-            .detach();
+            this.updated(from, cx);
         }
         if this.settings.updates.auto_check {
             this.check_for_updates(false, cx);
@@ -3599,6 +3641,8 @@ impl Workspace {
             jumped_to: None,
             cut_short,
             overlay_open: false,
+            update_card_open: false,
+            leaving: false,
             main_window: None,
             board_work: Default::default(),
             board_worked: Default::default(),
@@ -3614,6 +3658,7 @@ impl Workspace {
             lsp_servers: Default::default(),
             ide_prev_route: None,
             thread_windows: HashMap::new(),
+            came_back: Default::default(),
             background_use: {
                 let ws = cx.entity().downgrade();
                 cx.new(|_| crate::background_use::BackgroundUse::new(ws))
@@ -3652,6 +3697,8 @@ impl Workspace {
             limit_checks: HashSet::new(),
             limits_read_at: HashMap::new(),
             windows_said_at: HashMap::new(),
+            usage_missed: HashMap::new(),
+            usage_asked_at: 0,
             network_watch: None,
             network_down: HashSet::new(),
             usage_probe: None,
@@ -4160,6 +4207,7 @@ impl Workspace {
             self.main_window = None;
             self.reveal = None;
             self.overlay_open = false;
+            self.update_card_open = false;
             cx.notify();
         }
     }
@@ -10583,12 +10631,14 @@ impl Workspace {
                     tracing::warn!("save transcript {id}: {e}");
                 }
                 live.save_sub_logs(&self.store, id);
+                live.save_steps(&self.store, id);
                 continue;
             }
             if let Err(e) = self.store.save_transcript(id, &mut live.items) {
                 tracing::warn!("save transcript {id}: {e}");
             }
             live.save_sub_logs(&self.store, id);
+            live.save_steps(&self.store, id);
         }
     }
 
@@ -10617,6 +10667,7 @@ impl Workspace {
         let saved = self.store.save_transcript(id, &mut live.items);
         // Its sub-agents' steps, as they've grown: only what's new or changed.
         live.save_sub_logs(&self.store, id);
+        live.save_steps(&self.store, id);
         if crate::perf::on() && began.elapsed() >= Duration::from_millis(4) {
             let largest = live
                 .items
@@ -12736,9 +12787,7 @@ impl Workspace {
                     // that never came (a window that stopped drawing).
                     crate::pictures::forget_idle(cx);
                     gpui_kit::base::text::forget_idle_layouts();
-                    if now - this.status_fetched_at > this.usage_every() {
-                        this.refresh_usage(cx);
-                    }
+                    this.refresh_usage_when_due(cx);
                     if this.watches_devin_usage() {
                         this.refresh_devin_usage(cx);
                     }
@@ -13377,14 +13426,17 @@ impl Workspace {
             // Another reading, asked for later (`resume_when_clear`), got here first.
             Ok(_) if self.read_since(&devin_agent(), None, asked) => {}
             Ok(st) => {
-                self.keep_snapshot(&key, usage::Snapshot::of(&st, self.now()), cx);
-                self.agent_status.insert(key, st);
-                self.limits_read(&devin_agent(), None, asked, cx);
+                if self.take_usage(&devin_agent(), None, st, asked, cx) != usage::Came::Nothing {
+                    self.limits_read(&devin_agent(), None, asked, cx);
+                }
             }
             // Without a status of its own, Settings keeps what Devin's ACP probe said of its login.
             Err(e) => {
-                if let Some(st) = self.agent_status.get_mut(&key) {
-                    st.error = Some(trek_agents::error_said(&e));
+                let why = trek_agents::error_said(&e);
+                if !self.missed_with_limits(&devin_agent(), None, &why)
+                    && let Some(st) = self.agent_status.get_mut(&key)
+                {
+                    st.error = Some(why);
                 }
             }
         }
@@ -13434,7 +13486,6 @@ impl Workspace {
                 self.usage_unread.remove(&key);
             }
             Ok(mut st) => {
-                let read = !st.limits.is_empty();
                 if let Some(old) = self.agent_status.get(&key) {
                     if st.commands.is_empty() {
                         st.commands = old.commands.clone();
@@ -13442,30 +13493,22 @@ impl Workspace {
                     if st.models.is_empty() {
                         st.models = old.models.clone();
                     }
-                    // A dashboard that didn't answer this time leaves the last plan on the
-                    // card, as a slow Claude Code read does, rather than blank meters.
-                    if st.limits.is_empty() && st.error.is_some() && !old.limits.is_empty() {
-                        st.limits = old.limits.clone();
-                        st.resets = old.resets.clone();
-                        if st.plan.is_none() {
-                            st.plan = old.plan.clone();
-                        }
-                        if st.note.is_none() {
-                            st.note = old.note.clone();
-                        }
-                        st.error = Some(said!("usage-old-reading"));
+                    // A dashboard that didn't answer this time leaves the last plan on the card.
+                    if st.limits.is_empty() && st.error.is_some() && st.plan.is_none() {
+                        st.plan = old.plan.clone();
                     }
                 }
                 self.usage_unread.remove(&key);
-                self.keep_snapshot(&key, usage::Snapshot::of(&st, self.now()), cx);
-                self.agent_status.insert(key, st);
-                if read {
+                if self.take_usage(&grok_agent(), None, st, asked, cx) != usage::Came::Nothing {
                     self.limits_read(&grok_agent(), None, asked, cx);
                 }
             }
             Err(e) => {
-                if let Some(st) = self.agent_status.get_mut(&key) {
-                    st.error = Some(trek_agents::error_said(&e));
+                let why = trek_agents::error_said(&e);
+                if !self.missed_with_limits(&grok_agent(), None, &why)
+                    && let Some(st) = self.agent_status.get_mut(&key)
+                {
+                    st.error = Some(why);
                 }
             }
         }
@@ -13841,7 +13884,7 @@ impl Workspace {
                 } else {
                     self.fetch_usage(agent.clone(), true, cx);
                 }
-                let Some(st) = self.usage_status(&agent.key()) else {
+                let Some(st) = self.usage_row_on(&agent, None) else {
                     // In a thread the agent may answer it itself; a draft has no agent to ask.
                     return (thread.is_none())
                         .then(|| said!("notice-usage-unknown", agent = agent.display_name()));
@@ -13863,7 +13906,11 @@ impl Workspace {
                         ),
                         None => said!("usage-left", left = left),
                     };
-                    reply = reply.and("\n- ", limit.and(": ", allowance));
+                    let mut line = limit.and(": ", allowance);
+                    if let Some(at) = st.limit_as_of(&l.label) {
+                        line = line.and(" · ", usage::as_of(at));
+                    }
+                    reply = reply.and("\n- ", line);
                 }
                 if let Some(note) = &st.note {
                     reply = reply.and("\n", note.clone());
@@ -14337,6 +14384,14 @@ impl Workspace {
             .filter(|r| !r.notes.is_empty())
     }
 
+    /// Trek was updated, and the user hasn't looked at what that brought: the sidebar says so, from
+    /// the first frame (the notes themselves take a moment to arrive).
+    pub fn just_updated(&self) -> bool {
+        self.whats_new().is_some()
+            || (self.settings.updates.seen_notes != trek_core::VERSION
+                && self.updated_from().is_some())
+    }
+
     pub fn mark_whats_new_seen(&mut self, cx: &mut Context<Self>) {
         if self.settings.updates.seen_notes != trek_core::VERSION {
             self.settings.updates.seen_notes = trek_core::VERSION.into();
@@ -14437,18 +14492,21 @@ impl Workspace {
                 {
                     this.ready_said = Some(version.clone());
                     let running = this.running_work();
-                    cx.emit(WorkspaceEvent::Toast {
-                        message: if running.any() {
-                            this.update_view(cx).line
-                        } else {
-                            t!("update-ready", version = version)
-                        },
-                        undo: Some(if running.any() {
-                            UndoAction::InstallWhenFree
-                        } else {
-                            UndoAction::RestartToUpdate
-                        }),
-                    });
+                    // The update card says it itself.
+                    if !this.update_card_open {
+                        cx.emit(WorkspaceEvent::Toast {
+                            message: if running.any() {
+                                this.update_view(cx).line
+                            } else {
+                                t!("update-ready", version = version)
+                            },
+                            undo: Some(if running.any() {
+                                UndoAction::InstallWhenFree
+                            } else {
+                                UndoAction::RestartToUpdate
+                            }),
+                        });
+                    }
                 }
                 // Test hook (docs/RELEASING.md): restart as soon as the update is ready instead of
                 // waiting for a click or for Trek to quit.
@@ -14543,11 +14601,14 @@ impl Workspace {
             let moment = self.restart_moment(cx);
             if moment.running.any() || moment.unsaved > 0 {
                 self.updater.status = UpdateStatus::RestartPending { version, staged };
-                let message = self.update_view(cx).line;
-                cx.emit(WorkspaceEvent::Toast {
-                    message,
-                    undo: None,
-                });
+                // The update card says it itself.
+                if !self.update_card_open {
+                    let message = self.update_view(cx).line;
+                    cx.emit(WorkspaceEvent::Toast {
+                        message,
+                        undo: None,
+                    });
+                }
                 cx.notify();
             } else {
                 self.install_update(staged, cx);
@@ -14615,10 +14676,17 @@ impl Workspace {
     }
 
     fn install_update(&mut self, staged: PathBuf, cx: &mut Context<Self>) {
+        let version = match &self.updater.status {
+            UpdateStatus::Ready { version, .. } | UpdateStatus::RestartPending { version, .. } => {
+                Some(version.clone())
+            }
+            _ => None,
+        };
         let installed = match trek_core::update::install(&staged) {
             Ok(installed) => installed,
             Err(e) => {
                 tracing::warn!("update install failed: {e:#}");
+                self.updater.failure = crate::updater::card::Failure::Install;
                 self.updater.status = UpdateStatus::Failed(said!(
                     "update-not-installed",
                     error = trek_core::update::why(&e)
@@ -14633,17 +14701,33 @@ impl Workspace {
             tracing::warn!("relaunch after update failed: {e:#}");
             // On Windows the relaunch is the install (trek-update swaps the folder once Trek has
             // quit): nothing changed, and the next check downloads the update again.
-            let message = if cfg!(windows) {
-                said!("update-not-installed", error = trek_core::update::why(&e))
+            let (failure, message) = if cfg!(windows) {
+                (
+                    crate::updater::card::Failure::Install,
+                    said!("update-not-installed", error = trek_core::update::why(&e)),
+                )
             } else {
-                said!("update-installed")
+                (
+                    crate::updater::card::Failure::Restart,
+                    said!("update-installed"),
+                )
             };
+            self.updater.failure = failure;
             self.updater.status = UpdateStatus::Failed(message);
             cx.notify();
             return;
         }
-        self.shutdown_sessions();
-        cx.quit();
+        self.leaving = true;
+        // Once this update is over: where the user is, is the windows' to say, and one of them may
+        // be what asked for the restart.
+        let ws = cx.entity();
+        cx.defer(move |cx| {
+            if let Some(version) = version {
+                crate::come_back::leave(&ws, version, cx);
+            }
+            ws.update(cx, |ws, _| ws.shutdown_sessions());
+            cx.quit();
+        });
     }
 
     /// Start Trek again: the way back to its permissions once its bundle was replaced on disk

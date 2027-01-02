@@ -384,6 +384,11 @@ composer-steps-all = { $total ->
 }
 # Beside a step that joined the list while the agent was working through it.
 composer-steps-added = added
+# Above the rows of a very long list, where the first ones aren't drawn.
+composer-steps-before = { $count ->
+    [one] 1 earlier step
+   *[other] { $count } earlier steps
+}
 # For a screen reader: the line's title with the step's words, the list, and a row of it.
 composer-steps-spoken = { $title }: { $step }
 composer-steps-list = Steps

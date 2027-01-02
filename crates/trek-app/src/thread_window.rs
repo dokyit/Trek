@@ -21,6 +21,18 @@ pub fn open(workspace: Entity<Workspace>, id: &str, cx: &mut App) {
 /// `open`; with `focus: false` the window opens behind other apps' windows and keyboard focus
 /// stays where it is (a launch in the background).
 pub fn open_with_focus(workspace: Entity<Workspace>, id: &str, focus: bool, cx: &mut App) {
+    open_at(workspace, id, focus, None, cx);
+}
+
+/// `open_with_focus`, where the window was before (`come_back`), as long as that's still a place
+/// on a display.
+pub fn open_at(
+    workspace: Entity<Workspace>,
+    id: &str,
+    focus: bool,
+    was: Option<&trek_window_place::Placement>,
+    cx: &mut App,
+) {
     let (existing, exists, open_count) = {
         let ws = workspace.read(cx);
         (
@@ -48,10 +60,17 @@ pub fn open_with_focus(workspace: Entity<Workspace>, id: &str, focus: bool, cx: 
     let display_id = crate::test_display::id();
     let mut bounds = Bounds::centered(display_id, size(px(880.), px(780.)), cx);
     bounds.origin = bounds.origin + point(step, step);
+    let min = size(px(520.), px(440.));
+    let (display_id, bounds) = was
+        .filter(|_| display_id.is_none())
+        .and_then(|was| trek_window_place::restore_here(was, min, cx))
+        .map_or((display_id, WindowBounds::Windowed(bounds)), |(id, b)| {
+            (Some(id), b)
+        });
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        window_bounds: Some(bounds),
         display_id,
-        window_min_size: Some(size(px(520.), px(440.))),
+        window_min_size: Some(min),
         app_id: Some("dev.trek.Trek".into()),
         focus,
         show: focus || crate::system::SHOW_BEHIND,
@@ -91,6 +110,10 @@ pub struct ThreadWindow {
 }
 
 impl ThreadWindow {
+    pub fn thread_view(&self) -> &Entity<ThreadView> {
+        &self.thread_view
+    }
+
     /// The window's own composer, for tests.
     #[cfg(any(test, feature = "test-support"))]
     pub fn composer(&self) -> &Entity<Composer> {

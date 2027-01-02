@@ -15,7 +15,7 @@
 //! `send <prompt>`, `attach <path>[|<path>…]` (into the main composer, as a drop: images as thumbnails, other files as tiles), `note text <markdown>|image <path>…|mode write|split|preview` (Notes; see `run`), `project <folder>` (added, and a draft in it), `diff` (the latest turn's changes in the Git tool),
 //! `pair` (a pairing code, its link written to `pair.txt`), `pair-phone [name]|leave` (a stand-in iPhone paired over the protocol, connected or gone), `heic-demo` (an iPhone photo made by the system's codec, attached), `open-link <trek:// link>` (as the system hands Trek one), `file <path> [contains <text>]` and `private <path>` (in the data folder unless absolute, `*name` for a name's end: there, holding `text`, and readable by the user alone), `second-launch <arg>` (Windows: Trek started again, handing `arg` over), `keep-working` / `show-main` (the windows closed with an agent at work, and the main one back), `freeze <seconds>` / `freeze told [n]` (the main thread held as a freeze holds it; the freeze watch told it, with a stacks file), `close-main` (Windows: the close button's own path, with Keep Trek in the tray on), `badge <n>[+]` (the count on the app's icon), `count-all <id> <n>[+]` (`count` over every window), `tray off|on|<state>` (the system's tray or menu bar icon), `programs <name> <n>[+]` / `programs-ended` (programs running under Trek, then gone), `console-windows mark|new <n>` (Windows: console windows on screen), `native` (not translated or emulated), `banners mark|new <n>[+]` (Windows: banners in the notification center), `renders mark|<view> <n>+|<n>-|<=<view>…` (how often views drew, and frames no view drew for, `live`), `housekeeping hold|on` (the workspace's once-a-minute round held off, for at most 30 s, while renders are counted, or let run), `within <id>[*] <id>` (inside another, as drawn), `banner-permission off|restore` and `file-app <ext> on|off` (Windows: Trek's switch in the notification settings; a default app of the check's own), `cloud-file <abs-path> <text>|fetched <n>[+]|away|off` (Windows: a file that lives only in the cloud, from a sync provider of the check's own), `editor has <text>|note <text>` (the file in front shows it; the preview in front says it), `photos open|shown <0|1>|close` (Mac: the system's Photos picker as the + menu opens it, a sheet on the window), `bonjour on|found|off` (the phone server announced through the system's responder, under a name of the check's own, and found as a phone finds it), `programs-stop`, `motion on|system` (animations whatever the system asks, or back to its setting), `signed-out` (`gh`, as Trek starts it, has no login: a capture run never acts as the user), `self-contained` (no runtime from elsewhere loaded), `browser crash` / `browser expect crashed|failed[:<address>]|loaded|why:<word>|asked:<part>|nowhere:<part>|text-lacks:<words>|picking|heard:<answer>|picked:none|<part>…` (the page's process ended; the tab as the panel has it, and the reason Trek's page gives; what the bar asks, what any tab shows or holds, and the element picker; `browser` in `async fn browser`), `browser ask clear` / `browser composer-clear`, `pair-phone upload <name>` (the stand-in sends a file up), `push on|test|alert`, `push-to <port>` (every phone note, to a stand-in for ntfy on this computer), `new` (⌘N), `settled [on|off]`,
 //! `glass on|off`, `tint <0.2–0.95>`, `theme night|paper`, `title <text>` (renames the thread on screen), `dress <Agent>|<Fast model>|<Deep model>` or `dress off` (the mock agent under other names, for marketing frames of a whole window; captioned as examples wherever they're shown), `tools on|off|git|explorer|terminal|browser|design|sidechat|simulator`,
-//! `range today|week|all` (Basecamp's), `accounts-demo` (accounts for Settings, the picker and the Usage card), `compact-demo` (the thread on screen large and idle past its prompt cache, for the Compact chip), `secret-demo` (a secret's request card), `server-ask-demo [always|form]` (a remote server's question before it does something), `server-call <connection> <tool> <json>` (an agent's call to a connection of the profile, its answer in `server-call.json`), `secret-use-demo` (an agent's `run_with_secrets` card, for a secret of Trek's own), `purchase-demo` (an agent's `purchase_request` to Link, for its purchase card: Link connected with a stand-in CLI, `TREK_SECRETS_BIN`), `shop-demo` (an agent's `checkout_handoff`, for its card: Shop turned on, with a stand-in at `TREK_SHOP_MCP_URL`), `usage-demo` (plans and limits for the Usage card, no real agent asked), `limits-demo` (the same windows for the mock agent, for the composer's context card), `update-demo ready|wait|later|deb|tarball|clear` (an update staged, for the updater's states with work running; `deb` and `tarball`: a new version said to a Linux install updated by hand), `reading on|off` (whether an answer is being read aloud, by a voice that hasn't given up), `resume-demo resuming|failed|offered|waiting` (the thread on screen's offer after a relaunch), `workers-demo <state>` (made-up sub-agents and background work for it, for the sidebar's card), `pace <f>` (the mock agent's speed: 1.0 demo, 0 instant),
+//! `range today|week|all` (Basecamp's), `accounts-demo` (accounts for Settings, the picker and the Usage card), `compact-demo` (the thread on screen large and idle past its prompt cache, for the Compact chip), `secret-demo` (a secret's request card), `server-ask-demo [always|form]` (a remote server's question before it does something), `server-call <connection> <tool> <json>` (an agent's call to a connection of the profile, its answer in `server-call.json`), `secret-use-demo` (an agent's `run_with_secrets` card, for a secret of Trek's own), `purchase-demo` (an agent's `purchase_request` to Link, for its purchase card: Link connected with a stand-in CLI, `TREK_SECRETS_BIN`), `shop-demo` (an agent's `checkout_handoff`, for its card: Shop turned on, with a stand-in at `TREK_SHOP_MCP_URL`), `usage-demo [runs-out|lasts|early|out|fresh|aging|old|kept]` (plans and limits for the Usage card, no real agent asked; the last four: how old numbers read), `limits-demo` (the same windows for the mock agent, for the composer's context card), `update-demo found|getting <percent>|checking|ready|wait|later|failed|blocked|deb|tarball|updated|leave|clear` (the updater in each of its states, with the lines of a made-up release; `deb` and `tarball`: a new version said to a Linux install updated by hand), `reading on|off` (whether an answer is being read aloud, by a voice that hasn't given up), `resume-demo resuming|failed|offered|waiting` (the thread on screen's offer after a relaunch), `workers-demo <state>` (made-up sub-agents and background work for it, for the sidebar's card), `pace <f>` (the mock agent's speed: 1.0 demo, 0 instant),
 //! `wait <ms>` or `wait idle|permission|question|plan [cap ms]`, `wait file <path> [cap ms]` (until the app has written it), `wait formatted [cap ms]` (until Format Document's formatter has answered), `record <name> <ms> [fps]` (frames
 //! to `<name>.frames/` plus `<name>.ffconcat` for ffmpeg's concat demuxer; `record stop`, `record wait`),
 //! `editor on|off|root|view|panel|chat|ai|open …` (Trek IDE; see `run`), `terminal feed <text>|link <n>`
@@ -3215,7 +3215,10 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
         return site_demo(ws, cx);
     }
     if verb == "models-demo" {
-        models_demo(ws, cx);
+        match arg.trim() {
+            "off" => models_demo_off(ws, cx),
+            _ => models_demo(ws, cx),
+        }
         return Ok(());
     }
     if verb == "limits-demo" {
@@ -6640,6 +6643,43 @@ fn google_agents_demo(ws: &Entity<Workspace>, registry_only: bool, cx: &mut App)
     });
 }
 
+/// What `models-demo` put its own in place of, for `models-demo off`.
+struct BeforeModelsDemo {
+    agents: Vec<trek_core::detect::DetectedAgent>,
+    claude: Option<trek_agents::AgentStatus>,
+    codex: Vec<trek_core::catalog::ModelInfo>,
+    openrouter: Option<Vec<trek_core::catalog::ModelInfo>>,
+    added: Vec<trek_core::registry::AddedAgent>,
+}
+
+impl gpui_kit::Global for BeforeModelsDemo {}
+
+/// `models-demo off`: the agents and lists from before it, for what runs next in the same app.
+fn models_demo_off(ws: &Entity<Workspace>, cx: &mut App) {
+    use trek_core::AgentId;
+    if !cx.has_global::<BeforeModelsDemo>() {
+        return;
+    }
+    let before = cx.remove_global::<BeforeModelsDemo>();
+    trek_core::catalog::set_added_agents(&before.added);
+    ws.update(cx, |ws, cx| {
+        ws.agents = before.agents;
+        ws.codex_models = before.codex;
+        ws.acp_info
+            .remove(&AgentId::Acp("abliteration".into()).key());
+        let claude = AgentId::ClaudeCode.key();
+        match before.claude {
+            Some(status) => ws.agent_status.insert(claude, status),
+            None => ws.agent_status.remove(&claude),
+        };
+        match before.openrouter {
+            Some(models) => ws.direct_models.insert("openrouter".into(), models),
+            None => ws.direct_models.remove("openrouter"),
+        };
+        cx.notify();
+    });
+}
+
 fn models_demo(ws: &Entity<Workspace>, cx: &mut App) {
     use trek_core::AgentId;
     use trek_core::catalog::ModelInfo;
@@ -6864,6 +6904,17 @@ fn models_demo(ws: &Entity<Workspace>, cx: &mut App) {
         models: models.iter().map(|m| m.to_string()).collect(),
         install_hint: None,
     };
+    if !cx.has_global::<BeforeModelsDemo>() {
+        let now = ws.read(cx);
+        let before = BeforeModelsDemo {
+            agents: now.agents.clone(),
+            claude: now.agent_status.get(&AgentId::ClaudeCode.key()).cloned(),
+            codex: now.codex_models.clone(),
+            openrouter: now.direct_models.get("openrouter").cloned(),
+            added: trek_core::catalog::added_agents(),
+        };
+        cx.set_global(before);
+    }
     trek_core::catalog::set_added_agents(&[trek_core::registry::AddedAgent {
         id: "abliteration".into(),
         name: "Abliteration".into(),
@@ -7252,6 +7303,10 @@ fn usage_demo(ws: &Entity<Workspace>, cx: &mut App) {
                 });
             }
         }
+        // (What a demo before this one read, and when.)
+        for agent in [AgentId::ClaudeCode, AgentId::Codex] {
+            ws.usage_unknown(&agent);
+        }
         let claude = vec![
             limit("5-hour limit", "5h", 42., 2),
             limit("Weekly limit", "7d", 68., 50),
@@ -7283,7 +7338,7 @@ fn usage_demo(ws: &Entity<Workspace>, cx: &mut App) {
             read_at: now - 25 * 60_000,
             plan: Some("Devin Pro".into()),
             limits: vec![limit("Daily quota", "24h", 55., 6)],
-            note: None,
+            ..Default::default()
         };
         ws.usage_cached
             .insert(crate::workspace::devin_agent().key(), devin);
@@ -7291,7 +7346,7 @@ fn usage_demo(ws: &Entity<Workspace>, cx: &mut App) {
     });
 }
 
-/// `usage-demo runs-out|lasts|early|out`: `usage-demo`, with Claude Code the agent in use and its
+/// `usage-demo runs-out|lasts|early|out` (and `usage_demo_read`'s): `usage-demo`, with Claude Code the agent in use and its
 /// 5-hour limit that far along, for what the card says under its title.
 fn usage_demo_in_use(ws: &Entity<Workspace>, state: &str, cx: &mut App) -> anyhow::Result<()> {
     use trek_core::AgentId;
@@ -7301,7 +7356,10 @@ fn usage_demo_in_use(ws: &Entity<Workspace>, state: &str, cx: &mut App) -> anyho
         "lasts" => (42., 142),
         "early" => (3., 291),
         "out" => (100., 72),
-        other => anyhow::bail!("usage-demo {other}: runs-out|lasts|early|out"),
+        "fresh" | "aging" | "old" | "kept" => return usage_demo_read(ws, state, cx),
+        other => {
+            anyhow::bail!("usage-demo {other}: runs-out|lasts|early|out|fresh|aging|old|kept")
+        }
     };
     ws.update(cx, |ws, cx| {
         let now = ws.now();
@@ -7322,6 +7380,65 @@ fn usage_demo_in_use(ws: &Entity<Workspace>, state: &str, cx: &mut App) -> anyho
         }
         ws.draft_prefs.agent = AgentId::ClaudeCode;
         ws.draft_prefs.model = Some("claude-opus-5-6".into());
+        cx.notify();
+    });
+    Ok(())
+}
+
+/// `usage-demo fresh|aging|old|kept`: Claude Code alone on the card, its answers gone wrong since it
+/// was read: just now, 12 minutes ago, 3 hours ago, and with a list of limits 3 hours ago and none
+/// since. Taken in as a real answer is.
+fn usage_demo_read(ws: &Entity<Workspace>, state: &str, cx: &mut App) -> anyhow::Result<()> {
+    use crate::workspace::Clock;
+    use trek_agents::{AgentStatus, UsageLimit};
+    use trek_core::AgentId;
+    const MINUTE: i64 = 60_000;
+    let now = trek_core::store::now_ms();
+    let week = |label: &str, percent: f32| UsageLimit {
+        label: label.into(),
+        percent,
+        resets_at: Some(now + 133 * 60 * MINUTE),
+        window: "7d".into(),
+    };
+    let answer = |limits: Vec<UsageLimit>, partial: bool| AgentStatus {
+        account: Some("me@example.com".into()),
+        plan: Some("Claude Max".into()),
+        logged_in: true,
+        error: limits.is_empty().then(|| trek_agents::USAGE_LATE.into()),
+        limits,
+        partial,
+        ..Default::default()
+    };
+    let ago = match state {
+        "fresh" => 1,
+        "aging" => 12,
+        _ => 180,
+    };
+    ws.update(cx, |ws, cx| {
+        ws.settings.usage.shown = Some(vec![AgentId::ClaudeCode.key()]);
+        ws.draft_prefs.agent = AgentId::ClaudeCode;
+        ws.draft_prefs.model = Some("claude-fable-5-2".into());
+        let mut said = |ago: i64, st: AgentStatus| {
+            let at = now - ago * MINUTE;
+            ws.clock = Clock::new(move || at);
+            ws.usage_answered(&AgentId::ClaudeCode, st, cx);
+        };
+        said(
+            ago,
+            answer(
+                vec![week("Weekly limit", 22.), week("Weekly · Fable", 12.)],
+                false,
+            ),
+        );
+        match state {
+            "fresh" => {}
+            "kept" => said(1, answer(vec![week("Weekly limit", 25.)], true)),
+            _ => {
+                said(2, answer(vec![], false));
+                said(1, answer(vec![], false));
+            }
+        }
+        ws.clock = Clock::default();
         cx.notify();
     });
     Ok(())
@@ -7759,26 +7876,72 @@ fn checks_demo(ws: &Entity<Workspace>, arg: &str, cx: &mut App) -> anyhow::Resul
     Ok(())
 }
 
-/// `update-demo ready|wait|later|deb|tarball|clear`: an update staged, as this build couldn't get one any other
-/// way (a dev build can't update itself), to look at what the updater says with work running. The
-/// staged path names nothing: Install now only fails, as this isn't an app bundle anyway. `deb` and
-/// `tarball`: what a Linux install that updates by hand says of a new version.
+/// `update-demo found|getting <percent>|checking|ready|wait|later|failed|blocked|deb|tarball|updated|leave|clear
+/// [version]`: an update in any state, as this build couldn't get one any other way (a dev build
+/// can't update itself), to look at what the updater says. The staged path names nothing: Install
+/// now only fails, as this isn't an app bundle anyway. `deb` and `tarball`: what a Linux install
+/// that updates by hand says of a new version. `updated`: just after an update. `leave`: what an
+/// update's restart leaves for the version after it, which is this one started again.
+/// The version is 9.9.9 unless one is given.
 fn update_demo(ws: &Entity<Workspace>, arg: &str, cx: &mut App) -> anyhow::Result<()> {
+    use crate::updater::card::Failure;
     use crate::workspace::{UpdateAction, UpdateStatus};
+    use trek_core::update::Blocker;
+    let mut words = arg.split_whitespace();
+    let state = words.next().unwrap_or_default().to_string();
+    let percent = match state.as_str() {
+        "getting" => words.next().unwrap_or("58").parse::<f32>()? / 100.,
+        _ => 0.,
+    };
+    let version = words.next().unwrap_or("9.9.9").to_string();
+    if state == "leave" {
+        let mut note = crate::come_back::here(ws, trek_core::VERSION.into(), cx);
+        note.from = "0.1.0".into();
+        crate::come_back::note::write(&crate::come_back::note::path(), &note)?;
+        return Ok(());
+    }
     ws.update(cx, |ws, cx| {
         ws.blocked = Some(None);
+        ws.updater.offer = Some(trek_core::update::AvailableUpdate {
+            version: version.parse()?,
+            built: None,
+            notes: "## New\n\n\
+                - **Say what you want and an agent draws it on a board.** Change it by asking.\n\
+                - **Continue a thread on another of your computers.** It picks up where it was.\n\
+                - **Select text in a conversation to quote it in your next message.**\n\n\
+                ## Improved\n\n\
+                - **Correct yourself as you dictate.**\n\n\
+                ## Fixed\n\n\
+                - **Bots can start on an email you're waiting for.**"
+                .into(),
+            pub_date: String::new(),
+            artifact: trek_core::update::Artifact {
+                url: String::new(),
+                sha256: String::new(),
+                signature: String::new(),
+            },
+        });
         let staged = trek_core::paths::data_dir().join("no-such-update/Trek.app");
+        let available = UpdateStatus::Available {
+            version: version.clone(),
+        };
+        let getting = |progress| UpdateStatus::Downloading {
+            version: version.clone(),
+            progress,
+        };
         let ready = UpdateStatus::Ready {
-            version: "9.9.9".into(),
+            version: version.clone(),
             staged,
         };
-        match arg.trim() {
-            "ready" => {
-                ws.updater.later = None;
-                ws.updater.status = ready;
-            }
+        if state != "later" {
+            ws.updater.later = None;
+        }
+        match state.as_str() {
+            "found" => ws.updater.status = available,
+            "getting" => ws.updater.status = getting(percent),
+            "checking" => ws.updater.status = getting(1.),
+            "ready" => ws.updater.status = ready,
             "wait" => {
-                ws.updater.later = None;
                 ws.updater.status = ready;
                 ws.run_update_action(UpdateAction::Restart, cx);
             }
@@ -7786,24 +7949,55 @@ fn update_demo(ws: &Entity<Workspace>, arg: &str, cx: &mut App) -> anyhow::Resul
                 ws.updater.status = ready;
                 ws.run_update_action(UpdateAction::Later, cx);
             }
+            "failed" => {
+                ws.updater.failure = Failure::Download(0.31);
+                ws.updater.status = UpdateStatus::Failed(trek_i18n::said!(
+                    "updater-update-failed",
+                    version = version,
+                    error = trek_i18n::said!("update-error-connect", host = "github.com")
+                ));
+            }
+            "blocked" => {
+                ws.blocked = Some(Some(Blocker::ReadOnlyLocation));
+                ws.updater.offer = None;
+                ws.updater.status = UpdateStatus::Idle;
+            }
             by_hand @ ("deb" | "tarball") => {
-                use trek_core::update::Blocker;
                 ws.blocked = Some(Some(match by_hand {
                     "deb" => Blocker::Packaged,
                     _ => Blocker::NotAppImage,
                 }));
-                ws.updater.later = None;
-                ws.updater.status = UpdateStatus::Available {
-                    version: "9.9.9".into(),
-                };
+                ws.updater.status = available;
+            }
+            // As the version running now finds things after an update from 0.1.0.
+            "updated" => {
+                ws.updater.status = UpdateStatus::Idle;
+                let running = trek_core::update::current_version();
+                if ws.updater.installed_release().is_none()
+                    && let Some(offer) = ws.updater.offer.take()
+                {
+                    ws.updater.changelog = vec![trek_core::changelog::Release {
+                        version: running,
+                        notes: offer.notes,
+                        date: String::new(),
+                        url: String::new(),
+                        prerelease: false,
+                    }];
+                }
+                ws.settings.updates.seen_notes = "0.1.0".into();
+                ws.settings.updates.updated = Some(trek_core::settings::Updated {
+                    from: "0.1.0".into(),
+                    to: trek_core::VERSION.into(),
+                    at: trek_core::store::now_ms(),
+                });
             }
             "clear" => {
                 ws.blocked = None;
-                ws.updater.later = None;
+                ws.updater.offer = None;
                 ws.updater.status = UpdateStatus::Idle;
             }
             other => anyhow::bail!(
-                "update-demo: unknown state {other:?} (ready|wait|later|deb|tarball|clear)"
+                "update-demo: unknown state {other:?} (found|getting|checking|ready|wait|later|failed|blocked|deb|tarball|updated|leave|clear)"
             ),
         }
         cx.notify();
@@ -8443,6 +8637,12 @@ fn elements(window: &mut Window, cx: &mut App) -> anyhow::Result<()> {
         lines.join("\n") + "\n",
     )?;
     Ok(())
+}
+
+/// `run`, for tests: what `control usage-demo <state>` does.
+#[cfg(any(test, feature = "test-support"))]
+pub fn control_usage_demo(ws: &Entity<Workspace>, state: &str, cx: &mut App) -> anyhow::Result<()> {
+    run(ws, "usage-demo", state, cx)
 }
 
 /// `card`, for tests: what `control approve|deny|answer` does.

@@ -53,6 +53,9 @@ struct CatchUpTests {
         #expect(claude.accounts?[0].limits.map(\.percent) == [91, 33] && claude.accounts?[1].error == "Not signed in")
         // One that says nothing hasn't been read yet: that isn't a plan without limits.
         #expect(!ProviderAccount(label: "New").read && ProviderAccount(label: "New", noLimits: true).read)
+        // A model's limit the last answer left out keeps its own time. It says it, so the card doesn't.
+        #expect(claude.limits.map(\.asOf) == [nil, 1_798_360_000_000] && claude.asOf == 1_798_360_000_000)
+        #expect(UsageAge.line(claude.asOf, limits: claude.limits) == nil)
         // The toolbar's gauge is the login's own, as the card's figure is.
         #expect(usage.peak == 42)
 

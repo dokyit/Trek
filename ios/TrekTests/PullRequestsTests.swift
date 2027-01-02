@@ -197,6 +197,23 @@ struct PullRequestsTests {
         #expect(mac.pulls.last == "pull_requests_close")
     }
 
+    /// A whole list comes unasked while an ask is on its way: the newer of the two stands. After
+    /// it, a computer that was started again counts from the beginning.
+    @Test func anOlderAnswerDoesNotReplaceAListThatCameUnasked() async throws {
+        for (unasked, answer) in [(UInt64(11), UInt64(10)), (10, 11)] {
+            let (model, link, mac) = connect(features: ["pull_requests"])
+            let feed = model.pullsFeed(on: link)
+            feed.ask(model)
+            mac.onMessage?(.pullRequests(re: nil, PullList(rev: unasked, pulls: [Self.row(Int(unasked))])))
+            mac.onMessage?(.pullRequestsChanged(PullChange(from: 11, rev: 12)))
+            mac.onMessage?(.pullRequests(re: mac.sent.last?.id, PullList(rev: answer, pulls: [Self.row(Int(answer))])))
+            #expect(feed.list?.rev == 12 && feed.list?.pulls.map(\.key) == ["acme/web#11"])
+            feed.ask(model)
+            mac.onMessage?(.pullRequests(re: mac.sent.last?.id, PullList(rev: 1, pulls: [])))
+            #expect(feed.list?.rev == 1)
+        }
+    }
+
     /// An ask with no answer leaves the list, and is said until the computer is heard again.
     @Test func aFailedAskKeepsTheListAndIsSaid() async throws {
         let (model, link, mac) = connect(features: ["pull_requests"])

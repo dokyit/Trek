@@ -50,6 +50,7 @@ pub mod names;
 pub mod problem;
 pub mod said;
 pub mod segments;
+pub mod tongues;
 #[cfg(any(windows, test))]
 #[doc(hidden)]
 pub mod windows;
@@ -77,6 +78,38 @@ macro_rules! backend {
 /// Whether the mic button shows: Trek can take dictation here.
 pub fn available() -> bool {
     backend!(available())
+}
+
+/// What turns speech into text here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Recognizer {
+    /// Trek's own engine, on Windows and Linux: it knows every language of [`tongues::ALL`], and
+    /// works out which one is spoken.
+    Whisper,
+    /// Apple's. It listens for one language: the system's, unless one is chosen.
+    Apple,
+    /// Windows' own, in a packaged Trek. One language too.
+    Windows,
+}
+
+/// What hears a take started now; `None` where Trek can't take dictation.
+pub fn recognizer() -> Option<Recognizer> {
+    backend!(recognizer())
+}
+
+/// The languages [`recognizer`] can be asked for, in no order that matters. Apple's and Windows'
+/// are asked what they have, which can take a moment: not for the main thread.
+pub fn languages() -> Vec<tongues::Tongue> {
+    backend!(languages())
+}
+
+/// Dictate in the language `tag` names from the next take on, or leave it to the recognizer
+/// (`None`).
+pub fn speak_in(tag: Option<&str>) {
+    #[cfg(feature = "test-support")]
+    fake::speak_in(tag);
+    #[cfg(not(feature = "test-support"))]
+    tongues::speak_in(tag);
 }
 
 /// The mic button's tip: "Dictate", except where what's said goes online (a packaged Trek on
@@ -445,6 +478,22 @@ mod imp {
         packaged() || std::env::var_os("TREK_DICTATE").is_some_and(|v| v == "1")
     }
 
+    pub fn recognizer() -> Option<Recognizer> {
+        available().then_some(Recognizer::Apple)
+    }
+
+    /// What Speech has, and so what every take here can be heard in: macOS 26's recognizers, which
+    /// go first, hand a language they lack to Speech.
+    pub fn languages() -> Vec<tongues::Tongue> {
+        // SAFETY: a class method that only reads, and asks for no permission.
+        let locales = unsafe { SFSpeechRecognizer::supportedLocales() };
+        let tags: Vec<String> = locales
+            .iter()
+            .map(|locale| locale.localeIdentifier().to_string())
+            .collect();
+        tongues::named(&tags)
+    }
+
     /// A build that can't ask hides the mic rather than pointing to macOS's own dictation.
     pub fn fallback() -> Option<trek_i18n::Said> {
         None
@@ -480,10 +529,16 @@ mod imp {
     /// Nothing is opened before `start`, so a take given up while asking holds nothing.
     pub fn abandon() {}
 
-    /// The language the user reads and speaks first, as macOS names it ("en-US"). The current
-    /// locale isn't asked: in an app without translations its language is the app's, not theirs.
+    /// The language a take is heard in, as macOS names it ("en-US"): the one chosen for dictation,
+    /// else the one the user reads and speaks first. The current locale isn't asked: in an app
+    /// without translations its language is the app's, not theirs.
     fn locale() -> String {
-        match NSLocale::preferredLanguages().firstObject() {
+        let preferred = NSLocale::preferredLanguages();
+        if let Some(chosen) = tongues::chosen() {
+            let system: Vec<String> = preferred.iter().map(|tag| tag.to_string()).collect();
+            return tongues::regional(&chosen, &system);
+        }
+        match preferred.firstObject() {
             Some(first) => first.to_string(),
             None => {
                 let id = NSLocale::currentLocale().localeIdentifier().to_string();
@@ -851,12 +906,18 @@ mod imp {
     }
 
     /// The recognizer for the user's language, if Speech has one ready.
-    fn recognizer() -> Result<Retained<SFSpeechRecognizer>, Why> {
+    fn speech_recognizer() -> Result<Retained<SFSpeechRecognizer>, Why> {
         let missing = || said!("dictation-no-recognizer");
         unsafe {
             // `init` is failable (no supported locale); `new` would hand nil to Retained.
-            let recognizer =
-                SFSpeechRecognizer::init(SFSpeechRecognizer::alloc()).ok_or_else(missing)?;
+            let recognizer = match tongues::chosen() {
+                Some(_) => SFSpeechRecognizer::initWithLocale(
+                    SFSpeechRecognizer::alloc(),
+                    &NSLocale::localeWithLocaleIdentifier(&NSString::from_str(&locale())),
+                ),
+                None => SFSpeechRecognizer::init(SFSpeechRecognizer::alloc()),
+            }
+            .ok_or_else(missing)?;
             if !recognizer.isAvailable() {
                 return Err(missing());
             }
@@ -958,7 +1019,7 @@ mod imp {
         file: &std::path::Path,
         speech: &Arc<Speech>,
     ) -> Result<Retained<SFSpeechRecognitionTask>, Why> {
-        let recognizer = recognizer()?;
+        let recognizer = speech_recognizer()?;
         unsafe {
             let url = NSURL::fileURLWithPath(&NSString::from_str(&file.to_string_lossy()));
             let request = SFSpeechURLRecognitionRequest::initWithURL(
@@ -1059,13 +1120,13 @@ mod imp {
             let fallback: listen::MakeFallback = {
                 let (heard, names) = (heard.clone(), names.clone());
                 Box::new(move || {
-                    let speech = Speech::listen(recognizer().ok()?, heard, names);
+                    let speech = Speech::listen(speech_recognizer().ok()?, heard, names);
                     Some(Box::new(Older { speech, rate }) as Box<dyn listen::Fallback>)
                 })
             };
             let ears = match listen::open(&locale(), rate, names.clone(), heard.clone(), fallback) {
                 Some(take) => Ears::Helper(take),
-                None => Ears::Speech(Speech::listen(recognizer()?, heard, names)),
+                None => Ears::Speech(Speech::listen(speech_recognizer()?, heard, names)),
             };
             let level = Arc::new(AtomicU32::new(0));
             let tap = {
@@ -1189,7 +1250,7 @@ mod imp {
                 SFSpeechRecognizerAuthorizationStatus::Authorized,
                 "Speech isn't allowed for this process"
             );
-            let recognizer = recognizer().expect("a recognizer");
+            let recognizer = speech_recognizer().expect("a recognizer");
             // Results on a queue of their own: nothing runs the main queue under the harness.
             unsafe { recognizer.setQueue(&NSOperationQueue::new()) };
             let (heard, results) = async_channel::unbounded();

@@ -29,21 +29,23 @@ pub(super) struct Shown {
     /// The thread and the step last brought into view, and how tall the list was: the next one is as
     /// the agent comes to it, and the user's own scrolling stands until then.
     at: Option<(String, Option<usize>, Pixels)>,
-    /// The thread whose list `scroll` is of, while it's open.
-    drawn: Option<String>,
+    /// The thread whose list `scroll` is of, while it's open, and the first step drawn of it.
+    drawn: Option<(String, usize)>,
     /// Where the pane the composer is in ends, as last laid out (zero: with its window).
     pane_end: Rc<Cell<Pixels>>,
     /// Where the composer itself ends, in the frame being laid out, once its height has settled.
     pub(super) end: Rc<Cell<Option<Pixels>>>,
-    /// As much as the open list can take with the prompt still whole in the pane, where that's less
-    /// than it would, and the pane's end that was found with.
+    /// As tall as the composer can be and still be whole in the pane, where the open list would make
+    /// it taller, and the pane's end that was found with.
     fits: Rc<Cell<Option<(Pixels, Pixels)>>>,
+    /// How tall the rest of the composer was when last laid out: the list has what that leaves.
+    rest: Rc<Cell<Pixels>>,
     /// What else goes into that: the step the agent was on (the turn's rows above come and go with
     /// its steps), whether it was at work, and the text's size.
     fits_for: (Option<usize>, bool, Pixels),
 }
 
-/// How many steps are drawn. The rest are counted.
+/// How many steps are drawn, in a long list those around the one it's at. The rest are counted.
 const ROWS: usize = 200;
 /// A row's height, and the most the open list takes (about ten rows, or a third of the window, or
 /// what its pane has room for).
@@ -78,10 +80,28 @@ impl Composer {
             _ => None,
         };
         let words = on.map(|ix| SharedString::from(steps.steps[ix].text.clone()));
+        // Where it's at between turns too: the step that's next.
+        let near = on.unwrap_or_else(|| {
+            let next = steps.steps.iter().position(|s| s.state != State::Done);
+            next.unwrap_or(total.saturating_sub(1))
+        });
+        // Half of what's drawn at a time, so the rows move seldom.
+        let from = (near / (ROWS / 2)).saturating_sub(1) * (ROWS / 2);
         let rows: Vec<Step> = match open {
-            true => steps.steps.iter().take(ROWS).cloned().collect(),
+            true => (steps.steps.iter().skip(from).take(ROWS).cloned()).collect(),
             false => vec![],
         };
+        let opened = open.then(|| (id.to_string(), from));
+        if self.steps.drawn != opened {
+            // Each opening starts at the top, with nothing measured.
+            self.steps.scroll = ScrollHandle::new();
+            self.steps.drawn = opened;
+            self.steps.at = None;
+            self.steps.fits.set(None);
+        }
+        let tallest = self.tallest((on, working, window.rem_size()), window);
+        // Open, but with no room for a row: the line says what it says while closed.
+        let listed = open && tallest > px(0.);
         let theme = cx.theme().clone();
         let muted = theme.muted_foreground;
         let spoken = match &words {
@@ -133,10 +153,10 @@ impl Composer {
                     .test_support()
                     .flex_none()
                     // Set off from the step's words, where they follow.
-                    .when(words.is_some() && !open, |el| el.font_medium())
+                    .when(words.is_some() && !listed, |el| el.font_medium())
                     .child(title),
             )
-            .children(words.filter(|_| !open).map(|w| {
+            .children(words.filter(|_| !listed).map(|w| {
                 ui::cut_text("steps-bar-words", w)
                     .test_support()
                     .text_color(muted)
@@ -151,18 +171,12 @@ impl Composer {
                 .size(px(MARK))
                 .text_color(muted),
             );
-        let opened = open.then(|| id.to_string());
-        if self.steps.drawn != opened {
-            // Each opening starts at the top, with nothing measured.
-            self.steps.scroll = ScrollHandle::new();
-            self.steps.drawn = opened;
-            self.steps.fits.set(None);
-        }
         let list = open.then(|| {
             let height = self.steps.scroll.bounds().size.height;
             let at = Some((id.to_string(), on, height));
-            if self.steps.at != at {
-                let ix = on.map(|ix| ix.min(rows.len() - 1));
+            if listed && self.steps.at != at {
+                // The count of those before comes first.
+                let ix = on.map(|ix| ix - from + usize::from(from > 0));
                 if ix.is_none_or(|ix| self.bring_into_view(ix)) {
                     self.steps.at = at;
                 } else {
@@ -171,11 +185,21 @@ impl Composer {
                     window.on_next_frame(move |_, cx| view.update(cx, |_, cx| cx.notify()));
                 }
             }
-            let tallest = self.tallest((on, working, window.rem_size()), window);
             let finished = stands == Stands::All;
-            let more = total.saturating_sub(rows.len());
+            let more = total - from - rows.len();
+            let count = |id: &'static str, words: String| {
+                h_flex()
+                    .id(id)
+                    .test_support()
+                    .flex_none()
+                    .min_h(to_rems(ROW))
+                    .pl(px(12. + MARK + 8.))
+                    .text_color(muted)
+                    .child(words)
+            };
             let rows = (rows.into_iter().enumerate())
                 .map(|(ix, step)| {
+                    let ix = from + ix;
                     // An agent can be on several at once; the line names the first.
                     let on = on.is_some() && step.state == State::Active;
                     row(ix, step, on, finished, cx)
@@ -192,22 +216,17 @@ impl Composer {
                         .role(Role::List)
                         .aria_label(t!("composer-steps-list"))
                         .max_h(tallest)
-                        .pt(px(2.))
-                        .pb(px(6.))
+                        .when(listed, |el| el.pt(px(2.)).pb(px(6.)))
                         .overflow_y_scroll()
                         .track_scroll(&self.steps.scroll)
+                        .when(from > 0, |el| {
+                            let words = t!("composer-steps-before", count = from);
+                            el.child(count("steps-bar-before", words))
+                        })
                         .children(rows)
                         .when(more > 0, |el| {
-                            el.child(
-                                h_flex()
-                                    .id("steps-bar-more")
-                                    .test_support()
-                                    .flex_none()
-                                    .min_h(to_rems(ROW))
-                                    .pl(px(12. + MARK + 8.))
-                                    .text_color(muted)
-                                    .child(t!("composer-restore-more", count = more)),
-                            )
+                            let words = t!("composer-restore-more", count = more);
+                            el.child(count("steps-bar-more", words))
                         }),
                 )
                 .vertical_scrollbar(&self.steps.scroll)
@@ -230,7 +249,8 @@ impl Composer {
         )
     }
 
-    /// The most the open list takes: what its pane has room for, and two rows at the least.
+    /// The most the open list takes: what its pane has room for beside the rest of the composer, and
+    /// nothing where that's less than a row.
     fn tallest(&mut self, now: (Option<usize>, bool, Pixels), window: &Window) -> Pixels {
         let window_height = window.viewport_size().height;
         // There may be more room than was found.
@@ -238,26 +258,34 @@ impl Composer {
             self.steps.fits.set(None);
         }
         let wanted = px(TALLEST).min(window_height * 0.34);
-        let least = to_rems(ROW).to_pixels(window.rem_size()) * 2.;
+        let row = to_rems(ROW).to_pixels(window.rem_size());
         // The pane may have grown or shrunk since.
         let end = end_of(&self.steps.pane_end, window_height);
-        let fits = (self.steps.fits.get()).map_or(wanted, |(fits, found)| fits + end - found);
-        wanted.min(fits).max(least)
+        let rest = self.steps.rest.get();
+        let fits =
+            (self.steps.fits.get()).map_or(wanted, |(fits, found)| fits + end - found - rest);
+        match wanted.min(fits) {
+            room if room >= row => room,
+            _ => px(0.),
+        }
     }
 
     /// Whether the composer, with the list open, runs past the end of its pane: the list then gives
     /// that much up.
     fn measure_fit(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let (pane_end, end) = (self.steps.pane_end.clone(), self.steps.end.clone());
-        let fits = self.steps.fits.clone();
+        let (fits, rest) = (self.steps.fits.clone(), self.steps.rest.clone());
+        let height = self.height.clone();
         let me = cx.entity().downgrade();
         canvas(
             move |list, window, cx| {
+                rest.set(height.get() - list.size.height);
                 let Some(end) = end.get() else { return };
                 let pane_end = end_of(&pane_end, window.viewport_size().height);
                 let past = end - pane_end;
-                let now = Some((list.size.height - past, pane_end));
-                if past > px(0.5) && fits.replace(now) != now {
+                let now = Some((height.get() - past, pane_end));
+                // (With no list left to give up, it's the prompt itself that's too tall.)
+                if past > px(0.5) && list.size.height > px(0.) && fits.replace(now) != now {
                     let me = me.clone();
                     cx.defer(move |cx| {
                         let _ = me.update(cx, |_, cx| cx.notify());

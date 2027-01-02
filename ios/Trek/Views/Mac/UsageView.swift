@@ -222,10 +222,28 @@ private struct PlanSays: View {
         if let today, limits.isEmpty {
             Text(today).font(.ui(.subheadline)).foregroundStyle(Trek.muted)
         }
-        if let asOf {
-            let ago = When.short(asOf)
-            Text(ago == "now" ? "As of just now" : "As of \(ago) ago").font(.ui(.footnote)).foregroundStyle(Trek.muted)
+        if let line = UsageAge.line(asOf, limits: limits) {
+            Text(line).font(.ui(.footnote)).foregroundStyle(Trek.muted)
         }
+    }
+}
+
+/// When numbers were read, in words.
+enum UsageAge {
+    static func words(_ at: Int64) -> String {
+        let ago = When.short(at)
+        return ago == "now" ? "As of just now" : "As of \(ago) ago"
+    }
+
+    /// The line under a plan. None where only some of its limits are older: those say so themselves.
+    static func line(_ at: Int64?, limits: [UsageLimit]) -> String? {
+        limits.contains { $0.asOf != nil } ? nil : at.map(words)
+    }
+
+    /// "Resets in 2h 10m · As of 3h ago", what there is of it.
+    static func under(_ limit: UsageLimit, resets: Bool = true) -> String? {
+        let parts = [resets ? limit.resetsAt.map { "Resets \(Resets.until($0))" } : nil, limit.asOf.map(words)].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
 
@@ -262,8 +280,8 @@ struct LimitRow: View {
             // What is left, as the words over it say: a bar that filled with what was used
             // stood nearly empty under "82% left". The mark is where an even pace would have it.
             UsageBar(percent: max(0, 100 - limit.percent), left: true, height: glance ? 3 : 6, pace: pace.map { 1 - $0 })
-            if resets, let at = limit.resetsAt {
-                Text("Resets \(Resets.until(at))").font(.ui(.footnote)).foregroundStyle(Trek.muted)
+            if let line = UsageAge.under(limit, resets: resets) {
+                Text(line).font(.ui(.footnote)).foregroundStyle(Trek.muted)
             }
         }
         .accessibilityElement(children: .combine)

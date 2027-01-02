@@ -15,11 +15,12 @@
 use super::audio::{self, Resampler};
 use super::model::{self, BASE, Fetch};
 use super::recording::{Capture, Shared};
-use super::transcript::{Language, Speech, Transcript};
+use super::transcript::{Language, Transcript};
+use super::voice::Spoken;
 use super::whisper::{self, Decoded, Model, Pass};
 use crate::host::{say, settle};
 use crate::problem::Problem;
-use crate::{Heard, Progress};
+use crate::{Heard, Progress, tongues};
 use async_channel::Sender;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -804,9 +805,15 @@ fn decode(model: &Model, rec: &Shared, control: &Control, heard: &Sender<Heard>,
         Ok(decoder) => decoder,
         Err(e) => return fail(e),
     };
-    let mut speech = Speech::default();
+    let mut speech = Spoken::default();
     let mut text = Transcript::default();
-    let mut language = Language::default();
+    let mut language = Language::new(
+        tongues::chosen().and_then(|tag| tongues::whisper_id(&tag)),
+        trek_i18n::system_languages()
+            .iter()
+            .filter_map(|tag| tongues::whisper_id(tag))
+            .collect(),
+    );
     // Samples given to `speech`; where the last pass ended; the text last said.
     let mut fed = 0;
     let mut decoded = 0;
@@ -927,7 +934,7 @@ fn pass(
     decoder: &mut whisper::Decoder,
     rec: &Shared,
     text: &mut Transcript,
-    speech: &Speech,
+    speech: &Spoken,
     language: &mut Language,
     recorded: usize,
     last: bool,
@@ -938,6 +945,12 @@ fn pass(
         return Ok(Some(recorded));
     };
     let sound = rec.slice(window.clone());
+    let spoken = heard.map_or(0, |h| {
+        h.end
+            .min(window.end)
+            .saturating_sub(h.start.max(window.start))
+    });
+    language.listen(spoken, last, || decoder.languages(&sound));
     let mut stop = vec![control.cancel.clone()];
     if !last {
         stop.push(control.finish.clone());
@@ -949,7 +962,7 @@ fn pass(
         decoder.decode(Pass {
             audio: &audio,
             offset: window.start.saturating_sub(quiet),
-            language: language.kept(),
+            language: language.best(),
             last: care,
             stop: stop.clone(),
         })
@@ -957,12 +970,7 @@ fn pass(
     else {
         return Ok(None);
     };
-    let spoken = heard.map_or(0, |h| {
-        h.end
-            .min(window.end)
-            .saturating_sub(h.start.max(window.start))
-    });
-    language.guessed(decoded.language, spoken);
+    language.told(decoded.language);
     text.heard(window.clone(), decoded.segments);
     Ok(Some(window.end))
 }
@@ -1405,7 +1413,8 @@ mod tests {
     #[cfg(windows)] // Its words, and their timing, are Windows' synthesizer's.
     #[test]
     fn a_spoken_sentence_is_heard() {
-        use super::super::transcript::{Language, Speech, Transcript};
+        use super::super::transcript::{Language, Transcript};
+        use super::super::voice::Spoken;
         use super::{audio, model, whisper};
         let found = std::env::var_os("TREK_DICTATE_MODEL")
             .map(std::path::PathBuf::from)
@@ -1450,7 +1459,7 @@ mod tests {
         let loaded = loading.elapsed();
         let mut decoder = model.decoder().expect("a decoder");
         let rec = super::Shared::recorded(sound.clone());
-        let mut speech = Speech::default();
+        let mut speech = Spoken::default();
         speech.push(&sound);
         assert!(speech.heard().is_some(), "the voice is heard as speech");
         let control = super::Control::default();
@@ -1509,5 +1518,21 @@ mod tests {
             Some("en"),
             "the language is kept from the first pass"
         );
+
+        // A quick pass over a second of it leaves a guess its whole window (the "Trek:" change in
+        // whisper.cpp): with what such a pass looks at, plain English came back as Latvian.
+        let fresh = model.decoder().expect("a decoder").languages(&sound);
+        let quick = whisper::Pass {
+            audio: &sound[..audio::RATE as usize],
+            offset: 0,
+            language: Some(0),
+            last: false,
+            stop: vec![],
+        };
+        decoder.decode(quick).expect("a quick pass");
+        let after = decoder.languages(&sound).expect("a guess");
+        for (id, (a, b)) in fresh.expect("a guess").iter().zip(&after).enumerate() {
+            assert!((a - b).abs() < 0.001, "language {id}: {a} fresh, {b} after");
+        }
     }
 }

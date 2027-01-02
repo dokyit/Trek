@@ -26,7 +26,7 @@ impl Running {
     }
 
     /// "2 threads", "1 thread and the iPhone update", "Trek's work".
-    fn named(self) -> String {
+    pub(crate) fn named(self) -> String {
         match (self.chats, self.phone) {
             (0, true) => t!("updater-work-phone"),
             (0, false) => t!("updater-work-trek"),
@@ -41,7 +41,7 @@ impl Running {
     }
 
     /// "2 threads are running."
-    fn runs(self) -> String {
+    pub(crate) fn runs(self) -> String {
         match (self.chats, self.phone) {
             (0, true) => t!("updater-phone-running"),
             (0, false) => t!("updater-trek-running"),
@@ -51,7 +51,7 @@ impl Running {
     }
 
     /// Whether what `named` says is plural, as the messages with `$many` ask.
-    fn many(self) -> &'static str {
+    pub(crate) fn many(self) -> &'static str {
         if self.chats > 1 || (self.chats == 1 && self.phone) {
             "yes"
         } else {
@@ -77,6 +77,17 @@ pub struct Moment {
     pub typing: bool,
     /// Files open in the editor with edits not saved: nothing brings those back after a restart.
     pub unsaved: usize,
+}
+
+impl Moment {
+    /// A restart now would stop or lose something it wouldn't have at `then`.
+    pub fn costs_more_than(self, then: Moment) -> bool {
+        let (now, was) = (self.running, then.running);
+        now.chats > was.chats
+            || (now.phone && !was.phone)
+            || (now.other && !was.other)
+            || self.unsaved > then.unsaved
+    }
 }
 
 /// What holds a restart the user asked for back.

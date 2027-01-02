@@ -3,7 +3,8 @@ import SwiftUI
 // Basecamp's numbers, as the Mac draws them now (`basecamp_v2`): the range's totals, turns over
 // time, how long agents waited, and tables by project and by model. On the page's own ground, no
 // card: on a phone the Mac's row of figures stands three to a row and its tables are two-line
-// rows; in a wide pane they are one column beside what needs the user (`BasecampNow`).
+// rows; in a wide pane they are one column beside what needs the user (`BasecampNow`), or have
+// its wide column while nothing does, the figures then side by side as on the Mac.
 
 /// "Usage", and the range its numbers are for, picked at the title's end.
 struct BasecampRangeTitle: View {
@@ -122,11 +123,12 @@ private struct SectionTitle: View {
 
 // MARK: Totals
 
-/// The range's totals. On a phone the cost leads and the rest stand three to a row; in a wide
-/// pane's column they are a list, a figure a line.
+/// The range's totals. On a phone the cost leads and the rest stand three to a row (all in one in
+/// a wide pane's wide column); in its narrow one they are a list, a figure a line.
 private struct Totals: View {
     var totals: BasecampTotals
     @Environment(\.basecampWide) private var wide
+    @Environment(\.basecampAcross) private var across
 
     private struct Figure: Identifiable {
         var label: String
@@ -181,11 +183,11 @@ private struct Totals: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(priced ? "Cost, about \(totals.cost) at API prices" : "Cost: no price for these tokens")
                 Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 16) {
-                    ForEach(0..<2, id: \.self) { r in
+                    ForEach(0..<(figures.count + across - 1) / across, id: \.self) { r in
                         GridRow {
-                            ForEach(0..<3, id: \.self) { c in
-                                if r * 3 + c < figures.count {
-                                    let f = figures[r * 3 + c]
+                            ForEach(0..<across, id: \.self) { c in
+                                if r * across + c < figures.count {
+                                    let f = figures[r * across + c]
                                     VStack(alignment: .leading, spacing: 3) {
                                         Text(f.label)
                                             .font(.ui(.footnote))

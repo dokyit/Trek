@@ -346,6 +346,11 @@ impl Workspace {
         }
     }
 
+    /// The user has typed something in this run that isn't sent.
+    pub(crate) fn has_typed(&self) -> bool {
+        self.unsent.typed.is_some()
+    }
+
     /// Thread `id` was deleted: what was typed for it goes too.
     pub(super) fn forget_unsent(&mut self, id: &str) {
         let its = ["thread:", SWITCH_KEY, QUEUE_KEY, WAITS_KEY].map(|kind| format!("{kind}{id}"));

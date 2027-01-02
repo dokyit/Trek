@@ -1177,7 +1177,7 @@ pub fn releases_notes(
                                     crate::md::with_images(
                                         gpui_kit::component::text::TextView::markdown(
                                             (id, i),
-                                            quiet_headings(&r.notes),
+                                            quiet_headings(trek_core::changelog::in_full(&r.notes)),
                                         ),
                                     )
                                     .selectable(true),

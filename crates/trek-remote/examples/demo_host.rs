@@ -1333,6 +1333,7 @@ impl RemoteHost for DemoHost {
             percent,
             resets_at,
             window: window.into(),
+            as_of: None,
         };
         Ok(Usage {
             providers: vec![

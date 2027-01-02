@@ -244,27 +244,26 @@ struct RowsMovedTests {
 /// The line Basecamp says in place of its lists.
 struct BasecampQuietTests {
     @Test func somethingNeedsYou() {
-        #expect(BasecampQuiet.of(needs: 2, review: 0, working: 0, listsWork: true) == .busy)
+        #expect(BasecampQuiet.of(needs: 2, review: 0, working: 3) == .busy)
         #expect(BasecampQuiet.busy.words() == nil)
     }
 
     @Test func nothingNeedsYouOverWhatIsListed() {
-        #expect(BasecampQuiet.of(needs: 0, review: 3, working: 0, listsWork: false) == .nothingNeedsYou)
-        #expect(BasecampQuiet.of(needs: 0, review: 0, working: 2, listsWork: true) == .nothingNeedsYou)
+        #expect(BasecampQuiet.of(needs: 0, review: 3, working: 0) == .nothingNeedsYou)
         #expect(BasecampQuiet.nothingNeedsYou.words() == "Nothing needs you")
     }
 
-    @Test func aPhoneCountsTheWorkItDoesNotList() {
-        #expect(BasecampQuiet.of(needs: 0, review: 0, working: 2, listsWork: false) == .atWork(2))
+    /// On an iPad as on an iPhone: no row here says that threads work, so the line does.
+    @Test func threadsAtWorkAreCountedWhereNothingIsListed() {
+        #expect(BasecampQuiet.of(needs: 0, review: 0, working: 2) == .atWork(2))
         #expect(BasecampQuiet.atWork(2).words() == "Nothing needs you. 2 threads are at work.")
         #expect(BasecampQuiet.atWork(1).words() == "Nothing needs you. 1 thread is at work.")
         // With rows under it, the line stays short.
-        #expect(BasecampQuiet.of(needs: 0, review: 1, working: 2, listsWork: false) == .nothingNeedsYou)
+        #expect(BasecampQuiet.of(needs: 0, review: 1, working: 2) == .nothingNeedsYou)
     }
 
     @Test func nothingAtAll() {
-        #expect(BasecampQuiet.of(needs: 0, review: 0, working: 0, listsWork: true) == .idle)
-        #expect(BasecampQuiet.of(needs: 0, review: 0, working: 0, listsWork: false) == .idle)
+        #expect(BasecampQuiet.of(needs: 0, review: 0, working: 0) == .idle)
         #expect(BasecampQuiet.idle.words() == "Nothing needs you, and nothing is running")
     }
 
@@ -301,6 +300,68 @@ struct WaitingElsewhereTests {
             try row(["id": "pc:b", "run_state": "failed", "section": "settled"]),
         ]
         #expect(BasecampQuiet.elsewhere(threads, owns: owns) == 0)
+    }
+}
+
+/// What Basecamp counts as at work: "nothing is running" and the art that comes up with it are
+/// only for a computer on which nothing runs.
+@MainActor
+struct AtWorkOnTheComputerTests {
+    private func count(_ threads: ThreadSummary...) -> Int {
+        BasecampQuiet.atWork(threads, owns: { $0.hasPrefix("mac:") })
+    }
+
+    /// The computer's list keeps a pinned thread under "Pinned" while it works, and a snoozed or
+    /// settled one in its place too.
+    @Test(arguments: ["working", "inbox", "pinned", "snoozed", "settled"])
+    func aThreadAtWorkCountsWhereverItIsKept(section: String) throws {
+        #expect(count(try row(["id": "mac:a", "run_state": "working", "section": section])) == 1)
+        #expect(count(try row(["id": "mac:b", "busy_in_background": true, "section": section])) == 1)
+        #expect(count(try row(["id": "mac:c", "background": ["pnpm dev"], "section": section])) == 1)
+        #expect(count(try row(["id": "mac:d", "section": section])) == 0)
+    }
+
+    @Test func onlyThisComputersOwnThreadsCount() throws {
+        #expect(count(try row(["id": "pc:a", "run_state": "working", "section": "working"])) == 0)
+        // A sub-agent's thread: the one that sent it counts.
+        #expect(count(try row(["id": "mac:b", "run_state": "working", "section": "working"]),
+                      try row(["id": "mac:c", "run_state": "working", "section": "working", "parent_id": "mac:b"])) == 1)
+    }
+}
+
+/// Where a wide Basecamp has the range's numbers, and when they may change columns.
+struct NumbersPlaceTests {
+    @Test func theyHaveTheWideColumnOnlyWhileNothingIsListed() {
+        #expect(NumbersPlace.of(clear: true, artComesUp: false) == .main)
+        #expect(NumbersPlace.of(clear: false, artComesUp: false) == .beside)
+        // The look's art comes up in the wide column once nothing runs: it keeps it.
+        #expect(NumbersPlace.of(clear: true, artComesUp: true) == .beside)
+        #expect(NumbersPlace.of(clear: false, artComesUp: true) == .beside)
+    }
+
+    @Test func nothingMovesUnderAFinger() {
+        #expect(NumbersPlace.follows(seen: true, atTop: true, touched: true, spoken: false, sinceTouch: 60) == .later)
+        // Scrolled: what is read would leave the screen.
+        #expect(NumbersPlace.follows(seen: true, atTop: false, touched: false, spoken: false, sinceTouch: 60) == .later)
+        // VoiceOver's place on the page isn't a touch.
+        #expect(NumbersPlace.follows(seen: true, atTop: true, touched: false, spoken: true, sinceTouch: 60) == .later)
+    }
+
+    @Test func theyGoOverOnceThePageIsLeftAlone() {
+        #expect(NumbersPlace.follows(seen: true, atTop: true, touched: false, spoken: false, sinceTouch: 0.5) == .after(NumbersPlace.rest - 0.5))
+        #expect(NumbersPlace.follows(seen: true, atTop: true, touched: false, spoken: false, sinceTouch: NumbersPlace.rest) == .now)
+    }
+
+    /// In one column, or under another page, there is nothing to jump.
+    @Test func unseenTheyGoAtOnce() {
+        #expect(NumbersPlace.follows(seen: false, atTop: false, touched: true, spoken: true, sinceTouch: 0) == .now)
+    }
+
+    @Test func theLineSaysWhatCameIn() {
+        #expect(BasecampArrived.words(needs: 1, review: 3) == "1 thread needs you")
+        #expect(BasecampArrived.words(needs: 2, review: 0) == "2 threads need you")
+        #expect(BasecampArrived.words(needs: 0, review: 1) == "1 thread needs review")
+        #expect(BasecampArrived.words(needs: 0, review: 4) == "4 threads need review")
     }
 }
 
