@@ -1432,6 +1432,13 @@ pub fn stopped_note(rule: &PermissionRule, verdict: &Verdict, call: &Call) -> Sa
     if rule.is_built_in() {
         return said!("notice-rule-stopped-keychain", what = shown);
     }
+    if verdict.too_long {
+        return said!(
+            "notice-rule-stopped-unsure",
+            what = shown,
+            rule = rule.said()
+        );
+    }
     said!("notice-rule-stopped", what = shown, rule = rule.said())
 }
 

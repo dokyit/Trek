@@ -1,6 +1,7 @@
 ## The user's permission rules
 
-# $action is Allow, Ask or Deny. It goes into `notice-rule-stopped`.
+# $action is Allow, Ask or Deny. It goes into `notice-rule-stopped` and
+# `notice-rule-stopped-unsure`.
 notice-rule-command = { $action } command `{ $pattern }`
 notice-rule-edit = { $action } file edit `{ $pattern }`
 notice-rule-fetch = { $action } web fetch `{ $pattern }`
@@ -17,6 +18,7 @@ notice-rule-stopped-pages = Trek stopped `{ $what }`: this bot reads pages throu
 notice-rule-stopped-own-apps = Trek stopped `{ $what }`: a bot's commands don't use your messages, contacts, calendar or reminders.
 notice-rule-stopped-keychain = Trek stopped `{ $what }`: agents don't read Trek's own Keychain items.
 notice-rule-stopped-long = Trek stopped `{ $what }`: it's too long or too involved for Trek to check whole.
+notice-rule-stopped-unsure = Trek stopped `{ $what }`: it's too long or too involved to check against your rule ({ $rule }).
 
 ## A turn cut off, and what Trek does about one that failed
 

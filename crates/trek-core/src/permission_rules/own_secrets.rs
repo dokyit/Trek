@@ -610,12 +610,14 @@ fn strings_listed(code: &str) -> Vec<&str> {
     let mut from = 0;
     // Where the item being read starts; none once it's known to be a string.
     let mut item = Some(0);
-    while from < MAX_STRING
-        && let Some(at) = code[from..].find(['\'', '"', '[', ']', '(', ')', ','])
-    {
-        let at = from + at;
+    while from < MAX_STRING {
+        let next = code[from..].find(['\'', '"', '[', ']', '(', ')', ',']);
+        // (The next one may be far off, and is looked for a character at a time.)
+        work::spend(24 + next.unwrap_or(code.len() - from));
+        let Some(at) = next.map(|at| from + at) else {
+            break;
+        };
         from = at + 1;
-        work::spend(24);
         let bare = item.is_some_and(|item| !code[item..at].trim().is_empty());
         match code.as_bytes()[at] {
             b',' => {
@@ -635,10 +637,11 @@ fn strings_listed(code: &str) -> Vec<&str> {
             b']' | b')' => open -= 1,
             quote => {
                 item = None;
-                let Some(end) = code[from..].find(char::from(quote)) else {
+                let end = code[from..].find(char::from(quote));
+                work::text(&code[from..end.map_or(code.len(), |end| from + end)]);
+                let Some(end) = end else {
                     break;
                 };
-                work::text(&code[from..from + end]);
                 out.push(&code[from..from + end]);
                 from += end + 1;
             }

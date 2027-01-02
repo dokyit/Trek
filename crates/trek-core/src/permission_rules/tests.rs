@@ -3685,6 +3685,8 @@ fn a_line_past_the_budget_is_refused_as_too_long() {
             assert!(v.action == RuleAction::Deny && v.too_long, "{v:?}");
             let refusal = refusal_for(&rules[v.rule], &v);
             assert!(refusal.contains("too long"), "{refusal}");
+            let note = stopped_note(&rules[v.rule], &v, &call);
+            assert!(note.contains("too long"), "{note}");
         }
         assert_eq!(decide(&[allow("*")], &call, None), None);
     }
