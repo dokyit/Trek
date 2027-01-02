@@ -2099,6 +2099,8 @@ fn every_animation_goes_through_the_motion_policy() {
         "composer.rs",
         // The Compact shimmer, still without motion.
         "context_popover.rs",
+        // The painting coming off the window after an update: Workspace::motion, motion::scaled.
+        "cover.rs",
         // What's laid out over the board, placed again once the pane has another size: not motion.
         "designs/chrome.rs",
         // The view's glide and the fade as a frame opens: motion::enabled, at the motion scale.
@@ -2125,6 +2127,9 @@ fn every_animation_goes_through_the_motion_policy() {
         "thread_window.rs",
         // The strip re-measured: not motion.
         "tabs.rs",
+        // The painting and numerals coming in, and going over the window for a restart:
+        // Workspace::motion, motion::scaled.
+        "update_card.rs",
         // Entrances and the hover lift: motion::enabled, at the motion scale.
         "visualization/mod.rs",
     ];

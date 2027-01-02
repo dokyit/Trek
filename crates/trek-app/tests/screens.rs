@@ -1877,11 +1877,17 @@ fn an_update_shows_every_release_it_brings_and_the_history_before_it() {
             trek.render(cx);
             trek.click(cx, "updater");
             trek.render(cx);
+            trek.click(cx, "updater-everything");
+            trek.render(cx);
             assert!(
                 trek.visible(cx, "updater-notes"),
                 "the sidebar's update card lists them too"
             );
+            // Back to the card, then away.
             trek.press(cx, "escape");
+            trek.press(cx, "escape");
+            trek.render(cx);
+            assert!(!trek.visible(cx, "update-card"));
             trek.update(cx, |ws, cx| {
                 ws.navigate(Route::Settings(SettingsPage::Updates), cx)
             });

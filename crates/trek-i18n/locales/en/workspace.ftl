@@ -90,6 +90,62 @@ updater-version-once-typed = Trek { $version } installs once you've stopped typi
 updater-in-a-moment = Installs in a moment
 updater-version-in-a-moment = Trek { $version } installs in a moment.
 
+## The update card: its heading, the words under it and its buttons. { $work } and { $many } as above
+
+updater-card-close = Close
+updater-card-found = A new version of Trek
+updater-card-have = You have { $version }.
+updater-card-skip = Skip this version
+updater-card-downloading = Downloading · { $percent }%
+updater-card-downloading-note = You can close this. The download carries on.
+updater-card-checking = Checking the download
+updater-card-checking-note = Trek makes sure it is signed, then unpacks it.
+updater-card-ready = Ready to install
+updater-card-ready-note = Trek closes and comes back in a few seconds. If you wait, it installs when you quit.
+updater-card-on-quit-whenever = It installs when you quit. Restart whenever suits.
+updater-card-on-quit = It installs when you quit.
+updater-card-never-mid-turn = Trek never restarts in the middle of a turn, so it waits.
+updater-card-waits = Trek waits until that is done.
+updater-card-install-when = Install when { $work } { $many ->
+    [yes] finish
+   *[no] finishes
+}
+updater-card-stop = Stop { $work } and install
+updater-card-unsaved = { $files ->
+    [one] 1 file has edits you haven't saved.
+   *[other] { $files } files have edits you haven't saved.
+}
+updater-card-can-wait = Trek can wait until you save { $files ->
+    [one] it
+   *[other] them
+}.
+updater-card-install-saved = Install once { $files ->
+    [one] it's saved
+   *[other] they're saved
+}
+updater-card-lose = Install now and lose { $files ->
+    [one] the edits
+   *[other] them
+}
+updater-card-edits-too = Going ahead now also loses unsaved edits in { $files ->
+    [one] 1 file
+   *[other] { $files } files
+}.
+updater-card-carry-on = Carry on working. Trek counts down ten seconds first, and you can still stop it.
+updater-card-not-yet = Don't install yet
+updater-card-check-failed = Couldn't check for updates
+updater-card-download-failed = The update didn't download
+updater-card-install-failed = The update didn't install
+updater-card-restart-failed = Trek didn't restart
+updater-card-blocked = Trek can't update from here
+updater-card-up-to-date = Nothing new to install
+updater-card-idle = Updates
+updater-card-installed-today = Installed today. You had { $from }.
+updater-card-had = You had { $from }.
+updater-card-everything = See everything that changed
+updater-card-details = Details
+updater-card-back = Back
+
 ## Why this copy of Trek can't update itself, and what to do
 
 blocker-dev = This is a development build.

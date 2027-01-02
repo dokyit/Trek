@@ -71,6 +71,10 @@ pub struct TrekWindow {
     pub palette: Entity<CommandPalette>,
     /// Attachments up close, over everything else in the window.
     pub preview: Entity<crate::image_preview::ImagePreview>,
+    /// What the updater has to say, when it's asked.
+    pub update_card: Entity<crate::update_card::UpdateCard>,
+    /// After an update, the painting clearing off the window.
+    pub reveal: Entity<crate::cover::Reveal>,
     /// Takes keyboard focus when whatever had it leaves the screen (the composer, once a settings
     /// page opens): with nothing focused, keys reach none of the window's shortcuts, ⌘K included.
     focus: FocusHandle,
@@ -340,6 +344,8 @@ impl TrekWindow {
             )
         });
         let preview = cx.new(|cx| crate::image_preview::ImagePreview::new(window, cx));
+        let update_card = cx.new(|cx| crate::update_card::UpdateCard::new(workspace.clone(), cx));
+        let reveal = cx.new(|cx| crate::cover::Reveal::new(workspace.clone(), cx));
         let subscriptions = vec![
             // The dock's showing and hiding changes the chat column's layout.
             cx.observe(&terminal_dock, |_, _, cx| cx.notify()),
@@ -365,6 +371,9 @@ impl TrekWindow {
                     | WorkspaceEvent::OpenPalette => {}
                     // Settings' to hear (`manager_login_ended`).
                     WorkspaceEvent::SetupFinished { .. } => {}
+                    WorkspaceEvent::OpenUpdateCard { whats_new } => this
+                        .update_card
+                        .update(cx, |card, cx| card.open(*whats_new, window, cx)),
                     // Its composer's (`Composer::open_stop`).
                     WorkspaceEvent::ChooseStop { .. } => {}
                     // The editor's AI side bar takes these (`ide::ai::AiPane`).
@@ -653,7 +662,11 @@ impl TrekWindow {
             // says so itself, `RightPanel::close`), they rest on the anchor, inside the window's
             // shortcuts: a composer given them then would blink on every frame.
             cx.on_focus_lost(window, |this, window, cx| {
-                if window.focused(cx).is_some() {
+                let card = this.update_card.clone();
+                if card.read(cx).is_open() {
+                    // A link or a button of its that's gone: Escape still closes it.
+                    card.update(cx, |card, cx| card.hold_keys(window, cx))
+                } else if window.focused(cx).is_some() {
                     this.focus_screen(window, cx)
                 } else {
                     this.focus.focus(window, cx)
@@ -798,6 +811,8 @@ impl TrekWindow {
             onboarding,
             palette,
             preview,
+            update_card,
+            reveal,
             focus: cx.focus_handle(),
             composer_changed: true,
             panel_drag: None,
@@ -3466,12 +3481,17 @@ impl Render for TrekWindow {
             // ⌘K, drawn over everything else in the window.
             .child(self.palette.clone())
             .child(self.preview.clone())
+            .child(self.update_card.clone())
             .children(crate::motion::leaving_sheet(window, cx))
+            .child(self.reveal.clone())
             // Windows: the caption buttons stay reachable over what covers the title bar.
             .children(
-                (self.palette.read(cx).open || self.preview.read(cx).is_open())
-                    .then(|| crate::chrome::caption_over_overlays(window, cx))
-                    .flatten(),
+                (self.palette.read(cx).open
+                    || self.preview.read(cx).is_open()
+                    || self.update_card.read(cx).is_open()
+                    || self.reveal.read(cx).showing())
+                .then(|| crate::chrome::caption_over_overlays(window, cx))
+                .flatten(),
             )
             // Over everything while an edge is in hand.
             .children(drag_cover)

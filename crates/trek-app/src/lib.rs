@@ -18,10 +18,12 @@ pub mod changes_card;
 pub mod chrome;
 mod clipboard;
 pub mod clone_dialog;
+pub mod come_back;
 pub mod command_palette;
 pub mod composer;
 pub mod context_popover;
 pub mod cost;
+pub mod cover;
 pub mod deep_link;
 pub mod designs;
 pub mod diff_review;
@@ -108,6 +110,7 @@ pub use trek_time as time;
 pub mod toast;
 pub mod tray;
 pub mod ui;
+pub mod update_card;
 pub use trek_updater as updater;
 #[cfg(target_os = "linux")]
 pub mod linux_gtk;
@@ -403,6 +406,8 @@ pub fn run() {
         }
     };
     perf::phase("claim");
+    // This Trek is the one for its folder: back from an update, its painting is begun now.
+    come_back::look_ahead();
 
     // `trek://` links (editors, browsers) arrive as bare strings with no App context;
     // they wait on a channel until the app's update loop picks them up.
@@ -545,6 +550,8 @@ pub fn run() {
             single_instance::no_window(&why);
         }
         perf::phase("window");
+        // After an update: the panel, and the threads that had windows of their own.
+        come_back::finish(&ws, !background, cx);
         // After the main window: the card asking about usage data goes up in it.
         privacy::start(&ws, cx);
         bots::runs_on::ask(&ws, cx);
