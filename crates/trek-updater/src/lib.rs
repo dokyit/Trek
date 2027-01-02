@@ -10,6 +10,7 @@ use trek_core::update::{AvailableUpdate, Blocker, Found};
 use trek_i18n::{Said, said, t};
 
 pub mod art;
+pub mod card;
 pub mod wait;
 
 /// A quarter of an hour between background checks, on every channel. Stable releases come out
@@ -235,6 +236,8 @@ pub struct Updater {
     /// A staged update a newer release took the place of, for the caller to delete
     /// (`take_replaced`).
     replaced: Option<PathBuf>,
+    /// How far the last try got, for a `Failed` status.
+    pub failure: card::Failure,
     generation: u64,
     cancel: Option<Arc<AtomicBool>>,
 }
@@ -299,6 +302,7 @@ impl Updater {
             Err(e) => {
                 tracing::warn!("update check failed: {e}");
                 self.next_check = Some(now + RETRY_AFTER_MS);
+                self.failure = card::Failure::Check;
                 self.status = match &self.offer {
                     _ if user_initiated => {
                         UpdateStatus::Failed(said!("updater-check-failed", error = e))
@@ -454,6 +458,10 @@ impl Updater {
                         BAD_RELEASE_WAIT_MS
                     },
                 );
+                self.failure = card::Failure::Download(match self.status {
+                    UpdateStatus::Downloading { progress, .. } => progress,
+                    _ => 0.,
+                });
                 self.status = UpdateStatus::Failed(said!(
                     "updater-update-failed",
                     version = version,

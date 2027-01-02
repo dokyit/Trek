@@ -110,6 +110,7 @@ pub use trek_time as time;
 pub mod toast;
 pub mod tray;
 pub mod ui;
+pub mod update_card;
 pub use trek_updater as updater;
 #[cfg(target_os = "linux")]
 pub mod linux_gtk;

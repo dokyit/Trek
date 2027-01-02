@@ -2106,6 +2106,20 @@ impl SettingsView {
                 }))
         });
         let cost = view.choices.as_ref().and_then(|c| c.now.clone());
+        // The update card, where there's something for it to say.
+        let details = ws.update_has_details().then(|| {
+            Button::new("update-details")
+                .small()
+                .ghost()
+                .label(t!("updater-card-details"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.workspace.update(cx, |_, cx| {
+                        cx.emit(crate::workspace::WorkspaceEvent::OpenUpdateCard {
+                            whats_new: false,
+                        })
+                    })
+                }))
+        });
         // The old copy Trek left when it moved: a row of its own, so an update on offer keeps its button.
         let old_copy = ws.old_copy_view().map(|old| {
             let button =
@@ -2195,6 +2209,7 @@ impl SettingsView {
                 h_flex()
                     .flex_none()
                     .gap(px(6.))
+                    .children(details)
                     .children(later)
                     .children(secondary)
                     .children(action),

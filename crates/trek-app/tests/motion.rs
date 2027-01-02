@@ -2127,6 +2127,9 @@ fn every_animation_goes_through_the_motion_policy() {
         "thread_window.rs",
         // The strip re-measured: not motion.
         "tabs.rs",
+        // The painting and numerals coming in, and going over the window for a restart:
+        // Workspace::motion, motion::scaled.
+        "update_card.rs",
         // Entrances and the hover lift: motion::enabled, at the motion scale.
         "visualization/mod.rs",
     ];

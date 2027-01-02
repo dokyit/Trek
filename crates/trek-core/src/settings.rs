@@ -1867,6 +1867,9 @@ pub struct Updates {
     /// The version whose "What's new" the user has seen. Behind the running version after an
     /// update, until they open it.
     pub seen_notes: String,
+    /// The version the user skipped: the sidebar doesn't offer it. A newer one is offered as usual.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub skipped: String,
     /// Look for new versions of the agent CLIs (`agent_update`) at launch and every 12 hours.
     pub check_agents: bool,
     /// Windows: update the installed Trek while it's closed, every half hour while the user is
@@ -1884,6 +1887,7 @@ impl Default for Updates {
             auto_download: true,
             feed_url: crate::update::OFFICIAL_FEED.into(),
             seen_notes: String::new(),
+            skipped: String::new(),
             check_agents: true,
             while_closed: false,
         }
