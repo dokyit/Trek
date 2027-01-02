@@ -352,6 +352,8 @@ fn report(agent: &AgentId, with_usage: bool) -> AgentStatus {
         fast: None,
         context: None,
         caps: None,
+        about: None,
+        older: false,
     }];
     st
 }

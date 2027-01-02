@@ -1896,7 +1896,8 @@ impl Workspace {
                 prefs.agent = agent;
             }
         }
-        let models = self.models_for(&prefs.agent);
+        // With the one it runs on, which may be an older one the list leaves out.
+        let models = self.models_with(&prefs.agent, prefs.model.as_deref());
         if let Some(model) = &req.model {
             if !models.is_empty() && !models.iter().any(|m| &m.id == model) {
                 return Err(tr::HostError::not_found(format!(

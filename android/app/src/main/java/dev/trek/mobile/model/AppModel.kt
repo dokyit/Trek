@@ -122,6 +122,11 @@ data class HostUi(
 ) {
     val kind: MachineKind get() = MachineKind.of(platform)
     val connected: Boolean get() = state is ConnectionState.Connected
+    /**
+     * Words of an answer can go to other models too: it answers, takes consultants (the composer's
+     * consult chip goes by the same) and has models to pick from. The iPhone's `wordsActions`.
+     */
+    fun consults(agents: List<AgentOption>): Boolean = connected && "consult" in features && agents.isNotEmpty()
     /** It should be there and isn't. The demo coming up is neither. */
     val isAway: Boolean get() = !connected && state != ConnectionState.Stopped && !(hostId == DemoHost.ID && version == null)
     /** No "New thread" while the computer can't be trusted or has refused this phone. */
@@ -1289,6 +1294,7 @@ class AppModel(
         ask = { id, message, timeout -> (connections[id] ?: throw RequestFailed("That computer isn't paired any more.")).request(message, timeout) },
         rouse = { id, long -> connections[id]?.rouse(long) },
         rest = { connections[it]?.rest() },
+        lookOnce = { connections[it]?.wake() },
         woken = { held.waking(it) },
         notWoken = { id, why -> held.failed(id, why) },
         // Found gone as the app came back to the front, it may have gone long before.
@@ -1451,6 +1457,8 @@ class AppModel(
             candidates = { store.all().firstOrNull { it.hostId == hostId }?.candidates ?: emptyList() },
             appVersion = appVersion,
             name = { _ui.value.hosts.firstOrNull { it.hostId == hostId }?.name ?: p.name },
+            // Once the packet is on its way, waking it dials by itself.
+            mayLook = { hostNow(hostId)?.waking == null },
             listener = object : TrekConnection.Listener {
                 override fun onState(state: ConnectionState) {
                     if (!current()) return

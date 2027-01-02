@@ -333,6 +333,7 @@ composer-account-note = Another account goes on in a new session, from a recap o
 composer-model-search = Search models
 composer-models-favorite = Favorite models
 composer-models-through = Models through { $agent }
+composer-models-older = Older models
 composer-model-use = Use "{ $model }"
 composer-model-favorites = Favorites
 composer-models-loading = Loading models…

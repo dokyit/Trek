@@ -115,6 +115,8 @@ notice-claude-task-not-stopped = Claude Code couldn't stop the background task: 
 notice-claude-change-refused = Claude Code didn't apply the change: { $why }
 error-claude-no-reason = it didn't say why
 error-claude-rejected = Claude Code rejected the change.
+# { $model }: a model's name, "Opus 5". The row has Retry with another model under it.
+error-claude-model = Claude Code can't run { $model } on your account. It may have been retired, or your plan may not include it. Your message is still here: retry it with another model.
 
 ## Codex
 

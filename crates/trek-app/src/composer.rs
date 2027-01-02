@@ -249,11 +249,13 @@ pub fn model_name(models: &[ModelInfo], id: &str) -> String {
 }
 
 /// The agent's default when the thread hasn't picked one: the newest Opus for Claude (5.6, or 5.5
-/// where the list has no 5.6), the first live model otherwise.
+/// where the list has no 5.6), the first live model otherwise; an older one only where there's
+/// nothing else.
 pub fn default_model(models: &[ModelInfo]) -> Option<&ModelInfo> {
     ["claude-opus-5-6", "claude-opus-5-5"]
         .iter()
-        .find_map(|id| models.iter().find(|m| m.id == *id))
+        .find_map(|id| models.iter().find(|m| m.id == *id && !m.older))
+        .or_else(|| models.iter().find(|m| !m.older))
         .or_else(|| models.first())
 }
 
@@ -326,13 +328,14 @@ pub fn find_model(ws: &crate::workspace::Workspace, query: &str) -> Option<(Agen
         ]
         .contains(&q)
     };
+    let partly = |(_, m): &&(AgentId, ModelInfo)| {
+        m.name.to_lowercase().contains(&q) || m.id.to_lowercase().contains(&q)
+    };
+    // "sol" is the current Sol, wherever an older one comes in the list.
     all.iter()
         .find(named)
-        .or_else(|| {
-            all.iter().find(|(_, m)| {
-                m.name.to_lowercase().contains(&q) || m.id.to_lowercase().contains(&q)
-            })
-        })
+        .or_else(|| all.iter().filter(|(_, m)| !m.older).find(partly))
+        .or_else(|| all.iter().find(partly))
         .cloned()
 }
 
@@ -351,7 +354,7 @@ pub fn consult_agents(ws: &crate::workspace::Workspace) -> Vec<AgentId> {
 }
 
 /// Every model on offer for an arena, each agent's default first, then its others, smartest
-/// first.
+/// first; the older ones after every current one, so that none is taken in its place.
 pub fn arena_options(ws: &crate::workspace::Workspace) -> Vec<(AgentId, ModelInfo)> {
     let (mut defaults, mut others) = (vec![], vec![]);
     for agent in consult_agents(ws) {
@@ -366,6 +369,7 @@ pub fn arena_options(ws: &crate::workspace::Workspace) -> Vec<(AgentId, ModelInf
             }
         }
     }
+    others.sort_by_key(|(_, m)| m.older);
     defaults.append(&mut others);
     defaults
 }
@@ -7854,6 +7858,8 @@ mod tests {
             fast: None,
             context: None,
             caps: None,
+            about: None,
+            older: false,
         };
         // A thread on the plain id, with only the 1M one listed: named, not shown raw.
         assert_eq!(

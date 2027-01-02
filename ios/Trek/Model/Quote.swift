@@ -27,6 +27,7 @@ nonisolated struct Quote: Equatable, Identifiable, Sendable {
     /// draft is kept to `DraftBook.maxLength` characters, and the quotes come first: past this
     /// they'd push out what was typed.
     static let longest = 10_000
+    static let tooLong = "That's too long to quote. Pick a shorter part."
 
     /// The message: `quotes`, then `words`.
     static func prepend(_ quotes: [Quote], _ words: String) -> String {

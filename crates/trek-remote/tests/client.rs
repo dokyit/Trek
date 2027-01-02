@@ -1681,6 +1681,13 @@ async fn a_machine_that_sleeps_is_sent_nothing_until_its_wanted_or_says_its_awak
 
     // Its word that it's awake.
     m.handle.push(HostEvent::Awake);
+    // (Heard before it's back: the line that says it sleeps goes, even if dialling fails.)
+    let awake = next(&mut events, |e| match e {
+        Event::Message(ServerMessage::Awake) => Some(true),
+        Event::Connected { .. } => Some(false),
+        _ => None,
+    });
+    assert!(awake.await, "it says so first");
     connected(&mut events).await;
     // Somebody wants it; what was asked meanwhile goes then.
     client.rest();

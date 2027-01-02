@@ -333,6 +333,7 @@ composer-account-note = Un altro account continua in una nuova sessione, da un r
 composer-model-search = Cerca modelli
 composer-models-favorite = Modelli preferiti
 composer-models-through = Modelli tramite { $agent }
+composer-models-older = Modelli precedenti
 composer-model-use = Usa «{ $model }»
 composer-model-favorites = Preferiti
 composer-models-loading = Caricamento dei modelli in corso…

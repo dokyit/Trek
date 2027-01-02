@@ -211,9 +211,9 @@ struct RichMathText: View {
 enum MathInline {
     /// What stands in for the `n`th formula while Markdown reads the text: a character from the
     /// supplementary private use area, which nothing writes and Markdown leaves alone.
-    private static func placeholder(_ n: Int) -> Character { Character(Unicode.Scalar(0xF0000 + UInt32(n))!) }
+    private nonisolated static func placeholder(_ n: Int) -> Character { Character(Unicode.Scalar(0xF0000 + UInt32(n))!) }
 
-    private static func index(_ c: Character) -> Int? {
+    private nonisolated static func index(_ c: Character) -> Int? {
         guard c.unicodeScalars.count == 1, let v = c.unicodeScalars.first?.value, v >= 0xF0000, v < 0xFFFFE else { return nil }
         return Int(v - 0xF0000)
     }
@@ -258,16 +258,7 @@ enum MathInline {
     static func text(_ markdown: String, size: CGFloat, weight: Font.Weight, dark: Bool, projectHue: Int?) -> Text {
         let b = Array(markdown.utf8)
         let regions = MathDetect.regions(b)
-        var masked = [UInt8]()
-        masked.reserveCapacity(b.count)
-        var at = 0
-        for (n, r) in regions.enumerated() {
-            masked.append(contentsOf: b[at..<r.range.lowerBound])
-            masked.append(contentsOf: Array(String(placeholder(n)).utf8))
-            at = r.range.upperBound
-        }
-        masked.append(contentsOf: b[at...])
-        let attributed = Inline.parsed(String(decoding: masked, as: UTF8.self))
+        let attributed = masked(b, regions)
 
         var parts: [Text] = []
         for run in attributed.runs {
@@ -292,6 +283,68 @@ enum MathInline {
         return joined(parts[...])
     }
 
+    /// `b` read as Markdown, with each formula a placeholder.
+    private nonisolated static func masked(_ b: [UInt8], _ regions: [MathDetect.Region]) -> AttributedString {
+        var masked = [UInt8]()
+        masked.reserveCapacity(b.count)
+        var at = 0
+        for (n, r) in regions.enumerated() {
+            masked.append(contentsOf: b[at..<r.range.lowerBound])
+            masked.append(contentsOf: Array(String(placeholder(n)).utf8))
+            at = r.range.upperBound
+        }
+        masked.append(contentsOf: b[at...])
+        return Inline.parsed(String(decoding: masked, as: UTF8.self))
+    }
+
+    /// Takes what `text(…)` sets for `markdown` from a line held on screen: a drawn formula is one
+    /// picture, and its source in the words. False when it isn't that line. Whether a formula was
+    /// drawn is read from the line, so none is drawn for this.
+    nonisolated static func take(_ markdown: String, from line: inout DrawnWords) -> Bool {
+        let b = Array(markdown.utf8)
+        let regions = MathDetect.regions(b)
+        let read = masked(b, regions)
+        for run in read.runs {
+            let words = String(read[run.range].characters)
+            if run.inlinePresentationIntent?.contains(.code) == true {
+                guard line.take(Inline.drawnChip(words)) else { return false }
+                continue
+            }
+            for c in words {
+                guard let n = index(c), n < regions.count else {
+                    guard line.take(String(c)) else { return false }
+                    continue
+                }
+                let source = regions[n].source(b)
+                if regions[n].closed {
+                    if line.take([.init(drawn: DrawnWords.picture, words: source)]) { continue }
+                    // One Trek can't draw: its source in a chip.
+                    let pad = Inline.pad.unicodeScalars.map { DrawnWords.Mark(drawn: $0, words: "") }
+                    guard line.take(pad + DrawnWords.joined(unbroken(source), as: source) + pad) else { return false }
+                } else if !line.take(source) {
+                    return false
+                }
+            }
+        }
+        return true
+    }
+
+    /// `markdown` read by `Inline`, its formulas as they're written: Markdown would take the
+    /// backslashes and asterisks in them for its own.
+    nonisolated static func asWritten(_ markdown: String) -> AttributedString {
+        let b = Array(markdown.utf8)
+        let regions = MathDetect.regions(b)
+        let read = masked(b, regions)
+        var out = AttributedString()
+        for run in read.runs {
+            let words = read[run.range].characters.map { c in
+                index(c).flatMap { $0 < regions.count ? regions[$0].source(b) : nil } ?? String(c)
+            }.joined()
+            out += AttributedString(words, attributes: run.attributes)
+        }
+        return out
+    }
+
     /// `parts` as one `Text`, nested about log₂(n) deep rather than n: each `Text("\(a)\(b)")` is
     /// a level SwiftUI resolves recursively.
     private static func joined(_ parts: ArraySlice<Text>) -> Text {
@@ -313,16 +366,19 @@ enum MathInline {
         return Text(Image(uiImage: drawn.image).renderingMode(.template)).baselineOffset(-drawn.baseline)
     }
 
+    /// Word joiners after the opening delimiter and before the closing one: `$\foo$` never breaks
+    /// next to its dollars.
+    private nonisolated static func unbroken(_ source: String) -> String {
+        let open = source.hasPrefix("$$") ? 2 : source.hasPrefix("$") ? 1 : 2
+        let close = source.hasSuffix("$$") ? 2 : source.hasSuffix("$") ? 1 : 2
+        return source.count > open + close
+            ? "\(source.prefix(open))\u{2060}\(source.dropFirst(open).dropLast(close))\u{2060}\(source.suffix(close))" : source
+    }
+
     /// A formula Trek can't draw: its TeX in a quiet code chip, as `code` in an answer looks.
     static func sourceChip(_ source: String, size: CGFloat) -> Text {
         let n = FileTint.neutral
-        // Word joiners after the opening delimiter and before the closing one: `$\foo$` never
-        // breaks next to its dollars.
-        let open = source.hasPrefix("$$") ? 2 : source.hasPrefix("$") ? 1 : 2
-        let close = source.hasSuffix("$$") ? 2 : source.hasSuffix("$") ? 1 : 2
-        let joined = source.count > open + close
-            ? "\(source.prefix(open))\u{2060}\(source.dropFirst(open).dropLast(close))\u{2060}\(source.suffix(close))" : source
-        let body = Text(verbatim: joined).font(.code(size: size * 0.86, weight: .medium)).foregroundStyle(Trek.foreground.opacity(0.92))
+        let body = Text(verbatim: unbroken(source)).font(.code(size: size * 0.86, weight: .medium)).foregroundStyle(Trek.foreground.opacity(0.92))
         return Text("\u{2009}\(body.customAttribute(ChipAttribute(fill: n.fill, edge: n.edge)))\u{2009}")
     }
 }

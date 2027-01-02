@@ -347,14 +347,22 @@ fn claude_models(models: &Value) -> Vec<ModelInfo> {
             .flatten()
             .filter_map(|e| e.as_str().and_then(Effort::parse))
             .collect();
+        let name = claude_model_label(m, id);
         out.push(ModelInfo {
             id: id.to_string(),
-            name: claude_model_label(m, id),
+            // The "default" row's own words are about the row ("Use the default model…").
+            about: (m["value"] != "default")
+                .then(|| m["description"].as_str())
+                .flatten()
+                .and_then(|d| trek_core::catalog::maker_words(d, &name)),
+            name,
             efforts,
             tier: claude_tier(id),
             fast: (m["supportsFastMode"] == true).then(|| "settings".to_string()),
             context: None,
             caps: None,
+            // Claude Code lists the current model of each line.
+            older: false,
         });
     }
     out
@@ -1892,6 +1900,33 @@ mod tests {
                 ("claude-haiku-5-5", "Haiku 5.5"),
                 ("claude-fable-5-1[1m]", "Fable 5.1 (1M context)"),
                 ("claude-opus-4-8", "Opus Plan Mode"),
+            ]
+        );
+    }
+
+    /// Recorded from Claude Code 2.1.358: each model once, with what it says the model is for. The
+    /// "default" row is the same model in words about the row.
+    #[test]
+    fn claude_models_say_what_each_is_for() {
+        let models = claude_models(&json!([
+            {"value":"default","resolvedModel":"claude-opus-5-6","displayName":"Default (recommended)","description":"Use the default model (currently Opus 5.6)"},
+            {"value":"opus","resolvedModel":"claude-opus-5-6","displayName":"Opus","description":"Opus 5.6 · For complex work and everyday tasks"},
+            {"value":"haiku","resolvedModel":"claude-haiku-5-5","displayName":"Haiku","description":"Haiku 5.5 · Fastest for quick answers"},
+            {"value":"sonnet","resolvedModel":"claude-sonnet-5-6","displayName":"Sonnet"}
+        ]));
+        let said: Vec<_> = (models.iter())
+            .map(|m| (m.name.as_str(), m.about.as_deref(), m.older))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                (
+                    "Opus 5.6",
+                    Some("For complex work and everyday tasks"),
+                    false
+                ),
+                ("Haiku 5.5", Some("Fastest for quick answers"), false),
+                ("Sonnet 5.6", None, false),
             ]
         );
     }

@@ -74,6 +74,8 @@ fn two_models(trek: &Trek, cx: &mut TestAppContext) {
         fast: fast.map(str::to_string),
         context: None,
         caps: None,
+        about: None,
+        older: false,
     };
     trek.update(cx, |ws, _| {
         ws.direct_models.insert(

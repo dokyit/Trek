@@ -22,6 +22,15 @@ pub struct ModelInfo {
     /// What the model can take, when its provider's model list says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caps: Option<ModelCaps>,
+    /// What its maker says it's for ("For complex work and everyday tasks"), when the list it came
+    /// in says so: their words, in their language, as `maker_words` cleaned them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
+    /// Its source says a newer model took its place (`older_claude_models`, `mark_older_codex`,
+    /// `mark_older_anthropic`): the model menu folds it under "Older models", and nothing picks it
+    /// by itself while there's a current one. False wherever the source can't tell.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub older: bool,
 }
 
 /// What a provider's model list says a model can take. Every field is `None` (or empty) when it
@@ -53,6 +62,8 @@ impl ModelInfo {
             fast: None,
             context: None,
             caps: None,
+            about: None,
+            older: false,
         }
     }
 }
@@ -266,6 +277,157 @@ pub fn default_models(agent: &AgentId) -> Vec<ModelInfo> {
         AgentId::Direct(p) if p == "ollama" || p == "lmstudio" || p == "llamacpp" => vec![],
         _ => vec![],
     }
+}
+
+/// The older Claude models the model menu offers beside what Claude Code lists, newest first. Claude
+/// Code lists only the current model of each line, though it runs these when asked. One goes on this
+/// list only once it was run through Claude Code and the answer named that same model, never because
+/// it exists: Claude Code can answer with another. Which are current is Claude Code's own to say.
+pub const OLDER_CLAUDE: &[&str] = &[
+    "claude-opus-5-5",
+    "claude-sonnet-5-5",
+    "claude-fable-5-1",
+    "claude-haiku-4-5",
+    "claude-opus-5",
+    "claude-sonnet-5",
+    "claude-fable-5",
+    "claude-opus-4-8",
+];
+
+/// `OLDER_CLAUDE` beside `listed`, the models Claude Code says it has: those of a line it lists a
+/// newer model of. A line it doesn't list (one the plan hasn't got) adds nothing, and nor does a
+/// list of another provider's ids (Bedrock's, a gateway's), which don't take these.
+pub fn older_claude_models(listed: &[ModelInfo]) -> Vec<ModelInfo> {
+    let current: Vec<(String, (u32, u32))> = listed
+        .iter()
+        .filter(|m| m.id.starts_with("claude-"))
+        .filter_map(|m| claude_version(&m.id))
+        .collect();
+    let known = default_models(&AgentId::ClaudeCode);
+    OLDER_CLAUDE
+        .iter()
+        .filter_map(|id| {
+            let (line, version) = claude_version(id)?;
+            let mut same_line = current.iter().filter(|(l, _)| *l == line).peekable();
+            same_line.peek()?;
+            if !same_line.all(|(_, v)| *v > version) {
+                return None;
+            }
+            let model = known.iter().find(|m| m.id == *id)?.clone();
+            Some(ModelInfo {
+                older: true,
+                ..model
+            })
+        })
+        .collect()
+}
+
+/// A Claude model the user chose that no list has: one of `OLDER_CLAUDE`, or any other by its id.
+/// `None` for an id that isn't a Claude model's.
+pub fn unlisted_claude_model(id: &str) -> Option<ModelInfo> {
+    let known = default_models(&AgentId::ClaudeCode)
+        .into_iter()
+        .find(|m| m.id == id);
+    let model = match known {
+        Some(m) => m,
+        None => ModelInfo::new(id, &claude_model_name(id)?, 0, &[]),
+    };
+    Some(ModelInfo {
+        older: true,
+        ..model
+    })
+}
+
+/// A Codex model's version and line from its id: `gpt-6.2-sol` is ((6, 2), "sol"). `None` for an
+/// id that isn't written so (`gpt-5.5`, `o3`, a date where the line goes).
+fn codex_version(id: &str) -> Option<((u32, u32), &str)> {
+    let (version, line) = id.strip_prefix("gpt-")?.split_once('-')?;
+    let (major, minor) = version.split_once('.').unwrap_or((version, "0"));
+    line.starts_with(|c: char| c.is_ascii_alphabetic())
+        .then_some(())?;
+    Some(((major.parse().ok()?, minor.parse().ok()?), line))
+}
+
+/// Mark the models of Codex's list that have a newer version of the same line in that very list
+/// (`gpt-6.1-sol` beside `gpt-6.2-sol`). An id that doesn't say its line is never marked, nor is
+/// `default`, the one Codex starts on.
+pub fn mark_older_codex(models: &mut [ModelInfo], default: Option<&str>) {
+    let versions: Vec<Option<((u32, u32), String)>> = models
+        .iter()
+        .map(|m| codex_version(&m.id).map(|(v, line)| (v, line.to_string())))
+        .collect();
+    for (model, own) in models.iter_mut().zip(&versions) {
+        model.older = Some(model.id.as_str()) != default
+            && own.as_ref().is_some_and(|(version, line)| {
+                (versions.iter().flatten()).any(|(v, l)| l == line && v > version)
+            });
+    }
+}
+
+/// Mark the models of Anthropic's own list (`GET /v1/models`) that it says are on their way out
+/// (`lifecycle`), or whose line has a later active one. Its docs say the line is the `line` it
+/// gives and nothing read from the id, so a model with none is only ever marked by its lifecycle.
+pub fn mark_older_anthropic(models: &mut [ModelInfo], list: &serde_json::Value) {
+    let listed = || list["data"].as_array().into_iter().flatten();
+    let active = |m: &serde_json::Value| m["lifecycle"] == "active";
+    // RFC 3339 in UTC, as the list writes them: the later is the greater text.
+    let made = |m: &serde_json::Value| m["created_at"].as_str().map(str::to_string);
+    for model in models {
+        let Some(own) = listed().find(|m| m["id"] == model.id.as_str()) else {
+            continue;
+        };
+        let leaving = matches!(own["lifecycle"].as_str(), Some("deprecated" | "retired"));
+        let passed = own["line"].as_str().is_some_and(|line| {
+            made(own).is_some_and(|at| {
+                listed().any(|m| m["line"] == line && active(m) && made(m).is_some_and(|m| m > at))
+            })
+        });
+        model.older = leaving || passed;
+    }
+}
+
+/// The longest a maker's words are kept: two lines of the model menu hold about a hundred.
+const MAKER_WORDS_MAX: usize = 160;
+
+/// What a model list says a model is for, as the model menu shows it: one line of plain text, with
+/// the model's own name off its front (Claude Code writes "Opus 5.6 · For complex work and
+/// everyday tasks"), nothing that hides or turns text round, no price, and no full stop after a
+/// single sentence. It's text from outside: cut at a word when it's long, and `None` when nothing
+/// is left.
+pub fn maker_words(text: &str, name: &str) -> Option<String> {
+    let plain: String = text
+        .chars()
+        .map(|c| if c.is_whitespace() { ' ' } else { c })
+        .filter(|c| !crate::approval_text::hidden(*c))
+        .collect();
+    let family = name.split([' ', '-']).next().unwrap_or(name);
+    let said = plain
+        .split(" · ")
+        .map(|part| part.split_whitespace().collect::<Vec<_>>().join(" "))
+        .enumerate()
+        .find(|(i, part)| {
+            let names_it = *i == 0
+                && plain.contains(" · ")
+                && part
+                    .split([' ', '-'])
+                    .next()
+                    .is_some_and(|first| !first.is_empty() && first.eq_ignore_ascii_case(family));
+            !names_it && !part.is_empty() && !part.contains('$')
+        })?
+        .1;
+    let said = match said.strip_suffix('.') {
+        Some(one) if !one.contains(". ") && !one.ends_with('.') => one.to_string(),
+        _ => said,
+    };
+    if said.chars().count() <= MAKER_WORDS_MAX {
+        return Some(said).filter(|s| s.chars().any(char::is_alphanumeric));
+    }
+    let kept: String = said.chars().take(MAKER_WORDS_MAX).collect();
+    let kept = kept.rsplit_once(' ').map_or(kept.as_str(), |(k, _)| k);
+    Some(format!(
+        "{}…",
+        kept.trim_end_matches([',', ';', ':', '.', ' '])
+    ))
 }
 
 /// Slider stops ordered Faster → Smarter. Walks models by tier, using a low effort
@@ -1224,5 +1386,180 @@ mod tests {
         );
         assert_eq!(installed_by("npm i -g something-else"), None);
         assert_eq!(INSTALL_HINTS.len(), INSTALLABLE.len());
+    }
+
+    fn codex(ids: &[&str], default: Option<&str>) -> Vec<String> {
+        let mut models: Vec<ModelInfo> =
+            (ids.iter().map(|id| ModelInfo::new(id, id, 0, &[]))).collect();
+        mark_older_codex(&mut models, default);
+        (models.into_iter().filter(|m| m.older).map(|m| m.id)).collect()
+    }
+
+    /// The list codex-cli 0.180.0 gave on 1 January 2027: what's marked is what OpenAI's own words
+    /// for each call "previous generation" or "legacy", and nothing else.
+    #[test]
+    fn a_codex_model_is_older_when_its_line_has_a_newer_one() {
+        let listed = [
+            "gpt-6.3-astra",
+            "gpt-6.2-astra",
+            "gpt-6.2-sol",
+            "gpt-6.1-terra",
+            "gpt-6.1-sol",
+            "gpt-6-astra",
+            "gpt-6-sol",
+            "gpt-6-luna",
+            "gpt-5.6-luna",
+        ];
+        assert_eq!(
+            codex(&listed, Some("gpt-6.3-astra")),
+            [
+                "gpt-6.2-astra",
+                "gpt-6.1-sol",
+                "gpt-6-astra",
+                "gpt-6-sol",
+                "gpt-5.6-luna"
+            ]
+        );
+        // The one Codex starts on stays in front, whatever is newer.
+        assert!(!codex(&listed, Some("gpt-6.2-sol")).contains(&"gpt-6.2-sol".to_string()));
+        assert!(!codex(&listed, Some("gpt-6.1-sol")).contains(&"gpt-6.1-sol".to_string()));
+        // 6.10 is after 6.9; an id that says no line, or another make's, is left alone.
+        assert_eq!(
+            codex(&["gpt-6.10-sol", "gpt-6.9-sol"], None),
+            ["gpt-6.9-sol"]
+        );
+        for odd in [
+            ["gpt-5.5", "gpt-6-sol"],
+            ["gpt-5-2025-08-07", "gpt-6-2026-08-07"],
+            ["o3", "o4"],
+            ["gpt--sol", "gpt-6-sol"],
+            ["my-model-1", "my-model-2"],
+        ] {
+            assert!(codex(&odd, None).is_empty(), "{odd:?}");
+        }
+    }
+
+    /// Claude Code lists the current model of each line; the older ones come from the list of those
+    /// seen to run, under a line it has.
+    #[test]
+    fn older_claude_models_are_those_tested_of_a_line_claude_code_lists() {
+        let listed = |ids: &[&str]| -> Vec<ModelInfo> {
+            ids.iter()
+                .map(|id| ModelInfo::new(id, id, 0, &[]))
+                .collect()
+        };
+        let older = |ids: &[&str]| -> Vec<String> {
+            let models = older_claude_models(&listed(ids));
+            assert!(models.iter().all(|m| m.older && !m.efforts.is_empty()));
+            models.into_iter().map(|m| m.id).collect()
+        };
+        let now = [
+            "claude-opus-5-6",
+            "claude-fable-5-2",
+            "claude-sonnet-5-6",
+            "claude-haiku-5-5",
+        ];
+        assert_eq!(older(&now), OLDER_CLAUDE);
+        // A plan without Fable isn't offered an old one.
+        let no_fable = older(&["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"]);
+        assert!(!no_fable.is_empty() && !no_fable.iter().any(|m| m.contains("fable")));
+        // An older Claude Code, whose current ones are on the list, doesn't show one twice, nor
+        // one newer than its own.
+        assert_eq!(
+            older(&["claude-opus-5", "claude-haiku-4-5-20251001"]),
+            ["claude-opus-4-8"]
+        );
+        // Another provider's ids, or nothing yet.
+        assert!(older(&["us.anthropic.claude-opus-5-6-v1:0", "glm-5"]).is_empty());
+        assert!(older(&[]).is_empty());
+    }
+
+    /// Anthropic's list says the line and the lifecycle, and only those count.
+    #[test]
+    fn an_anthropic_model_is_older_by_the_line_and_lifecycle_its_list_gives() {
+        let m = |id: &str, line: Option<&str>, lifecycle: &str, at: &str| serde_json::json!({ "id": id, "line": line, "lifecycle": lifecycle, "created_at": at });
+        let list = serde_json::json!({ "data": [
+            m("claude-opus-5-6", Some("opus"), "active", "2026-09-21T00:00:00Z"),
+            m("claude-opus-5-5", Some("opus"), "active", "2026-07-01T00:00:00Z"),
+            m("claude-haiku-4-5", Some("haiku"), "deprecated", "2025-10-01T00:00:00Z"),
+            // Newer, but on its way out: it doesn't make the active one older.
+            m("claude-sonnet-5-6", Some("sonnet"), "active", "2026-09-01T00:00:00Z"),
+            m("claude-sonnet-5-7", Some("sonnet"), "deprecated", "2026-10-01T00:00:00Z"),
+            // No line: the id says "opus", which doesn't count.
+            m("claude-opus-4-1", None, "active", "2025-08-01T00:00:00Z"),
+        ] });
+        let ids = |list: &serde_json::Value| -> Vec<String> {
+            let mut models: Vec<ModelInfo> = (list["data"].as_array().unwrap().iter())
+                .map(|m| ModelInfo::new(m["id"].as_str().unwrap(), "", 0, &[]))
+                .collect();
+            mark_older_anthropic(&mut models, list);
+            (models.into_iter().filter(|m| m.older).map(|m| m.id)).collect()
+        };
+        assert_eq!(
+            ids(&list),
+            ["claude-opus-5-5", "claude-haiku-4-5", "claude-sonnet-5-7"]
+        );
+        // A list without these fields (an older API, a proxy) marks nothing.
+        let bare =
+            serde_json::json!({ "data": [{ "id": "claude-opus-5-6" }, { "id": "claude-opus-5" }] });
+        assert!(ids(&bare).is_empty());
+    }
+
+    #[test]
+    fn a_makers_words_are_one_plain_line_without_the_name() {
+        let words = |text: &str, name: &str| maker_words(text, name);
+        let is = |text: &str, name: &str, want: &str| {
+            assert_eq!(words(text, name).as_deref(), Some(want), "{text:?}");
+        };
+        is(
+            "Opus 5.6 · For complex work and everyday tasks",
+            "Opus 5.6",
+            "For complex work and everyday tasks",
+        );
+        is(
+            "Our most capable and intuitive model.",
+            "GPT-6.3 Astra",
+            "Our most capable and intuitive model",
+        );
+        // Two sentences keep their stops; a part that only says a price isn't shown.
+        is("Fast. Cheap to run.", "X", "Fast. Cheap to run.");
+        is(
+            "Haiku 5.5 · $1/$5 per Mtok · Quick answers",
+            "Haiku 5.5",
+            "Quick answers",
+        );
+        // Words that only start with the name are the words.
+        is(
+            "Opus Plan Mode: plans first",
+            "Opus Plan Mode",
+            "Opus Plan Mode: plans first",
+        );
+        // From outside: one line, nothing hidden or turned round, and not a page of it.
+        is("For\n\nhard\twork", "X", "For hard work");
+        is("Safe\u{202E}exe.\u{200B}gpj\u{7}", "X", "Safeexe.gpj");
+        is(
+            "<b>Bold</b> [link](https://example.com)",
+            "X",
+            "<b>Bold</b> [link](https://example.com)",
+        );
+        let long = words(&"very good at things, ".repeat(40), "X").unwrap();
+        assert!(
+            long.chars().count() <= MAKER_WORDS_MAX + 1 && long.ends_with('…'),
+            "{long}"
+        );
+        assert!(words(&"a".repeat(5_000), "X").unwrap().chars().count() <= MAKER_WORDS_MAX + 1);
+        for nothing in ["", "  \n ", "Opus 5.6 · ", "Opus 5.6 · $5", "\u{200B}", "…"] {
+            assert_eq!(words(nothing, "Opus 5.6"), None, "{nothing:?}");
+        }
+    }
+
+    /// A list kept by an older Trek has neither field, and one without them writes neither.
+    #[test]
+    fn a_models_words_and_mark_are_optional_where_it_is_kept() {
+        let old = r#"{"id":"a","name":"A","efforts":[],"tier":0}"#;
+        let m: ModelInfo = serde_json::from_str(old).unwrap();
+        assert!(m.about.is_none() && !m.older);
+        let kept = serde_json::to_string(&m).unwrap();
+        assert!(!kept.contains("about") && !kept.contains("older"), "{kept}");
     }
 }
