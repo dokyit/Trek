@@ -1227,3 +1227,170 @@ fn a_reading_changed_by_a_turn_ages_from_then() {
         assert_eq!(outlook(&trek, cx), None, "unknown");
     });
 }
+
+/// Claude Code, Codex and the mock agent are here; a thread of the mock's, idle, on screen.
+async fn mock_thread(trek: &Trek, cx: &mut TestAppContext) -> String {
+    install(trek, cx);
+    let id = trek.send(cx, "hello");
+    trek.wait_done(cx, &id, RunState::Idle).await;
+    id
+}
+
+/// A limit in `scope` stopped thread `id`.
+fn meets(
+    trek: &Trek,
+    cx: &mut TestAppContext,
+    id: &str,
+    scope: trek_core::limit::LimitScope,
+    resets_at: Option<i64>,
+) {
+    use trek_agents::AgentEvent;
+    trek.update(cx, |ws, cx| {
+        let message = "You've hit your limit".to_string();
+        let events = vec![
+            AgentEvent::LimitReached {
+                message: message.clone(),
+                resets_at,
+                scope,
+            },
+            AgentEvent::TurnComplete {
+                error: Some(message.into()),
+            },
+        ];
+        ws.apply_events(id, events, cx);
+        assert!(ws.pause(id).is_some(), "paused at the limit");
+    });
+}
+
+fn outlook_said(
+    trek: &Trek,
+    cx: &TestAppContext,
+) -> Option<(String, trek_agents::limits::Outlook)> {
+    trek.read(cx, |ws, _| ws.usage_summary())
+        .and_then(|s| s.outlook)
+}
+
+/// A limit met before anything was read of the plan is said all the same, and of that plan: not
+/// of another agent's, nor of the agent's normal login when the thread runs on an added account.
+#[test]
+fn a_limit_met_before_any_reading_is_said_of_its_own_plan() {
+    use trek_agents::limits::Outlook;
+    use trek_core::limit::LimitScope;
+    run(async |cx| {
+        let trek = open(cx);
+        let id = mock_thread(&trek, cx).await;
+        let now = trek.read(cx, |ws, _| ws.now());
+        assert_eq!(outlook_said(&trek, cx), None);
+        let reset = now + 142 * MINUTE;
+        meets(&trek, cx, &id, LimitScope::Session, Some(reset));
+        let out = Some((mock().display_name(), Outlook::Out(Some(reset))));
+        assert_eq!(outlook_said(&trek, cx), out, "nothing read at all");
+
+        let room = plan_of(now, &[("5-hour limit", 5, 142 * MINUTE, 42.)]);
+        trek.update(cx, |ws, cx| {
+            ws.agent_status.insert(AgentId::Codex.key(), room.clone());
+            ws.limits_read(&AgentId::Codex, None, now, cx);
+        });
+        assert_eq!(outlook_said(&trek, cx), out, "only Codex was read");
+    });
+    run(async |cx| {
+        let trek = open(cx);
+        let id = mock_thread(&trek, cx).await;
+        let now = trek.read(cx, |ws, _| ws.now());
+        mock_says(&trek, cx, now, &[("5-hour limit", 5, 142 * MINUTE, 42.)]);
+        trek.update(cx, |ws, cx| {
+            let work = ws.add_account(&mock(), cx).expect("an account");
+            ws.rename_account(&work, "Work", cx);
+            let thread = ws.threads.iter_mut().find(|t| t.id == id);
+            thread.expect("the thread").account = Some(work);
+        });
+        let reset = now + 100 * MINUTE;
+        meets(&trek, cx, &id, LimitScope::Session, Some(reset));
+        let (name, outlook) = outlook_said(&trek, cx).expect("out");
+        assert_eq!(outlook, Outlook::Out(Some(reset)));
+        assert!(name.contains("Work"), "{name}");
+    });
+}
+
+/// With no model picked, the agent's default is the one in use: its own limit counts.
+#[test]
+fn a_limit_the_default_model_met_counts_with_none_picked() {
+    use trek_agents::limits::Outlook;
+    use trek_core::limit::LimitScope;
+    run(async |cx| {
+        let trek = open(cx);
+        let id = mock_thread(&trek, cx).await;
+        let now = trek.read(cx, |ws, _| ws.now());
+        mock_says(&trek, cx, now, &[("5-hour limit", 5, 142 * MINUTE, 42.)]);
+        let model = trek.update(cx, |ws, _| {
+            let thread = ws.threads.iter_mut().find(|t| t.id == id);
+            thread.expect("the thread").model = None;
+            ws.default_model_for(&mock()).expect("a default").id
+        });
+        let outlook = |trek: &Trek, cx: &TestAppContext| outlook_said(trek, cx).map(|(_, o)| o);
+        assert_eq!(outlook(&trek, cx), Some(Outlook::Lasts));
+        let reset = now + 30 * HOUR;
+        meets(
+            &trek,
+            cx,
+            &id,
+            LimitScope::Model("another model".into()),
+            Some(reset),
+        );
+        assert_eq!(outlook(&trek, cx), Some(Outlook::Lasts), "not in use");
+        meets(&trek, cx, &id, LimitScope::Model(model), Some(reset));
+        assert_eq!(outlook(&trek, cx), Some(Outlook::Out(Some(reset))));
+    });
+}
+
+/// Threads that met one limit may have been told different times: it's out until the last,
+/// whoever met it first, and one that was told none changes nothing.
+#[test]
+fn a_limit_met_twice_is_out_until_the_later_reset() {
+    use trek_agents::limits::Outlook;
+    use trek_core::limit::LimitScope;
+    let mut wrong = vec![];
+    for times in [[142, 90], [90, 142]] {
+        for named in [true, false] {
+            run(async |cx| {
+                let trek = open(cx);
+                let first = mock_thread(&trek, cx).await;
+                let now = trek.read(cx, |ws, _| ws.now());
+                // In the reading, and not.
+                let read = match named {
+                    true => ("5-hour limit", 5, 60 * MINUTE, 42.),
+                    false => ("Daily limit", 24, 60 * MINUTE, 42.),
+                };
+                mock_says(&trek, cx, now, &[read]);
+                trek.update(cx, |ws, cx| {
+                    ws.navigate(Route::Draft { project: None }, cx);
+                });
+                let second = trek.send(cx, "hello again");
+                trek.wait_done(cx, &second, RunState::Idle).await;
+                trek.update(cx, |ws, cx| {
+                    ws.navigate(Route::Draft { project: None }, cx);
+                });
+                let third = trek.send(cx, "and again");
+                trek.wait_done(cx, &third, RunState::Idle).await;
+                let met = [Some(times[0]), Some(times[1]), None];
+                for (id, minutes) in [&first, &second, &third].into_iter().zip(met) {
+                    let at = minutes.map(|m: i64| now + m * MINUTE);
+                    meets(&trek, cx, id, LimitScope::Session, at);
+                }
+                let (_, outlook) = outlook_said(&trek, cx).expect("out");
+                let last = now + 142 * MINUTE;
+                if outlook != Outlook::Out(Some(last)) {
+                    let minutes = match outlook {
+                        Outlook::Out(at) => at.map(|at| (at - now) / MINUTE),
+                        _ => None,
+                    };
+                    wrong.push((times, named, minutes));
+                }
+            });
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "(told, in the reading, out for): {wrong:?}"
+    );
+}

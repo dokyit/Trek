@@ -836,15 +836,29 @@ impl Workspace {
             None => self.draft_prefs.account.clone(),
         };
         let now = self.now();
-        let mut row = self.focus_row(agent.clone(), model.clone(), account.as_deref())?;
-        // Another agent's, with nothing known of the one in use: its account's limits alone.
-        // And never one that's about something Trek can't name.
-        let same_agent = row.agent == agent;
-        row.limits.retain(|l| {
-            !l.label.contains("(scoped)")
-                && (same_agent || trek_agents::limits::model_of(l).is_none())
-        });
-        self.use_up_limits_met(&mut row, model.filter(|_| same_agent), now);
+        let model = model
+            .or_else(|| self.default_model_for(&agent).map(|m| m.id))
+            .unwrap_or_default();
+        let focus = self.focus_row(agent.clone(), Some(model.clone()), account.as_deref());
+        let row = match focus {
+            Some(row) if row.agent == agent && row.account == account => {
+                self.with_limits_met(row, Some(&model), now)
+            }
+            // Nothing read of the plan in use: what's known of it is the limits met on it. Without
+            // any, another login's or agent's, with nothing known of the one in use.
+            other => {
+                let mut own = UsageRow::empty(agent.clone(), None);
+                own.account = account;
+                let own = self.with_limits_met(own, Some(&model), now);
+                if own.limits.is_empty() {
+                    let other = other?;
+                    let same_agent = other.agent == agent;
+                    self.with_limits_met(other, same_agent.then_some(&model), now)
+                } else {
+                    own
+                }
+            }
+        };
         let read_at = |l: &UsageLimit| self.limit_read_at(&row, l);
         let said = trek_agents::limits::plan_outlook(&row.limits, read_at, now);
         let outlook = said.map(|(outlook, l)| {
@@ -861,13 +875,27 @@ impl Workspace {
         (outlook.is_some() || most_room.is_some()).then_some(UsageSummary { outlook, most_room })
     }
 
-    /// The limits threads met on `row`'s plan are used up, whatever its last reading says of them:
-    /// that's from before, and a newer one that shows room takes them off the list
-    /// (`limits_met`). One that left the limit out is no newer word on it (`limits_since`). One about a model counts while that's the `model` in use.
-    fn use_up_limits_met(&self, row: &mut UsageRow, model: Option<String>, now: i64) {
-        use trek_agents::limits::is_about;
-        let model = model.unwrap_or_default().to_lowercase();
-        for (scope, resets_at) in self.limits_met(&row.agent, row.account.as_deref(), now) {
+    /// `row` for the sentence about its plan: without what Trek can't name, and with the limits
+    /// threads met on it used up, whatever its last reading says of them: that's from before, and
+    /// a newer one that shows room takes them off the list (`limits_met`). One that left the limit
+    /// out is no newer word on it (`limits_since`). A model's own counts while that's the `model`
+    /// in use; `None`: another agent's plan, of which the account's own limits count.
+    fn with_limits_met(&self, mut row: UsageRow, model: Option<&String>, now: i64) -> UsageRow {
+        use trek_agents::limits::{is_about, model_of};
+        (row.limits).retain(|l| {
+            !l.label.contains("(scoped)") && (model.is_some() || model_of(l).is_none())
+        });
+        let model = model.map(|m| m.to_lowercase()).unwrap_or_default();
+        // Threads that met the same one may have been told different times: the latest counts.
+        // (Those that named no window may be of different ones.)
+        let mut all = self.limits_met(&row.agent, row.account.as_deref(), now);
+        all.sort_by_key(|(_, resets_at)| *resets_at);
+        let mut met: Vec<(LimitScope, Option<i64>)> = vec![];
+        for (scope, resets_at) in all {
+            met.retain(|(s, _)| *s != scope || scope == LimitScope::Other);
+            met.push((scope, resets_at));
+        }
+        for (scope, resets_at) in met {
             if let Some(l) = row.limits.iter_mut().find(|l| is_about(l, &scope)) {
                 l.percent = 100.;
                 l.resets_at = resets_at.or(l.resets_at.filter(|at| *at > now));
@@ -886,6 +914,7 @@ impl Workspace {
                 window: String::new(),
             });
         }
+        row
     }
 
     /// Of the plans on the card other than `than`'s, the one with the most left in its fullest
