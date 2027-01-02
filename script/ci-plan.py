@@ -94,6 +94,7 @@ WALKER_FILES = {
     'crates/trek-remote/src/protocol/catch_up.rs': 'named',
     'crates/trek-remote/src/protocol/designs.rs': 'named',
     'crates/trek-remote/src/protocol/integrations.rs': 'named',
+    'crates/trek-remote/src/protocol/pull_requests.rs': 'named',
     # Reads Cargo.lock and vendor/lb-wry, both of which already make the run a full one.
     'crates/trek-app/tests/browser.rs': 'named',
 }
