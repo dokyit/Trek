@@ -619,7 +619,8 @@ impl SettingsView {
         let ws = self.workspace.read(cx);
         let agents = ws.offered_agents();
         let current = ws.shown_agent(&AgentId::from_key(&s.general.default_agent));
-        let models = ws.models_for(&current);
+        // With the one set, which may be an older one the list leaves out.
+        let models = ws.models_with(&current, s.general.default_model.as_deref());
         let model_id = s
             .general
             .default_model
@@ -3377,7 +3378,7 @@ impl SettingsView {
         let effective_agent = agent
             .clone()
             .unwrap_or_else(|| AgentId::from_key(&general.default_agent));
-        let models = ws.models_for(&effective_agent);
+        let models = ws.models_with(&effective_agent, prefs.model.as_deref());
         let threads = ws
             .threads
             .iter()

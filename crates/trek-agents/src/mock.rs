@@ -49,6 +49,8 @@
 //! |                              | at most 5000) of a thought, three tool calls (one an edit)    |
 //! |                              | and an answer with markdown, code and a table: five items a   |
 //! |                              | round (for long transcripts: `mock:history 500` is 2500)      |
+//! | `mock:steps` [dur]           | six steps worked through, each for `dur` (default 3s), and a  |
+//! |                              | seventh that joins the list on the way                        |
 //! | `error`                      | a turn that fails                                             |
 //! | `mock:sandbox`               | a command Codex's Windows sandbox stops before its one-time   |
 //! |                              | setup, and Codex's notice on how to set it up                 |
@@ -475,6 +477,8 @@ enum Script {
     Deaf(Duration),
     /// A real command that runs until Stop, through Trek's own executor (`mock:hold`).
     Hold,
+    /// Work through a list of steps, each for so long (`mock:steps`).
+    Steps(Duration),
     /// Wait on something for a while, in the turn's foreground (`mock:wait`); `stuck`: it can't
     /// make way for a message.
     Wait {
@@ -703,6 +707,9 @@ impl Script {
                     Script::Deaf(duration_after(i).unwrap_or(Duration::from_secs(60)))
                 }
                 "hold" if w.starts_with("mock:") => Script::Hold,
+                "steps" if w.starts_with("mock:") => {
+                    Script::Steps(duration_after(i).unwrap_or(Duration::from_secs(3)))
+                }
                 "wait" if w.starts_with("mock:") => Script::Wait {
                     duration: duration_after(i).unwrap_or(Duration::from_secs(300)),
                     stuck: words.iter().any(|w| w == "stuck"),
@@ -886,6 +893,7 @@ pub fn title(request: &str) -> String {
         Script::Limit(_) | Script::NearLimit(_) => "Refactor the parser",
         Script::Deaf(_) => "Run the long migration",
         Script::Hold => "Keep a program running",
+        Script::Steps(_) => "Show the moon phase beside each day",
         Script::Wait { .. } => "Watch the checks",
         Script::Delegate { .. } => "Get a second opinion",
         Script::Pair => "Get two opinions",
@@ -1947,6 +1955,7 @@ impl Session {
             Script::NearLimit(after) => return self.near_limit(after).await,
             Script::Deaf(d) => return self.deaf(d).await,
             Script::Hold => self.hold().await?,
+            Script::Steps(each) => self.steps(each).await?,
             Script::Wait { duration, stuck } => self.wait_on(duration, stuck).await?,
             Script::Cost { plan } => return self.priced_turn(plan).await,
             Script::Restate => self.restate(text).await?,
@@ -2142,6 +2151,53 @@ impl Session {
         })
         .await?;
         self.say("The program ran to its end.").await
+    }
+
+    /// `mock:steps`: the agent keeps a list of what it does, and finds one thing more to do.
+    async fn steps(&mut self, each: Duration) -> Step {
+        const FIRST: [&str; 6] = [
+            "Read how the tide table is drawn",
+            "Work out the moon phase for a date",
+            "Show the phase beside each day",
+            "Test new year and leap years",
+            "Update the README",
+            "Run the whole test suite",
+        ];
+        let mut list: Vec<&str> = FIRST.to_vec();
+        for on in 0..=list.len() + 1 {
+            if on == 3 {
+                list.insert(on, "Start each day at midnight, not noon");
+            }
+            self.list(&list, on).await?;
+            if on < list.len() {
+                self.tool("Read", "src/tides.js", "export const tides = [];", 150)
+                    .await?;
+                self.pause(each).await?;
+            }
+        }
+        self.say("The moon phase now shows beside each day.").await
+    }
+
+    /// The agent says its list, with step `on` (from 0) the one it's on.
+    async fn list(&mut self, list: &[&str], on: usize) -> Step {
+        let state = |ix: usize| match ix.cmp(&on) {
+            std::cmp::Ordering::Less => crate::Step::Done,
+            std::cmp::Ordering::Equal => crate::Step::Active,
+            std::cmp::Ordering::Greater => crate::Step::Pending,
+        };
+        let steps: Vec<_> = (list.iter().enumerate())
+            .map(|(ix, text)| (text.to_string(), state(ix)))
+            .collect();
+        self.say_list(&steps).await
+    }
+
+    /// The list's row in the transcript, and the list itself.
+    async fn say_list(&mut self, steps: &[(String, crate::Step)]) -> Step {
+        if !steps.is_empty() {
+            let (detail, output) = crate::plan_row(steps);
+            self.tool("Update plan", &detail, &output, 300).await?;
+        }
+        self.emit(crate::plan_event(steps)).await
     }
 
     /// `mock:wait`: a call that waits on something, as an agent's does on CI. A message moves it to
@@ -2624,11 +2680,13 @@ impl Session {
     /// dispatch Run the slow tests | mock:long 10m
     /// start Run the load test | mock:long 10m
     /// follow Run the load test
+    /// steps ✓ Read the code\n→ Fix it\n○ Test it
     /// hold /tmp/scene/go
     /// ask Ship | Which one ships? | The fast one :: 0.6 s, a stale first view | The small one
     /// say Shipping: {answer}.
     /// ```
     ///
+    /// `steps` is the agent's list of steps as it stands then (`none` takes it away).
     /// `delegate` asks a mock sub-agent through Trek and waits for its answer, `dispatch` leaves
     /// one working, `start` starts a thread of the user's own (on another computer paired with
     /// Trek when there is one, as `mock:start-machine-thread` picks it) and `follow` waits for
@@ -2661,6 +2719,21 @@ impl Session {
                 "read" => self.tool("Read", step, output, 150).await?,
                 "search" => self.tool("Search", step, output, 150).await?,
                 "tool" => self.tool(part(0), part(1), output, 300).await?,
+                // The list as it stands now: its row in the transcript, and the list itself.
+                "steps" => {
+                    let steps: Vec<(String, crate::Step)> = (rest.lines())
+                        .filter_map(|l| {
+                            let (mark, text) = l.trim().split_once(' ')?;
+                            let state = match mark {
+                                "✓" => crate::Step::Done,
+                                "→" => crate::Step::Active,
+                                _ => crate::Step::Pending,
+                            };
+                            Some((text.to_string(), state))
+                        })
+                        .collect();
+                    self.say_list(&steps).await?;
+                }
                 "edit" => {
                     let path = step.split_whitespace().next().unwrap_or_default();
                     let lines = |sign: char| {
@@ -5438,6 +5511,11 @@ mod tests {
         assert_eq!(Script::parse("mock:dev", false), Script::Dev);
         assert_eq!(Script::parse("mock:hold", false), Script::Hold);
         assert_eq!(Script::parse("hold on", false), Script::Answer);
+        assert_eq!(
+            Script::parse("mock:steps 2s", false),
+            Script::Steps(Duration::from_secs(2))
+        );
+        assert_eq!(Script::parse("the steps to take", false), Script::Answer);
         assert_eq!(
             Script::parse("explore the repo", false),
             Script::Answer,

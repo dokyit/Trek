@@ -5,7 +5,7 @@
 use crate::rules::{Acts, Ruling};
 use crate::{
     AgentEvent, Command, CommandKind, Decision, GroupChild, SessionConfig, SlashCommand,
-    StderrTail, Step, clip, plan_row,
+    StderrTail, Step, clip, plan_event, plan_row,
 };
 use anyhow::{Context as _, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
@@ -643,18 +643,26 @@ fn said_of_command(title: &str, said: &str, input: &Value) -> String {
 
 /// A to-do tool's list (`rawInput.todos`, as OpenCode's todowrite sends it).
 fn todo_steps(input: &Value) -> Option<Vec<(String, Step)>> {
-    let todos = input["todos"].as_array().filter(|t| !t.is_empty())?;
-    Some(
-        todos
-            .iter()
-            .map(|t| {
-                (
-                    t["content"].as_str().unwrap_or_default().to_string(),
-                    step(t["status"].as_str()),
-                )
-            })
-            .collect(),
-    )
+    let todos = input["todos"].as_array()?;
+    Some(todos_as_steps(todos.iter())).filter(|t| !t.is_empty())
+}
+
+/// The same as it stands after the call: what was called off isn't on it, and it can be empty.
+fn todos_left(input: &Value) -> Option<Vec<(String, Step)>> {
+    let todos = input["todos"].as_array()?;
+    let on = todos.iter().filter(|t| t["status"] != "cancelled");
+    Some(todos_as_steps(on))
+}
+
+fn todos_as_steps<'a>(todos: impl Iterator<Item = &'a Value>) -> Vec<(String, Step)> {
+    todos
+        .map(|t| {
+            (
+                t["content"].as_str().unwrap_or_default().to_string(),
+                step(t["status"].as_str()),
+            )
+        })
+        .collect()
 }
 
 fn step(status: Option<&str>) -> Step {
@@ -735,6 +743,8 @@ struct Tool {
     detail: String,
     /// A to-do tool's list, shown as a checklist once it's done.
     todos: Option<Vec<(String, Step)>>,
+    /// That list as it stands once the call is done (`todos_left`).
+    left: Option<Vec<(String, Step)>>,
     /// A sub-agent of the agent's own (OpenCode's `task`, `subagent` in OpenCode 2): it gets a
     /// sub-agent row, and its call's end is the sub-agent's.
     agent: bool,
@@ -851,6 +861,9 @@ impl Turn {
                 if let Some(steps) = todo_steps(&u["rawInput"]) {
                     tool.todos = Some(steps);
                 }
+                if let Some(left) = todos_left(&u["rawInput"]) {
+                    tool.left = Some(left);
+                }
                 // A new call says for itself what it does, whatever an earlier one with its id did.
                 tool.acts = match kind {
                     "tool_call" => Acts::of(u),
@@ -910,7 +923,11 @@ impl Turn {
                             removed,
                         });
                     }
-                    let output = match self.tools.remove(&id).and_then(|t| t.todos) {
+                    let (todos, left) = match self.tools.remove(&id) {
+                        Some(t) => (t.todos, t.left),
+                        None => (None, None),
+                    };
+                    let output = match todos {
                         Some(steps) if status == "completed" => plan_row(&steps).1,
                         _ => tool_output(u),
                     };
@@ -919,6 +936,10 @@ impl Turn {
                         output,
                         ok: status == "completed",
                     });
+                    out.extend(
+                        left.filter(|_| status == "completed")
+                            .map(|l| plan_event(&l)),
+                    );
                 }
             }
             // The agent's plan (ACP `plan` entries), as a checklist row.
@@ -950,6 +971,9 @@ impl Turn {
                         output,
                         ok: true,
                     });
+                }
+                if u["entries"].is_array() {
+                    out.push(plan_event(&steps));
                 }
             }
             Some("usage_update") => {
@@ -1281,6 +1305,8 @@ fn controls(result: &Value) -> Controls {
                         fast: None,
                         context: None,
                         caps: None,
+                        about: None,
+                        older: false,
                     })
                 })
                 .collect();
@@ -1303,6 +1329,8 @@ fn controls(result: &Value) -> Controls {
                     fast: None,
                     context: None,
                     caps: None,
+                    about: None,
+                    older: false,
                 })
                 .collect();
             let switch = o["id"]
@@ -4003,10 +4031,12 @@ mod tests {
         assert_eq!(a, vec![AgentEvent::TextDelta("po".into())]);
         assert_eq!(b, vec![AgentEvent::TextDelta("ng".into())]);
         assert_eq!(c, vec![AgentEvent::ReasoningDelta("hmm".into())]);
-        assert!(
-            t.update(&json!({"sessionUpdate":"plan","entries":[]}))
-                .is_empty()
+        // An empty plan has no row: there's no list any more. One that says nothing changes nothing.
+        assert_eq!(
+            t.update(&json!({"sessionUpdate":"plan","entries":[]})),
+            [plan_event(&[])]
         );
+        assert!(t.update(&json!({"sessionUpdate":"plan"})).is_empty());
         assert_eq!(
             t.finish(Ok("end_turn")),
             vec![
@@ -5297,6 +5327,32 @@ mod tests {
     }
 
     #[test]
+    fn a_to_do_list_stands_as_its_last_call_left_it() {
+        let call = |t: &mut Turn, status: &str, todos: Value| {
+            let ev = t.update(
+                &json!({"sessionUpdate":"tool_call","toolCallId":"c","title":"todowrite",
+                "kind":"other","status":status,"rawInput":{"todos":todos}}),
+            );
+            ev.into_iter()
+                .filter(|e| matches!(e, AgentEvent::Steps(_)))
+                .collect::<Vec<_>>()
+        };
+        let todos = json!([{"content":"Read","status":"completed"},{"content":"Ask","status":"cancelled"},
+            {"content":"Write","status":"in_progress"}]);
+        let mut t = Turn::default();
+        assert!(call(&mut t, "in_progress", todos.clone()).is_empty());
+        assert_eq!(
+            call(&mut t, "completed", todos.clone()),
+            [plan_event(&[
+                ("Read".into(), Step::Done),
+                ("Write".into(), Step::Active)
+            ])]
+        );
+        assert!(call(&mut t, "failed", todos).is_empty());
+        assert_eq!(call(&mut t, "completed", json!([])), [plan_event(&[])]);
+    }
+
+    #[test]
     fn plan_entries_and_running_cost() {
         // ACP `plan` update shape (agent-client-protocol schema); OpenCode sends todos as a tool instead.
         let mut t = Turn::default();
@@ -5315,6 +5371,7 @@ mod tests {
                     output: "✓ Read\n→ Write".into(),
                     ok: true
                 },
+                plan_event(&[("Read".into(), Step::Done), ("Write".into(), Step::Active)]),
             ]
         );
         // `cost` is the session's running total: each turn is charged the difference.
@@ -5582,6 +5639,8 @@ mod tests {
             fast: None,
             context: None,
             caps: None,
+            about: None,
+            older: false,
         };
         let info = AcpInfo {
             models: vec![model("a")],
@@ -5831,6 +5890,8 @@ fn parse_copilot_models(help: &str) -> Vec<ModelInfo> {
         fast: None,
         context: None,
         caps: None,
+        about: None,
+        older: false,
     }];
     for line in help.lines() {
         if line.trim_start().starts_with("`model`:") {
@@ -5851,6 +5912,8 @@ fn parse_copilot_models(help: &str) -> Vec<ModelInfo> {
                     fast: None,
                     context: None,
                     caps: None,
+                    about: None,
+                    older: false,
                 }),
                 None if line.trim().is_empty() || line.trim_start().starts_with('-') => {}
                 None => break,

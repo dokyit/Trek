@@ -82,8 +82,9 @@ fun ThreadChips(
     agents: List<AgentOption>,
     fullAccessAllowed: Boolean,
     canConsult: Boolean,
-    consult: Consult,
-    onConsult: (Consult) -> Unit,
+    /** Consultants are picked for the next message. */
+    consulting: Boolean,
+    onConsult: () -> Unit,
     onPrefs: (ClientMessage.SetPrefs) -> Unit,
     onNotice: (String) -> Unit,
     /** Threads on this phone have no folder, tools or plan mode of their own. */
@@ -93,7 +94,6 @@ fun ThreadChips(
 ) {
     val c = Trek.colors
     var modelOpen by remember { mutableStateOf(false) }
-    var consultOpen by remember { mutableStateOf(false) }
     val agent = agents.firstOrNull { it.key == thread.agent.key }
     val modelName = thread.model_label?.ifEmpty { null }
         ?: agent?.models?.firstOrNull { it.id == thread.model }?.label?.ifEmpty { null }
@@ -126,8 +126,8 @@ fun ThreadChips(
             if (words >= 4) ChipWords("Plan")
         }
         if (canConsult) {
-            val on = consult.with.isNotEmpty()
-            Chip(if (on) "Consult: on" else "Consult", "chip-consult", selected = on, onClick = { consultOpen = true }) {
+            val on = consulting
+            Chip(if (on) "Consult: on" else "Consult", "chip-consult", selected = on, onClick = onConsult) {
                 Icon(painterResource(TrekSymbol.consultSemibold), null, tint = if (on) c.accent else c.muted, modifier = Modifier.requiredSize(sym(12f)))
             }
         }
@@ -151,7 +151,6 @@ fun ThreadChips(
         // With a move to another agent waiting, the next message is that agent's.
         fast = thread.fast, onFast = if (servesFast && thread.pending_switch == null) { on -> onPrefs(ClientMessage.SetPrefs("", fast = on)) } else null,
     )
-    if (consultOpen) ConsultSheet(agents, consult, onConsult, onDismiss = { consultOpen = false })
 }
 
 /**
@@ -291,7 +290,7 @@ internal fun consultKey(agent: String, model: String, effort: String) = listOf(a
 /** Which models to ask before the agent answers, how, and what happens then. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ConsultSheet(agents: List<AgentOption>, consult: Consult, onConsult: (Consult) -> Unit, onDismiss: () -> Unit) {
+internal fun ConsultSheet(agents: List<AgentOption>, consult: Consult, onConsult: (Consult) -> Unit, onDismiss: () -> Unit) {
     val c = Trek.colors
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.raised) {
         Column(Modifier.fillMaxWidth().padding(bottom = 24.dp).testTag("consult-sheet")) {

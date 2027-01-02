@@ -273,6 +273,8 @@ notice-claude-task-not-stopped = Claude Code non ha potuto interrompere l’atti
 notice-claude-change-refused = Claude Code non ha applicato la modifica: { $why }
 error-claude-no-reason = non ha detto perché
 error-claude-rejected = Claude Code ha rifiutato la modifica.
+# { $model }: a model's name, "Opus 5". The row has Retry with another model under it.
+error-claude-model = Claude Code non può eseguire { $model } con il tuo account. Potrebbe essere stato ritirato, oppure il tuo piano potrebbe non includerlo. Il tuo messaggio è ancora qui: riprova con un altro modello.
 
 ## Codex
 
