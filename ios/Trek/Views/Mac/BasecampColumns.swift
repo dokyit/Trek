@@ -53,7 +53,7 @@ struct Following: Equatable {
 /// Watches a page for fingers and for its top, and lets it follow what is due.
 struct PageRest: ViewModifier {
     struct State: Equatable {
-        /// A finger is on the page, and when the last one left it.
+        /// A finger is on the page, and when the last one left it or the page came back to its top.
         var touched = false
         var lifted = Date.distantPast
         var atTop = true
@@ -67,7 +67,11 @@ struct PageRest: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top < 8 } action: { rest.atTop = $1 }
+            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top < 8 } action: { _, top in
+                rest.atTop = top
+                // A flick still runs once the finger is off: the rest starts when it's back at the top.
+                if top { rest.lifted = .now }
+            }
             .gesture(TouchWatch(on: on) { down in
                 rest.touched = down
                 if !down { rest.lifted = .now }
