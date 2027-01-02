@@ -382,6 +382,10 @@ composer-steps-all = { $total ->
    *[other] Tutti i { $total } passi completati
 }
 composer-steps-added = aggiunto
+composer-steps-before = { $count ->
+    [one] 1 passaggio precedente
+   *[other] { $count } passaggi precedenti
+}
 composer-steps-spoken = { $title }: { $step }
 composer-steps-list = Passi
 composer-steps-row-done = Completato: { $step }

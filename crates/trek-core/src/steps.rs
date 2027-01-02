@@ -184,8 +184,8 @@ impl Steps {
     }
 
     /// The agent sent its whole list again. Each step is the one it was before, by the agent's id
-    /// for it or else by its words; one put in the place of another is that one reworded, and only
-    /// what's over and above was added.
+    /// for it or else by its words; one put in the place of another is that one reworded, unless
+    /// their ids say otherwise, and only what's over and above was added.
     fn replace(&mut self, list: Vec<Said>, now: i64) {
         let under_way = self.under_way();
         let old = std::mem::take(&mut self.steps);
@@ -213,6 +213,7 @@ impl Steps {
             .collect();
         // Nothing of the old one is left: another list, none of it added to anything.
         let under_way = under_way && same.iter().any(Option::is_some);
+        let unchanged = same.len() == old.len() && same.iter().all(Option::is_some);
         // The old list's place the new one has come to, for what was reworded there.
         let mut at = 0;
         self.steps = list
@@ -229,7 +230,8 @@ impl Steps {
                     step.go(new.state, now);
                     return step;
                 }
-                let instead = old.get(at).filter(|_| left[at]);
+                let instead =
+                    (old.get(at)).filter(|o| left[at] && (o.id.is_none() || new.id.is_none()));
                 at += usize::from(instead.is_some());
                 let mut step = Step::new(new, now);
                 step.added = match instead {
@@ -244,9 +246,7 @@ impl Steps {
             })
             .collect();
         // One that was finished, said again once the user has gone on, is still finished.
-        let again = self.all_done()
-            && self.steps.len() == old.len()
-            && old.iter().all(|s| s.state == State::Done);
+        let again = unchanged && self.all_done() && old.iter().all(|s| s.state == State::Done);
         self.past &= again;
     }
 
@@ -421,6 +421,35 @@ mod tests {
             all(&[("A", Active), ("B2", Pending), ("C", Pending)]),
         ]);
         assert_eq!(added(&s), ["C"]);
+    }
+
+    #[test]
+    fn a_step_with_an_id_of_its_own_is_no_other_reworded() {
+        let list = |steps: &[(&str, State)]| {
+            let said = |(id, state): &(&str, State)| Said {
+                id: Some(id.to_string()),
+                text: format!("Step {id}"),
+                state: *state,
+            };
+            Change::All(steps.iter().map(said).collect())
+        };
+        let s = told([
+            list(&[("a", Done), ("b", Active)]),
+            list(&[("a", Done), ("c", Active)]),
+            list(&[("a", Done), ("c", Done)]),
+        ]);
+        assert_eq!(took(&s), [None, Some(1000)]);
+        assert_eq!(added(&s), ["Step c"]);
+    }
+
+    #[test]
+    fn another_finished_list_shows_however_long_the_last_one_was() {
+        let mut s = told([all(&[("A", Done), ("B", Done)])]);
+        s.past = true;
+        s.apply("a", all(&[("B", Done), ("A", Done)]), 1000);
+        assert!(!s.shows("a"), "the same one again");
+        s.apply("a", all(&[("A", Done), ("C", Done)]), 2000);
+        assert!(s.shows("a"));
     }
 
     #[test]
