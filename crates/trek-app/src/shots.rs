@@ -3214,7 +3214,10 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
         return site_demo(ws, cx);
     }
     if verb == "models-demo" {
-        models_demo(ws, cx);
+        match arg.trim() {
+            "off" => models_demo_off(ws, cx),
+            _ => models_demo(ws, cx),
+        }
         return Ok(());
     }
     if verb == "limits-demo" {
@@ -6636,6 +6639,43 @@ fn google_agents_demo(ws: &Entity<Workspace>, registry_only: bool, cx: &mut App)
     });
 }
 
+/// What `models-demo` put its own in place of, for `models-demo off`.
+struct BeforeModelsDemo {
+    agents: Vec<trek_core::detect::DetectedAgent>,
+    claude: Option<trek_agents::AgentStatus>,
+    codex: Vec<trek_core::catalog::ModelInfo>,
+    openrouter: Option<Vec<trek_core::catalog::ModelInfo>>,
+    added: Vec<trek_core::registry::AddedAgent>,
+}
+
+impl gpui_kit::Global for BeforeModelsDemo {}
+
+/// `models-demo off`: the agents and lists from before it, for what runs next in the same app.
+fn models_demo_off(ws: &Entity<Workspace>, cx: &mut App) {
+    use trek_core::AgentId;
+    if !cx.has_global::<BeforeModelsDemo>() {
+        return;
+    }
+    let before = cx.remove_global::<BeforeModelsDemo>();
+    trek_core::catalog::set_added_agents(&before.added);
+    ws.update(cx, |ws, cx| {
+        ws.agents = before.agents;
+        ws.codex_models = before.codex;
+        ws.acp_info
+            .remove(&AgentId::Acp("abliteration".into()).key());
+        let claude = AgentId::ClaudeCode.key();
+        match before.claude {
+            Some(status) => ws.agent_status.insert(claude, status),
+            None => ws.agent_status.remove(&claude),
+        };
+        match before.openrouter {
+            Some(models) => ws.direct_models.insert("openrouter".into(), models),
+            None => ws.direct_models.remove("openrouter"),
+        };
+        cx.notify();
+    });
+}
+
 fn models_demo(ws: &Entity<Workspace>, cx: &mut App) {
     use trek_core::AgentId;
     use trek_core::catalog::ModelInfo;
@@ -6860,6 +6900,17 @@ fn models_demo(ws: &Entity<Workspace>, cx: &mut App) {
         models: models.iter().map(|m| m.to_string()).collect(),
         install_hint: None,
     };
+    if !cx.has_global::<BeforeModelsDemo>() {
+        let now = ws.read(cx);
+        let before = BeforeModelsDemo {
+            agents: now.agents.clone(),
+            claude: now.agent_status.get(&AgentId::ClaudeCode.key()).cloned(),
+            codex: now.codex_models.clone(),
+            openrouter: now.direct_models.get("openrouter").cloned(),
+            added: trek_core::catalog::added_agents(),
+        };
+        cx.set_global(before);
+    }
     trek_core::catalog::set_added_agents(&[trek_core::registry::AddedAgent {
         id: "abliteration".into(),
         name: "Abliteration".into(),

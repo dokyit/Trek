@@ -740,9 +740,10 @@ pub fn judges(
 }
 
 /// The judge of an arena run by an agent on `main` (agent, model), from `options` (every model on
-/// offer, preferred first): a model of another family if there's one, else another model of the
-/// same; one that isn't small, isn't a candidate and whose family Trek knows, as far as there's
-/// a choice. `None` when `main` is the only model on offer.
+/// offer, preferred first): a current one before any older one, even one that's a candidate; then a
+/// model of another family if there's one, else another model of the same; one that isn't small,
+/// isn't a candidate and whose family Trek knows, as far as there's a choice. `None` when `main`
+/// is the only model on offer.
 pub fn pick_judge(
     main: (&AgentId, &str),
     candidates: &[Consultant],
@@ -753,6 +754,7 @@ pub fn pick_judge(
         |a: &AgentId, m: &ModelInfo| !candidates.iter().any(|c| c.agent == *a && c.model == m.id);
     let best = judges(main, options).into_iter().min_by_key(|(a, m)| {
         (
+            m.older,
             family(a, &m.id) == own,
             small(m),
             !fresh(a, m),
@@ -1656,6 +1658,39 @@ mod tests {
             arena_defaults(&[(AgentId::OpenCode, low_only)])[0].effort,
             Effort::Low
         );
+    }
+
+    #[test]
+    fn an_arenas_own_judge_is_a_current_model_while_there_is_one() {
+        let older = |id: &str| ModelInfo {
+            older: true,
+            ..model(id)
+        };
+        let opus = (&AgentId::ClaudeCode, "claude-opus-5-6");
+        let options = vec![
+            (AgentId::ClaudeCode, model("claude-opus-5-6")),
+            (AgentId::Codex, model("gpt-6.2-sol")),
+            (AgentId::Codex, older("gpt-6.1-sol")),
+        ];
+        let picked = arena_defaults(&options);
+        let judge =
+            |options: &[(AgentId, ModelInfo)]| pick_judge(opus, &picked, options).map(|j| j.key());
+        assert_eq!(
+            judge(&options).as_deref(),
+            Some("codex/gpt-6.2-sol/high"),
+            "a candidate, rather than the older one"
+        );
+        let mut more = options.clone();
+        more.push((AgentId::Codex, model("gpt-6.1-terra")));
+        assert_eq!(judge(&more).as_deref(), Some("codex/gpt-6.1-terra/high"));
+        let old = [options[0].clone(), options[2].clone()];
+        assert_eq!(
+            judge(&old).as_deref(),
+            Some("codex/gpt-6.1-sol/high"),
+            "an older one where there's nothing else"
+        );
+        // To choose from, they're all there.
+        assert_eq!(judges(opus, &options).len(), 2);
     }
 
     #[test]
