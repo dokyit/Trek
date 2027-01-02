@@ -258,6 +258,22 @@ fn same_plan(a: &Option<String>, b: &Option<String>) -> bool {
     a.is_none() || b.is_none() || a == b
 }
 
+/// The plan `st`'s login last said it's on, in this run (`old`) or as kept from an earlier one. An
+/// answer that doesn't say is still of that one: taken as of any plan, it'd give the limits it joins
+/// to the next plan the account moves to.
+fn last_plan(
+    st: &AgentStatus,
+    old: Option<&AgentStatus>,
+    cached: Option<&Snapshot>,
+) -> Option<String> {
+    st.account.as_ref()?;
+    if old.is_some_and(|o| other_login(o, st)) {
+        return None;
+    }
+    let old = old.filter(|o| o.account == st.account);
+    (old.and_then(|o| o.plan.clone())).or_else(|| cached.filter(|c| c.is_of(st))?.plan.clone())
+}
+
 /// Why `st` has nothing of the login it's of, not even whose it is: it was asked, and didn't get as
 /// far. That says nothing of a change of login.
 fn nameless(st: &AgentStatus) -> Option<&Said> {
@@ -291,7 +307,7 @@ pub(super) struct Joined {
 /// They're `old`'s, of the same account, or before any reading of this run `cached`'s, and each
 /// keeps the time it was read: this answer's is `asked`, as it may be older than what came since.
 pub(super) fn with_last_limits(
-    st: AgentStatus,
+    mut st: AgentStatus,
     old: Option<&AgentStatus>,
     cached: Option<&Snapshot>,
     asked: i64,
@@ -302,6 +318,10 @@ pub(super) fn with_last_limits(
         _ if st.partial => Came::Some,
         _ => Came::All,
     };
+    // (One that has no limits and doesn't say why may be on no plan any more.)
+    if st.plan.is_none() && !(came == Came::All && st.limits.is_empty()) {
+        st.plan = last_plan(&st, old, cached);
+    }
     if came == Came::All {
         let keep = Some(Snapshot::of(&st, asked));
         return Joined {
@@ -1059,6 +1079,17 @@ impl Workspace {
         came
     }
 
+    /// Nothing read of `agent`'s normal login, in this run or before: for a demo to start from.
+    #[cfg(feature = "shots")]
+    pub(crate) fn usage_unknown(&mut self, agent: &AgentId) {
+        let login = super::limits::login_key(agent, None);
+        self.agent_status.remove(&agent.key());
+        self.usage_cached.remove(&agent.key());
+        self.limits_read_at.remove(&login);
+        self.windows_said_at.retain(|(of, _), _| *of != login);
+        self.usage_missed.remove(&login);
+    }
+
     /// `take_usage` of an answer a demo made up.
     #[cfg(feature = "shots")]
     pub(crate) fn usage_answered(
@@ -1397,6 +1428,10 @@ impl Workspace {
                             logged_in: old.logged_in,
                             account: old.account.take(),
                             plan: old.plan.take(),
+                            ..st
+                        },
+                        None if !old.limits.is_empty() => AgentStatus {
+                            plan: (st.plan.clone()).or_else(|| last_plan(&st, Some(&*old), None)),
                             ..st
                         },
                         None => st,

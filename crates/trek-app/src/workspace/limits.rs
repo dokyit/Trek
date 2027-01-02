@@ -640,12 +640,12 @@ impl Workspace {
         self.lift_reset_early(agent, account, &limits, asked, cx);
     }
 
-    /// What `account` of `agent` says of its limits, without those its answers since `at` left out:
+    /// What `account` of `agent` says of its limits, without those its answers after `at` left out:
     /// they're shown as they were (`usage::with_last_limits`), and say nothing of a limit met since.
     fn limits_since(&self, agent: &AgentId, account: Option<&str>, at: i64) -> Vec<UsageLimit> {
         let older = self.kept_of(agent, account).map(|s| &s.older);
         let since = |l: &&UsageLimit| {
-            (older.and_then(|o| o.get(&l.label))).is_none_or(|read_at| *read_at >= at)
+            (older.and_then(|o| o.get(&l.label))).is_none_or(|read_at| *read_at > at)
         };
         (self.status_on(agent, account).into_iter())
             .flat_map(|s| s.limits.iter().filter(since).cloned())

@@ -7248,6 +7248,10 @@ fn usage_demo(ws: &Entity<Workspace>, cx: &mut App) {
                 });
             }
         }
+        // (What a demo before this one read, and when.)
+        for agent in [AgentId::ClaudeCode, AgentId::Codex] {
+            ws.usage_unknown(&agent);
+        }
         let claude = vec![
             limit("5-hour limit", "5h", 42., 2),
             limit("Weekly limit", "7d", 68., 50),
@@ -8501,6 +8505,12 @@ fn elements(window: &mut Window, cx: &mut App) -> anyhow::Result<()> {
         lines.join("\n") + "\n",
     )?;
     Ok(())
+}
+
+/// `run`, for tests: what `control usage-demo <state>` does.
+#[cfg(any(test, feature = "test-support"))]
+pub fn control_usage_demo(ws: &Entity<Workspace>, state: &str, cx: &mut App) -> anyhow::Result<()> {
+    run(ws, "usage-demo", state, cx)
 }
 
 /// `card`, for tests: what `control approve|deny|answer` does.
