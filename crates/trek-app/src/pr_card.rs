@@ -2882,7 +2882,7 @@ struct JobJson {
 }
 
 /// An RFC 3339 time as unix ms; 0 for none (GitHub's `0001-01-01T00:00:00Z` included).
-fn unix_ms(s: &str) -> i64 {
+pub(crate) fn unix_ms(s: &str) -> i64 {
     chrono::DateTime::parse_from_rfc3339(s)
         .map(|d| d.timestamp_millis().max(0))
         .unwrap_or(0)
@@ -3066,6 +3066,58 @@ pub(crate) fn gh_with(path: Option<&Path>, dir: &Path) -> Option<std::process::C
         c.current_dir(trek_core::paths::home());
     }
     Some(c)
+}
+
+/// How long `gh` may take with one question.
+pub(crate) const GH_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// What `gh` says, if it's done within `wait` (`TimedOut` otherwise, and it's stopped).
+pub(crate) fn gh_output(
+    mut gh: std::process::Command,
+    wait: std::time::Duration,
+) -> std::io::Result<std::process::Output> {
+    use std::io::Read;
+    use std::process::Stdio;
+    use std::sync::mpsc;
+    use std::time::Instant;
+    let until = Instant::now() + wait;
+    let mut child = gh
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    // Both are read as they come: a full pipe would hold it up.
+    fn all(from: Option<impl Read + Send + 'static>) -> mpsc::Receiver<Vec<u8>> {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut said = Vec::new();
+            let _ = from.map(|mut f| f.read_to_end(&mut said));
+            let _ = tx.send(said);
+        });
+        rx
+    }
+    let (out, err) = (all(child.stdout.take()), all(child.stderr.take()));
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if Instant::now() > until {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    // A process it left behind may hold them open long after it's gone itself.
+    let said = |from: mpsc::Receiver<Vec<u8>>| {
+        from.recv_timeout(until.saturating_duration_since(Instant::now()))
+            .map_err(|_| std::io::Error::from(std::io::ErrorKind::TimedOut))
+    };
+    Ok(std::process::Output {
+        status,
+        stdout: said(out)?,
+        stderr: said(err)?,
+    })
 }
 
 #[derive(Deserialize, Default)]

@@ -1358,6 +1358,7 @@ impl Store {
             "thread_context",
             "thread_steps",
             "pr_checks",
+            "pr_links",
             "token_usage",
             "turn_stops",
             "waits",

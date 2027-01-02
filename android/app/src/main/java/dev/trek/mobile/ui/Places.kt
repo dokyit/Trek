@@ -1,25 +1,20 @@
 package dev.trek.mobile.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -76,6 +71,8 @@ object Places {
     const val CONNECT_BOT = "connect-bot"
     /** Study mode (`StudyPlace`). */
     const val STUDY = "study"
+    /** The pull requests of the computer's projects (`PullRequestsPlace`). */
+    const val PULL_REQUESTS = "pull-requests"
     /** The computer's connections (`IntegrationPlace` from Settings). */
     const val CONNECTIONS = "connections"
     /** One server's page, about a computer and the server. */
@@ -126,6 +123,7 @@ fun PlaceBody(model: AppModel, place: Screen.Place, nav: Nav) {
         Places.HIRE_BOT -> HireBotPage(model, nav, host.orEmpty())
         Places.CONNECT_BOT -> ConnectBotPage(model, nav, host.orEmpty(), place.arg(1).orEmpty())
         Places.STUDY -> StudyScreen(model, nav)
+        Places.PULL_REQUESTS -> PullRequestsPlace(model, nav)
         Places.CONNECTIONS -> if (host == null) IntegrationPlace(model, nav, IntegrationKind.Connections) else ConnectionsPage(model, nav, host)
         Places.CONNECTION -> ConnectionPage(model, nav, host.orEmpty(), place.arg(1).orEmpty())
         Places.ACCOUNT -> AccountPage(model, nav, host.orEmpty(), place.arg(1).orEmpty())
@@ -155,30 +153,31 @@ fun PlaceBody(model: AppModel, place: Screen.Place, nav: Nav) {
 enum class PlaceKind(val route: String, val title: String, val icon: Int, val summary: String) {
     Bots(Places.BOTS, "Bots", TrekSymbol.bots, "Telegram, MausBot, Manus and Trek's own"),
     Study(Places.STUDY, "Study", TrekSymbol.study, "Learn, practise, take a quiz or solve a problem, with a tutor"),
+    Pulls(Places.PULL_REQUESTS, "Pull requests", TrekSymbol.pullRequest, "The ones that need you"),
     Connections(Places.CONNECTIONS, "Connections", TrekSymbol.connections, "Google Workspace, Microsoft 365, GitHub and more"),
 }
 
 /**
- * The places Basecamp opens on a phone, where the tab bar has no room for more: Bots and Study,
- * side by side (Connections are in Settings). The iPhone's `BasecampPlaceRows`.
+ * The places Basecamp opens on a phone, where the tab bar has no room for more: Bots, Study and,
+ * from a computer that has them, its pull requests (Connections are in Settings). In words: no box
+ * round any, and the symbols quiet (the accent is for what's chosen, docs/COLOUR.md). The iPhone's
+ * `BasecampPlaceRows`.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun BasecampPlaceRows(onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
+fun BasecampPlaceRows(pulls: Boolean, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
     val c = Trek.colors
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        for (p in listOf(PlaceKind.Bots, PlaceKind.Study)) {
+    FlowRow(modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+        for (p in listOfNotNull(PlaceKind.Bots, PlaceKind.Study, PlaceKind.Pulls.takeIf { pulls })) {
             val source = remember { MutableInteractionSource() }
-            val shape = RoundedCornerShape(12.dp)
             Row(
-                Modifier.weight(1f).height(44.dp).pressable(source, small = true).clip(shape).background(c.surface)
-                    .border(0.5.dp, c.border, shape)
+                Modifier.heightIn(min = 44.dp).pressable(source, small = true)
                     .clickable(source, indication = null, role = Role.Button) { onOpen(p.route) }
-                    .padding(horizontal = 12.dp)
                     .testTag("place-${p.route}"),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
-                Icon(painterResource(p.icon), null, tint = c.accent, modifier = Modifier.size(16.dp))
-                Text(p.title, style = TrekType.inter(15f, FontWeight.SemiBold), color = c.text, modifier = Modifier.weight(1f))
+                Symbol(p.icon, 15f, c.muted)
+                Text(p.title, style = TrekType.inter(15f, FontWeight.SemiBold), color = c.text)
                 Symbol(R.drawable.ic_chevron_right, 11f, c.muted)
             }
         }

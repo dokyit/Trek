@@ -58,6 +58,7 @@ mod media;
 mod muse;
 pub(crate) mod notes;
 pub mod phone_update;
+mod pull_requests;
 mod queue;
 mod rules;
 pub mod search;
@@ -1755,6 +1756,10 @@ impl Workspace {
             }
             tr::HostRequest::AgentSignIn { agent, reply } => {
                 self.remote_agent_sign_in(&agent, reply, cx)
+            }
+            // Pull requests, to look at (`pull_requests.rs`).
+            tr::HostRequest::PullRequests { req, reply } => {
+                self.remote_pull_requests(req, reply, cx)
             }
             // Designs, to look at (`designs.rs`).
             tr::HostRequest::Designs { reply } => self.remote_designs(reply, cx),

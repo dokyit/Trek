@@ -35,7 +35,7 @@ Start the isolated app before using a CLI route. Each page below describes the u
 - [Skills, MCP, and computer use](skills-mcp-and-computer-use.md) — discover skills and configure agent tools; Settings › Connections (Paper, Figma, App Store Connect, Link and its purchase card, MCP servers of your own), Settings › Passwords & Keys (password managers and their secret cards), Paper's connect sheet, its card in a thread and its selection in the composer; background computer use and its picture-in-picture window.
 - [Plugins](plugins.md) — install, turn on and check plugins: looks, slots, replacements, pages and panels, commands, logic.
 - [Appearance, notifications, and snapshots](appearance-notifications-and-snapshots.md) — theme Trek, choose alerts, and attach app screenshots.
-- [Phone companion](phone-companion.md) — pair an iPhone, follow threads, and answer agents remotely.
+- [Phone companion](phone-companion.md) — pair an iPhone, follow threads, answer agents remotely, and see which pull requests need you.
 - [Machines](machines.md) — pair another computer running Trek, start threads on it from the composer's machine chip with the files and pictures attached here, clone a project there, and follow its threads here; wake it when it's asleep; the isolated app pairs with itself as machine B.
 - [Imports and updates](imports-and-updates.md) — browse/resume supported local history and install signed Trek releases.
 - [Screen readers](screen-readers.md) — VoiceOver, Narrator and Orca read the window: every control named, all visible text, sidebar rows with their state, messages as groups, the composer as a text field, focus moves and turns announced; the tree is built only once assistive technology asks.

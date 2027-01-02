@@ -201,6 +201,8 @@ final class AppModel {
     @ObservationIgnored var botChatFeeds: [String: BotChatFeed] = [:]
     /// Each computer's list of bots, by the computer's id (`botsFeed(on:)`).
     @ObservationIgnored var botsFeeds: [String: BotsFeed] = [:]
+    /// Each computer's pull requests (`pullsFeed`).
+    @ObservationIgnored var pullsFeeds: [String: PullsFeed] = [:]
     /// Messages on their way from each thread's composer: until the Mac has answered, an empty
     /// composer doesn't drop the kept draft (the app may be ended before the answer comes). Watched:
     /// a row's pencil waits for them too (`leftUnsent`).
@@ -620,6 +622,7 @@ final class AppModel {
         composers = composers.filter { !link.owns($0.key) }
         botChatFeeds = botChatFeeds.filter { !link.owns($0.key) }
         botsFeeds[link.id] = nil
+        pullsFeeds[link.id] = nil
         sending = sending.filter { !link.owns($0.key) }
         offDisk = offDisk.filter { !link.owns($0) }
         sideChats = sideChats.filter { !link.owns($0.key) }
@@ -700,6 +703,7 @@ final class AppModel {
         composers = [:]
         botChatFeeds = [:]
         botsFeeds = [:]
+        pullsFeeds = [:]
         sending = [:]
         offDisk = []
         sideChats = [:]
@@ -859,6 +863,11 @@ final class AppModel {
             link.reply(re, message)
         case .unlisted(let t):
             setUnlisted(qualify(t, on: link))
+        case .pullRequests(let re, let list):
+            // Without a question: what was sent before it was too much to go on from.
+            if re == nil { pullsFeed(on: link).take(list) } else { link.reply(re, message) }
+        case .pullRequestsChanged(let change):
+            pullsFeed(on: link).take(change, self)
         case .phoneUpdate(let update):
             heard(update)
         case .goingToSleep(let power):

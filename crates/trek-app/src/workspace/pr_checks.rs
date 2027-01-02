@@ -495,6 +495,52 @@ impl PrChecks {
         }
     }
 
+    /// Why nothing may be asked now, as [`take_first`](Self::take_first) has it, and until when that
+    /// holds, where it's known.
+    pub(super) fn refuses(&self, now: i64) -> Option<(GhFailure, Option<i64>)> {
+        if cfg!(feature = "shots") && self.gh.is_none() {
+            return Some((GhFailure::SignedOut, None));
+        }
+        match &self.pause {
+            Some(Pause::Limited { until }) if *until > now => {
+                Some((GhFailure::RateLimited, Some(*until)))
+            }
+            Some(Pause::Offline { .. }) => Some((GhFailure::Offline, None)),
+            _ => (now - self.hour.0 < HOUR_MS && self.hour.1 >= POLLS_PER_HOUR)
+                .then_some((GhFailure::RateLimited, Some(self.hour.0 + HOUR_MS))),
+        }
+    }
+
+    /// Whether the routine looks have any of the hour's count left ([`take_poll`](Self::take_poll)).
+    pub(super) fn routine_left(&self, now: i64) -> bool {
+        now - self.hour.0 >= HOUR_MS || self.hour.1 < ROUTINE_PER_HOUR
+    }
+
+    /// Someone asks for a look by hand: a connection that wasn't there is tried again.
+    pub(super) fn try_again(&mut self) {
+        if matches!(self.pause, Some(Pause::Offline { .. })) {
+            self.pause = None;
+        }
+    }
+
+    /// GitHub is asked again whatever it said before (`shots`' `pulls-demo`).
+    #[cfg(feature = "shots")]
+    pub fn waits_no_more(&mut self) {
+        self.pause = None;
+    }
+
+    /// How much of its limit GitHub says is left, with an answer. A wait that's longer already (the
+    /// other kind of request has a limit of its own) stays as long.
+    pub(super) fn rate_left(&mut self, limit: u64, left: u64, reset_at: i64) {
+        if left.saturating_mul(100) < limit.saturating_mul(RATE_FLOOR_PERCENT) {
+            let until = match self.pause {
+                Some(Pause::Limited { until }) => until.max(reset_at),
+                _ => reset_at,
+            };
+            self.pause = Some(Pause::Limited { until });
+        }
+    }
+
     /// `gh` had no answer for `url`.
     pub fn gh_failed(&mut self, failure: GhFailure, url: Option<&str>, now: i64) {
         match failure {
@@ -1124,6 +1170,7 @@ impl Workspace {
             return;
         }
         if card.phase.terminal() {
+            self.pulls_moved(id, &url);
             if known {
                 self.pr_checks_forget(id, &url);
                 cx.notify();
@@ -2128,6 +2175,13 @@ mod tests {
             r#"{"resources":{"graphql":{"limit":5000,"remaining":4000,"reset":100},"core":{"limit":5000,"remaining":4000,"reset":200}}}"#,
         );
         assert_eq!(p.pause, None);
+
+        // The list of pull requests hears of one kind alone: a longer wait stays as long.
+        p.rate_left(5_000, 100, 200_000);
+        p.rate_left(5_000, 100, 100_000);
+        assert_eq!(p.pause, Some(Pause::Limited { until: 200_000 }));
+        p.rate_left(5_000, 100, 300_000);
+        assert_eq!(p.pause, Some(Pause::Limited { until: 300_000 }));
 
         // Its own count holds whatever GitHub says.
         let mut p = PrChecks::default();

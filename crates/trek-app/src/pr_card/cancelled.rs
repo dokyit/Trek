@@ -100,7 +100,11 @@ pub(crate) fn ask_gh<'a>(
             return Some(said);
         }
         let notes = notes_args(link)
-            .and_then(|args| gh_with(gh_path, dir)?.args(args).output().ok())
+            .and_then(|args| {
+                let mut gh = gh_with(gh_path, dir)?;
+                gh.args(args);
+                super::gh_output(gh, super::GH_WAIT).ok()
+            })
             .filter(|out| out.status.success())
             .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
             .filter(|notes| !notes.trim().is_empty())?;

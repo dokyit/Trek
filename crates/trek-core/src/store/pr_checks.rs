@@ -7,6 +7,9 @@ use rusqlite::params;
 
 pub(super) const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS pr_checks (
   thread_id TEXT NOT NULL, url TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (thread_id, url)
+);
+CREATE TABLE IF NOT EXISTS pr_links (
+  url TEXT PRIMARY KEY, thread_id TEXT NOT NULL, at INTEGER NOT NULL
 );";
 
 impl Store {
@@ -16,6 +19,28 @@ impl Store {
             let mut st = c.prepare("SELECT thread_id, url, data FROM pr_checks")?;
             let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
             whole(rows, "a pull request's checks")
+        })
+    }
+
+    /// The threads of pull requests that are over, by address: those that ended since `since`
+    /// (unix ms). The rest are forgotten.
+    pub fn pr_links(&self, since: i64) -> Result<Vec<(String, String)>> {
+        self.with(|c| {
+            c.execute("DELETE FROM pr_links WHERE at < ?1", params![since])?;
+            let mut st = c.prepare("SELECT url, thread_id FROM pr_links")?;
+            let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            whole(rows, "a pull request's thread")
+        })
+    }
+
+    /// The pull request `url` of `thread` ended `at`.
+    pub fn add_pr_link(&self, url: &str, thread: &str, at: i64) -> Result<()> {
+        self.with(|c| {
+            c.execute(
+                "INSERT OR REPLACE INTO pr_links (url, thread_id, at) VALUES (?1, ?2, ?3)",
+                params![url, thread, at],
+            )?;
+            Ok(())
         })
     }
 
@@ -67,7 +92,16 @@ mod tests {
         s.set_pr_check(&t.id, "https://github.com/a/b/pull/1", None)
             .unwrap();
         assert_eq!(s.pr_checks().unwrap().len(), 1);
+        let (old, new) = (
+            "https://github.com/a/b/pull/1",
+            "https://github.com/a/b/pull/2",
+        );
+        s.add_pr_link(old, &t.id, 10).unwrap();
+        s.add_pr_link(new, &t.id, 20).unwrap();
+        assert_eq!(s.pr_links(15).unwrap(), [(new.to_string(), t.id.clone())]);
+        assert_eq!(s.pr_links(0).unwrap().len(), 1, "an old one is forgotten");
         s.delete_thread(&t.id).unwrap();
         assert!(s.pr_checks().unwrap().is_empty());
+        assert!(s.pr_links(0).unwrap().is_empty());
     }
 }
