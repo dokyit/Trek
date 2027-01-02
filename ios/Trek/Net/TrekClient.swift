@@ -262,8 +262,11 @@ final class TrekClient: Backend {
     private var looking: Look?
     /// Bumped to call off the end of a look.
     private var looks = 0
-    /// When `look` last looked.
+    /// When `lookOnce` last looked.
     private var lookedAt: TimeInterval?
+    /// Whether it may be looked for by itself as it sleeps: not while it's being woken, before the
+    /// packet is on its way.
+    var mayLook: () -> Bool = { true }
     private(set) var state: ConnectionState = .idle
     private(set) var detail: String?
     /// It answered, and won't let this phone in for now (`detail` is why).
@@ -463,6 +466,7 @@ final class TrekClient: Backend {
     }
 
     private func lookOnce() {
+        guard mayLook() else { return }
         if let lookedAt, timeline.now() - lookedAt < Self.lookAgain { return }
         lookedAt = timeline.now()
         look(for: Self.lookFor)
@@ -487,6 +491,8 @@ final class TrekClient: Backend {
         heardAt = timeline.now()
         // What else it sends in a half-wake doesn't count.
         guard case .awake = message else { return }
+        // Told first: however the search goes now, it isn't asleep.
+        onMessage?(message)
         endRest()
         startOver()
         beginSearch()

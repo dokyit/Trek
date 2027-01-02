@@ -148,6 +148,8 @@ class TrekConnection(
     private val listener: Listener,
     private val timings: Timings = Timings(),
     private val name: () -> String = { "your computer" },
+    /** Whether it may be looked for by itself as it sleeps: not while it's being woken, before the packet is on its way. */
+    private val mayLook: () -> Boolean = { true },
 ) : HostLink {
     sealed interface Auth {
         data class Pair(val code: String, val deviceId: String, val deviceName: String) : Auth
@@ -303,6 +305,7 @@ class TrekConnection(
     }
 
     private fun lookOnce() {
+        if (!mayLook()) return
         val now = System.currentTimeMillis()
         if (lookedAt?.let { now - it < timings.lookAgainMs } == true) return
         lookedAt = now
@@ -330,6 +333,8 @@ class TrekConnection(
         lastHeard = System.currentTimeMillis()
         // What else it sends in a half-wake doesn't count.
         if (ServerMessage.decode(text) != ServerMessage.Awake) return
+        // Told first: however the search goes now, it isn't asleep.
+        listener.onMessage(ServerMessage.Awake)
         endRest()
         checkNow()
     }

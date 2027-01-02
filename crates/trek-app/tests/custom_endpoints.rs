@@ -10,9 +10,10 @@ use common::{Trek, open, run};
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
+use trek_app::idle_sessions::{self, Keep};
 use trek_app::settings_view::shown;
 use trek_app::workspace::custom_endpoints::EndpointStatus;
-use trek_app::workspace::{Route, SettingsSection};
+use trek_app::workspace::{Route, Scope, SettingsSection};
 use trek_core::{AgentId, RunState};
 use trek_i18n::{said, t};
 
@@ -407,7 +408,10 @@ fn a_chats_session_and_folder_are_ready_before_its_message_goes() {
         trek.update(cx, |ws, cx| {
             ws.reap_idle_sessions(cx.background_executor().now())
         });
-        assert!(folder(&trek, cx).is_none() && !unsent.exists());
+        assert!(folder(&trek, cx).is_none());
+        // On Windows once the git its session ran there has ended.
+        trek.wait(cx, "its folder to go", |_| !unsent.exists())
+            .await;
 
         trek.type_text(cx, " there");
         trek.wait(cx, "a session to start again", |ws| ws.warm.is_some())
@@ -459,6 +463,94 @@ fn a_chats_session_and_folder_are_ready_before_its_message_goes() {
         trek.update(cx, |ws, cx| ws.save_custom_key(&id, &key, cx));
         trek.wait(cx, "it to go with the new key", |ws| ws.warm.is_none())
             .await;
+        trek.update(cx, |ws, cx| ws.remove_custom_endpoint(&id, cx).detach());
+        trek.wait(cx, "the endpoint to go", |ws| {
+            ws.custom_endpoints().is_empty()
+        })
+        .await;
+    });
+}
+
+/// A session started by typing in a thread there already was ends once it's been quiet as long as
+/// any other, if nothing was sent. One that was written to stays: only it has what was said.
+#[test]
+fn a_session_typing_started_in_a_thread_ends_if_nothing_is_sent() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    run(async |cx| {
+        let (port, _seen) = stand_in();
+        let trek = open(cx);
+        let id = trek
+            .update(cx, |ws, cx| {
+                ws.add_custom_endpoint("Stand-in", &format!("127.0.0.1:{port}"), "", "", cx)
+            })
+            .unwrap();
+        status_is(&trek, cx, &id, EndpointStatus::Works(2)).await;
+        trek.update(cx, |ws, cx| {
+            ws.draft_prefs.agent = AgentId::Direct(id.clone());
+            ws.draft_prefs.model = Some("m1".into());
+            ws.navigate(Route::Draft { project: None }, cx)
+        });
+        trek.render(cx);
+        let thread = trek.send(cx, "the first thing said");
+        trek.wait_done(cx, &thread, RunState::Idle).await;
+
+        let runs = |trek: &Trek, cx: &gpui_kit::TestAppContext| {
+            trek.read(cx, |ws, _| ws.live[&thread].commands.is_some())
+        };
+        let quiet_spell = |cx: &mut gpui_kit::TestAppContext| {
+            cx.executor()
+                .advance_clock(std::time::Duration::from_secs(95));
+            trek.update(cx, |ws, cx| {
+                let now = cx.background_executor().now();
+                let why = idle_sessions::keep(&ws.quiet(&thread), now);
+                ws.reap_idle_sessions(now);
+                why
+            })
+        };
+        assert_eq!(quiet_spell(cx), Some(Keep::CantReopen));
+        assert!(runs(&trek, cx));
+
+        // A new key ends it, as Trek starting again would. Typing starts the next.
+        let key = format!("test-{}", uuid::Uuid::new_v4().simple());
+        trek.update(cx, |ws, cx| ws.save_custom_key(&id, &key, cx));
+        trek.wait(cx, "it to go with the new key", |ws| {
+            ws.live[&thread].commands.is_none()
+        })
+        .await;
+        let typed = |cx: &mut gpui_kit::TestAppContext| {
+            trek.update(cx, |ws, cx| {
+                ws.warm_up_in(&Scope::Thread(thread.clone()), cx)
+            })
+        };
+        typed(cx);
+        assert!(runs(&trek, cx));
+        // What it says as it starts may come in late, which counts as not quiet yet.
+        let mut why = quiet_spell(cx);
+        for _ in 0..100 {
+            if why != Some(Keep::Recent) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            why = quiet_spell(cx);
+        }
+        assert_eq!(why, None);
+        assert!(!runs(&trek, cx), "nothing was sent: it ends");
+
+        // Typed in again and sent this time: the thread goes on from what was said, and stays.
+        typed(cx);
+        assert!(runs(&trek, cx));
+        trek.update(cx, |ws, cx| {
+            ws.send_to(&thread, "and the next".into(), vec![], cx)
+        });
+        trek.wait_done(cx, &thread, RunState::Idle).await;
+        let last = LAST_CHAT.lock().unwrap().clone();
+        assert!(
+            last.contains("the first thing said") && last.contains("and the next"),
+            "{last}"
+        );
+        assert_eq!(quiet_spell(cx), Some(Keep::CantReopen));
+        assert!(runs(&trek, cx));
+
         trek.update(cx, |ws, cx| ws.remove_custom_endpoint(&id, cx).detach());
         trek.wait(cx, "the endpoint to go", |ws| {
             ws.custom_endpoints().is_empty()
