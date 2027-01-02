@@ -186,7 +186,8 @@ lb-wry = { path = "vendor/lb-wry" }
 # `cargo run` on Windows, past what cmd.exe can search); MSVC builds get the static runtime (/MT),
 # so trek.exe asks for no msvcp140.dll; and ggml is built for the AVX2 baseline, not the machine
 # building it. See "Trek:" in vendor/whisper-rs-sys/build.rs. And whisper.cpp guesses a language with
-# its whole window, not what the last quick pass had left of it ("Trek:" in its src/whisper.cpp).
+# its whole window, not what the last quick pass had left of it ("Trek:" in its src/whisper.cpp), and
+# a change to whisper.cpp is compiled again in a build folder that has an older copy.
 # Its GPU backends are left out of the copy: Trek builds its CPU backend only.
 whisper-rs-sys = { path = "vendor/whisper-rs-sys" }
 # And to the four crates that bring an input method's text (Chinese, Korean, Japanese, accents typed

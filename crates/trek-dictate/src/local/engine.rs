@@ -1518,5 +1518,21 @@ mod tests {
             Some("en"),
             "the language is kept from the first pass"
         );
+
+        // A quick pass over a second of it leaves a guess its whole window (the "Trek:" change in
+        // whisper.cpp): with what such a pass looks at, plain English came back as Latvian.
+        let fresh = model.decoder().expect("a decoder").languages(&sound);
+        let quick = whisper::Pass {
+            audio: &sound[..audio::RATE as usize],
+            offset: 0,
+            language: Some(0),
+            last: false,
+            stop: vec![],
+        };
+        decoder.decode(quick).expect("a quick pass");
+        let after = decoder.languages(&sound).expect("a guess");
+        for (id, (a, b)) in fresh.expect("a guess").iter().zip(&after).enumerate() {
+            assert!((a - b).abs() < 0.001, "language {id}: {a} fresh, {b} after");
+        }
     }
 }

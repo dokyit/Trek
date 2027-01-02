@@ -9,6 +9,25 @@ use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 
+/// Trek: copy what differs from `to`, and only that, so CMake compiles again just what changed.
+fn refresh(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let (new, old) = (entry.path(), to.join(entry.file_name()));
+        if entry.file_type()?.is_dir() {
+            refresh(&new, &old)?;
+        } else {
+            let source = std::fs::read(&new)?;
+            if std::fs::read(&old).ok().as_ref() != Some(&source) {
+                // Written, not copied: a copy can keep its old time, which CMake goes by.
+                std::fs::write(&old, source)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 fn main() {
     let target = env::var("TARGET").unwrap();
     // Link C++ standard library
@@ -101,6 +120,9 @@ fn main() {
     }
 
     println!("cargo:rerun-if-changed=wrapper.h");
+    // Trek: and the C++ it compiles. Upstream watches the header alone and copies the sources once,
+    // so a build folder kept from before (a cache, another branch) went on with the old ones.
+    println!("cargo:rerun-if-changed=whisper.cpp");
 
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     let whisper_root = out.join("whisper.cpp");
@@ -110,6 +132,14 @@ fn main() {
         fs_extra::dir::copy("./whisper.cpp", &out, &Default::default()).unwrap_or_else(|e| {
             panic!(
                 "Failed to copy whisper sources into {}: {}",
+                whisper_root.display(),
+                e
+            )
+        });
+    } else {
+        refresh(std::path::Path::new("./whisper.cpp"), &whisper_root).unwrap_or_else(|e| {
+            panic!(
+                "Failed to bring the whisper sources in {} up to date: {}",
                 whisper_root.display(),
                 e
             )
