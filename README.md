@@ -286,7 +286,7 @@ More: [open-source Conductor alternatives](https://trekdesktop.com/guides/conduc
 | macOS, Linux | `curl -fsSL https://trekdesktop.com/install.sh \| sh` |
 | macOS (Homebrew) | `brew install --cask dokyit/trek/trek` |
 | Windows (PowerShell) | `irm https://trekdesktop.com/install.ps1 \| iex` |
-| Windows (winget) | `winget install dokyit.Trek` (once [winget's review](https://github.com/microsoft/winget-pkgs/pull/493611) lists it) |
+| Windows (winget) | `winget install dokyit.Trek` |
 | Chromebook (Linux turned on) | `curl -fsSL https://trekdesktop.com/install.sh \| sh -s -- --deb` |
 | Any, with Node | `npx trek-desktop` |
 

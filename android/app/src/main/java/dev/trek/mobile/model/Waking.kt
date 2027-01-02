@@ -40,6 +40,8 @@ class Waking(
     /** The app has been in front for a while: when a connection goes now is when it went. */
     private val watched: () -> Boolean = { true },
     private val now: () -> Long = System::currentTimeMillis,
+    /** Look for one that sleeps once, if it may not be able to say it's awake. */
+    private val lookOnce: (hostId: String) -> Unit = {},
 ) {
     private var introductions = 0
     private var introducedAt: Long? = null
@@ -68,9 +70,14 @@ class Waking(
                 delay(LEAVE_AFTER)
                 leaveAlone(hostId, said)
             }
-        } else if (message is ServerMessage.Awake) sleepSaid.remove(hostId)
-        // On its way out it may still answer; a word later than that means it stayed up.
-        else if (sleepSaid[hostId]?.let { now() - it > SLEEPS_WITHIN } == true) sleepSaid.remove(hostId)
+        } else if (message is ServerMessage.Awake) {
+            sleepSaid.remove(hostId)
+            // One that pauses may say something from the middle of its sleep (`Asleep`).
+            change(hostId) { if (it.pauses) it else it.copy(sleptAt = null) }
+        } else if (sleepSaid[hostId]?.let { now() - it > SLEEPS_WITHIN } == true) {
+            // On its way out it may still answer; a word later than that means it stayed up.
+            sleepSaid.remove(hostId)
+        }
     }
 
     /** Its connection moved from `was` to `state`, already on its [HostUi]. */
@@ -235,7 +242,11 @@ class Waking(
                     refusals.add(e.message.orEmpty())
                     refusals.size == asked.size
                 }
-                if (everyone) failed(hostId, n, refusals.first()) { "Couldn't wake ${it.name}: ${refusals.first().sentence()}" }
+                if (everyone) {
+                    failed(hostId, n, refusals.first()) { "Couldn't wake ${it.name}: ${refusals.first().sentence()}" }
+                    // A look held back meanwhile: it may be up, and can't say so.
+                    if (host(hostId)?.sleeps == true) lookOnce(hostId)
+                }
             }
         }
     }
