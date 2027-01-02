@@ -79,10 +79,14 @@ impl Composer {
     /// Record its height for the window's cache; a change draws it again, uncached.
     pub(super) fn measure_height(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let height_cell = self.height.clone();
+        let end = self.steps.end.clone();
         let me = cx.entity().downgrade();
         canvas(
             move |bounds, _, cx| {
-                if height_cell.replace(bounds.size.height) != bounds.size.height {
+                let settled = height_cell.replace(bounds.size.height) == bounds.size.height;
+                // (Placed by its last height, a frame that changes it says nothing of where it ends.)
+                end.set(settled.then(|| bounds.bottom()));
+                if !settled {
                     let me = me.clone();
                     cx.defer(move |cx| {
                         let _ = me.update(cx, |_, cx| cx.notify());

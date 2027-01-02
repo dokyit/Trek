@@ -47,6 +47,7 @@ pub(crate) mod server_asks;
 mod setup;
 mod sign_in;
 pub mod steers;
+mod steps;
 mod tabs;
 mod transcript_log;
 #[cfg(any(test, feature = "test-support"))]
@@ -539,6 +540,8 @@ pub struct LiveThread {
     pub billing: Option<Billing>,
     /// Tokens in the context window and the window size, as last reported by the agent.
     pub context: Option<(u64, u64)>,
+    /// Its agent's list of steps (`workspace::steps`).
+    steps: Option<trek_core::steps::Steps>,
     /// How many tokens the context holds when the agent compacts by itself, where it says
     /// (`AgentEvent::CompactsAt`): the context card counts down to it.
     pub compacts_at: Option<u64>,
@@ -1829,6 +1832,9 @@ impl LiveThread {
     /// still at work in the background go on: Trek's own (each ends with its thread), and the
     /// agent's that it says run in the background (they end when it says).
     fn close_turn(&mut self, ok: bool) {
+        if let Some(steps) = &mut self.steps {
+            steps.rest();
+        }
         self.place_task_rows(true);
         self.claimed_calls.clear();
         self.spawn_steps = 0;
@@ -5467,11 +5473,12 @@ impl Workspace {
                         spend_data,
                         store.sub_logs(&tid).unwrap_or_default(),
                         store.context(&tid).unwrap_or_default(),
+                        store.steps(&tid).unwrap_or_default(),
                     )
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                let (id, checkpointed, lines, rows, spend_data, sub_logs, context) = read;
+                let (id, checkpointed, lines, rows, spend_data, sub_logs, context, steps) = read;
                 if let Some((own, subs, theirs)) = spend_data {
                     let sub_threads = theirs
                         .iter()
@@ -5518,6 +5525,7 @@ impl Workspace {
                 live.lines = lines;
                 live.keep_sub_logs(sub_logs);
                 live.context = live.context.or(context);
+                live.steps = live.steps.take().or(steps);
                 // Anything that arrived while it was read (a message held for it, a notice) goes
                 // after the history, still to be saved.
                 let arrived = std::mem::replace(&mut live.items, Transcript::stored(rows));
@@ -5607,6 +5615,7 @@ impl Workspace {
         if live.context.is_none() {
             live.context = self.store.context(id).unwrap_or_default();
         }
+        live.read_steps(&self.store, id);
         live.items.mark_edited(0);
         let rows = self.store.items_with_ids(id);
         self.tell_unread(cx);
@@ -7485,6 +7494,10 @@ impl Workspace {
         live.drop_after_turn();
         live.warmed();
         let counted = asked_anew && std::mem::take(&mut live.sent_to_peers) > 0;
+        // Something new is asked for: what the turns before worked through is behind it.
+        if !running && (asked_anew || sender.is_some()) {
+            live.steps_past(&self.store, &id);
+        }
         // What was sent into the turn before and wasn't read goes ahead of this one.
         if !running
             && live.steers_turn_begins()
@@ -8403,6 +8416,8 @@ impl Workspace {
         // The model a session that started is on.
         let mut started_on = None;
         let current_native = self.thread(id).and_then(|t| t.native_id.clone());
+        // Whose list of steps it is.
+        let steps_of = self.thread(id).map(|t| t.agent.key()).unwrap_or_default();
         // `gh`/`git` command calls may move a PR/release card (`pr_card`); its side-effects
         // (watchers, remeasures) are collected and applied once `live` is free.
         let pr_cwd = self.thread(id).and_then(|t| t.cwd.clone());
@@ -9056,6 +9071,9 @@ impl Workspace {
                             tracing::warn!("save context: {e}");
                         }
                         live.context = Some((used, window));
+                    }
+                    AgentEvent::Steps(change) => {
+                        live.steps_changed(&self.store, id, &steps_of, change, self.clock.now())
                     }
                     AgentEvent::CompactsAt(at) => live.compacts_at = at,
                     AgentEvent::Usage {
@@ -11549,6 +11567,7 @@ impl Workspace {
         live.picks.clear();
         live.tasks.clear();
         live.background.clear();
+        live.steps_gone(&self.store, id);
         live.mark = match &reopen {
             Some(Reopen::Native { at, .. }) => at.clone(),
             _ => None,

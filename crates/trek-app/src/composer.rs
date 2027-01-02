@@ -52,6 +52,7 @@ mod machine_wake;
 pub mod pickers;
 mod queue;
 pub(crate) use queue::sender_label;
+mod steps_bar;
 mod switch_bar;
 pub mod voice;
 
@@ -93,6 +94,8 @@ pub struct Composer {
     switch_preview: Option<switch_bar::Preview>,
     /// The switch bar's card with the text is open.
     switch_preview_open: bool,
+    /// The agent's list of steps, above the prompt.
+    steps: steps_bar::Shown,
     /// How many of the bars above the prompt this frame has drawn (`bar_corners`).
     bars_drawn: usize,
     /// Threads whose Compact chip was dismissed, with their last activity then: it stays gone
@@ -579,6 +582,7 @@ impl Composer {
             queue_edit: None,
             switch_preview: None,
             switch_preview_open: false,
+            steps: Default::default(),
             bars_drawn: 0,
             compact_dismissed: Default::default(),
             _cache_lapse: None,
@@ -7069,6 +7073,9 @@ impl Render for Composer {
         let switch_bar = thread
             .as_ref()
             .and_then(|t| self.switch_bar(&t.id, compact, cx));
+        let steps_bar = thread
+            .as_ref()
+            .and_then(|t| self.steps_bar(&t.id, window, cx));
         let queue_bar = thread
             .as_ref()
             .and_then(|t| self.queue_bar(&t.id, compact, cx));
@@ -7091,6 +7098,7 @@ impl Render for Composer {
             .children(interrupted_bar)
             .children(checks_bar)
             .children(switch_bar)
+            .children(steps_bar)
             .children(queue_bar)
             .child(card)
             .when(picker.is_none(), |el| el.children(status_chips))

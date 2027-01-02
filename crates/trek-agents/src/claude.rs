@@ -1607,6 +1607,8 @@ struct Turns {
     streaming: Option<(String, String, TokenUsage)>,
     /// What Claude writes between its tool calls, told from its thoughts.
     updates: Updates,
+    /// Its calls that change its list of steps.
+    list_calls: crate::claude_steps::ListCalls,
 }
 
 /// A message written to Claude that it hasn't said it read.
@@ -2302,6 +2304,7 @@ impl Turns {
             false => None,
         };
         let mut out = self.events(v, pending, streamed_text);
+        out.extend(self.list_calls.read(v).into_iter().map(AgentEvent::Steps));
         out.extend(spent);
         out
     }
