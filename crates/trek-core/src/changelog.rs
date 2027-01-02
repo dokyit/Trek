@@ -42,6 +42,43 @@ struct ApiRelease {
     draft: bool,
 }
 
+/// The section of a release's notes the update card shows by itself (docs/RELEASING.md, "Release
+/// notes"). Optional, and the first when it's there.
+const IN_SHORT: &str = "## In short";
+
+/// A release's notes around their "In short" section: its lines, and the rest. `None` without one.
+fn split_short(notes: &str) -> Option<(Vec<&str>, &str)> {
+    let notes = notes.trim_start();
+    let (head, under) = notes.split_once('\n')?;
+    if head.trim_end() != IN_SHORT {
+        return None;
+    }
+    let (short, rest) = match under.find("\n## ") {
+        Some(at) => (&under[..at], &under[at + 1..]),
+        None => (under, ""),
+    };
+    let lines = short
+        .lines()
+        .filter_map(|l| l.strip_prefix("- "))
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    Some((lines, rest))
+}
+
+/// What a release brings in a few short lines, as written with it; empty when none were.
+pub fn in_short(notes: &str) -> Vec<&str> {
+    split_short(notes).map_or(vec![], |(lines, _)| lines)
+}
+
+/// The notes without their "In short" lines, which say again what the rest does.
+pub fn in_full(notes: &str) -> &str {
+    match split_short(notes) {
+        Some((_, rest)) if !rest.trim().is_empty() => rest,
+        _ => notes,
+    }
+}
+
 /// Where the list saved for `repo` lives: each feed's repository has a file of its own, so one
 /// feed's notes are never shown for another's releases.
 fn cache_file(repo: &str) -> std::path::PathBuf {
@@ -217,6 +254,21 @@ mod tests {
 
     fn v(s: &str) -> semver::Version {
         semver::Version::parse(s).unwrap()
+    }
+
+    #[test]
+    fn the_short_lines_come_out_of_the_notes_and_notes_without_them_stay_whole() {
+        let notes =
+            "## In short\n\n- Draw on a board\n-  Dictate \n\n## New\n- **Boards.** Draw.\n";
+        assert_eq!(in_short(notes), ["Draw on a board", "Dictate"]);
+        assert_eq!(in_full(notes), "## New\n- **Boards.** Draw.\n");
+        for older in ["## New\n- Boards", "- faster", "", "## In short of\n- x"] {
+            assert!(in_short(older).is_empty(), "{older}");
+            assert_eq!(in_full(older), older);
+        }
+        // Only the short lines: they're all there is to read.
+        assert_eq!(in_full("## In short\n- One"), "## In short\n- One");
+        assert_eq!(in_short("## In short\n- One"), ["One"]);
     }
 
     #[test]

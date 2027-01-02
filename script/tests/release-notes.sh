@@ -82,6 +82,37 @@ out="$WORK/auto-stable"; mkdir "$out"
 trek_write_notes "" 0.2.0 stable "$out" > /dev/null
 check "$out/commits.md" "$FIX/auto-stable.commits.md" "commits.md, stable: since v0.1.0, the beta's commit included"
 
+# "In short", the update card's lines: first, once, five at most, each one short line.
+short_notes() { # the section's text, then the rest of the file
+  printf '%s\n\n## New\n- Boards: draw on one.\n' "$1" > "$WORK/short.md"
+  trek_check_notes "$WORK/short.md" 2> "$WORK/short.err"
+}
+refuses() { # what it says, command...
+  says=$1
+  shift
+  ! "$@" && grep -q -- "$says" "$WORK/short.err"
+}
+five=$(printf '## In short\n'; for n in 1 2 3 4 5; do printf -- '- Line %s\n' "$n"; done)
+ensure "in short: five lines pass" short_notes "$five"
+ensure "in short: a sixth doesn't" refuses "at most five" short_notes "$five
+- Line 6"
+ensure "in short: a long line doesn't" refuses "at most 80" short_notes "## In short
+- $(printf 'x%.0s' $(seq 81))"
+ensure "in short: a line of two doesn't" refuses "is one line" short_notes "## In short
+- One
+  and more"
+ensure "in short: an empty one doesn't" refuses "has no lines" short_notes "## In short"
+ensure "in short: internal words don't" refuses "internal" short_notes "## In short
+- A refactor"
+ensure "in short: it comes first" refuses "comes first" short_notes "## Fixed
+- A thing
+
+## In short
+- One"
+printf '## In short\n- One\n' > "$WORK/short.md"
+only_short() { ! trek_check_notes "$WORK/short.md" 2> "$WORK/short.err" && grep -q "no notes" "$WORK/short.err"; }
+ensure "in short: it isn't the notes by itself" only_short
+
 # A --notes file goes into notes.md unchanged.
 out="$WORK/notes-file"; mkdir "$out"
 trek_write_notes "$FIX/notes-without-block.md" 0.2.0-beta.2 beta "$out"
