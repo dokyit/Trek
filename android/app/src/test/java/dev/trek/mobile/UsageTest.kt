@@ -7,6 +7,8 @@ import dev.trek.mobile.proto.Limit
 import dev.trek.mobile.proto.Provider
 import dev.trek.mobile.proto.ResetCredit
 import dev.trek.mobile.proto.UsageReply
+import dev.trek.mobile.ui.ageLine
+import dev.trek.mobile.ui.underLimit
 import dev.trek.mobile.ui.untilReset
 import java.time.ZoneOffset
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -37,6 +39,23 @@ class UsageTest {
         assertEquals("in 42m", at(42 * 60 + 10))
         assertEquals("in 2h 10m", at(2 * 3600 + 10 * 60))
         assertTrue(at(4 * 86_400), at(4 * 86_400).endsWith("(in 4d)"))
+    }
+
+    @Test fun aLimitOlderThanTheOthersSaysSoItself() {
+        val now = System.currentTimeMillis()
+        val old = now - 3 * 3_600_000 - 5000
+        val plain = Limit("5-hour limit", 42.0)
+        val kept = Limit("Weekly · Fable", 12.0, as_of = old)
+        // All read together: one line under the plan, as an older computer has it too.
+        assertEquals("As of 3h ago", ageLine(old, listOf(plain)))
+        assertEquals("As of just now", ageLine(now, listOf(plain)))
+        assertEquals(null, ageLine(null, listOf(plain)))
+        assertEquals(null, underLimit(plain))
+        // One left out of the last answer: it says its own time, and the plan says none.
+        assertEquals(null, ageLine(old, listOf(plain, kept)))
+        assertEquals("As of 3h ago", underLimit(kept))
+        val both = underLimit(kept.copy(resets_at = now + 7_230_000))!!
+        assertTrue(both, both.startsWith("Resets in 2h") && both.endsWith(" · As of 3h ago"))
     }
 
     @Test fun itAsksAgainWhileAnAgentIsStillAnswering() = runTest {
