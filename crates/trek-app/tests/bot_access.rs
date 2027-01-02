@@ -195,6 +195,19 @@ fn a_bots_thread_runs_at_its_own_level_with_only_what_it_was_given() {
             "no sub-agents: {env:?}"
         );
 
+        // Nor is it told of a board those tools would have; a thread of the user's is.
+        let notes = |cx: &TestAppContext, id: &str| {
+            trek.read(cx, |ws, _| {
+                ws.session_notes(&mock, Some(id), None, std::path::Path::new("/"), false)
+                    .unwrap()
+            })
+        };
+        trek.update(cx, |ws, _| ws.settings.tools.team_board = true);
+        let board = trek_core::team::AGENT_NOTE;
+        assert!(!notes(cx, &thread).contains(board));
+        let own = trek.quiet_thread(cx);
+        assert!(notes(cx, &own).contains(board));
+
         // Given the Browser and both connections: each connection through Trek.
         let mut access = Access::safe();
         for c in ["trek-browser", "wiki", "notes-cli"] {

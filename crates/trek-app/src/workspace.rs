@@ -20,6 +20,7 @@ pub mod custom_endpoints;
 pub mod design;
 pub mod desk;
 mod diff_notes;
+mod find;
 mod finished;
 mod follow_ups;
 pub mod ground;
@@ -73,6 +74,7 @@ pub mod staff_digest;
 pub(crate) mod study;
 pub mod sub_agents;
 pub mod switching;
+pub mod team;
 pub(crate) mod turn_changes;
 pub mod unsent;
 pub mod update_card;
@@ -2130,6 +2132,8 @@ pub enum PanelTool {
     Plugin,
     /// The thread of the board of designs on screen, only there: its first tool.
     Design,
+    /// Everyone on the job the thread in view is on, once there is someone.
+    Team,
 }
 
 impl PanelTool {
@@ -2180,6 +2184,7 @@ impl PanelTool {
             PanelTool::Phone => "iPhone",
             PanelTool::Plugin => "Plugin",
             PanelTool::Design => "Design thread",
+            PanelTool::Team => "Team",
         }
     }
 }
@@ -3149,6 +3154,9 @@ pub struct Workspace {
     parked: HashMap<String, Vec<trek_core::orchestrate::Report>>,
     /// Parents about to be woken: reports that come in meanwhile go in the same message.
     gathering: HashMap<String, Task<()>>,
+    /// The jobs several agents work on, and the boards they share (`team`).
+    teams: team::Teams,
+    places: find::Places,
     /// Calls waiting on a thread to finish or need the user (`read_thread` with `wait`), by that
     /// thread's id: each with the thread whose agent made it.
     thread_waiters: HashMap<String, Vec<(String, async_channel::Sender<crate::ipc::Reply>)>>,
@@ -3715,6 +3723,8 @@ impl Workspace {
             wakes: HashMap::new(),
             parked: HashMap::new(),
             gathering: HashMap::new(),
+            teams: Default::default(),
+            places: Default::default(),
             thread_waiters: HashMap::new(),
             awaited: HashMap::new(),
             awaited_by: HashMap::new(),
@@ -3756,6 +3766,7 @@ impl Workspace {
         // another Trek has the data folder: they may well be on their way there.
         if alone {
             this.restore_awaited();
+            this.restore_teams(cx);
             this.restore_wakes(&closed, cx);
             this.load_interrupted(cx);
         }
@@ -3993,11 +4004,11 @@ impl Workspace {
     }
 
     pub fn thread(&self, id: &str) -> Option<&Thread> {
-        self.threads
-            .iter()
-            .find(|t| t.id == id)
-            // A thread on another machine, as its row there reads (`machines`).
-            .or_else(|| self.machines.thread(id))
+        // A thread on another machine, as its row there reads (`machines`).
+        if crate::machines::is_remote(id) {
+            return self.machines.thread(id);
+        }
+        self.places.thread(&self.threads, id)
     }
 
     pub fn project(&self, id: &str) -> Option<&Project> {
@@ -7333,6 +7344,24 @@ impl Workspace {
         let from_phone = std::mem::take(&mut self.from_phone);
         // A retry: the agent gets it, and the transcript gets nothing new.
         let quiet = std::mem::take(&mut self.quiet_prompt);
+        // The user asks something anew, in their own words. (Trek's word to go on isn't theirs;
+        // the same words are when the user wrote them. What goes again after a limit was asked
+        // the first time.)
+        let by_user = from.is_none()
+            && !trek_core::orchestrate::is_wake(&text)
+            && trek_core::bots::muse_control::said_by_muse(&text).is_none();
+        let asked_anew = by_user
+            && quiet.is_none()
+            && !again
+            && (said_at.is_some() || !self.goes_on_with(&text));
+        // As it's written: on a job or by itself (`team`). Nothing is asked of its agent where
+        // there's nothing to send, or Trek answers it.
+        let alone = along && asked_anew && lineage::is_users(&text);
+        let ours = builtin_command(&text).is_some();
+        let empty = text.trim().is_empty() && images.is_empty();
+        if !ours && !empty {
+            self.team_sent(id, alone);
+        }
         // What agents were given in secret stays out of every message, whoever sends it (an
         // agent's brief for a handoff or a new thread, the phone, the user): it would become an
         // item, a recap and the phone's.
@@ -7428,6 +7457,9 @@ impl Workspace {
             self.persist_items(&id, cx);
             cx.notify();
             return;
+        }
+        if ours {
+            self.team_sent(&id, alone);
         }
         // The agent is waiting on a question: what the user types is their answer, in their own words.
         let question = self
@@ -7533,15 +7565,6 @@ impl Workspace {
             from: sender,
             ..
         } = message;
-        let by_user = sender.is_none()
-            && !trek_core::orchestrate::is_wake(&text)
-            && trek_core::bots::muse_control::said_by_muse(&text).is_none();
-        // (Trek's word to go on isn't theirs; the same words are when the user wrote them. What
-        // goes again after a limit was asked the first time.)
-        let asked_anew = by_user
-            && quiet.is_none()
-            && !again
-            && (said_at.is_some() || !self.goes_on_with(&text));
         // The user carries on with the agent, which may use the computer again: from now, not
         // while what they wrote waited for the turn before to end.
         if let Some(at) = said_at.filter(|_| by_user) {
@@ -7671,6 +7694,9 @@ impl Workspace {
         live.revision += 1;
         if was_stopped || counted {
             self.unsent_changed();
+        }
+        if !running {
+            self.team_starts(&id, cx);
         }
         if let Some(folder) = gone {
             self.apply_events(
@@ -7985,7 +8011,7 @@ impl Workspace {
         // A sub-agent that only advises, and a side chat, change nothing: they aren't asked for a recap.
         let recaps = !self.advising(id) && thread.side_of.is_none();
         let instructions = verification::notes_to_give(
-            self.session_notes(project.as_deref(), &cwd, recaps),
+            self.session_notes(&thread.agent, Some(id), project.as_deref(), &cwd, recaps),
             &thread.agent,
             resume.is_some(),
             told.as_deref(),
@@ -8113,6 +8139,7 @@ impl Workspace {
         }));
         // What was held for a session that had gone (`run_git`) goes to this one.
         self.run_git(&thread, cx);
+        self.team_starts(&thread, cx);
     }
 
     /// What a session warmed up for a new thread in `cwd` with `p` was started with: one that
@@ -8126,7 +8153,7 @@ impl Workspace {
             p.hand_holding,
             p.plan,
             p.fast,
-            self.session_notes(Some(cwd), cwd, true),
+            self.session_notes(&p.agent, None, Some(cwd), cwd, true),
             self.account_on(&p.agent, p.account.clone()),
         )
     }
@@ -8134,9 +8161,12 @@ impl Workspace {
     /// What a new session is told besides its messages (`SessionConfig::instructions`): Trek's
     /// native visualization capability, interactive artifacts while those are on, the project's
     /// notes, and the recap Trek asks for at the end of work while that's on and the session
-    /// `recaps` (it can change things).
+    /// `recaps` (it can change things). The team's board is for a session of `agent` in `thread`
+    /// that has its tools (`session_mcp`).
     pub fn session_notes(
         &self,
+        agent: &AgentId,
+        thread: Option<&str>,
         project: Option<&std::path::Path>,
         cwd: &std::path::Path,
         recaps: bool,
@@ -8144,6 +8174,7 @@ impl Workspace {
         agent_notes(
             &self.settings,
             trek_mcp_binary().is_some(),
+            self.consult_unavailable(agent).is_none() && self.orchestrates(agent, thread),
             self.project_notes(project, cwd),
             recaps,
             Some(&trek_core::skills::shipped_root()),
@@ -8211,15 +8242,19 @@ impl Workspace {
         };
         let dir = dir.clone();
         self.spare_chat = SpareChat::None;
-        // Windows keeps a folder while a process is in it: the session's is just ending.
+        // Windows keeps a folder while a process is in it: the session's is just ending, or runs
+        // the last of what it asks git as it starts, which takes its time on a busy computer.
         if trek_core::paths::remove_unused_chat_dir(&dir) {
+            let here = trek_core::paths::here();
             std::thread::spawn(move || {
-                for _ in 0..20 {
-                    std::thread::sleep(Duration::from_millis(500));
-                    if !trek_core::paths::remove_unused_chat_dir(&dir) {
-                        break;
+                here.run(|| {
+                    for _ in 0..120 {
+                        std::thread::sleep(Duration::from_millis(500));
+                        if !trek_core::paths::remove_unused_chat_dir(&dir) {
+                            break;
+                        }
                     }
-                }
+                })
             });
         }
     }
@@ -9580,6 +9615,10 @@ impl Workspace {
                 }
             });
         }
+        // Answered by the agent's own side, it goes on all the same.
+        if run_state == Some(RunState::Working) {
+            self.team_goes_on(id, cx);
+        }
         // Mid-turn, what changed is saved a second later (only changed rows are written), so a
         // crash loses a second at most (up to five while a very long answer streams: `save_delay`).
         // A turn that stops to ask is saved as it stops: the user may well leave it waiting, or quit.
@@ -9818,6 +9857,7 @@ impl Workspace {
         // Whoever waits on a thread an agent started hears it's finished, or needs the user.
         if (finished && recovery.is_none()) || asked {
             self.lineage_turn_ended(id, interrupted, cx);
+            self.team_over(id, cx);
         }
         // Told that what Muse had it start was stopped, the agent took a turn over it: that stops
         // too, or it might go on with what Muse asked.
@@ -10789,8 +10829,12 @@ impl Workspace {
                 RunState::Idle
             };
             self.mutate_thread(id, cx, |t| t.run_state = state);
-            if !running {
-                self.deliver_wakes(id, cx);
+            match running {
+                true => self.team_goes_on(id, cx),
+                false => {
+                    self.deliver_wakes(id, cx);
+                    self.team_over(id, cx);
+                }
             }
         }
         cx.notify();
@@ -10928,7 +10972,10 @@ impl Workspace {
                 RunState::Idle
             };
             self.mutate_thread(id, cx, |t| t.run_state = state);
-            if !taken {
+            if taken {
+                self.team_goes_on(id, cx);
+            } else {
+                self.team_over(id, cx);
                 cx.emit(WorkspaceEvent::Toast {
                     message: t!("answer-session-ended"),
                     undo: None,
@@ -12452,6 +12499,7 @@ impl Workspace {
         self.carry_deleted(id, cx);
         for t in &threads {
             trek_core::designs::hand::forget(&t.id);
+            self.team_forgets(&t.id);
         }
         // A thread in no project takes its folder to the Trash (it's the thread's own), unless a
         // thread that stays (a fork) still works in it, or may.
@@ -13835,7 +13883,7 @@ impl Workspace {
         }
     }
 
-    /// Answer one of Trek's own commands (`BUILTIN_COMMANDS`, `/clear`) in thread `id`, or in the
+    /// Answer one of Trek's own commands (`builtin_command`) in thread `id`, or in the
     /// draft (`None`). `None` when `text` isn't one Trek answers there: it goes to the agent.
     fn run_builtin_command(
         &mut self,
@@ -13843,7 +13891,7 @@ impl Workspace {
         text: &str,
         cx: &mut Context<Self>,
     ) -> Option<Said> {
-        let cmd = text.strip_prefix('/')?.split_whitespace().next()?;
+        let cmd = builtin_command(text)?;
         let thread = match id {
             Some(id) => Some(self.thread(id)?.clone()),
             None => None,
@@ -15199,6 +15247,24 @@ pub fn init(cx: &mut App) -> Entity<Workspace> {
     ws
 }
 
+/// The command `text` is, if it's one Trek answers itself (`run_builtin_command`).
+fn builtin_command(text: &str) -> Option<&str> {
+    let cmd = text.trim().strip_prefix('/')?.split_whitespace().next()?;
+    matches!(
+        cmd,
+        "permissions"
+            | "access"
+            | "mode"
+            | "clear"
+            | "new"
+            | "usage"
+            | "context"
+            | "cost"
+            | "model"
+    )
+    .then_some(cmd)
+}
+
 /// Commands Trek handles itself, shown first in the `/` menu.
 pub const BUILTIN_COMMANDS: &[&str] = &[
     "new",
@@ -15565,6 +15631,7 @@ fn trek_mcp_families(computer_use: bool, simulator: bool, windows: bool) -> Vec<
 pub(crate) fn agent_notes(
     settings: &Settings,
     tool_server: bool,
+    orchestrates: bool,
     project: Option<String>,
     recaps: bool,
     skills: Option<&std::path::Path>,
@@ -15584,6 +15651,10 @@ pub(crate) fn agent_notes(
         });
     let video = (settings.tools.video && tool_server)
         .then(|| trek_core::media::AGENT_INSTRUCTIONS.to_string());
+    // The same words for the lead and its team, and for a thread that never has one: being told
+    // later would start its session anew.
+    let team = (settings.tools.team_board && orchestrates)
+        .then(|| trek_core::team::AGENT_NOTE.to_string());
     // Every session has its thread's transcript to search (`transcript_log`), and is told where
     // to look when asked to restyle Trek (`themes`).
     let transcript = format!(
@@ -15595,6 +15666,7 @@ pub(crate) fn agent_notes(
         std::iter::once(trek_core::visualization::AGENT_INSTRUCTIONS.to_string())
             .chain(artifacts)
             .chain(video)
+            .chain(team)
             .chain(std::iter::once(transcript))
             .chain(project)
             .chain(recap)

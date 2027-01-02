@@ -18,6 +18,7 @@ pub mod android;
 pub mod phone;
 mod simhid;
 pub mod simulator;
+pub mod team;
 pub mod terminal;
 pub mod terminal_links;
 
@@ -45,6 +46,7 @@ pub fn tool_icon(tool: PanelTool) -> Icon {
         PanelTool::Phone => Icon::new(crate::icons::Mark::Phone),
         PanelTool::Plugin => Icon::new(crate::icons::Mark::Plugins),
         PanelTool::Design => Icon::new(crate::assets::Lucide::MessageSquare),
+        PanelTool::Team => Icon::new(crate::assets::Lucide::SquareKanban),
     }
 }
 
@@ -56,6 +58,7 @@ pub fn tool_name(tool: PanelTool) -> String {
         PanelTool::Explorer => t!("palette-explorer"),
         PanelTool::SideChat => t!("palette-side-chat"),
         PanelTool::Design => t!("tool-design"),
+        PanelTool::Team => t!("tool-team"),
         PanelTool::Browser
         | PanelTool::Android
         | PanelTool::Phone
@@ -77,6 +80,7 @@ pub fn tool_blurb(tool: PanelTool) -> String {
         PanelTool::Git => t!("tool-git-note"),
         PanelTool::Plugin => t!("tool-plugin-note"),
         PanelTool::Design => t!("tool-design-note"),
+        PanelTool::Team => t!("tool-team-note"),
     }
 }
 
@@ -108,6 +112,7 @@ enum View {
     Plugin(Entity<crate::plugins::page::PageHost>),
     /// The thread of the board of designs.
     Design(Entity<crate::designs::pane::DesignPane>),
+    Team(Entity<team::TeamPanel>),
 }
 
 struct Tab {
@@ -268,8 +273,12 @@ impl RightPanel {
     }
 
     /// The tools that can be opened here.
-    fn offered(&self) -> Vec<PanelTool> {
+    fn offered(&self, cx: &App) -> Vec<PanelTool> {
         let mut tools = PanelTool::offered();
+        let ws = self.workspace.read(cx);
+        if ws.current_thread().is_some_and(|t| ws.in_team(&t.id)) {
+            tools.insert(0, PanelTool::Team);
+        }
         if self.boards {
             tools.insert(0, PanelTool::Design);
         }
@@ -344,6 +353,7 @@ impl RightPanel {
             // Not offered off macOS and Windows.
             #[cfg(not(any(target_os = "macos", windows)))]
             PanelTool::Phone => return,
+            PanelTool::Team => View::Team(cx.new(|cx| team::TeamPanel::new(ws, cx))),
             // A plugin's panel names its plugin: `open_plugin_panel`.
             PanelTool::Plugin | PanelTool::Design => return,
         };
@@ -842,7 +852,7 @@ impl RightPanel {
     /// The + menu's rows: a tool per row.
     fn launcher_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = cx.theme().clone();
-        self.offered()
+        self.offered(cx)
             .into_iter()
             .map(|tool| {
                 h_flex()
@@ -869,7 +879,7 @@ impl RightPanel {
     fn tool_grid(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let cols = if self.width >= 420. { 2 } else { 1 };
-        let tiles = self.offered().into_iter().map(|tool| {
+        let tiles = self.offered(cx).into_iter().map(|tool| {
             h_flex()
                 .id(SharedString::from(format!("tool-tile-{}", tool.label())))
                 .test_support()
@@ -1190,6 +1200,7 @@ impl Render for RightPanel {
                 View::Phone(v) => v.clone().into_any_element(),
                 View::Plugin(v) => v.clone().into_any_element(),
                 View::Design(v) => v.clone().into_any_element(),
+                View::Team(v) => v.clone().into_any_element(),
             },
             None => self.tool_grid(cx),
         };

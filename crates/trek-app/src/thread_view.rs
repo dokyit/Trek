@@ -4437,7 +4437,14 @@ impl ThreadView {
                 match link.state {
                     // A thread this one started (or handed off to): who runs it and how it's doing.
                     Some(state) => {
+                        let ended = matches!(state, ThreadState::Finished | ThreadState::Failed);
+                        let stopped = ended && link.stopped;
+                        let said = match stopped {
+                            true => said!("notice-stopped"),
+                            false => state.label(),
+                        };
                         let dot = match state {
+                            _ if stopped => palette::caution(cx),
                             ThreadState::Working => palette::working(cx),
                             ThreadState::NeedsApproval => palette::needs_you(cx),
                             ThreadState::Paused | ThreadState::Interrupted => palette::caution(cx),
@@ -4506,7 +4513,7 @@ impl ThreadView {
                                                     .text_size(px(text::BODY))
                                                     .text_color(muted)
                                                     .truncate()
-                                                    .child(state.label().shown().into_owned()),
+                                                    .child(said.shown().into_owned()),
                                             ),
                                     )
                                     .when(link.open, |el| {

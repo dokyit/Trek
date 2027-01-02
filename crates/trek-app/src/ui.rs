@@ -802,6 +802,33 @@ pub fn logo_key(agent: &AgentId) -> Option<&'static str> {
     KEYS.iter().find(|k| **k == key).copied()
 }
 
+/// Several agents' logos, each a little over the one before, on `ground`.
+pub fn logos(agents: &[AgentId], size: f32, ground: Hsla, cx: &App) -> Div {
+    h_flex()
+        .flex_none()
+        .children(agents.iter().enumerate().map(|(i, a)| {
+            div()
+                .when(i > 0, |el| el.ml(px(-4.)))
+                .p(px(2.))
+                .rounded(px(radius::TAG))
+                .bg(ground)
+                .child(agent_mark(a, px(size), cx))
+        }))
+}
+
+/// `agent_logo` where several stand together: one that comes as an app icon is drawn without the
+/// icon's plate, so that each is its mark alone, and as large as the others.
+pub fn agent_mark(agent: &AgentId, size: Pixels, cx: &App) -> AnyElement {
+    let logo = crate::themes::look(cx).marks == trek_core::themes::Marks::Logo;
+    match logo && logo_key(agent) == Some("codex") {
+        true => img("logos/bare/codex.png")
+            .size(size)
+            .flex_none()
+            .into_any_element(),
+        false => agent_logo(agent, size, cx),
+    }
+}
+
 /// The agent's real logo, theme-aware, falling back to a neutral glyph. An agent the user added
 /// shows its registry icon, or its monogram.
 pub fn agent_logo(agent: &AgentId, size: Pixels, cx: &App) -> AnyElement {

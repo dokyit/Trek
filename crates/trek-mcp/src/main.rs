@@ -332,6 +332,9 @@ mod prompt_budget {
         // (docs/PROMPT_BUDGET.md, "2026-12-10: secrets by reference"); 14,500 since list_threads'
         // and list_models' options ("2026-12-21").
         ("orchestrate", 920, 14_500),
+        // With the board the agents of a job share, off by default (docs/PROMPT_BUDGET.md,
+        // "2026-12-31").
+        ("orchestrate-team", 920, 16_300),
         // 8,000 since browser_fill_secret (docs/PROMPT_BUDGET.md, "2026-12-13: sign-ins by
         // reference").
         ("browser", 700, 8_000),
@@ -367,6 +370,10 @@ mod prompt_budget {
                 "orchestrate",
                 Box::new(crate::orchestrate::Orchestrate::from_env()),
             ),
+            (
+                "orchestrate-team",
+                Box::new(crate::orchestrate::Orchestrate::with_team()),
+            ),
             ("browser", Box::new(crate::browser::Browser::from_env())),
             ("phone", Box::new(crate::phone::Phone::from_env())),
             ("phone-setup", Box::new(crate::phone::Phone::in_setup())),
@@ -397,7 +404,7 @@ mod prompt_budget {
                 "trek-mcp {name}'s tool schemas grew to {tools} chars (budget {max_tools}); see \
                  prompt_budget in main.rs before raising it"
             );
-            if name != "computer" && name != "phone-setup" {
+            if !["computer", "phone-setup", "orchestrate-team"].contains(&name) {
                 all += instructions + tools;
             }
         }

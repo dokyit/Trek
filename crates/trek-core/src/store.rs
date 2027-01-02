@@ -13,6 +13,8 @@ mod restart;
 mod search;
 mod steps;
 mod sub_logs;
+mod team;
+mod team_posts;
 mod unread;
 mod usage;
 
@@ -21,6 +23,7 @@ use deleted::DELETED;
 pub use restart::Unsent;
 pub use search::{INDEX_MAX_BYTES, ImportedToIndex, SearchHit, fts_query};
 pub use sub_logs::{StoredSubLog, SubLogChange};
+pub use team::TeamMember;
 use unread::whole;
 pub use unread::{Lost, own_key, spare_key};
 pub use usage::{
@@ -697,6 +700,8 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(steps::SCHEMA)?;
     conn.execute_batch(pr_checks::SCHEMA)?;
     conn.execute_batch(sub_logs::SCHEMA)?;
+    team::migrate(conn)?;
+    conn.execute_batch(team_posts::SCHEMA)?;
     migrate_items(conn)?;
     if stop_reasons_added {
         usage::backfill_stop_reasons(conn)?;
@@ -1291,6 +1296,25 @@ impl Store {
             "UPDATE threads SET continued_from = ?2 WHERE continued_from = ?1 AND id <> ?2",
             params![gone, into],
         )?;
+        // Where both were on a job: on the one that isn't left.
+        c.execute(
+            "DELETE FROM team_members WHERE thread_id = ?2 AND until IS NOT NULL
+             AND EXISTS (SELECT 1 FROM team_members WHERE thread_id = ?1 AND until IS NULL)",
+            params![gone, into],
+        )?;
+        c.execute(
+            "UPDATE OR IGNORE team_members SET thread_id = ?2 WHERE thread_id = ?1",
+            params![gone, into],
+        )?;
+        c.execute(
+            "UPDATE OR IGNORE team_members SET lead_id = ?2 WHERE lead_id = ?1",
+            params![gone, into],
+        )?;
+        // Nobody works for itself.
+        c.execute(
+            "DELETE FROM team_members WHERE thread_id = ?1 AND lead_id = ?1",
+            params![into],
+        )?;
         c.execute(
             "DELETE FROM wakes WHERE child_id = ?1 OR (parent_id = ?1 AND child_id = ?2)",
             params![gone, into],
@@ -1301,6 +1325,26 @@ impl Store {
         )?;
         c.execute(
             "UPDATE OR REPLACE awaited_threads SET thread_id = ?2 WHERE thread_id = ?1",
+            params![gone, into],
+        )?;
+        c.execute(
+            "UPDATE OR IGNORE team_hushed SET thread_id = ?2 WHERE thread_id = ?1",
+            params![gone, into],
+        )?;
+        c.execute(
+            "UPDATE OR IGNORE team_jobs SET thread_id = ?2 WHERE thread_id = ?1",
+            params![gone, into],
+        )?;
+        c.execute(
+            "UPDATE team_posts SET lead_id = ?2 WHERE lead_id = ?1",
+            params![gone, into],
+        )?;
+        c.execute(
+            "UPDATE team_posts SET thread_id = ?2 WHERE thread_id = ?1",
+            params![gone, into],
+        )?;
+        c.execute(
+            "UPDATE team_posts SET to_id = ?2 WHERE to_id = ?1",
             params![gone, into],
         )?;
         c.execute(
@@ -1351,6 +1395,9 @@ impl Store {
         for table in [
             "carried",
             "items",
+            "team_members",
+            "team_hushed",
+            "team_jobs",
             "tool_lines",
             "told_notes",
             "reviews",
