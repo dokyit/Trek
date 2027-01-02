@@ -3072,6 +3072,10 @@ pub struct Workspace {
     limits_read_at: HashMap<String, i64>,
     /// When a running turn last said how full a window is, by login and the window's label.
     windows_said_at: HashMap<(String, String), i64>,
+    /// How many times in a row each login's usage didn't come (`Workspace::note_missed`).
+    usage_missed: HashMap<String, u32>,
+    /// When `refresh_usage_when_due` last asked (unix ms).
+    usage_asked_at: i64,
     /// Looks for the connection coming back while a thread waits for it (`watch_network`).
     network_watch: Option<Task<()>>,
     /// The waiting threads whose last look found no connection.
@@ -3652,6 +3656,8 @@ impl Workspace {
             limit_checks: HashSet::new(),
             limits_read_at: HashMap::new(),
             windows_said_at: HashMap::new(),
+            usage_missed: HashMap::new(),
+            usage_asked_at: 0,
             network_watch: None,
             network_down: HashSet::new(),
             usage_probe: None,
@@ -12736,9 +12742,7 @@ impl Workspace {
                     // that never came (a window that stopped drawing).
                     crate::pictures::forget_idle(cx);
                     gpui_kit::base::text::forget_idle_layouts();
-                    if now - this.status_fetched_at > this.usage_every() {
-                        this.refresh_usage(cx);
-                    }
+                    this.refresh_usage_when_due(cx);
                     if this.watches_devin_usage() {
                         this.refresh_devin_usage(cx);
                     }
@@ -13377,14 +13381,17 @@ impl Workspace {
             // Another reading, asked for later (`resume_when_clear`), got here first.
             Ok(_) if self.read_since(&devin_agent(), None, asked) => {}
             Ok(st) => {
-                self.keep_snapshot(&key, usage::Snapshot::of(&st, self.now()), cx);
-                self.agent_status.insert(key, st);
-                self.limits_read(&devin_agent(), None, asked, cx);
+                if self.take_usage(&devin_agent(), None, st, asked, cx) != usage::Came::Nothing {
+                    self.limits_read(&devin_agent(), None, asked, cx);
+                }
             }
             // Without a status of its own, Settings keeps what Devin's ACP probe said of its login.
             Err(e) => {
-                if let Some(st) = self.agent_status.get_mut(&key) {
-                    st.error = Some(trek_agents::error_said(&e));
+                let why = trek_agents::error_said(&e);
+                if !self.missed_with_limits(&devin_agent(), None, &why)
+                    && let Some(st) = self.agent_status.get_mut(&key)
+                {
+                    st.error = Some(why);
                 }
             }
         }
@@ -13434,7 +13441,6 @@ impl Workspace {
                 self.usage_unread.remove(&key);
             }
             Ok(mut st) => {
-                let read = !st.limits.is_empty();
                 if let Some(old) = self.agent_status.get(&key) {
                     if st.commands.is_empty() {
                         st.commands = old.commands.clone();
@@ -13442,30 +13448,22 @@ impl Workspace {
                     if st.models.is_empty() {
                         st.models = old.models.clone();
                     }
-                    // A dashboard that didn't answer this time leaves the last plan on the
-                    // card, as a slow Claude Code read does, rather than blank meters.
-                    if st.limits.is_empty() && st.error.is_some() && !old.limits.is_empty() {
-                        st.limits = old.limits.clone();
-                        st.resets = old.resets.clone();
-                        if st.plan.is_none() {
-                            st.plan = old.plan.clone();
-                        }
-                        if st.note.is_none() {
-                            st.note = old.note.clone();
-                        }
-                        st.error = Some(said!("usage-old-reading"));
+                    // A dashboard that didn't answer this time leaves the last plan on the card.
+                    if st.limits.is_empty() && st.error.is_some() && st.plan.is_none() {
+                        st.plan = old.plan.clone();
                     }
                 }
                 self.usage_unread.remove(&key);
-                self.keep_snapshot(&key, usage::Snapshot::of(&st, self.now()), cx);
-                self.agent_status.insert(key, st);
-                if read {
+                if self.take_usage(&grok_agent(), None, st, asked, cx) != usage::Came::Nothing {
                     self.limits_read(&grok_agent(), None, asked, cx);
                 }
             }
             Err(e) => {
-                if let Some(st) = self.agent_status.get_mut(&key) {
-                    st.error = Some(trek_agents::error_said(&e));
+                let why = trek_agents::error_said(&e);
+                if !self.missed_with_limits(&grok_agent(), None, &why)
+                    && let Some(st) = self.agent_status.get_mut(&key)
+                {
+                    st.error = Some(why);
                 }
             }
         }
@@ -13841,7 +13839,7 @@ impl Workspace {
                 } else {
                     self.fetch_usage(agent.clone(), true, cx);
                 }
-                let Some(st) = self.usage_status(&agent.key()) else {
+                let Some(st) = self.usage_row_on(&agent, None) else {
                     // In a thread the agent may answer it itself; a draft has no agent to ask.
                     return (thread.is_none())
                         .then(|| said!("notice-usage-unknown", agent = agent.display_name()));
@@ -13863,7 +13861,11 @@ impl Workspace {
                         ),
                         None => said!("usage-left", left = left),
                     };
-                    reply = reply.and("\n- ", limit.and(": ", allowance));
+                    let mut line = limit.and(": ", allowance);
+                    if let Some(at) = st.limit_as_of(&l.label) {
+                        line = line.and(" · ", usage::as_of(at));
+                    }
+                    reply = reply.and("\n- ", line);
                 }
                 if let Some(note) = &st.note {
                     reply = reply.and("\n", note.clone());

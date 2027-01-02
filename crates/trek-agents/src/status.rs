@@ -19,8 +19,10 @@ use trek_core::{Effort, detect};
 use trek_i18n::{Said, said};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
-/// How long Claude Code's plan usage may take: it asks Anthropic's servers, measured at 14 to 33
-/// seconds on a busy day.
+/// How long Claude Code's plan usage may take. Asked with `skip_behaviors` it comes in under a
+/// second (five when Anthropic's servers don't answer it). A version that doesn't know that option
+/// first reads every conversation of the last seven days: 22 to 33 seconds with 10 GB of them, and
+/// far longer on a computer with its hands full.
 const USAGE_TIMEOUT: Duration = Duration::from_secs(75);
 /// What a usage read says that ran out of time, or came back with none of the plan's limits. The app
 /// keeps the last reading it had (`USAGE_LATE` is how it knows).
@@ -83,6 +85,9 @@ pub struct AgentStatus {
     pub resets: Vec<ResetCredit>,
     /// Partial failures (some data may still be present).
     pub error: Option<Said>,
+    /// `limits` has only the account's own windows, as the answer had no list of them all: that a
+    /// model's ("Weekly · Fable") isn't there says nothing of it.
+    pub partial: bool,
 }
 
 impl AgentStatus {
@@ -113,6 +118,18 @@ async fn claude_read(cwd: &Path, with_usage: bool) -> Result<AgentStatus> {
         .map(|h| h.here())
         .unwrap_or_default();
     let bin = detect::which("claude").context(format!("Claude Code isn't installed ({hint})"))?;
+    claude_read_from(&bin, cwd, with_usage, TIMEOUT, USAGE_TIMEOUT).await
+}
+
+/// `claude_read` of the Claude Code at `bin`, which has `quick` for its account and commands and
+/// `slow` for its usage.
+async fn claude_read_from(
+    bin: &Path,
+    cwd: &Path,
+    with_usage: bool,
+    quick: Duration,
+    slow: Duration,
+) -> Result<AgentStatus> {
     // In a group of its own: the MCP servers it starts go with it.
     let mut command = trek_core::procs::async_command(bin);
     let mut args: Vec<String> = [
@@ -151,8 +168,7 @@ async fn claude_read(cwd: &Path, with_usage: bool) -> Result<AgentStatus> {
         s
     });
 
-    // Usage last: it's Claude asking Anthropic's servers, which can take half a minute, and the
-    // others mustn't wait behind it.
+    // Usage last: it's Claude asking Anthropic's servers, and the others mustn't wait behind it.
     let wanted: Vec<(&str, &str)> = [
         ("i1", "initialize"),
         ("c1", "get_context_usage"),
@@ -162,7 +178,13 @@ async fn claude_read(cwd: &Path, with_usage: bool) -> Result<AgentStatus> {
     .filter(|(id, _)| with_usage || *id != "u1")
     .collect();
     for &(id, subtype) in &wanted {
-        let msg = json!({ "type": "control_request", "request_id": id, "request": { "subtype": subtype } });
+        let mut request = json!({ "subtype": subtype });
+        if id == "u1" {
+            // The limits alone. Without it Claude Code also works out what the usage went on, from
+            // every conversation on this computer in the last seven days.
+            request["skip_behaviors"] = json!(true);
+        }
+        let msg = json!({ "type": "control_request", "request_id": id, "request": request });
         let mut s = serde_json::to_string(&msg)?;
         s.push('\n');
         stdin.write_all(s.as_bytes()).await?;
@@ -172,31 +194,33 @@ async fn claude_read(cwd: &Path, with_usage: bool) -> Result<AgentStatus> {
     let mut responses: HashMap<String, Value> = HashMap::new();
     let mut status = AgentStatus::default();
     let started = tokio::time::Instant::now();
+    // Why the limits aren't all there, for the log: never Claude Code's own words, which may name
+    // the account.
+    let mut missed: Option<&str> = None;
     while responses.len() < wanted.len() {
         // The account and commands come in a second or two; the usage may take far longer.
         let waiting_on_usage = wanted
             .iter()
             .all(|(id, _)| *id == "u1" || responses.contains_key(*id));
-        let deadline = started
-            + if waiting_on_usage {
-                USAGE_TIMEOUT
-            } else {
-                TIMEOUT
-            };
+        let deadline = started + if waiting_on_usage { slow } else { quick };
         match tokio::time::timeout_at(deadline, stdout.next_line()).await {
             Err(_) if waiting_on_usage => {
                 status.add_error(USAGE_LATE);
+                missed = Some("no answer in time");
                 break;
             }
             Err(_) => {
+                missed = Some("it didn't start answering in time");
                 status.add_error(said!("usage-no-answer", agent = "Claude Code"));
                 break;
             }
             Ok(Err(e)) => {
+                missed = Some("its output couldn't be read");
                 status.add_error(e.to_string());
                 break;
             }
             Ok(Ok(None)) => {
+                missed = Some("it exited before it answered");
                 let _ = child.start_kill();
                 let err = tokio::time::timeout(Duration::from_secs(2), stderr_task)
                     .await
@@ -233,6 +257,9 @@ async fn claude_read(cwd: &Path, with_usage: bool) -> Result<AgentStatus> {
                         "{name}: {}",
                         r["error"].as_str().unwrap_or("failed")
                     ));
+                    if id == "u1" {
+                        missed = Some("it refused the request");
+                    }
                     responses.insert(id, Value::Null);
                 }
             }
@@ -254,11 +281,27 @@ async fn claude_read(cwd: &Path, with_usage: bool) -> Result<AgentStatus> {
             .map(|s| format!("Claude {}", capitalize(s)));
     }
     status.limits = claude_limits(usage);
+    status.partial = !status.limits.is_empty() && !lists_limits(usage);
+    // What it says when its own request failed: too many of them, servers overloaded or silent. It
+    // doesn't say which.
     if status.limits.is_empty() && usage["rate_limits_available"] == true && status.error.is_none()
     {
         status.add_error(USAGE_LATE);
+        missed = Some("it got no limits from Anthropic's servers");
+    }
+    if status.partial {
+        missed = Some("the answer had no list of limits, only the account's own windows");
+    }
+    if let Some(why) = missed.filter(|_| with_usage) {
+        let after = started.elapsed().as_secs_f32();
+        tracing::warn!("Claude Code's plan usage: {why} (after {after:.1} s)");
     }
     Ok(status)
+}
+
+/// Whether an answer to `get_usage` lists the plan's limits, models' own among them.
+fn lists_limits(usage: &Value) -> bool {
+    (usage["rate_limits"]["limits"].as_array()).is_some_and(|l| !l.is_empty())
 }
 
 /// Account, commands and models from the `initialize` response. `context` (the
@@ -409,7 +452,7 @@ const CLAUDE_WINDOWS: &[(&str, &str, &str)] = &[
 ];
 
 /// `get_usage` → `rate_limits.limits[]`, or its windows one by one in an answer without that list,
-/// as some are.
+/// as some are: those name no model newer than `CLAUDE_WINDOWS` (`AgentStatus::partial`).
 fn claude_limits(usage: &Value) -> Vec<UsageLimit> {
     let mut out = Vec::new();
     for l in usage["rate_limits"]["limits"]
@@ -1797,6 +1840,73 @@ mod tests {
             .collect();
         let five_hour = ("5-hour limit", 22.0, Some(1790927999568), "5h");
         assert_eq!(said, [five_hour, ("Weekly limit", 47.0, None, "7d")]);
+    }
+
+    /// A Claude Code that says who it is and then gives `usage` for its plan's (`None`: nothing).
+    /// What it's asked ends up in the folder's `asked`.
+    #[cfg(unix)]
+    fn fake_claude(name: &str, usage: Option<&str>) -> (PathBuf, PathBuf) {
+        use std::os::unix::fs::PermissionsExt as _;
+        let name = name.replace(' ', "-");
+        let dir = std::env::temp_dir().join(format!("trek-usage-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let bin = dir.join("claude");
+        let init = r#"{"type":"control_response","response":{"subtype":"success","request_id":"i1","response":{"account":{"email":"me@example.com","subscriptionType":"Claude Max"},"commands":[],"models":[]}}}"#;
+        let context = r#"{"type":"control_response","response":{"subtype":"success","request_id":"c1","response":{}}}"#;
+        let usage = usage.unwrap_or_default();
+        let script = format!(
+            "#!/bin/sh\nread a; read b; read c\nprintf '%s\\n' \"$c\" > '{}'\ncat <<'END'\n{init}\n{context}\n{usage}\nEND\nread rest\n",
+            dir.join("asked").display()
+        );
+        std::fs::write(&bin, script).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (dir, bin)
+    }
+
+    /// Each kind of answer Claude Code gives to `get_usage`, as 2.1.358 gave them with a service
+    /// that answered, left the list out, was busy, and never answered.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn each_answer_about_claudes_usage_is_told_apart() {
+        let ok = |usage: Value| {
+            json!({"type":"control_response","response":{"subtype":"success","request_id":"u1","response":usage}})
+                .to_string()
+        };
+        let week = json!({"utilization":26,"resets_at":"2027-01-07T15:00:00+00:00"});
+        let no_list =
+            json!({"rate_limits_available":true,"rate_limits":{"five_hour":null,"seven_day":week}});
+        let null = json!({"rate_limits_available":true,"rate_limits":null});
+        let refused = json!({"type":"control_response","response":{"subtype":"error","request_id":"u1","error":"no such request"}});
+        let cases = [
+            ("full", Some(ok(claude_usage())), 3, false, None),
+            ("no list", Some(ok(no_list)), 1, true, None),
+            ("null limits", Some(ok(null)), 0, false, Some(USAGE_LATE)),
+            (
+                "error",
+                Some(refused.to_string()),
+                0,
+                false,
+                Some("get_usage: no such request"),
+            ),
+            ("late", None, 0, false, Some(USAGE_LATE)),
+        ];
+        for (name, usage, limits, partial, error) in cases {
+            let (dir, bin) = fake_claude(name, usage.as_deref());
+            let slow = Duration::from_secs(if name == "late" { 2 } else { 20 });
+            let quick = Duration::from_secs(20);
+            let st = claude_read_from(&bin, &dir, true, quick, slow)
+                .await
+                .unwrap();
+            assert_eq!(st.account.as_deref(), Some("me@example.com"), "{name}");
+            assert_eq!((st.limits.len(), st.partial), (limits, partial), "{name}");
+            assert_eq!(st.error.as_deref(), error, "{name}");
+            // Only the limits: not a look through every conversation of the week as well.
+            let asked = std::fs::read_to_string(dir.join("asked")).unwrap();
+            let asked: Value = serde_json::from_str(&asked).unwrap();
+            assert_eq!(asked["request"]["subtype"], "get_usage", "{name}");
+            assert_eq!(asked["request"]["skip_behaviors"], true, "{name}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     #[test]

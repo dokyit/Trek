@@ -115,6 +115,8 @@ class CatchUpTest {
         assertEquals("Not signed in", claude.accounts[1].error)
         assertFalse(claude.accounts[1].saysNoLimits)
         assertTrue("not read yet isn't a plan without limits", dev.trek.mobile.proto.AccountUsage("New").let { !it.read && !it.saysNoLimits })
+        assertEquals(listOf(null, 1798360000000L), claude.limits.map { it.as_of })
+        assertEquals(1798360000000L, claude.as_of)
         assertEquals("the card's figure stays its own login's", 42.0, claude.tightest!!.percent, 0.0)
 
         val waits = (messages[3] as ServerMessage.Reply).read<BasecampReply>().waits!!

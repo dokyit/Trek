@@ -852,7 +852,11 @@ fn an_accounts_last_limits_stay_when_they_dont_come() {
         let row = read(&trek, cx);
         assert_eq!(row.limits.len(), 1);
         assert_eq!(row.limits[0].percent, 30.);
-        assert!(row.error.is_some_and(|e| e.contains("last reading")));
+        assert_eq!(
+            (row.error, row.as_of),
+            (None, None),
+            "one miss says nothing"
+        );
     });
 }
 
