@@ -8189,13 +8189,16 @@ impl Workspace {
         // Windows keeps a folder while a process is in it: the session's is just ending, or runs
         // the last of what it asks git as it starts, which takes its time on a busy computer.
         if trek_core::paths::remove_unused_chat_dir(&dir) {
+            let here = trek_core::paths::here();
             std::thread::spawn(move || {
-                for _ in 0..120 {
-                    std::thread::sleep(Duration::from_millis(500));
-                    if !trek_core::paths::remove_unused_chat_dir(&dir) {
-                        break;
+                here.run(|| {
+                    for _ in 0..120 {
+                        std::thread::sleep(Duration::from_millis(500));
+                        if !trek_core::paths::remove_unused_chat_dir(&dir) {
+                            break;
+                        }
                     }
-                }
+                })
             });
         }
     }

@@ -402,6 +402,15 @@ fn a_chats_session_and_folder_are_ready_before_its_message_goes() {
             .await;
         let unsent = folder(&trek, cx).unwrap();
         assert!(unsent.join(".git").exists(), "{unsent:?}");
+        // A program still at work there, as the git its session runs as it starts can be: Windows
+        // keeps the folder until it has ended, so the first try to take it away fails.
+        let mut at_work = trek_core::procs::command(trek_core::git::git_program())
+            .args(["hash-object", "--stdin"])
+            .current_dir(&unsent)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
         // Left for longer than a session is kept: it goes, and so does the folder.
         cx.executor()
             .advance_clock(std::time::Duration::from_secs(95));
@@ -409,7 +418,8 @@ fn a_chats_session_and_folder_are_ready_before_its_message_goes() {
             ws.reap_idle_sessions(cx.background_executor().now())
         });
         assert!(folder(&trek, cx).is_none());
-        // On Windows once the git its session ran there has ended.
+        at_work.kill().unwrap();
+        at_work.wait().unwrap();
         trek.wait(cx, "its folder to go", |_| !unsent.exists())
             .await;
 
