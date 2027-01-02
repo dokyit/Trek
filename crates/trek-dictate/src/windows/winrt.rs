@@ -9,8 +9,9 @@
 //! lets go of the mic after `CLAIM`.
 
 use super::logic::{self, Phrases, Problem};
-use crate::Heard;
+use crate::{Heard, tongues};
 use ::windows::Foundation::{TimeSpan, TypedEventHandler};
+use ::windows::Globalization::Language;
 use ::windows::Media::SpeechRecognition::{
     SpeechContinuousRecognitionCompletedEventArgs,
     SpeechContinuousRecognitionResultGeneratedEventArgs, SpeechContinuousRecognitionSession,
@@ -332,7 +333,7 @@ impl Worker {
         }
     }
 
-    /// Ready a recognizer for dictation in the system's speech language and start its continuous
+    /// Ready a recognizer for dictation ([`recognizer`]) and start its continuous
     /// session, which opens the mic.
     fn open(&mut self) -> Result<(), Problem> {
         let problem = |e: ::windows::core::Error| Problem::from_code(e.code().0);
@@ -342,7 +343,7 @@ impl Worker {
         if microphone_muted() {
             return Err(Problem::MicrophoneMuted);
         }
-        let recognizer = SpeechRecognizer::new().map_err(problem)?;
+        let recognizer = recognizer().map_err(problem)?;
         let language = recognizer
             .CurrentLanguage()
             .and_then(|l| l.DisplayName())
@@ -566,6 +567,21 @@ pub fn default_microphone() -> ::windows::core::Result<String> {
         CoTaskMemFree(Some(id.0 as *const _));
         Ok(text)
     }
+}
+
+/// A recognizer for the language chosen for dictation, else for the system's speech language.
+fn recognizer() -> ::windows::core::Result<SpeechRecognizer> {
+    let Some(chosen) = tongues::chosen() else {
+        return SpeechRecognizer::new();
+    };
+    let tag = |l: Language| l.LanguageTag().map(|tag| tag.to_string_lossy()).ok();
+    let system = SpeechRecognizer::SystemSpeechLanguage().ok().and_then(tag);
+    let known: Vec<String> = SpeechRecognizer::SupportedTopicLanguages()?
+        .into_iter()
+        .filter_map(tag)
+        .collect();
+    let wanted = tongues::among(&chosen, system.as_slice(), &known);
+    SpeechRecognizer::Create(&Language::CreateLanguage(&HSTRING::from(wanted))?)
 }
 
 /// The capture endpoint's peak meter, for the waveform. It reads what's already being captured

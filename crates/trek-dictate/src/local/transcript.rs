@@ -303,46 +303,109 @@ pub fn plain_english(language: Option<&str>, text: &str) -> bool {
         && !text.chars().any(char::is_uppercase)
 }
 
-/// The take's language: Whisper's guess from a pass with enough speech to go on, then kept, so
-/// later passes skip guessing (it costs a pass of the encoder) and a short pause can't flip it.
+/// The take's language: the one chosen in Settings, else Whisper's guess. One it's sure of is kept,
+/// so later passes skip guessing (it costs a pass of the encoder) and a short pause can't flip it.
+/// Until then it guesses again as there's more speech to go on, up to the take's last pass, and its
+/// guesses are weighed together, so no single one decides.
 #[derive(Debug, Default)]
 pub struct Language {
     kept: Option<i32>,
-    /// The latest guess, kept or not.
+    /// What the guesses so far come to, kept or not.
     last: Option<i32>,
+    /// Each language's chances in them, added up.
+    chances: Vec<f32>,
+    /// The speech the latest went on, and whether Whisper was sure of it.
+    on: usize,
+    sure: bool,
+    /// The languages this computer is set to.
+    own: Vec<i32>,
 }
 
-/// Speech to go on before a guess is kept: 2 s.
+/// Speech to go on before a guess is kept: 2 s…
 pub const ENOUGH: usize = 2 * RATE as usize;
+/// …and how sure of it Whisper must be, 0 to 1.
+const SURE: f32 = 0.8;
+/// A sure guess at less than `ENOUGH` is checked once there's this much: 4 s.
+const LONG: usize = 2 * ENOUGH;
+/// Where Whisper gives no language this much of a chance, one this computer is set to counts for
+/// `OWN` times its own. It settles what Whisper can't ("No." is "Não." as likely as not).
+const LIKELY: f32 = 0.5;
+const OWN: f32 = 2.;
 
 /// The languages of the speech model (Whisper base), by id: 0 to 98. whisper.cpp guesses among
 /// one more, Cantonese (99, "yue"), which only large-v3 has. For base, that one's chance is
 /// another token's (the one that asks for a translation), and on a quick pass over the first
 /// seconds it can come out on top: plain English was kept as Cantonese, and the take's last
 /// pass decoded as Cantonese lost its stops.
-pub const LANGUAGES: i32 = 99;
+pub const LANGUAGES: usize = 99;
 
 impl Language {
+    /// `chosen` in Settings, by Whisper's id for it, or to be guessed on a computer set to the
+    /// languages `own`.
+    pub fn new(chosen: Option<i32>, own: Vec<i32>) -> Language {
+        Language {
+            kept: chosen,
+            own,
+            ..Language::default()
+        }
+    }
+
     /// The language to decode in, once kept (Whisper's id for it).
     pub fn kept(&self) -> Option<i32> {
         self.kept
     }
 
-    /// The take's language as well as it's known: kept, else the latest guess.
+    /// The take's language as well as it's known: kept, else the best guess so far.
     pub fn best(&self) -> Option<i32> {
         self.kept.or(self.last)
     }
 
-    /// A pass over `speech` samples of speech guessed `id` (negative: no guess). A guess
-    /// outside the model's languages is no guess.
-    pub fn guessed(&mut self, id: i32, speech: usize) {
-        if !(0..LANGUAGES).contains(&id) {
+    /// Whether to guess (again) in a pass over `speech` samples of speech: not once it's kept, nor
+    /// over less than the guess there is (when a take's first phrases are settled, a pass covers
+    /// its last words alone). A sure guess at little speech is checked once there's `LONG`, and an
+    /// unsure one that had enough to go on once there's half as much again. The `last` pass, which
+    /// someone waits for, guesses only where the latest guess wasn't sure.
+    pub fn due(&self, speech: usize, last: bool) -> bool {
+        let from = match (self.sure, self.on < ENOUGH) {
+            (true, _) => LONG,
+            (false, true) => 0,
+            (false, false) => self.on / 2 * 3,
+        };
+        let more = if last { !self.sure } else { speech >= from };
+        self.kept.is_none() && speech > self.on && more
+    }
+
+    /// Whisper gave each language these `chances` (by its id) after `speech` samples of speech.
+    /// Those outside the model's languages are no guess.
+    pub fn guessed(&mut self, chances: &[f32], speech: usize) {
+        if self.kept.is_some() || speech < self.on {
             return;
         }
-        self.last = Some(id);
-        if self.kept.is_none() && speech >= ENOUGH {
-            self.kept = Some(id);
+        let known = &chances[..chances.len().min(LANGUAGES)];
+        let all = known.iter().sum::<f32>().max(f32::MIN_POSITIVE);
+        // A guess at less than it takes to keep one counts for less.
+        let worth = speech.min(ENOUGH) as f32 / ENOUGH as f32;
+        self.chances.resize(known.len(), 0.);
+        for (sum, chance) in self.chances.iter_mut().zip(known) {
+            *sum += chance / all * worth;
         }
+        self.on = speech;
+        let sure = (0..known.len()).find(|id| known[*id] / all >= SURE);
+        self.sure = sure.is_some();
+        if speech >= ENOUGH && self.sure {
+            self.kept = sure.map(|id| id as i32);
+        }
+        let together = &self.chances;
+        let likeliest = |own: f32| {
+            let weight = |id: usize| match self.own.contains(&(id as i32)) {
+                true => together[id] * own,
+                false => together[id],
+            };
+            (0..together.len()).max_by(|a, b| weight(*a).total_cmp(&weight(*b)))
+        };
+        let clear = |id: &usize| together[*id] >= LIKELY * together.iter().sum::<f32>();
+        let best = likeliest(1.).filter(clear).or_else(|| likeliest(OWN));
+        self.last = best.map(|id| id as i32);
     }
 }
 
@@ -559,22 +622,124 @@ mod tests {
         assert_eq!(t.text(), "안녕하세요. 반갑습니다.");
     }
 
+    /// What Whisper makes of a sound, for `guessed`: `chances` of some languages, by id.
+    fn chances(of: &[(usize, f32)]) -> Vec<f32> {
+        let mut all = vec![0.001; LANGUAGES + 1];
+        for (id, chance) in of {
+            all[*id] = *chance;
+        }
+        all
+    }
+
+    /// The fault: whatever two seconds of speech sounded like was the take's language to its end,
+    /// and a take in German came back as English.
     #[test]
-    fn the_language_is_kept_once_theres_enough_to_go_on() {
+    fn an_unsure_guess_doesnt_bind_the_take() {
+        let (english, german) = (0, 2);
+        let mut l = Language::default();
+        l.guessed(&chances(&[(english, 0.4), (german, 0.3)]), ENOUGH);
+        assert_eq!(l.best(), Some(0), "the best there is for that pass");
+        assert_eq!(l.kept(), None, "but not for the take");
+        l.guessed(&chances(&[(english, 0.1), (german, 0.8)]), 2 * ENOUGH);
+        assert_eq!(l.kept(), Some(2), "more speech told");
+    }
+
+    #[test]
+    fn the_language_is_kept_once_whisper_is_sure_of_it() {
+        let sure = |id| chances(&[(id, 0.9)]);
         let mut l = Language::default();
         assert_eq!(l.best(), None);
-        l.guessed(3, ENOUGH - 1);
+        l.guessed(&sure(3), ENOUGH - 1);
         assert_eq!(l.kept(), None, "too little speech to trust");
         assert_eq!(l.best(), Some(3), "but it's the best guess so far");
-        l.guessed(-1, ENOUGH);
-        assert_eq!(l.kept(), None, "no guess");
         // Cantonese, which the base model doesn't have: its "guess" is another token's chance.
-        l.guessed(LANGUAGES, 10 * ENOUGH);
-        assert_eq!((l.kept(), l.best()), (None, Some(3)), "no guess either");
-        l.guessed(0, ENOUGH);
+        l.guessed(&chances(&[(3, 0.3), (LANGUAGES, 0.6)]), ENOUGH);
+        assert_eq!(l.best(), Some(3), "no guess either");
+        l.guessed(&sure(0), ENOUGH);
         assert_eq!(l.kept(), Some(0));
-        l.guessed(5, 10 * ENOUGH);
+        l.guessed(&sure(5), 10 * ENOUGH);
         assert_eq!(l.kept(), Some(0), "kept for the rest of the take");
+    }
+
+    /// Once a take's first phrases are settled, a pass covers its last words alone.
+    #[test]
+    fn a_guess_from_less_speech_doesnt_replace_one_from_more() {
+        let (english, portuguese) = (0, 8);
+        let mut l = Language::new(None, vec![0]);
+        l.guessed(&chances(&[(english, 0.1), (portuguese, 0.7)]), 9 * ENOUGH);
+        l.guessed(&chances(&[(english, 0.9), (portuguese, 0.05)]), ENOUGH);
+        assert_eq!(l.best(), Some(8));
+        assert_eq!(l.kept(), None);
+    }
+
+    /// Three guesses at English, then one at Welsh: an English take with an accent came back in
+    /// Welsh, by its last guess alone.
+    #[test]
+    fn one_guess_doesnt_outweigh_all_the_others() {
+        let (english, welsh) = (0, 38);
+        let mut l = Language::default();
+        for (speech, english_chance) in [(1, 0.6), (2, 0.53), (3, 0.62)] {
+            let of = [(english, english_chance), (welsh, 0.2)];
+            l.guessed(&chances(&of), speech * ENOUGH / 2);
+        }
+        l.guessed(&chances(&[(english, 0.2), (welsh, 0.7)]), 3 * ENOUGH);
+        assert_eq!(l.best(), Some(0));
+    }
+
+    /// ✓ waits for a guess that's being made, so a short take whose first was sure makes no other.
+    #[test]
+    fn a_short_take_isnt_guessed_at_again_where_the_first_guess_was_sure() {
+        let mut l = Language::default();
+        l.guessed(&chances(&[(0, 0.95)]), ENOUGH / 2);
+        assert!(!l.due(LONG - 1, false));
+        assert!(l.due(LONG, false), "a longer one is, to be surer");
+        assert!(!l.due(LONG, true), "but not while someone waits");
+    }
+
+    /// Guessing costs a pass of the encoder, so an unsure take isn't guessed at in every pass.
+    #[test]
+    fn another_guess_waits_for_more_speech_to_go_on() {
+        let unsure = chances(&[(0, 0.4), (2, 0.3)]);
+        let mut l = Language::default();
+        assert!(l.due(ENOUGH / 2, false));
+        l.guessed(&unsure, ENOUGH / 2);
+        assert!(!l.due(ENOUGH / 2, true), "nothing more was said");
+        assert!(l.due(ENOUGH, false), "the first that may be kept");
+        l.guessed(&unsure, ENOUGH);
+        assert!(!l.due(ENOUGH * 5 / 4, false));
+        assert!(
+            l.due(ENOUGH * 5 / 4, true),
+            "the last pass has the last say"
+        );
+        assert!(l.due(ENOUGH * 3 / 2, false));
+        assert!(!l.due(ENOUGH / 2, true), "only the take's last words");
+        l.guessed(&chances(&[(2, 0.9)]), ENOUGH * 3 / 2);
+        assert!(!l.due(9 * ENOUGH, true), "kept");
+    }
+
+    #[test]
+    fn a_chosen_language_isnt_guessed_at() {
+        let mut l = Language::new(Some(7), vec![0]);
+        assert_eq!(l.kept(), Some(7), "from the first pass");
+        l.guessed(&chances(&[(0, 0.99)]), 10 * ENOUGH);
+        assert_eq!(l.kept(), Some(7));
+    }
+
+    /// "No." from someone with an English computer isn't "Não.", nor the other way round; what
+    /// they plainly speak goes before what the computer is set to.
+    #[test]
+    fn the_computers_own_languages_settle_a_close_guess() {
+        let (english, portuguese) = (0, 8);
+        let close = chances(&[(english, 0.19), (portuguese, 0.2)]);
+        let guess = |own: i32, chances: &[f32]| {
+            let mut l = Language::new(None, vec![own]);
+            l.guessed(chances, ENOUGH / 2);
+            l.best()
+        };
+        assert_eq!(guess(0, &close), Some(0));
+        assert_eq!(guess(8, &close), Some(8));
+        let plain = chances(&[(english, 0.35), (portuguese, 0.6)]);
+        assert_eq!(guess(0, &plain), Some(8));
     }
 
     #[test]

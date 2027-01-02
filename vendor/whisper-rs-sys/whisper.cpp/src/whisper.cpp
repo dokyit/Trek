@@ -4036,6 +4036,11 @@ int whisper_lang_auto_detect_with_state(
         return -2;
     }
 
+    // Trek: with the whole window, as the model was made to. Upstream kept the `audio_ctx` of the
+    // last whisper_full on this state, so a guess after a quick pass heard only as much sound as
+    // that pass had been given.
+    state->exp_n_audio_ctx = 0;
+
     // run the encoder
     if (whisper_encode_with_state(ctx, state, seek, n_threads) != 0) {
         WHISPER_LOG_ERROR("%s: failed to encode\n", __func__);

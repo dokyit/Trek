@@ -1454,6 +1454,10 @@ pub struct General {
     /// Ending a dictated message with "send it" sends it (`trek_dictate::written`). Off, those
     /// words are written into the message like any others.
     pub voice_send: bool,
+    /// The language dictation listens for, by its tag (`de`; `trek_dictate::tongues`). Unset: it's
+    /// worked out from what's said, or is the system's where the recognizer can't do that.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dictation_language: Option<String>,
     /// Give new threads a short title with a small, fast model after the first message.
     pub auto_title: bool,
     /// The composer predicts the next message: grey text after the caret that Tab takes. Unset
@@ -1552,6 +1556,7 @@ impl Default for General {
             follow_up: FollowUp::Steer,
             send_with_cmd_enter: false,
             voice_send: true,
+            dictation_language: None,
             auto_title: true,
             predict_next: None,
             predict_model: None,
@@ -3608,6 +3613,15 @@ keep_in_tray = false
         assert!(s.general.voice_send, "a settings file from before it");
         let s: Settings = toml::from_str("[general]\nvoice_send = false\n").unwrap();
         assert!(!s.general.voice_send);
+    }
+
+    #[test]
+    fn dictation_takes_any_language_until_one_is_chosen() {
+        let s = Settings::default();
+        assert_eq!(s.general.dictation_language, None);
+        assert!(!toml::to_string(&s).unwrap().contains("dictation_language"));
+        let s: Settings = toml::from_str("[general]\ndictation_language = \"de\"\n").unwrap();
+        assert_eq!(s.general.dictation_language.as_deref(), Some("de"));
     }
 
     #[test]

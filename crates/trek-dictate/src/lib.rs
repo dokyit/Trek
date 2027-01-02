@@ -31,6 +31,7 @@ pub use said::Said;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
+pub use tongues::speak_in;
 use trek_i18n::said;
 
 #[cfg(feature = "test-support")]
@@ -50,6 +51,7 @@ pub mod names;
 pub mod problem;
 pub mod said;
 pub mod segments;
+pub mod tongues;
 #[cfg(any(windows, test))]
 #[doc(hidden)]
 pub mod windows;
@@ -480,10 +482,16 @@ mod imp {
     /// Nothing is opened before `start`, so a take given up while asking holds nothing.
     pub fn abandon() {}
 
-    /// The language the user reads and speaks first, as macOS names it ("en-US"). The current
-    /// locale isn't asked: in an app without translations its language is the app's, not theirs.
+    /// The language a take is heard in, as macOS names it ("en-US"): the one chosen for dictation,
+    /// else the one the user reads and speaks first. The current locale isn't asked: in an app
+    /// without translations its language is the app's, not theirs.
     fn locale() -> String {
-        match NSLocale::preferredLanguages().firstObject() {
+        let preferred = NSLocale::preferredLanguages();
+        if let Some(chosen) = tongues::chosen() {
+            let system: Vec<String> = preferred.iter().map(|tag| tag.to_string()).collect();
+            return tongues::regional(&chosen, &system);
+        }
+        match preferred.firstObject() {
             Some(first) => first.to_string(),
             None => {
                 let id = NSLocale::currentLocale().localeIdentifier().to_string();
@@ -855,8 +863,14 @@ mod imp {
         let missing = || said!("dictation-no-recognizer");
         unsafe {
             // `init` is failable (no supported locale); `new` would hand nil to Retained.
-            let recognizer =
-                SFSpeechRecognizer::init(SFSpeechRecognizer::alloc()).ok_or_else(missing)?;
+            let recognizer = match tongues::chosen() {
+                Some(_) => SFSpeechRecognizer::initWithLocale(
+                    SFSpeechRecognizer::alloc(),
+                    &NSLocale::localeWithLocaleIdentifier(&NSString::from_str(&locale())),
+                ),
+                None => SFSpeechRecognizer::init(SFSpeechRecognizer::alloc()),
+            }
+            .ok_or_else(missing)?;
             if !recognizer.isAvailable() {
                 return Err(missing());
             }

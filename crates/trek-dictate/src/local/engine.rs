@@ -20,7 +20,7 @@ use super::voice::Spoken;
 use super::whisper::{self, Decoded, Model, Pass};
 use crate::host::{say, settle};
 use crate::problem::Problem;
-use crate::{Heard, Progress};
+use crate::{Heard, Progress, tongues};
 use async_channel::Sender;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -807,7 +807,13 @@ fn decode(model: &Model, rec: &Shared, control: &Control, heard: &Sender<Heard>,
     };
     let mut speech = Spoken::default();
     let mut text = Transcript::default();
-    let mut language = Language::default();
+    let mut language = Language::new(
+        tongues::chosen().and_then(|tag| tongues::whisper_id(&tag)),
+        trek_i18n::system_languages()
+            .iter()
+            .filter_map(|tag| tongues::whisper_id(tag))
+            .collect(),
+    );
     // Samples given to `speech`; where the last pass ended; the text last said.
     let mut fed = 0;
     let mut decoded = 0;
@@ -939,6 +945,14 @@ fn pass(
         return Ok(Some(recorded));
     };
     let sound = rec.slice(window.clone());
+    let spoken = heard.map_or(0, |h| {
+        h.end
+            .min(window.end)
+            .saturating_sub(h.start.max(window.start))
+    });
+    if language.due(spoken, last) {
+        language.guessed(&decoder.languages(&sound)?, spoken);
+    }
     let mut stop = vec![control.cancel.clone()];
     if !last {
         stop.push(control.finish.clone());
@@ -950,7 +964,7 @@ fn pass(
         decoder.decode(Pass {
             audio: &audio,
             offset: window.start.saturating_sub(quiet),
-            language: language.kept(),
+            language: language.best(),
             last: care,
             stop: stop.clone(),
         })
@@ -958,12 +972,6 @@ fn pass(
     else {
         return Ok(None);
     };
-    let spoken = heard.map_or(0, |h| {
-        h.end
-            .min(window.end)
-            .saturating_sub(h.start.max(window.start))
-    });
-    language.guessed(decoded.language, spoken);
     text.heard(window.clone(), decoded.segments);
     Ok(Some(window.end))
 }
