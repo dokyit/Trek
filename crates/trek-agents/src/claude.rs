@@ -3368,12 +3368,28 @@ fn result_error(v: &Value) -> Said {
         .filter_map(|e| e.as_str())
         .filter(|e| !e.starts_with("[ede_diagnostic]"))
         .collect();
-    v["result"]
-        .as_str()
-        .filter(|r| !r.trim().is_empty())
+    let result = v["result"].as_str().filter(|r| !r.trim().is_empty());
+    if let Some(model) = result.and_then(refused_model) {
+        let name = trek_core::catalog::claude_model_name(model);
+        return said!(
+            "error-claude-model",
+            model = name.unwrap_or_else(|| model.to_string())
+        );
+    }
+    result
         .map(Said::from)
         .or_else(|| (!errors.is_empty()).then(|| errors.join("\n").into()))
         .unwrap_or_else(|| said!("error-turn-failed"))
+}
+
+/// The model Claude Code says it can't run for this account: one that's retired, or that the user's
+/// plan doesn't include. Its own words end in advice for its terminal.
+fn refused_model(text: &str) -> Option<&str> {
+    let (model, rest) = text
+        .trim_start()
+        .strip_prefix("There's an issue with the selected model (")?
+        .split_once(')')?;
+    rest.contains("may not exist").then_some(model)
 }
 
 /// The permission mode Claude reports in its `init` and `status` messages.
@@ -3528,6 +3544,11 @@ fn network_failure(v: &Value) -> bool {
             .any(|t| matches!(classify(t), Failure::Network | Failure::Server))
 }
 
+/// An `assistant` message that only says the chosen model can't be run.
+fn no_such_model(v: &Value) -> bool {
+    v["error"] == "model_not_found" && v["message"]["model"] == "<synthetic>"
+}
+
 /// A message of the conversation is a point `--resume-session-at` can cut it back to.
 fn mark(v: &Value) -> Option<AgentEvent> {
     v["uuid"]
@@ -3607,9 +3628,11 @@ fn translate(
             out.push(limit.event());
             out.extend(mark(v));
         }
-        // Claude Code's own words for a network failure (no model behind them), sent as if the
-        // model said them: not an answer. The turn's error says it.
-        Some("assistant") if v["parent_tool_use_id"].is_null() && network_failure(v) => {
+        // Claude Code's own words for a network failure or a model it can't run (no model behind
+        // them), sent as if the model said them: not an answer. The turn's error says it.
+        Some("assistant")
+            if v["parent_tool_use_id"].is_null() && (network_failure(v) || no_such_model(v)) =>
+        {
             out.extend(mark(v));
         }
         Some("assistant") if v["parent_tool_use_id"].is_null() => {
@@ -5181,6 +5204,55 @@ mod tests {
             "API Error: overloaded"
         );
         assert_eq!(result_error(&json!({"is_error":true})), "The turn failed.");
+    }
+
+    /// Recorded from Claude Code 2.1.358, asked for a model the account can't use: it says so as an
+    /// answer and as the turn's error, in words meant for its terminal. Here it's said once, by
+    /// name.
+    #[test]
+    fn a_model_the_account_cant_use_is_said_once_and_by_name() {
+        let words = |model: &str| {
+            format!(
+                "There's an issue with the selected model ({model}). It may not exist or you may not have access to it. Run --model to pick a different model."
+            )
+        };
+        let refused = |model: &str| {
+            [
+                json!({"type":"assistant","uuid":"a1","parent_tool_use_id":null,"error":"model_not_found",
+                    "message":{"model":"<synthetic>","role":"assistant","content":[{"type":"text","text":words(model)}]}}),
+                json!({"type":"result","subtype":"success","is_error":true,"api_error_status":404,
+                    "result":words(model),"session_id":"s"}),
+            ]
+        };
+        let (mut pending, mut streamed) = (HashMap::new(), false);
+        let ev: Vec<AgentEvent> = (refused("claude-opus-4-8").iter())
+            .flat_map(|v| translate(v, &mut pending, &mut streamed))
+            .collect();
+        assert!(
+            !ev.iter().any(|e| matches!(e, AgentEvent::TextDone(_))),
+            "{ev:?}"
+        );
+        let said: Vec<&str> = (ev.iter())
+            .filter_map(|e| match e {
+                AgentEvent::TurnComplete { error } => error.as_deref(),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(said.len(), 1);
+        assert!(
+            said[0].starts_with("Claude Code can't run Opus 4.8 on your account.")
+                && said[0].contains("Your message is still here")
+                && !said[0].contains("--model"),
+            "{said:?}"
+        );
+        // An id that says no name is shown as it is; another failure keeps its own words.
+        let other = result_error(&refused("my-model")[1]);
+        assert!(other.contains("can't run my-model on"), "{other:?}");
+        let odd = json!({"is_error":true,"result":"There's an issue with the selected model"});
+        assert_eq!(
+            result_error(&odd),
+            "There's an issue with the selected model"
+        );
     }
 
     /// Events for `lines` through `Turns`, with `first` sent before them and `steer` sent mid-turn.

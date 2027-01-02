@@ -2566,6 +2566,24 @@ pub fn read_git_info(cwd: &std::path::Path) -> GitInfo {
     }
 }
 
+/// `models`, `agent`'s, and `chosen` after them when it's a Claude model that isn't there.
+pub(crate) fn with_chosen(
+    agent: &AgentId,
+    mut models: Vec<ModelInfo>,
+    chosen: Option<&str>,
+) -> Vec<ModelInfo> {
+    use crate::composer::same_model;
+    if *agent == AgentId::ClaudeCode
+        && let Some(id) = chosen
+        && !models
+            .iter()
+            .any(|m| same_model(id, &m.id) || same_model(&m.id, id))
+    {
+        models.extend(catalog::unlisted_claude_model(id));
+    }
+    models
+}
+
 /// What git said went wrong, for a toast: its `error:`/`fatal:` line without the prefix, with the
 /// files it names (local changes a checkout would overwrite), else `fallback`.
 pub fn git_error(stderr: &str, fallback: &str) -> Said {
@@ -6101,6 +6119,8 @@ impl Workspace {
                             fast: None,
                             context: None,
                             caps: None,
+                            about: None,
+                            older: false,
                         })
                         .collect();
                 }
@@ -6129,6 +6149,27 @@ impl Workspace {
             }
         }
         catalog::default_models(agent)
+    }
+
+    /// The older models `agent` runs though its own list leaves them out: Claude Code's
+    /// (`catalog::older_claude_models`), once it has said what it lists. Only the model menu offers
+    /// them: everything that picks from `models_for` (defaults, sub-agents, Consult, bots, what a
+    /// phone or another computer is sent) goes on without them. Codex's and Anthropic's own lists
+    /// have their older models in them, marked.
+    pub fn older_models_for(&self, agent: &AgentId) -> Vec<ModelInfo> {
+        if *agent != AgentId::ClaudeCode {
+            return vec![];
+        }
+        self.agent_status
+            .get(&agent.key())
+            .map(|s| catalog::older_claude_models(&s.models))
+            .unwrap_or_default()
+    }
+
+    /// `models_for`, and `chosen` with them when it's a Claude model Claude Code doesn't list: what
+    /// its name, its efforts and its fast mode are looked up in, and where it has its tick.
+    pub fn models_with(&self, agent: &AgentId, chosen: Option<&str>) -> Vec<ModelInfo> {
+        with_chosen(agent, self.models_for(agent), chosen)
     }
 
     /// The model a thread of `agent` runs on when nobody names one: the agent's default
@@ -7763,7 +7804,8 @@ impl Workspace {
         if !fast_on {
             return None;
         }
-        crate::composer::fast_tier(&self.models_for(agent), model.map(String::as_str))
+        let model = model.map(String::as_str);
+        crate::composer::fast_tier(&self.models_with(agent, model), model)
     }
 
     fn ensure_session(&mut self, id: &str, cx: &mut Context<Self>) {

@@ -1501,6 +1501,12 @@ macos = "crates/trek-agents/src/status.rs::claude_models_without_their_catalog_a
 windows = "crates/trek-agents/src/status.rs::claude_models_without_their_catalog_are_named_by_version"
 linux = "crates/trek-agents/src/status.rs::claude_models_without_their_catalog_are_named_by_version"
 
+[[feature.promise]]
+what = "Older models are one row of the model list that opens in place; the one in use stays in sight with its tick"
+macos = "crates/trek-app/tests/older_models.rs::the_older_model_in_use_stays_in_sight_with_its_tick"
+windows = "crates/trek-app/tests/older_models.rs::the_older_model_in_use_stays_in_sight_with_its_tick"
+linux = "crates/trek-app/tests/older_models.rs::the_older_model_in_use_stays_in_sight_with_its_tick"
+
 [[feature]]
 id = "accounts"
 area = "Agents"

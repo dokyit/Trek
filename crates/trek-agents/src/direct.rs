@@ -6879,7 +6879,15 @@ async fn anthropic_models(req: reqwest::RequestBuilder) -> Result<Vec<ModelInfo>
         bail!("Anthropic returned {status}");
     }
     let v: Value = res.json().await?;
-    Ok(parse_direct_models(&v))
+    Ok(parse_anthropic_models(&v))
+}
+
+/// Anthropic's list, each model marked as it says (`mark_older_anthropic`). Other providers' lists
+/// don't say which of their models are current.
+fn parse_anthropic_models(v: &Value) -> Vec<ModelInfo> {
+    let mut models = parse_direct_models(v);
+    trek_core::catalog::mark_older_anthropic(&mut models, v);
+    models
 }
 
 /// Query live models from a direct provider (OpenRouter, DeepSeek, Ollama, etc.).
@@ -6930,6 +6938,8 @@ pub async fn direct_provider_models(
                     fast: None,
                     context: None,
                     caps: None,
+                    about: None,
+                    older: false,
                 })
             })
             .collect();
@@ -7134,6 +7144,8 @@ pub(crate) fn parse_direct_models(v: &Value) -> Vec<ModelInfo> {
                 .or_else(|| m["top_provider"]["context_length"].as_u64())
                 .filter(|n| *n > 0),
                 caps,
+                about: None,
+                older: false,
             });
         }
     }
@@ -10563,6 +10575,22 @@ mod tests {
         assert_eq!((caps.max_output, caps.images), (Some(128_000), Some(true)));
         assert_eq!(models[1].efforts, [Low, Medium, High, Max]);
         assert_eq!(models[2].efforts, [Off, Low, Medium, High]);
+    }
+
+    /// Only Anthropic's list says which models are older, and it has no words for them: nothing is
+    /// made up, and the same fields from another provider's list are left alone.
+    #[test]
+    fn anthropics_list_says_which_models_are_older() {
+        let list = json!({ "data": [
+            { "id": "claude-opus-5-6", "line": "opus", "lifecycle": "active", "created_at": "2026-09-21T00:00:00Z" },
+            { "id": "claude-opus-5-5", "line": "opus", "lifecycle": "active", "created_at": "2026-07-01T00:00:00Z" },
+        ] });
+        let older = |models: Vec<ModelInfo>| -> Vec<bool> {
+            assert!(models.iter().all(|m| m.about.is_none()));
+            models.iter().map(|m| m.older).collect()
+        };
+        assert_eq!(older(parse_anthropic_models(&list)), [false, true]);
+        assert_eq!(older(parse_direct_models(&list)), [false, false]);
     }
 
     fn unbound_thinking() -> (u16, String) {
