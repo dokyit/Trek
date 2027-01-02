@@ -783,8 +783,11 @@ order. A Mac too old for one answers `bad_request` ("Unknown message type").
 **Usage**, as the Mac's Usage card shows it: the providers it shows, in its order (three at most,
 picked on the Mac; `picked` says whether by the user or by Trek). Asking refreshes it as opening
 the card does: the agents at most every 30 s, Devin every 10 min; the Mac waits up to 15 s for
-them, and `loading` says one hadn't answered yet. A provider kept from an earlier run says when
-(`as_of`); one with no limits to show says what Trek recorded today (`today`); `no_limits` when it
+them, and `loading` says one hadn't answered yet. A provider whose
+limits weren't read lately says when the oldest was (`as_of`); a limit read well before the others,
+as the last answer left it out, says so itself (`as_of` in it), and a phone that shows that leaves out
+the provider's. Numbers over an hour old that couldn't be read again come with an `error` that says
+how old they are. One with no limits to show says what Trek recorded today (`today`); `no_limits` when it
 said it has none; `resets` are Codex's granted rate-limit resets, which `use_reset` spends.
 
 ```json
@@ -2309,6 +2312,7 @@ its own layout; *reduced*: it shows less; *missing*: it shows nothing, or raw te
 | Pictures in a message and in an answer (`md.rs` LocalImage, the preview) | same | `Thread/MessageImages.swift`, `Thread/MediaViews.swift`, `Thread/PictureMenu.swift` | A long press on one (a thumbnail, an answer's picture, the full-screen viewer) offers Save to Photos, Copy and Share…; saving asks for add-only Photos access (`Model/PictureKeeper.swift`). |
 | Model, effort and access chips (`composer.rs`) | same | `ThreadSettingsBar.swift` | |
 | Consult pill (`composer.rs`) | same | `Thread/ConsultPicker.swift` | In the settings row; who, how (advise, discuss, arena), then implement or report; sent with `send.consult`. |
+| Quote and Consult over words selected in an answer (`thread_view/selection.rs`) | same | `Thread/SelectionMenu.swift` | Ahead of Copy in the system's own menu, iOS 27 on (before it a `Text` is taken whole: Quote under the answer). One paragraph, list item, table cell or code block at a time. Consult quotes and opens the consult sheet; it's there only while the computer is connected and serves `consult` (the Mac also hides it for an agent that can't consult, which the phone isn't told). |
 | Composer status lines ("Another thread is also editing this folder", …) | reduced | `Thread/ComposerNotes.swift` FolderSharedLine | The row's `shares_folder`. No "Use a worktree next time"; cost and cache are in what the ring under the title opens, and the cost is also a row in the thread's menu. |
 
 The demo Mac plays the cards (`Demo/DemoCards.swift`; the thread "Ship the session refresh fix", `-TrekDemoCard <state>` to

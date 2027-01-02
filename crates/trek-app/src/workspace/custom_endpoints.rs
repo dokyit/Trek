@@ -72,6 +72,8 @@ impl Workspace {
                     fast: None,
                     context: None,
                     caps: None,
+                    about: None,
+                    older: false,
                 });
             }
         }

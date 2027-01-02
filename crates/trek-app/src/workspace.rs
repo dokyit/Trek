@@ -47,6 +47,7 @@ pub(crate) mod server_asks;
 mod setup;
 mod sign_in;
 pub mod steers;
+mod steps;
 mod tabs;
 mod transcript_log;
 #[cfg(any(test, feature = "test-support"))]
@@ -563,6 +564,8 @@ pub struct LiveThread {
     pub billing: Option<Billing>,
     /// Tokens in the context window and the window size, as last reported by the agent.
     pub context: Option<(u64, u64)>,
+    /// Its agent's list of steps (`workspace::steps`).
+    steps: Option<trek_core::steps::Steps>,
     /// How many tokens the context holds when the agent compacts by itself, where it says
     /// (`AgentEvent::CompactsAt`): the context card counts down to it.
     pub compacts_at: Option<u64>,
@@ -1853,6 +1856,9 @@ impl LiveThread {
     /// still at work in the background go on: Trek's own (each ends with its thread), and the
     /// agent's that it says run in the background (they end when it says).
     fn close_turn(&mut self, ok: bool) {
+        if let Some(steps) = &mut self.steps {
+            steps.rest();
+        }
         self.place_task_rows(true);
         self.claimed_calls.clear();
         self.spawn_steps = 0;
@@ -2595,6 +2601,24 @@ pub fn read_git_info(cwd: &std::path::Path) -> GitInfo {
     }
 }
 
+/// `models`, `agent`'s, and `chosen` after them when it's a Claude model that isn't there.
+pub(crate) fn with_chosen(
+    agent: &AgentId,
+    mut models: Vec<ModelInfo>,
+    chosen: Option<&str>,
+) -> Vec<ModelInfo> {
+    use crate::composer::same_model;
+    if *agent == AgentId::ClaudeCode
+        && let Some(id) = chosen
+        && !models
+            .iter()
+            .any(|m| same_model(id, &m.id) || same_model(&m.id, id))
+    {
+        models.extend(catalog::unlisted_claude_model(id));
+    }
+    models
+}
+
 /// What git said went wrong, for a toast: its `error:`/`fatal:` line without the prefix, with the
 /// files it names (local changes a checkout would overwrite), else `fallback`.
 pub fn git_error(stderr: &str, fallback: &str) -> Said {
@@ -3078,6 +3102,12 @@ pub struct Workspace {
     limit_checks: HashSet<String>,
     /// When each login's usage last read was asked for (unix ms; `limits::login_key`).
     limits_read_at: HashMap<String, i64>,
+    /// When a running turn last said how full a window is, by login and the window's label.
+    windows_said_at: HashMap<(String, String), i64>,
+    /// How many times in a row each login's usage didn't come (`Workspace::note_missed`).
+    usage_missed: HashMap<String, u32>,
+    /// When `refresh_usage_when_due` last asked (unix ms).
+    usage_asked_at: i64,
     /// Looks for the connection coming back while a thread waits for it (`watch_network`).
     network_watch: Option<Task<()>>,
     /// The waiting threads whose last look found no connection.
@@ -3659,6 +3689,9 @@ impl Workspace {
             resumes_from: 0,
             limit_checks: HashSet::new(),
             limits_read_at: HashMap::new(),
+            windows_said_at: HashMap::new(),
+            usage_missed: HashMap::new(),
+            usage_asked_at: 0,
             network_watch: None,
             network_down: HashSet::new(),
             usage_probe: None,
@@ -5503,11 +5536,12 @@ impl Workspace {
                         spend_data,
                         store.sub_logs(&tid).unwrap_or_default(),
                         store.context(&tid).unwrap_or_default(),
+                        store.steps(&tid).unwrap_or_default(),
                     )
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                let (id, checkpointed, lines, rows, spend_data, sub_logs, context) = read;
+                let (id, checkpointed, lines, rows, spend_data, sub_logs, context, steps) = read;
                 if let Some((own, subs, theirs)) = spend_data {
                     let sub_threads = theirs
                         .iter()
@@ -5554,6 +5588,7 @@ impl Workspace {
                 live.lines = lines;
                 live.keep_sub_logs(sub_logs);
                 live.context = live.context.or(context);
+                live.steps = live.steps.take().or(steps);
                 // Anything that arrived while it was read (a message held for it, a notice) goes
                 // after the history, still to be saved.
                 let arrived = std::mem::replace(&mut live.items, Transcript::stored(rows));
@@ -5643,6 +5678,7 @@ impl Workspace {
         if live.context.is_none() {
             live.context = self.store.context(id).unwrap_or_default();
         }
+        live.read_steps(&self.store, id);
         live.items.mark_edited(0);
         let rows = self.store.items_with_ids(id);
         self.tell_unread(cx);
@@ -6140,6 +6176,8 @@ impl Workspace {
                             fast: None,
                             context: None,
                             caps: None,
+                            about: None,
+                            older: false,
                         })
                         .collect();
                 }
@@ -6168,6 +6206,27 @@ impl Workspace {
             }
         }
         catalog::default_models(agent)
+    }
+
+    /// The older models `agent` runs though its own list leaves them out: Claude Code's
+    /// (`catalog::older_claude_models`), once it has said what it lists. Only the model menu offers
+    /// them: everything that picks from `models_for` (defaults, sub-agents, Consult, bots, what a
+    /// phone or another computer is sent) goes on without them. Codex's and Anthropic's own lists
+    /// have their older models in them, marked.
+    pub fn older_models_for(&self, agent: &AgentId) -> Vec<ModelInfo> {
+        if *agent != AgentId::ClaudeCode {
+            return vec![];
+        }
+        self.agent_status
+            .get(&agent.key())
+            .map(|s| catalog::older_claude_models(&s.models))
+            .unwrap_or_default()
+    }
+
+    /// `models_for`, and `chosen` with them when it's a Claude model Claude Code doesn't list: what
+    /// its name, its efforts and its fast mode are looked up in, and where it has its tick.
+    pub fn models_with(&self, agent: &AgentId, chosen: Option<&str>) -> Vec<ModelInfo> {
+        with_chosen(agent, self.models_for(agent), chosen)
     }
 
     /// The model a thread of `agent` runs on when nobody names one: the agent's default
@@ -7521,6 +7580,10 @@ impl Workspace {
         live.drop_after_turn();
         live.warmed();
         let counted = asked_anew && std::mem::take(&mut live.sent_to_peers) > 0;
+        // Something new is asked for: what the turns before worked through is behind it.
+        if !running && (asked_anew || sender.is_some()) {
+            live.steps_past(&self.store, &id);
+        }
         // What was sent into the turn before and wasn't read goes ahead of this one.
         if !running
             && live.steers_turn_begins()
@@ -7802,7 +7865,8 @@ impl Workspace {
         if !fast_on {
             return None;
         }
-        crate::composer::fast_tier(&self.models_for(agent), model.map(String::as_str))
+        let model = model.map(String::as_str);
+        crate::composer::fast_tier(&self.models_with(agent, model), model)
     }
 
     fn ensure_session(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -8439,6 +8503,8 @@ impl Workspace {
         // The model a session that started is on.
         let mut started_on = None;
         let current_native = self.thread(id).and_then(|t| t.native_id.clone());
+        // Whose list of steps it is.
+        let steps_of = self.thread(id).map(|t| t.agent.key()).unwrap_or_default();
         // `gh`/`git` command calls may move a PR/release card (`pr_card`); its side-effects
         // (watchers, remeasures) are collected and applied once `live` is free.
         let pr_cwd = self.thread(id).and_then(|t| t.cwd.clone());
@@ -9092,6 +9158,9 @@ impl Workspace {
                             tracing::warn!("save context: {e}");
                         }
                         live.context = Some((used, window));
+                    }
+                    AgentEvent::Steps(change) => {
+                        live.steps_changed(&self.store, id, &steps_of, change, self.clock.now())
                     }
                     AgentEvent::CompactsAt(at) => live.compacts_at = at,
                     AgentEvent::Usage {
@@ -11585,6 +11654,7 @@ impl Workspace {
         live.picks.clear();
         live.tasks.clear();
         live.background.clear();
+        live.steps_gone(&self.store, id);
         live.mark = match &reopen {
             Some(Reopen::Native { at, .. }) => at.clone(),
             _ => None,
@@ -12707,9 +12777,7 @@ impl Workspace {
                     // that never came (a window that stopped drawing).
                     crate::pictures::forget_idle(cx);
                     gpui_kit::base::text::forget_idle_layouts();
-                    if now - this.status_fetched_at > this.usage_every() {
-                        this.refresh_usage(cx);
-                    }
+                    this.refresh_usage_when_due(cx);
                     if this.watches_devin_usage() {
                         this.refresh_devin_usage(cx);
                     }
@@ -13348,14 +13416,17 @@ impl Workspace {
             // Another reading, asked for later (`resume_when_clear`), got here first.
             Ok(_) if self.read_since(&devin_agent(), None, asked) => {}
             Ok(st) => {
-                self.keep_snapshot(&key, usage::Snapshot::of(&st, self.now()), cx);
-                self.agent_status.insert(key, st);
-                self.limits_read(&devin_agent(), None, asked, cx);
+                if self.take_usage(&devin_agent(), None, st, asked, cx) != usage::Came::Nothing {
+                    self.limits_read(&devin_agent(), None, asked, cx);
+                }
             }
             // Without a status of its own, Settings keeps what Devin's ACP probe said of its login.
             Err(e) => {
-                if let Some(st) = self.agent_status.get_mut(&key) {
-                    st.error = Some(trek_agents::error_said(&e));
+                let why = trek_agents::error_said(&e);
+                if !self.missed_with_limits(&devin_agent(), None, &why)
+                    && let Some(st) = self.agent_status.get_mut(&key)
+                {
+                    st.error = Some(why);
                 }
             }
         }
@@ -13405,7 +13476,6 @@ impl Workspace {
                 self.usage_unread.remove(&key);
             }
             Ok(mut st) => {
-                let read = !st.limits.is_empty();
                 if let Some(old) = self.agent_status.get(&key) {
                     if st.commands.is_empty() {
                         st.commands = old.commands.clone();
@@ -13413,30 +13483,22 @@ impl Workspace {
                     if st.models.is_empty() {
                         st.models = old.models.clone();
                     }
-                    // A dashboard that didn't answer this time leaves the last plan on the
-                    // card, as a slow Claude Code read does, rather than blank meters.
-                    if st.limits.is_empty() && st.error.is_some() && !old.limits.is_empty() {
-                        st.limits = old.limits.clone();
-                        st.resets = old.resets.clone();
-                        if st.plan.is_none() {
-                            st.plan = old.plan.clone();
-                        }
-                        if st.note.is_none() {
-                            st.note = old.note.clone();
-                        }
-                        st.error = Some(said!("usage-old-reading"));
+                    // A dashboard that didn't answer this time leaves the last plan on the card.
+                    if st.limits.is_empty() && st.error.is_some() && st.plan.is_none() {
+                        st.plan = old.plan.clone();
                     }
                 }
                 self.usage_unread.remove(&key);
-                self.keep_snapshot(&key, usage::Snapshot::of(&st, self.now()), cx);
-                self.agent_status.insert(key, st);
-                if read {
+                if self.take_usage(&grok_agent(), None, st, asked, cx) != usage::Came::Nothing {
                     self.limits_read(&grok_agent(), None, asked, cx);
                 }
             }
             Err(e) => {
-                if let Some(st) = self.agent_status.get_mut(&key) {
-                    st.error = Some(trek_agents::error_said(&e));
+                let why = trek_agents::error_said(&e);
+                if !self.missed_with_limits(&grok_agent(), None, &why)
+                    && let Some(st) = self.agent_status.get_mut(&key)
+                {
+                    st.error = Some(why);
                 }
             }
         }
@@ -13812,7 +13874,7 @@ impl Workspace {
                 } else {
                     self.fetch_usage(agent.clone(), true, cx);
                 }
-                let Some(st) = self.usage_status(&agent.key()) else {
+                let Some(st) = self.usage_row_on(&agent, None) else {
                     // In a thread the agent may answer it itself; a draft has no agent to ask.
                     return (thread.is_none())
                         .then(|| said!("notice-usage-unknown", agent = agent.display_name()));
@@ -13834,7 +13896,11 @@ impl Workspace {
                         ),
                         None => said!("usage-left", left = left),
                     };
-                    reply = reply.and("\n- ", limit.and(": ", allowance));
+                    let mut line = limit.and(": ", allowance);
+                    if let Some(at) = st.limit_as_of(&l.label) {
+                        line = line.and(" · ", usage::as_of(at));
+                    }
+                    reply = reply.and("\n- ", line);
                 }
                 if let Some(note) = &st.note {
                     reply = reply.and("\n", note.clone());

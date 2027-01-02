@@ -63,9 +63,11 @@ struct MarkdownBlockView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 4)
                 .accessibilityAddTraits(.isHeader)
+                .modifier(SpokenWordsActions { AnswerWords.line(s) })
         case .paragraph(let s):
             RichMathText(markdown: s, size: size).lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
+                .modifier(SpokenWordsActions { AnswerWords.line(s) })
         case .rule:
             Rectangle().fill(Trek.border).frame(height: 1)
                 .padding(.vertical, 4)

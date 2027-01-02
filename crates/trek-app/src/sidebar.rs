@@ -2656,6 +2656,7 @@ impl Sidebar {
                 .text_color(theme.muted_foreground)
                 .child(text)
         };
+        let as_of = |at: i64| crate::workspace::usage::as_of(at).shown().into_owned();
         ui::menu_surface(cx)
             .id("usage-card")
             .test_support()
@@ -2757,6 +2758,8 @@ impl Sidebar {
                             let pace = trek_agents::limits::pace(l, now);
                             let name = trek_agents::limits::limit_name(l).shown().into_owned();
                             let left = crate::limit_bar::remaining(l.percent);
+                            // One the last answer left out: from before the others.
+                            let older = u.older_than_the_rest(&l.label).map(as_of);
                             // With every account's windows to show, one line each.
                             if many {
                                 let reset = l
@@ -2772,7 +2775,7 @@ impl Sidebar {
                                     .unwrap_or_else(|| {
                                         t!("usage-left", left = format!("{:.0}", left))
                                     });
-                                return h_flex()
+                                let line = h_flex()
                                     .gap(px(8.))
                                     .text_size(to_rems(text::META))
                                     .child(div().flex_none().w(px(104.)).truncate().child(name))
@@ -2794,13 +2797,15 @@ impl Sidebar {
                                                 cx,
                                             ))
                                             .child(reset),
-                                    )
+                                    );
+                                return v_flex()
+                                    .child(line)
+                                    .children(older.map(|older| muted(older).text_right()))
                                     .into_any_element();
                             }
-                            let resets = l
-                                .resets_at
-                                .map(|at| time::until(at).shown().into_owned())
-                                .unwrap_or_default();
+                            let resets = (l.resets_at)
+                                .map(|at| t!("usage-resets", resets = time::until(at).shown()));
+                            let under: Vec<String> = resets.into_iter().chain(older).collect();
                             v_flex()
                                 .gap(px(4.))
                                 .child(
@@ -2821,9 +2826,7 @@ impl Sidebar {
                                         ),
                                 )
                                 .child(bar(format!("pace-{row_id}-{}", l.label), left, pace, cx))
-                                .when(!resets.is_empty(), |el| {
-                                    el.child(muted(t!("usage-resets", resets = resets)))
-                                })
+                                .when(!under.is_empty(), |el| el.child(muted(under.join(" · "))))
                                 .into_any_element()
                         }))
                         // No plan to show: what Trek recorded it using today. Nothing to say, no line:
@@ -2845,16 +2848,9 @@ impl Sidebar {
                             };
                             el.when(!said.is_empty(), |el| el.child(muted(said)))
                         })
-                        // Kept from an earlier run: shown until the agent is read again.
-                        .when_some(u.as_of, |el, at| {
-                            el.child(muted(match time::since(at) {
-                                time::Since::Now => t!("usage-as-of-now"),
-                                time::Since::Ago(time) => {
-                                    t!("usage-as-of-ago", time = time.shown())
-                                }
-                                time::Since::On(date) => t!("usage-as-of", date = date.shown()),
-                            }))
-                        })
+                        // Not read lately, or kept from an earlier run. Where only some of the
+                        // limits are older, those say so themselves.
+                        .when_some(u.all_as_of(), |el, at| el.child(muted(as_of(at))))
                         // Granted, unspent rate-limit resets (Codex's "Usage limit resets").
                         .when(!u.resets.is_empty(), |el| {
                             let n = u.resets.len();

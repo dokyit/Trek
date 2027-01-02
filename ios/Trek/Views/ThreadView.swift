@@ -234,6 +234,17 @@ final class ComposerState {
         return true
     }
 
+    /// `quote` goes with the next message, and the keyboard comes up for it; or the consult sheet,
+    /// with whoever is picked already still picked. False when it's too long.
+    func take(_ what: WordsAction, _ quote: Quote) -> Bool {
+        guard self.quote(quote) else { return false }
+        switch what {
+        case .quote: focusRequest += 1
+        case .consult: consultRequest += 1
+        }
+        return true
+    }
+
     /// The draft changed: if that's the keyboard putting back what was just sent, it's emptied
     /// again (and true comes back). Anything else typed ends the watch.
     @discardableResult
@@ -330,11 +341,8 @@ private struct ThreadScreen: View {
 
     private func quotePicker(beside: Bool) -> some View {
         QuotePicker(markdown: composer.quoting ?? "", picked: Bindable(composer).picked, quote: { quote in
-            guard composer.quote(quote) else {
-                return model.show("That's too long to quote. Pick a shorter part.", error: true)
-            }
+            guard composer.take(.quote, quote) else { return model.show(Quote.tooLong, error: true) }
             composer.quoting = nil
-            composer.focusRequest += 1
         }, close: { composer.quoting = nil }, beside: beside)
     }
 
@@ -603,6 +611,8 @@ enum RowAction {
     /// Pick words of an answer, to go with the next message: of this text, or of a turn's.
     case quote(String)
     case quoteResponse(end: String)
+    /// Words selected in an answer, quoted at once or consulted about.
+    case words(WordsAction, Quote)
     case undo(end: String)
     case retry(end: String, model: ModelOption?)
     case fork(item: String)
@@ -837,6 +847,8 @@ private struct TranscriptList: View, nonisolated Equatable {
             let text = store.responseText(endingAt: end)
             guard !text.isEmpty else { return model.show("Nothing to quote in this turn") }
             composer.quoting = text
+        case .words(let what, let quote):
+            if !composer.take(what, quote) { model.show(Quote.tooLong, error: true) }
         case .undo(let end):
             confirming = Confirmation(action: .undo, item: end)
         case .retry(let end, let m):
@@ -997,6 +1009,12 @@ enum TranscriptRow: View, nonisolated Equatable, Identifiable {
         // A request's id is its own.
         case .resolved: return id
         }
+    }
+
+    /// An answer: what it says, whole, and what its row's actions go to.
+    var answer: (text: String, row: BlockRow)? {
+        guard case .block(let r) = self, case .assistant(let text, _) = r.block.kind else { return nil }
+        return (text, r)
     }
 
     /// Above the transcript: goes when earlier items have all come in.
@@ -1348,6 +1366,7 @@ struct BlockRow: View, nonisolated Equatable {
                 })
             } else {
                 answerText.textSelection(.enabled)
+                    .environment(\.answerWords, AnswerWordsTarget(threadID: threadID) { act(.words($0, $1)) })
             }
         case .group(let items):
             ToolGroupView(items: items, expanded: expanded, toggle: toggle)

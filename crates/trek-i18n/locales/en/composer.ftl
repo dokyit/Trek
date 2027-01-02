@@ -333,6 +333,7 @@ composer-account-note = Another account goes on in a new session, from a recap o
 composer-model-search = Search models
 composer-models-favorite = Favorite models
 composer-models-through = Models through { $agent }
+composer-models-older = Older models
 composer-model-use = Use "{ $model }"
 composer-model-favorites = Favorites
 composer-models-loading = Loading models…
@@ -369,6 +370,26 @@ composer-queued-from = From { $name }
 composer-send-now = Send now
 composer-steer-now-tip = Stop what it's waiting for and read this
 composer-queued-editing = Editing · Esc to cancel
+## The agent's list of steps
+
+# The step it's on now, by its place in the list.
+composer-steps-on = Step { $step } of { $total }
+composer-steps-part = { $total ->
+    [one] { $done } of 1 step done
+   *[other] { $done } of { $total } steps done
+}
+composer-steps-all = { $total ->
+    [one] 1 step done
+   *[other] All { $total } steps done
+}
+# Beside a step that joined the list while the agent was working through it.
+composer-steps-added = added
+# For a screen reader: the line's title with the step's words, the list, and a row of it.
+composer-steps-spoken = { $title }: { $step }
+composer-steps-list = Steps
+composer-steps-row-done = Done: { $step }
+composer-steps-row-on = Now: { $step }
+composer-steps-row-left = To do: { $step }
 ## Moving a thread to another agent
 
 composer-switch-next = Next message switches to { $agent }

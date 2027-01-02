@@ -72,8 +72,8 @@ impl Workspace {
                 let account = self.usage_row_label(&u);
                 tr::ProviderUsage {
                     agent: agent_ref(&u.agent),
+                    limits: super::catch_up::usage_limits(&u),
                     plan: u.plan,
-                    limits: super::catch_up::usage_limits(&u.limits),
                     account,
                     accounts: self.remote_accounts(&u.agent),
                     note: u.note.map(String::from),

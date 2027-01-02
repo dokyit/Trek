@@ -517,17 +517,17 @@ pub fn outlook(l: &UsageLimit, read_at: Option<i64>, now: i64) -> Option<Outlook
     (at > now).then_some(Outlook::RunsOut(at))
 }
 
-/// Where a plan is heading, by those of its `limits` that count, all read at `read_at`, and the
+/// Where a plan is heading, by those of its `limits` that count, each read at `read_at`, and the
 /// limit that decides it: one that's used up (the last to open again; the account's before a
 /// model's own), else the first to run out. It lasts only where every one of them is known to.
 pub fn plan_outlook<'a>(
     limits: impl IntoIterator<Item = &'a UsageLimit>,
-    read_at: Option<i64>,
+    read_at: impl Fn(&UsageLimit) -> Option<i64>,
     now: i64,
 ) -> Option<(Outlook, &'a UsageLimit)> {
     let all: Vec<_> = limits
         .into_iter()
-        .map(|l| (outlook(l, read_at, now), l))
+        .map(|l| (outlook(l, read_at(l), now), l))
         .collect();
     let out = all
         .iter()
@@ -655,19 +655,21 @@ pub fn window_behind(
         .filter(|s| *s != LimitScope::Other)
 }
 
+/// Whether `l` is the window of a limit in `scope`. None is of a limit that named no window.
+pub fn is_about(l: &UsageLimit, scope: &LimitScope) -> bool {
+    match scope {
+        LimitScope::Session | LimitScope::Weekly => window_scope(l) == *scope,
+        LimitScope::Model(name) => l.label.to_lowercase().contains(&name.to_lowercase()),
+        LimitScope::Other => false,
+    }
+}
+
 /// Whether usage windows read after a limit in `scope` stopped a thread show that limit
 /// gone: the windows it's about are among them, all less than `below` percent used. Windows that
 /// don't include it say nothing of it, nor do any of a limit with no named window: that may be a
 /// rate limit they don't measure (`window_behind` names the window where one can be told).
 pub fn shows_room(limits: &[UsageLimit], scope: &LimitScope, below: f32) -> bool {
-    let mut about = limits
-        .iter()
-        .filter(|l| match scope {
-            LimitScope::Session | LimitScope::Weekly => window_scope(l) == *scope,
-            LimitScope::Model(name) => l.label.to_lowercase().contains(&name.to_lowercase()),
-            LimitScope::Other => false,
-        })
-        .peekable();
+    let mut about = limits.iter().filter(|l| is_about(l, scope)).peekable();
     about.peek().is_some() && about.all(|l| l.percent < below)
 }
 
@@ -901,7 +903,7 @@ mod tests {
     #[test]
     fn a_plan_is_as_its_limits_together_say() {
         let plan = |limits: &[UsageLimit]| {
-            plan_outlook(limits, Some(AT), AT).map(|(o, l)| (o, l.label.clone()))
+            plan_outlook(limits, |_| Some(AT), AT).map(|(o, l)| (o, l.label.clone()))
         };
         let week = |percent| spent("Weekly limit", 168, 90 * 60, percent);
         let soon = spent("5-hour limit", 5, 209, 81.);

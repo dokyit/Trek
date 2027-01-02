@@ -5,7 +5,7 @@
 //! nothing changes for anyone who adds none.
 
 use super::limits::login_key;
-use super::usage::{GROK_READ_EVERY_MS, READ_EVERY_MS, Snapshot, UsageRow, with_last_limits};
+use super::usage::{Came, GROK_READ_EVERY_MS, READ_EVERY_MS, Snapshot, UsageRow};
 use super::{Scope, Workspace, WorkspaceEvent};
 use gpui_kit::Context;
 use std::collections::{HashMap, HashSet};
@@ -35,7 +35,11 @@ struct Limited {
     /// A usage reading asked for after this is news of it (`Pause::news_from`).
     news_from: i64,
     until: i64,
+    /// `until` is when it resets, as far as anyone said; else how long it counts for.
+    known: bool,
     scope: LimitScope,
+    /// The agent stopped by itself ahead of it: nearly used up, not quite (`Pause::wrapped`).
+    wrapped: bool,
 }
 
 /// What accounts have said, by account id. The user's normal login has `agent_status` for this.
@@ -442,12 +446,11 @@ impl Workspace {
         } else {
             READ_EVERY_MS
         };
-        let fresh = self.accounts.inflight.contains(id)
-            || self
-                .accounts
-                .fetched
-                .get(id)
-                .is_some_and(|at| now - at < every);
+        let fresh =
+            self.accounts.inflight.contains(id)
+                || self.accounts.fetched.get(id).is_some_and(|at| {
+                    now - at < self.usage_wait(&account.agent(), Some(id), every)
+                });
         if (!force && fresh) || self.agent_updating(&account.agent) {
             return;
         }
@@ -485,34 +488,35 @@ impl Workspace {
             // Another reading, asked for later, got here first.
             Ok(_) if self.read_since(&agent, Some(id), asked) => {}
             Ok(st) => {
-                let (old, cached) = (self.accounts.status.get(id), self.accounts.cached.get(id));
-                match with_last_limits(st, old, cached, now) {
-                    // No word on its limits: nothing to keep, nor to act on.
-                    Ok(late) => {
-                        self.accounts.status.insert(id.to_string(), late);
-                    }
-                    Err(st) => {
-                        let snapshot = Snapshot::of(&st, now);
-                        if snapshot.plan.is_some() || !snapshot.limits.is_empty() {
-                            self.accounts.cached.insert(id.to_string(), snapshot);
-                            self.save_account_snapshots(cx);
-                        }
-                        self.accounts.status.insert(id.to_string(), st);
-                        self.limits_read(&agent, Some(id), asked, cx);
-                    }
+                if self.take_usage(&agent, Some(id), st, asked, cx) != Came::Nothing {
+                    self.limits_read(&agent, Some(id), asked, cx);
                 }
             }
             Err(e) => {
-                self.accounts
-                    .status
-                    .entry(id.to_string())
-                    .or_default()
-                    .error = Some(e.into());
+                if !self.missed_with_limits(&agent, Some(id), &e) {
+                    let st = self.accounts.status.entry(id.to_string()).or_default();
+                    st.error = Some(e.into());
+                }
             }
         }
         self.fill_unknown_resets(cx);
         self.wrap_up_due_on(&agent, Some(id), cx);
         cx.notify();
+    }
+
+    /// Keep what account `id` said of its plan for the next launch.
+    pub(super) fn keep_account_snapshot(
+        &mut self,
+        id: &str,
+        snapshot: Snapshot,
+        cx: &mut Context<Self>,
+    ) {
+        if snapshot.plan.is_some() || !snapshot.limits.is_empty() {
+            self.accounts.cached.insert(id.to_string(), snapshot);
+        } else if self.accounts.cached.remove(id).is_none() {
+            return;
+        }
+        self.save_account_snapshots(cx);
     }
 
     /// Written off the main thread. Plans and limits only: no login is kept here.
@@ -556,7 +560,7 @@ impl Workspace {
                     (None, None) => signed_out(UsageRow::empty(agent.clone(), None)),
                 };
                 row.account = Some(a.id);
-                row
+                self.aged(row)
             })
             .collect()
     }
@@ -574,6 +578,30 @@ impl Workspace {
             .limited
             .get(account.unwrap_or(&agent.key()))
             .is_some_and(|met| met.iter().any(|l| l.until > now))
+    }
+
+    /// The limits threads met on `account` of `agent` that haven't reset since, with when each
+    /// does where that's known: those of this run, and those a thread paused in an earlier one
+    /// still waits for.
+    pub(super) fn limits_met(
+        &self,
+        agent: &AgentId,
+        account: Option<&str>,
+        now: i64,
+    ) -> Vec<(LimitScope, Option<i64>)> {
+        let met = self.accounts.limited.get(&login_key(agent, account));
+        let met = (met.into_iter().flatten())
+            .filter(|l| !l.wrapped && l.until > now)
+            .map(|l| (l.scope.clone(), l.known.then_some(l.until)));
+        let waiting = (self.threads.iter())
+            .filter(|t| t.agent == *agent && t.account.as_deref() == account)
+            // One on another machine met that machine's.
+            .filter(|t| !crate::machines::is_remote(&t.id))
+            .filter_map(|t| Some((t, t.paused.as_ref()?)))
+            .filter(|(t, p)| !p.offline && !p.wrapped && !self.pause_outdated(t, p))
+            .filter(|(_, p)| p.resets_at.unwrap_or(p.since + LIMITED_FOR_MS) > now)
+            .map(|(_, p)| (p.scope.clone(), p.resets_at));
+        met.chain(waiting).collect()
     }
 
     /// The account to carry `id` on with, when a limit stops it: the one with most room of those
@@ -623,17 +651,16 @@ impl Workspace {
     }
 
     /// A limit in `scope` stopped a turn of `t`: its account isn't offered as a way on until
-    /// `resets_at`. A usage reading asked for from `news_from` on may say otherwise.
+    /// `resets_at`, and the Usage card says it's out. A usage reading asked for from `news_from`
+    /// on may say otherwise. `wrapped`: it stopped by itself, ahead of the limit.
     pub(super) fn note_account_limited(
         &mut self,
         t: &Thread,
         scope: &LimitScope,
         resets_at: Option<i64>,
         news_from: i64,
+        wrapped: bool,
     ) {
-        if !self.has_accounts(&t.agent) {
-            return;
-        }
         let now = self.now();
         let met = (self.accounts.limited)
             .entry(login_key(&t.agent, t.account.as_deref()))
@@ -642,7 +669,9 @@ impl Workspace {
         met.push(Limited {
             news_from,
             until: resets_at.unwrap_or(now + LIMITED_FOR_MS),
+            known: resets_at.is_some(),
             scope: scope.clone(),
+            wrapped,
         });
     }
 

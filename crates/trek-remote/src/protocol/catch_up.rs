@@ -93,6 +93,7 @@ mod tests {
             percent,
             resets_at: Some(1_798_400_000_000),
             window: window.into(),
+            as_of: None,
         }
     }
 
@@ -188,7 +189,14 @@ mod tests {
             providers: vec![ProviderUsage {
                 agent: claude(),
                 plan: Some("Claude Max".into()),
-                limits: vec![limit("5-hour limit", 42., "5h")],
+                limits: vec![
+                    limit("5-hour limit", 42., "5h"),
+                    UsageLimit {
+                        as_of: Some(1_798_360_000_000),
+                        ..limit("Weekly · Fable", 12., "7d")
+                    },
+                ],
+                as_of: Some(1_798_360_000_000),
                 account: Some("Default".into()),
                 accounts: vec![
                     AccountUsage {

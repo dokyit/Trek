@@ -93,7 +93,11 @@ data class ResetCredit(val id: String, val title: String = "", val description: 
 
 /** `percent` is how much is used. */
 @Serializable
-data class Limit(val label: String = "", val percent: Double = 0.0, val resets_at: Long? = null, val window: String? = null) {
+data class Limit(
+    val label: String = "", val percent: Double = 0.0, val resets_at: Long? = null, val window: String? = null,
+    /** When this one was read, where that is well before the others. An older computer doesn't say. */
+    val as_of: Long? = null,
+) {
     /** How much is left, in whole percent. */
     val left: Int get() = max(0.0, 100 - percent).roundToInt()
 

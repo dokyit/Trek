@@ -738,7 +738,10 @@ sub-agent-write-something = Write something to send.
 usage-signed-out = Not signed in, so its plan usage can't be read. Sign in to the agent and Trek will pick it up.
 usage-read-failed = Couldn't read its plan usage just now. Trek will try again shortly.
 usage-late = Its usage didn't arrive in time. Trek will ask again shortly.
-usage-old-reading = Couldn't refresh this just now. These are from the last reading.
+# $time is a span, "3h" or "2d".
+usage-old-reading = These numbers are { $time } old. Trek couldn't get newer ones.
+# $date is a day, "Sep 12".
+usage-old-reading-on = These numbers are from { $date }. Trek couldn't get newer ones.
 usage-no-answer = { $agent } didn't answer in time
 usage-exited = { $agent } exited
 usage-quota-failed = { $agent } couldn't fetch its quota

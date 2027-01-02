@@ -2676,7 +2676,8 @@ impl BotsView {
             .as_deref()
             .map(AgentId::from_key)
             .unwrap_or_else(|| ws.draft_prefs.agent.clone());
-        let models = ws.models_for(&agent);
+        // With the one it runs on, which may be an older one the list leaves out.
+        let models = ws.models_with(&agent, t.model.as_deref());
         let label = t
             .model
             .as_deref()
@@ -2708,8 +2709,9 @@ impl BotsView {
             .bot_agents()
             .into_iter()
             .map(|a| {
+                let chosen = t.model.as_deref().filter(|_| a == agent);
                 let models = ws
-                    .models_for(&a)
+                    .models_with(&a, chosen)
                     .into_iter()
                     .map(|m| (m.id, m.name))
                     .collect();

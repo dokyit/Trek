@@ -2647,7 +2647,8 @@ pub struct ProviderUsage {
     /// It said it has no plan limits.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_limits: bool,
-    /// Kept from an earlier run, read at this time (ms): not read again yet.
+    /// When the oldest of `limits` was read (ms), where that's worth saying: not lately, or in an
+    /// earlier run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub as_of: Option<i64>,
     /// With no limits to show: what Trek recorded it using today ("Today in Trek: 12K tokens").
@@ -2676,6 +2677,10 @@ pub struct UsageLimit {
     /// The window's length: "5h", "7d".
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub window: String,
+    /// When this one was read (ms), where that's well before the others: the last answer left it
+    /// out. A phone that shows it there leaves out the provider's own `as_of`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub as_of: Option<i64>,
 }
 
 // ---------------------------------------------------------------------------------------------
