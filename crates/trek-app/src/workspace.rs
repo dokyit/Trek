@@ -7695,6 +7695,9 @@ impl Workspace {
         if was_stopped || counted {
             self.unsent_changed();
         }
+        if !running {
+            self.team_starts(&id, cx);
+        }
         if let Some(folder) = gone {
             self.apply_events(
                 &id,
@@ -8136,6 +8139,7 @@ impl Workspace {
         }));
         // What was held for a session that had gone (`run_git`) goes to this one.
         self.run_git(&thread, cx);
+        self.team_starts(&thread, cx);
     }
 
     /// What a session warmed up for a new thread in `cwd` with `p` was started with: one that

@@ -12,6 +12,8 @@ struct Ended {
     stops: Vec<String>,
     /// Pauses it's not to go on from by itself.
     called_off: Vec<String>,
+    /// Starts are refused.
+    refuses: bool,
     /// Starts are answered later: these.
     later: bool,
     held: Vec<trek_remote::host::Reply<String>>,
@@ -59,6 +61,7 @@ async fn job_on(
             tr::HostRequest::AgentThread { reply, .. } => {
                 let mut to = to.lock().unwrap();
                 match to.later {
+                    _ if to.refuses => _ = reply.send(Err(tr::HostError::other("No room there"))),
                     true => to.held.push(reply),
                     false => _ = reply.send(Ok("t-1".into())),
                 }
@@ -212,27 +215,87 @@ fn rows_come_from_there_in_any_order() {
     });
 }
 
+/// Trek as it starts over `db`.
+fn start_over(cx: &mut TestAppContext, db: &std::path::Path, project: &std::path::Path) -> Trek {
+    let mut s = common::settings();
+    s.user_projects.push(project.display().to_string());
+    let store = trek_core::store::Store::open(db).unwrap();
+    let (ws, root, window) = common::launch(cx, store, s);
+    let trek = Trek {
+        ws,
+        root,
+        window,
+        project: project.to_path_buf(),
+    };
+    trek.render(cx);
+    trek
+}
+
+/// What was stopped before its computer said how it stands, after a restart, stops once it does:
+/// the turn that ran then, and none since.
+#[test]
+fn one_not_heard_from_yet_stops_once_it_is() {
+    run(async |cx| {
+        let db = new_project("stop-unseen").join("trek.sqlite");
+        let project = new_project("stop-unseen-project");
+        const R: (&str, &str) = ("Machine R", "machine-r");
+        let trek = start_over(cx, &db, &project);
+        let rows = Rows::default();
+        let (lead, build, ended) = job_on(&trek, cx, R, rows.clone()).await;
+        let at = now_ms();
+        let row = |state, at| agent_row("t-1", "Build", state, at);
+        row_now(&trek, cx, R.1, row(tr::RunState::Working, at));
+        let mut trek = Some(trek);
+        for (is, stops, stands_then) in [
+            (row(tr::RunState::Working, at), 1, Stands::Working),
+            // Given something else there after the stop.
+            (row(tr::RunState::Working, at + 600_000), 0, Stands::Working),
+            // Done before it.
+            (row(tr::RunState::Idle, at), 0, Stands::Finished),
+        ] {
+            let before = trek.take().unwrap();
+            before.update(cx, |ws, _| ws.machines.list.clear());
+            drop(before);
+            cx.run_until_parked();
+            ended.lock().unwrap().stops.clear();
+            let now = {
+                // It says nothing for as long as this is held.
+                let mut rows = rows.lock().unwrap();
+                *rows = vec![is];
+                let trek = start_over(cx, &db, &project);
+                cx.run_until_parked();
+                trek.update(cx, |ws, cx| {
+                    assert!(ws.thread(&build).is_none(), "not heard from");
+                    ws.stop_team(&lead, cx)
+                });
+                trek
+            };
+            now.wait(cx, "the machine's threads", |ws| {
+                ws.machine_home(R.1).is_some()
+            })
+            .await;
+            cx.background_executor
+                .timer(Duration::from_millis(1500))
+                .await;
+            cx.run_until_parked();
+            assert_eq!(ended.lock().unwrap().stops.len(), stops, "{stands_then:?}");
+            assert_eq!(stands(&now, cx, &lead)[0].1, stands_then);
+            trek = Some(now);
+        }
+        let trek = trek.unwrap();
+        trek.update(cx, |ws, cx| ws.forget_machine(R.1, cx));
+    });
+}
+
 /// A stop that Trek closed on, here, before it did all it's to do there is sent again at the next
-/// start: for the turn it was for, and for what that one left at work, once; never for another turn.
+/// start: for the turn it was for, and for what that one left at work, until it's done; never for
+/// another turn.
 #[test]
 fn a_stop_is_finished_there_after_a_restart() {
     run(async |cx| {
         let db = new_project("stop-restart").join("trek.sqlite");
         let project = new_project("stop-restart-project");
-        let relaunch = |cx: &mut TestAppContext| {
-            let mut s = common::settings();
-            s.user_projects.push(project.display().to_string());
-            let store = trek_core::store::Store::open(&db).unwrap();
-            let (ws, root, window) = common::launch(cx, store, s);
-            let trek = Trek {
-                ws,
-                root,
-                window,
-                project: project.clone(),
-            };
-            trek.render(cx);
-            trek
-        };
+        let relaunch = |cx: &mut TestAppContext| start_over(cx, &db, &project);
         const Q: (&str, &str) = ("Machine Q", "machine-q");
         // What it's asked to stop by the time Trek is back and has seen `row` there.
         let again = async |cx: &mut TestAppContext,
@@ -281,8 +344,26 @@ fn a_stop_is_finished_there_after_a_restart() {
         };
         let (trek, stops) = again(cx, trek, &rows, &ended, left.clone()).await;
         assert_eq!(stops, ["t-1"]);
+        row_now(&trek, cx, Q.1, left.clone());
+        pass_by(cx);
+        assert_eq!(ended.lock().unwrap().stops, ["t-1"], "once while connected");
+        // That one never got there either.
+        let (trek, stops) = again(cx, trek, &rows, &ended, left.clone()).await;
+        assert_eq!(stops, ["t-1"], "and again over the next connection");
+        let over = tr::ThreadSummary {
+            busy_in_background: Some(false),
+            ..left.clone()
+        };
+        let (trek, stops) = again(cx, trek, &rows, &ended, over.clone()).await;
+        assert!(stops.is_empty(), "nothing is left there: {stops:?}");
+        // Long enough after it that nothing more of that turn can come.
+        let later = now_ms() + 60_000;
+        trek.update(cx, |ws, _| {
+            ws.clock = trek_app::workspace::Clock::new(move || later)
+        });
+        row_now(&trek, cx, Q.1, over);
         let (trek, stops) = again(cx, trek, &rows, &ended, left).await;
-        assert!(stops.is_empty(), "once: {stops:?}");
+        assert!(stops.is_empty(), "the stop is done with: {stops:?}");
         // And what somebody there has given it since goes on.
         trek.update(cx, |ws, cx| ws.stop_team(&lead, cx));
         asked(&trek, cx, &ended, "it to be stopped", |e| {
@@ -294,6 +375,32 @@ fn a_stop_is_finished_there_after_a_restart() {
         assert!(stops.is_empty(), "{stops:?}");
         assert_eq!(stands(&trek, cx, &lead)[0].1, Stands::Working);
         trek.update(cx, |ws, cx| ws.forget_machine(Q.1, cx));
+    });
+}
+
+/// A start the other computer refuses begins no job.
+#[test]
+fn a_start_refused_there_leaves_the_job_before() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (lead, _, ended) = job_there(&trek, cx).await;
+        row_now(&trek, cx, E, working("t-1", "Build"));
+        let over = agent_row("t-1", "Build", tr::RunState::Idle, now_ms() + 1_000);
+        row_now(&trek, cx, E, over);
+        std::thread::sleep(Duration::from_millis(5));
+        trek.update(cx, |ws, cx| {
+            ws.send_to(&lead, "mock:say Next.".into(), vec![], cx)
+        });
+        trek.wait_done(cx, &lead, RunState::Idle).await;
+        ended.lock().unwrap().refuses = true;
+        let params =
+            serde_json::json!({ "prompt": "Test it.", "title": "Tests", "machine": "Machine E" });
+        let no = agent_call(&trek, cx, &lead, "start_thread", params).await;
+        assert!(no.unwrap_err().contains("No room there"));
+        assert_eq!(
+            stands(&trek, cx, &lead),
+            [("Build".to_string(), Stands::Finished)]
+        );
     });
 }
 

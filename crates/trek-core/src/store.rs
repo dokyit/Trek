@@ -700,7 +700,7 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(steps::SCHEMA)?;
     conn.execute_batch(pr_checks::SCHEMA)?;
     conn.execute_batch(sub_logs::SCHEMA)?;
-    conn.execute_batch(team::SCHEMA)?;
+    team::migrate(conn)?;
     conn.execute_batch(team_posts::SCHEMA)?;
     migrate_items(conn)?;
     if stop_reasons_added {

@@ -81,12 +81,20 @@ struct On {
     /// It was done, and the user wrote to it while others went on: it holds no job open.
     own: bool,
     /// Stopped with everyone else before it was done, and given nothing to do since. And the turn
-    /// it was on then, for one on another computer (`working_since`).
+    /// it was on then, for one on another computer (`working_since`; `unseen`).
     halted: bool,
     turn: Option<i64>,
     /// On another computer, and its row doesn't show yet that the stop did all it's to do there
     /// (`stops_there`).
     stopping: bool,
+    /// The stop for its agent's own sub-agents was sent there, over this connection.
+    sent_again: bool,
+}
+
+/// When one was stopped whose row hadn't come from its computer yet, by its `On::turn`: that time,
+/// below zero, until the row says what it was at.
+fn unseen(turn: Option<i64>) -> Option<i64> {
+    turn.filter(|at| *at < 0).map(|at| -at)
 }
 
 /// Whether two times another computer gave for when a turn began are of one turn: it works them
@@ -333,10 +341,11 @@ impl Workspace {
                 at: m.at,
                 until: m.until,
                 earlier: m.earlier,
-                own: false,
+                own: m.own,
                 halted: m.halted,
                 turn: m.turn,
                 stopping: m.stopping,
+                sent_again: false,
             };
             self.teams.on.insert(m.thread, on);
         }
@@ -467,6 +476,7 @@ impl Workspace {
             && let Some(on) = self.teams.on.get_mut(id)
         {
             on.own = true;
+            self.keep_member(id);
         }
     }
 
@@ -489,6 +499,7 @@ impl Workspace {
             at: on.at,
             until: on.until,
             earlier: on.earlier.clone(),
+            own: on.own,
             halted: on.halted,
             turn: on.turn,
             stopping: on.stopping,
@@ -505,8 +516,9 @@ impl Workspace {
             return;
         }
         if self.on_job(id).is_some_and(|on| on.lead == lead) {
-            if let Some(on) = self.teams.on.get_mut(id) {
+            if let Some(on) = self.teams.on.get_mut(id).filter(|on| on.own) {
                 on.own = false;
+                self.keep_member(id);
             }
             self.halts(id, false);
             return;
@@ -544,6 +556,7 @@ impl Workspace {
                 halted: false,
                 turn: None,
                 stopping: false,
+                sent_again: false,
             };
             self.teams.on.insert(id.clone(), on);
             self.keep_member(&id);
@@ -558,7 +571,7 @@ impl Workspace {
         let Some(on) = self.teams.on.get_mut(id).filter(changes) else {
             return;
         };
-        (on.halted, on.turn, on.stopping) = (halted, turn, false);
+        (on.halted, on.turn, on.stopping, on.sent_again) = (halted, turn, false, false);
         self.keep_member(id);
     }
 
@@ -598,8 +611,9 @@ impl Workspace {
                 TaskState::NeedsYou => Stands::NeedsYou,
                 TaskState::Running if t.paused.is_some() => Stands::Paused,
                 TaskState::Running => Stands::Working,
-                // It hit a limit, and takes its task back up once that lifts.
-                TaskState::Failed if self.resumes(&t.id) => Stands::Paused,
+                // It hit a limit, and takes its task back up once that lifts. (Done, as far as is
+                // known before the transcript that says how it ended is read.)
+                TaskState::Done | TaskState::Failed if self.resumes(&t.id) => Stands::Paused,
                 // From an earlier run, before the transcript that says so is read.
                 TaskState::Done | TaskState::Failed if self.halted(&t.id) => Stands::Stopped,
                 TaskState::Done => Stands::Finished,
@@ -952,7 +966,8 @@ impl Workspace {
         )
     }
 
-    /// `caller`'s agent starts another: the job goes on, or begins.
+    /// `caller`'s agent has started another: the job goes on, or begins. (Not before there is
+    /// one: the board of the job before goes with this.)
     pub(super) fn team_grows(&mut self, caller: &str) {
         let lead = self.team_lead(caller);
         let goes_on = self.teams.jobs.get(&lead).is_some_and(|j| {
@@ -1035,6 +1050,7 @@ impl Workspace {
         for (id, ..) in workers.iter().filter(|w| w.2) {
             self.halts(id, true);
         }
+        self.stop_unseen(lead, now);
         for (id, parent, at_work) in &workers {
             // A sub-agent stops with whoever it works for, without a report.
             let with = (parent.as_ref()).is_some_and(|up| {
@@ -1057,6 +1073,53 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Those on `lead`'s job on a computer that hasn't said since Trek started how they stand: they
+    /// stop once it does (`seen_there`).
+    fn stop_unseen(&mut self, lead: &str, now: i64) {
+        let members = self.teams.jobs.get(lead).map(|j| j.members.clone());
+        for id in members.unwrap_or_default() {
+            let on_it = self.on_job(&id).is_some_and(|on| on.lead == lead);
+            if !on_it || !is_remote(&id) || self.thread(&id).is_some() {
+                continue;
+            }
+            self.waits_for_none(&id);
+            if let Some(on) = self.teams.on.get_mut(&id) {
+                (on.halted, on.turn, on.stopping) = (true, Some(-now), true);
+            }
+            self.keep_member(&id);
+        }
+    }
+
+    /// The rows of those on computer `host` that were stopped before they came: what was under way
+    /// there then stops now.
+    fn seen_there(&mut self, host: &str, cx: &mut Context<Self>) {
+        let seen: Vec<(String, i64)> = (self.teams.on.iter())
+            .filter(|(id, _)| split_id(id).is_some_and(|(h, _)| h == host))
+            .filter_map(|(id, on)| Some((id.clone(), unseen(on.turn)?)))
+            .filter(|(id, _)| self.machines.reachable_row(id).is_some())
+            .collect();
+        let mut stop: Vec<(String, Option<String>)> = vec![];
+        for (id, at) in seen {
+            self.halts(&id, false);
+            let began =
+                (self.machines.reachable_row(&id)).map(|r| r.working_since.unwrap_or(r.updated_at));
+            let Some(t) = self.thread(&id).filter(|t| self.stands(t).live()) else {
+                continue;
+            };
+            if began.is_some_and(|began| began <= at) {
+                let up = t.parent_id.clone();
+                self.halts(&id, true);
+                stop.push((id, up));
+            }
+        }
+        // A sub-agent stops with whoever it works for, without a report.
+        for (id, up) in &stop {
+            if !(stop.iter()).any(|(of, _)| up.as_ref() == Some(of)) {
+                self.stop_member(id, cx);
+            }
+        }
+    }
+
     /// The user's Stop in `id`'s thread, which doesn't go on once a limit lifts either.
     pub(super) fn stop_member(&mut self, id: &str, cx: &mut Context<Self>) {
         if !is_remote(id) {
@@ -1075,6 +1138,9 @@ impl Workspace {
         // And it leaves the agent's own sub-agents at work: once the turn is over, a second one
         // ends those (`stops_there`).
         self.stopping(id, true);
+        if let Some(on) = self.teams.on.get_mut(id) {
+            on.sent_again = false;
+        }
         self.interrupt(id, cx);
     }
 
@@ -1190,7 +1256,7 @@ impl Workspace {
         }
         // At work again since.
         let on: Vec<String> = (self.teams.on.iter())
-            .filter(|(id, on)| on.halted && on_host(id))
+            .filter(|(id, on)| on.halted && unseen(on.turn).is_none() && on_host(id))
             .filter(|(id, on)| {
                 let now = self.machines.row_any(id).and_then(|r| r.working_since);
                 now.is_some() && !same_turn(now, on.turn)
@@ -1200,7 +1266,10 @@ impl Workspace {
         for id in on {
             self.halts(&id, false);
         }
-        self.stops_there(host, false, cx);
+        // All of them come over a new connection: its caller sees to that (`back`).
+        if row.is_some() {
+            self.stops_there(host, false, cx);
+        }
     }
 
     /// Whether what comes now from another computer may still be of what was under way there when
@@ -1215,7 +1284,8 @@ impl Workspace {
     /// connected anew, or Trek is, and what was sent before may never have got there.
     pub(crate) fn stops_there(&mut self, host: &str, back: bool, cx: &mut Context<Self>) {
         let stopping: Vec<(String, Option<i64>, bool)> = (self.teams.on.iter())
-            .filter(|(id, on)| on.stopping && split_id(id).is_some_and(|(h, _)| h == host))
+            .filter(|(_, on)| on.stopping && unseen(on.turn).is_none())
+            .filter(|(id, _)| split_id(id).is_some_and(|(h, _)| h == host))
             .map(|(id, on)| (id.clone(), on.turn, self.stopped_late(&on.lead)))
             .collect();
         for (id, turn, late) in stopping {
@@ -1229,10 +1299,14 @@ impl Workspace {
             );
             if crate::machines::waits(row) {
                 // Its turn is over, and its agent's own sub-agents are out still: another stop ends
-                // those. Somebody may have set others to work since.
-                let of_it = late || row.interrupted;
-                self.stopping(&id, false);
-                if of_it {
+                // those, sent anew until the row shows they're done. Somebody may have set others
+                // to work since.
+                if !(late || row.interrupted) {
+                    self.stopping(&id, false);
+                } else if let Some(on) = self.teams.on.get_mut(&id)
+                    && (back || !on.sent_again)
+                {
+                    on.sent_again = true;
                     self.interrupt(&id, cx);
                 }
             } else if resumes || at_it {
@@ -1244,6 +1318,7 @@ impl Workspace {
                 self.stopping(&id, false);
             }
         }
+        self.seen_there(host, cx);
     }
 
     /// Thread `id` is deleted, and what it posted with it.

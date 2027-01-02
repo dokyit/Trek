@@ -156,6 +156,7 @@ mod tests {
                     at: 1,
                     until: (!on).then_some(2),
                     earlier: vec![],
+                    own: false,
                     halted: false,
                     turn: None,
                     stopping: false,

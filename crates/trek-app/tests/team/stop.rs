@@ -35,7 +35,7 @@ async fn outside(trek: &Trek, cx: &mut TestAppContext) -> (String, PathBuf) {
     (id, cue)
 }
 
-async fn at_work(trek: &Trek, cx: &mut TestAppContext, id: &str) {
+pub async fn at_work(trek: &Trek, cx: &mut TestAppContext, id: &str) {
     let at = id.to_string();
     trek.wait(cx, "it to be at work", move |ws| {
         (ws.live.get(&at)).is_some_and(|l| l.turn_started.is_some() && l.commands.is_some())
@@ -253,6 +253,74 @@ fn a_sub_agent_paused_at_a_limit_goes_on_no_more_after_a_stop() {
     });
 }
 
+/// One paused at a limit with a message waiting for the reset is paused after a restart too, before
+/// anything says how its task went; and a stop then ends the wait.
+#[test]
+fn a_paused_sub_agent_isnt_done_after_a_restart() {
+    run(async |cx| {
+        let db = common::new_project("paused-restart").join("trek.sqlite");
+        let project = common::new_project("paused-project");
+        let trek = launch(cx, &db, &project);
+        let (lead, ids) = team_of(&trek, cx, &["Parser"]).await;
+        let task = json!({ "title": "Review", "prompt": "mock:limit 2m", "mode": "implement" });
+        call(&trek, cx, &lead, "delegate_task", task).await.unwrap();
+        let sub = trek.read(cx, |ws, _| ws.children(&lead)[0].id.clone());
+        let at = sub.clone();
+        trek.wait(cx, "the limit to pause it", move |ws| {
+            ws.pause(&at).is_some() && !ws.turn_running(&at)
+        })
+        .await;
+        heard_out(&trek, cx, &lead).await;
+        trek.update(cx, |ws, cx| {
+            ws.resume_at_reset(&sub, cx);
+            ws.send_to(&sub, "mock:say And the tests.".into(), vec![], cx)
+        });
+        assert_eq!(
+            trek.read(cx, |ws, _| ws.pause(&sub).unwrap().queued.len()),
+            1
+        );
+        // Nobody is cut off, which its lead would be told of, and another thread is the one open
+        // as Trek starts again.
+        trek.update(cx, |ws, cx| ws.interrupt(&ids[0], cx));
+        trek.wait_done(cx, &ids[0], RunState::Idle).await;
+        pass(cx, Duration::from_secs(60));
+        trek.wait_done(cx, &lead, RunState::Idle).await;
+        trek.update(cx, |ws, cx| ws.new_thread(cx));
+        let other = trek.send(cx, "mock:say Something else.");
+        trek.wait_done(cx, &other, RunState::Idle).await;
+        trek.window(cx, |window, _| window.remove_window());
+        drop(trek);
+
+        let trek = launch(cx, &db, &project);
+        let at = lead.clone();
+        trek.wait(cx, "the job", move |ws| ws.team_of(&at).is_some())
+            .await;
+        let stands = |cx: &TestAppContext| {
+            let team = trek.read(cx, |ws, _| ws.team_of(&lead).unwrap());
+            (team.members.into_iter().find(|m| m.id == sub)).map(|m| m.stands)
+        };
+        let read = trek.read(cx, |ws, _| ws.live.get(&lead).is_some_and(|l| l.loaded));
+        assert!(!read, "the lead's transcript isn't read yet");
+        assert_eq!(stands(cx), Some(Stands::Paused));
+        trek.update(cx, |ws, cx| ws.stop_team(&lead, cx));
+        assert_eq!(stands(cx), Some(Stands::Stopped));
+        // Long past the reset.
+        let session = trek.read(cx, |ws, _| ws.thread(&sub).unwrap().native_id.clone());
+        trek_agents::mock::lift_limit(&session.expect("a session"));
+        let later = trek_core::store::now_ms() + 600_000;
+        trek.update(cx, |ws, _| {
+            ws.clock = trek_app::workspace::Clock::new(move || later)
+        });
+        for _ in 0..60 {
+            pass(cx, Duration::from_secs(5));
+        }
+        assert_eq!(stands(cx), Some(Stands::Stopped));
+        let went = (trek.items(cx, &sub).iter())
+            .any(|i| matches!(i, Item::User { text, .. } if text.contains("And the tests.")));
+        assert!(!went, "what waited for the reset doesn't go");
+    });
+}
+
 /// A thread of an old job that the user goes on with alone is off the next one, whichever of the
 /// two is stopped.
 #[test]
@@ -347,6 +415,68 @@ fn one_the_user_works_with_stays_until_the_next_job() {
         trek.update(cx, |ws, cx| ws.stop_team(&lead, cx));
         pass(cx, Duration::from_secs(5));
         assert!(trek.read(cx, |ws, _| ws.live[&ids[0]].turn_started.is_some()));
+    });
+}
+
+/// One the user went on with holds no job open after a restart either, unless it was given more of
+/// the job since.
+#[test]
+fn a_restart_keeps_whose_a_thread_is() {
+    run(async |cx| {
+        let db = common::new_project("own-restart").join("trek.sqlite");
+        let project = common::new_project("own-project");
+        let trek = launch(cx, &db, &project);
+        let (lead, ids) = team_of(&trek, cx, &["Mine", "Theirs", "Writer"]).await;
+        for id in &ids[..2] {
+            trek.update(cx, |ws, cx| ws.interrupt(id, cx));
+            trek.wait_done(cx, id, RunState::Idle).await;
+            trek.update(cx, |ws, cx| {
+                ws.send_to(id, "mock:limit 2m".into(), vec![], cx)
+            });
+            let at = id.clone();
+            trek.wait(cx, "the limit to pause it", move |ws| {
+                ws.pause(&at).is_some() && !ws.turn_running(&at)
+            })
+            .await;
+            trek.update(cx, |ws, cx| ws.resume_at_reset(id, cx));
+        }
+        let own = |trek: &Trek, cx: &TestAppContext| {
+            let kept = trek.read(cx, |ws, _| ws.store.team_members().unwrap());
+            let own = |id: &String| kept.iter().any(|m| m.thread == *id && m.own);
+            [own(&ids[0]), own(&ids[1])]
+        };
+        assert_eq!(own(&trek, cx), [true, true]);
+        let more = json!({ "id": ids[1], "prompt": "mock:say The tests too." });
+        call(&trek, cx, &lead, "send_to_thread", more)
+            .await
+            .unwrap();
+        assert_eq!(own(&trek, cx), [true, false]);
+        trek.update(cx, |ws, cx| {
+            ws.archive(&ids[1], cx);
+            ws.interrupt(&ids[2], cx)
+        });
+        trek.wait_done(cx, &ids[2], RunState::Idle).await;
+        trek.window(cx, |window, _| window.remove_window());
+        drop(trek);
+
+        let trek = launch(cx, &db, &project);
+        let at = lead.clone();
+        trek.wait(cx, "the job", move |ws| ws.team_of(&at).is_some())
+            .await;
+        assert_eq!(
+            trek.read(cx, |ws, _| ws.thread_state(&ids[0])),
+            trek_app::workspace::ThreadState::Paused
+        );
+        std::thread::sleep(Duration::from_millis(5));
+        trek.update(cx, |ws, cx| {
+            ws.send_to(&lead, "mock:say Something else.".into(), vec![], cx)
+        });
+        trek.wait_done(cx, &lead, RunState::Idle).await;
+        assert_eq!(
+            trek.read(cx, |ws, _| ws.team_lead(&ids[0])),
+            ids[0],
+            "it's the user's, and the job is over"
+        );
     });
 }
 
