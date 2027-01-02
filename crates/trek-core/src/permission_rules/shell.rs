@@ -10,6 +10,7 @@
 //! substitution or as unclosed, which fails closed too.
 
 use super::opaque::Opaque;
+use super::work;
 
 /// How far nested commands are followed (`sh -c "sh -c '…'"`) before the line counts as opaque.
 const MAX_DEPTH: usize = 8;
@@ -275,11 +276,25 @@ impl Seen {
 
     /// Whether `word`, as a command's name, may be a function or alias it defines.
     fn may_define(&self, word: &Word) -> bool {
+        work::spend(self.functions.len());
         self.any_function || self.functions.contains(&word.text)
     }
 }
 
 impl Line {
+    /// One that takes more work to read than a decision has.
+    fn too_long() -> Line {
+        Line {
+            opaque: Some(Opaque::TooLong),
+            ..Line::default()
+        }
+    }
+
+    /// Why some of it wasn't read, where that's a limit of Trek's own.
+    pub(super) fn limit(&self) -> Option<Opaque> {
+        (self.opaque).filter(|why| why.is_limit() && !self.opaque_guessed)
+    }
+
     /// Some of it can't be read, for `why`; `guessed`: only in a string that may not run.
     fn not_read(&mut self, why: Opaque, guessed: bool) {
         // A reason that surely counts goes before one that only might.
@@ -316,6 +331,10 @@ pub fn program_name(word: &str) -> String {
 }
 
 pub fn parse(line: &str) -> Line {
+    work::whole(|| parse_whole(line)).unwrap_or_else(Line::too_long)
+}
+
+fn parse_whole(line: &str) -> Line {
     start_line();
     let mut out = with_held_code(parse_at(line, 0));
     if out.parts.iter().any(sets_glob_subst) {
@@ -427,8 +446,11 @@ fn braced_pattern(inside: &str) -> bool {
 /// A command line as cmd.exe reads it: what `cmd /c` runs, and a line Trek runs in cmd.exe (its
 /// own agent, on a PC without Git Bash). Its commands are followed as any line's are.
 pub fn parse_cmd(line: &str) -> Line {
-    start_line();
-    with_held_code(parse_cmd_at(line, 0))
+    work::whole(|| {
+        start_line();
+        with_held_code(parse_cmd_at(line, 0))
+    })
+    .unwrap_or_else(Line::too_long)
 }
 
 /// Builtins that evaluate text a variable holds, as arithmetic or as a name with a subscript
@@ -992,6 +1014,7 @@ fn read_cmd(line: &str) -> Vec<Part> {
                 }
                 let opens = matches!(first.text.to_ascii_lowercase().as_str(), "do" | "else");
                 if first.text.is_empty() || opens {
+                    work::spend(done.words.len());
                     done.words.remove(0);
                     continue;
                 }
@@ -1021,6 +1044,7 @@ fn read_cmd(line: &str) -> Vec<Part> {
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
+        work::spend(if matches!(c, '%' | '!') { 16 } else { 2 });
         // A variable is put in before cmd.exe reads anything else, in quotes too.
         if matches!(c, '%' | '!')
             && let Some(len) = cmd_variable(&chars[i..])
@@ -1316,6 +1340,7 @@ impl<'a> Parser<'a> {
     }
 
     fn peek(&self, ahead: usize) -> Option<char> {
+        work::spend(1);
         self.chars.get(self.pos + ahead).copied()
     }
 
@@ -1597,6 +1622,7 @@ impl<'a> Parser<'a> {
         let mut quote = None;
         let mut code = false;
         for (i, &c) in self.chars[self.pos..].iter().enumerate() {
+            work::spend(1);
             match (quote, c) {
                 (Some(q), c) if c == q => quote = None,
                 (Some(_), _) => {}
@@ -1959,6 +1985,7 @@ impl<'a> Parser<'a> {
         self.function_head = false;
         self.test_closed = false;
         self.prefixed = false;
+        work::spend(40);
         let done = std::mem::take(cur);
         if !(done.words.is_empty() && done.assignments.is_empty() && done.reads.is_empty()) {
             self.parts.push(done);
@@ -1998,6 +2025,7 @@ impl<'a> Parser<'a> {
             return false;
         }
         self.places_left -= 1;
+        work::spend(16 * self.pending.len());
         true
     }
 
@@ -2032,6 +2060,7 @@ impl<'a> Parser<'a> {
         }
         READINGS_LEFT.set(left - 1);
         self.readings_done.insert(key);
+        work::spend(text.len() + 16 * pending.len());
         let mut p = Parser::new(text, self.depth);
         p.nesting = self.nesting + 1;
         p.waiting_outside = self.waiting_outside;
@@ -2278,6 +2307,7 @@ impl<'a> Parser<'a> {
             backslashes = if c == '\\' { backslashes + 1 } else { 0 };
             line.push(c);
         }
+        work::spend(at - start);
         if self.cut && !ended {
             return None;
         }
@@ -2362,6 +2392,7 @@ impl<'a> Parser<'a> {
 
     /// One word, quotes and escapes gone.
     fn word(&mut self) -> Word {
+        work::spend(16);
         let start = self.pos;
         let mut text = String::new();
         let mut kind = WordKind::Fixed;
@@ -2539,9 +2570,11 @@ impl<'a> Parser<'a> {
             pattern = true;
         }
         let written = &self.chars[start..self.pos];
-        let raw = written
-            .contains(&'\\')
-            .then(|| written.iter().collect::<String>());
+        work::spend(written.len() / 4);
+        let raw = written.contains(&'\\').then(|| {
+            work::spend(written.len());
+            written.iter().collect::<String>()
+        });
         // Every expansion in double quotes, and no pattern: one word, whatever it holds.
         let one_word = match first {
             Some(at) if kind == WordKind::Dynamic && !splits && !pattern => Some(Around {
@@ -2806,6 +2839,7 @@ impl<'a> Parser<'a> {
             return;
         }
         let to = self.pos.min(self.chars.len());
+        work::spend(to.saturating_sub(from));
         let text = String::from_iter(self.chars.get(from..to).unwrap_or_default());
         if text.contains("$(") || text.contains('`') {
             self.seen.arithmetic_text.push(text);
@@ -2839,6 +2873,7 @@ impl<'a> Parser<'a> {
         );
         // What it reads again as zsh reads it is thrown away with the rest if it isn't
         // arithmetic: read as commands, it's read again then.
+        work::spend(16 * self.readings_done.len());
         let readings_done = self.readings_done.clone();
         self.arithmetic_open += 1;
         let whole = self.arithmetic_body(open);
@@ -3252,6 +3287,7 @@ const RUNS_NOTHING: &[&str] = &[
 fn runs_nothing(words: &[Word], at: usize) -> bool {
     let word = &words[at];
     let rest = &words[at + 1..];
+    work::spend(if word.text == "printf" { rest.len() } else { 4 });
     word.kind == WordKind::Fixed
         && RUNS_NOTHING.contains(&word.text.as_str())
         && !(word.text == "printf"
@@ -3519,6 +3555,7 @@ const NARROW: &[char] = &[' ', '\t', '\n', ';', '|', '&'];
 
 /// Add `part` to `out`, with the commands it runs inside it.
 fn follow(mut part: Part, out: &mut Line, depth: usize) {
+    work::spend(40);
     // `git bisect run git bisect run …`, `xargs xargs …`: each runs the next.
     if depth > MAX_DEPTH {
         out.not_read(Opaque::TooDeep, part.guessed);
@@ -3582,6 +3619,7 @@ fn follow_program(
     // zsh's `r` runs the last command again.
     let zsh_r = first.text == "r";
     let args = &part.words[at + 1..];
+    work::words(args);
     let nested = |text: &str, out: &mut Line| out.absorb(parse_at(text, depth + 1), guessed);
     let unreadable = |why: Opaque, out: &mut Line| out.not_read(why, guessed);
     // `eval -- '…'`, `trap -- '…' EXIT`, `source -- f`: what follows `--`.
@@ -3744,6 +3782,7 @@ fn follow_program(
                     .filter(|w| !w.text.starts_with('-'))
                     .chain(std::iter::once(&stdin))
                 {
+                    work::text(part.stdin.as_ref().map_or("", |body| &body.text));
                     let inner = Part {
                         words: vec![program.clone(), file.clone()],
                         stdin: part.stdin.clone(),
@@ -3863,10 +3902,16 @@ fn follow_wrapped(part: &mut Part, out: &mut Line, depth: usize) {
     let reaches = |to: Option<usize>, i: usize| to.is_some_and(|to| i <= to);
     for i in 1..part.words.len() {
         let data = is_data(&part.words, &sure_starts, i);
+        work::copied(&part.words[i..=i]);
         let word = part.words[i].clone();
         let name = program_name(&word.text);
         let runs_strings = reaches(runs_to, i);
         if word.names_program() && !word.text.starts_with('-') {
+            let copies = SHELLS.contains(&name.as_str()) || interpreter(&name).is_some();
+            if copies || name == "eval" {
+                work::copied(&part.words[i..]);
+                work::text(part.stdin.as_ref().map_or("", |body| &body.text));
+            }
             if SHELLS.contains(&name.as_str()) || name == "eval" {
                 let inner = Part {
                     words: part.words[i..].to_vec(),
@@ -3961,6 +4006,7 @@ fn git_runs(args: &[Word], out: &mut Line, depth: usize, guessed: bool) {
         ("grep", 'O'),
     ];
     let named = |name: &str| {
+        work::spend(2 * args.len());
         args.iter()
             .any(|w| w.kind == WordKind::Fixed && w.text == name)
     };
@@ -4044,6 +4090,7 @@ fn git_runs(args: &[Word], out: &mut Line, depth: usize, guessed: bool) {
 
 /// More code for a deny to look in.
 fn add_code(part: &mut Part, code: String) {
+    work::text(part.code.as_deref().unwrap_or_default());
     part.code = Some(match part.code.take() {
         Some(earlier) => format!("{earlier}\n{code}"),
         None => code,
@@ -4241,6 +4288,7 @@ fn follow_interpreter(part: &mut Part, flags: &[&str], out: &mut Line, guessed: 
 fn fill_xargs(words: &mut [Word]) -> bool {
     let (replaces, mut only_there) = xargs_flags(words);
     for (replace, from, whole) in replaces {
+        work::words(words);
         // BSD's `-J %` puts them in place of a word that is just `%`, or else at the end.
         let mut found = !whole;
         for word in words.iter_mut().skip(from) {
@@ -4358,6 +4406,7 @@ fn fill_parallel(words: &mut [Word]) -> bool {
     let strings = parallel_strings(words);
     let mut inputs = false;
     for word in words.iter_mut().skip(1) {
+        work::spend(4 * strings.as_ref().map_or(0, Vec::len));
         inputs |= matches!(word.text.as_str(), ":::" | "::::" | ":::+" | "::::+");
         let named = strings
             .as_ref()
@@ -4548,6 +4597,7 @@ fn split_env_strings(words: &mut Vec<Word>) {
             if word.kind != WordKind::Fixed || budget == 0 {
                 break;
             }
+            work::words(&words[j..=j]);
             let text = word.text.clone();
             // An attached string keeps the mark of text another program fills in (`find -exec
             // env -S'sh -c {}'`).
@@ -4599,6 +4649,7 @@ fn split_env_strings(words: &mut Vec<Word>) {
             };
             budget -= 1;
             let end = (j + used).min(words.len());
+            work::spend(words.len());
             // What it's split into is env's next words: flags, maybe, or its command.
             words.splice(j..end, env_split(&value));
         }

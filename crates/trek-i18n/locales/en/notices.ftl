@@ -16,6 +16,7 @@ notice-rule-stopped-push = Trek stopped `{ $what }`: this bot changes your GitHu
 notice-rule-stopped-pages = Trek stopped `{ $what }`: this bot reads pages through Trek.
 notice-rule-stopped-own-apps = Trek stopped `{ $what }`: a bot's commands don't use your messages, contacts, calendar or reminders.
 notice-rule-stopped-keychain = Trek stopped `{ $what }`: agents don't read Trek's own Keychain items.
+notice-rule-stopped-long = Trek stopped `{ $what }`: it's too long or too involved for Trek to check whole.
 
 ## A turn cut off, and what Trek does about one that failed
 

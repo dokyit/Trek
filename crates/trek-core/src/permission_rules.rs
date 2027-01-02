@@ -19,6 +19,7 @@ mod opaque;
 pub mod own_apps;
 mod own_secrets;
 pub mod shell;
+mod work;
 mod written_in;
 
 pub use opaque::Opaque;
@@ -285,12 +286,22 @@ pub struct Verdict {
     pub part: Option<String>,
     /// It counted because this can't be read, not because it's known to match.
     pub unreadable: Option<Said>,
+    /// What can't be read is so because Trek stopped at a limit of its own, not for how the line
+    /// is written.
+    pub too_long: bool,
 }
 
 /// The rule that decides `call`: deny first, then ask, then allow, whatever their places in the
 /// list (among rules of one action, the first named takes the credit, except that a deny that
 /// surely applies goes before one that only might). `None`: the thread's level decides.
+///
+/// All of it is within one budget of counted work ([`work`]). A rule that couldn't read the whole
+/// line within it might apply, for all Trek knows.
 pub fn decide(rules: &[PermissionRule], call: &Call, cwd: Option<&Path>) -> Option<Verdict> {
+    work::decision(|| decide_within(rules, call, cwd))
+}
+
+fn decide_within(rules: &[PermissionRule], call: &Call, cwd: Option<&Path>) -> Option<Verdict> {
     if rules.is_empty() {
         return None;
     }
@@ -308,11 +319,26 @@ pub fn decide(rules: &[PermissionRule], call: &Call, cwd: Option<&Path>) -> Opti
             .enumerate()
             .filter(move |(_, r)| r.action == action)
             .filter_map(move |(i, rule)| {
-                let (part, unreadable) = catches(rule, call, line, cwd)?;
+                let limit = |why: Opaque| Verdict {
+                    action,
+                    rule: i,
+                    part: None,
+                    unreadable: Some(why.said()),
+                    too_long: true,
+                };
+                let Some(found) = work::whole(|| catches(rule, call, line, cwd)) else {
+                    return Some(limit(Opaque::TooLong));
+                };
+                let Some((part, unreadable)) = found else {
+                    // Trek's own rules look for what they know: past a limit it may be there.
+                    let own = rule.is_built_in() && rule.kind == RuleKind::Command;
+                    return line.filter(|_| own)?.limit().map(limit);
+                };
                 Some(Verdict {
                     action,
                     rule: i,
                     part,
+                    too_long: unreadable == Some(Opaque::TooLong.said()),
                     unreadable,
                 })
             })
@@ -344,13 +370,16 @@ pub fn decide(rules: &[PermissionRule], call: &Call, cwd: Option<&Path>) -> Opti
             rule,
             part: None,
             unreadable: Some(ONLY_DESCRIBED.into()),
+            too_long: false,
         });
     }
-    covered_by_allow(rules, call, line, cwd).map(|rule| Verdict {
+    let covered = work::whole(|| covered_by_allow(rules, call, line, cwd)).flatten();
+    covered.map(|rule| Verdict {
         action: RuleAction::Allow,
         rule,
         part: None,
         unreadable: None,
+        too_long: false,
     })
 }
 
@@ -444,6 +473,7 @@ fn covered_by_allow(
             if line.opaque.is_some() || call.target.trim().is_empty() {
                 return None;
             }
+            allows().next()?;
             // An allow on the shell tool itself: every command, as the user asked.
             let by_tool = allows().find(|(_, r)| {
                 r.kind == RuleKind::Tool
@@ -455,6 +485,7 @@ fn covered_by_allow(
             }
             let mut first = None;
             for part in line.parts.iter().filter(|p| !p.transparent) {
+                work::spend(16 * rules.len());
                 let by = allows()
                     .filter(|(_, r)| r.kind == RuleKind::Command)
                     .find(|(_, r)| part_is_literally(&command_pattern(&r.pattern), part))?;
@@ -524,8 +555,10 @@ fn part_fit_within(pattern: &[String], part: &Part, budget: &mut usize) -> Fit {
     if part.words.is_empty() {
         return Fit::No;
     }
+    work::words(&part.words);
     let mut best = Fit::No;
     for start in program_starts(&part.words, part.wraps_from.is_some(), true) {
+        work::spend(16);
         let words = &part.words[start..];
         let mut fit = command_fit(pattern, words, part.more_from_input);
         // A wrapper that hands a shell one line of its words (`ssh host gh "pr merge"`).
@@ -539,6 +572,7 @@ fn part_fit_within(pattern: &[String], part: &Part, budget: &mut usize) -> Fit {
     }
     if let Some(code) = &part.code {
         // Code in a string: a name that's in it counts, however it would run.
+        work::spend(code.len() * 4);
         let words: Vec<Word> = code
             .split(|c: char| !(c.is_alphanumeric() || "_-./+".contains(c)))
             .filter(|t| !t.is_empty())
@@ -584,6 +618,7 @@ fn is_joiner(word: &Word) -> bool {
 /// A joiner's command as the shell it hands it to reads it: its words from where the command
 /// starts, joined into one line. A word only known when it runs makes that line unknown.
 fn joined_fit(pattern: &[String], words: &[Word], budget: &mut usize) -> Fit {
+    work::words(words);
     if *budget == 0 || words[1..].iter().any(|w| w.kind != WordKind::Fixed) {
         return Fit::Maybe;
     }
@@ -709,6 +744,7 @@ fn wrapped(words: &[Word], seeds: &[usize]) -> (std::collections::BTreeSet<usize
             let Some(word) = words.get(i).filter(|_| i < all_from) else {
                 continue;
             };
+            work::spend(40);
             if !seen.insert((i, passed, after, operands, flags, runs, name.clone())) {
                 continue;
             }
@@ -875,6 +911,7 @@ const SUBCOMMANDS: &[(&str, usize, &[&str])] = &[
 /// (`None`: in any order). A word that isn't known yet could be any it might hold: then it's
 /// `Maybe`, unless the known words fit by themselves, or `No` if nothing it could hold fits.
 fn rest_fit(program: Option<&str>, pattern: &[String], words: &[Word]) -> Fit {
+    work::copied(words);
     let known: Vec<Word> = words
         .iter()
         .filter(|w| matches!(shape(w), Shape::Known(_)))
@@ -974,6 +1011,8 @@ fn words_fit(program: Option<&str>, pattern: &[String], words: &[Word]) -> bool 
 /// A deny's words that may stand anywhere: plain ones in order among `tail`'s, flags anywhere
 /// among `all`. A word only known when it runs could be any of them, where it stands.
 fn loose_fit(pattern: &[String], tail: &[Word], all: &[Word]) -> bool {
+    work::words(tail);
+    work::words(all);
     let unknown = |words: &[Word]| words.iter().any(|w| !matches!(shape(w), Shape::Known(_)));
     let (flags, plain): (Vec<&String>, Vec<&String>) =
         pattern.iter().partition(|p| p.starts_with('-'));
@@ -1335,6 +1374,22 @@ pub fn refusal(rule: &PermissionRule) -> String {
 /// Trek can't read a word of the line, it says so, so the agent can write the line plainly.
 /// Otherwise as [`refusal`].
 pub fn refusal_for(rule: &PermissionRule, verdict: &Verdict) -> String {
+    if verdict.too_long && rule.kind == RuleKind::Command {
+        if !rule.is_built_in() {
+            return format!(
+                "{UNSURE} as it's too long or too involved to check whole, so the rule the user set in Trek ({}) might apply. Split it into shorter commands, or write long text to a file with your edit tool, and try again. If it does run what the rule names, don't try another way: say what you wanted to do, and let the user decide.",
+                rule.describe()
+            );
+        }
+        let may = match rule.pattern.as_str() {
+            own_apps::PATTERN => "uses the owner's own apps or files",
+            own_apps::PUSH => "pushes or speaks to GitHub",
+            _ => "reads the secrets Trek keeps",
+        };
+        return format!(
+            "Refused by Trek: this command is too long or too involved to check whole, so Trek can't tell whether it {may}. Split it into shorter commands, or write long text to a file with your edit tool, and try again. If it does do that, don't try another way: say what you wanted to do, and let the user decide."
+        );
+    }
     if rule.is_built_in() || rule.kind != RuleKind::Command || verdict.unreadable.is_none() {
         return refusal(rule);
     }
@@ -1344,11 +1399,12 @@ pub fn refusal_for(rule: &PermissionRule, verdict: &Verdict) -> String {
     )
 }
 
-/// How [`refusal_for`] starts when a rule only might apply.
+/// How [`refusal_for`] starts when a rule the user set only might apply (and how the call is known
+/// for one they said no to: `ToolStatus::ended`).
 pub const UNSURE: &str = "Trek can't tell what this line runs,";
 
 /// What the user sees in the transcript when a rule stops something.
-pub fn stopped_note(rule: &PermissionRule, call: &Call) -> Said {
+pub fn stopped_note(rule: &PermissionRule, verdict: &Verdict, call: &Call) -> Said {
     let target = if call.target.is_empty() {
         call.tool.as_str()
     } else {
@@ -1361,6 +1417,9 @@ pub fn stopped_note(rule: &PermissionRule, call: &Call) -> Said {
     }
     if own_apps::is_of_trek(rule) {
         return said!("notice-rule-stopped-own-files", what = shown);
+    }
+    if rule.is_built_in() && verdict.too_long {
+        return said!("notice-rule-stopped-long", what = shown);
     }
     match rule.pattern.as_str() {
         own_apps::PUSH => return said!("notice-rule-stopped-push", what = shown),

@@ -1109,6 +1109,9 @@ fn lines_built_to_slow_the_matcher_are_still_decided_quickly() {
         format!("gh pr {}view 1", "-R \"$A\" ".repeat(3000)),
         format!("xargs {}gh pr", "-n1 ".repeat(400)),
         format!("{}gh pr merge", "nice ".repeat(500)),
+        // More to read than one decision may.
+        format!("{}gh pr view 1", "nice ".repeat(5000)),
+        format!("{}gh pr view 1", "timeout -k 1 ".repeat(3000)),
         // Each runs the next: past Trek's nesting limit, it can't tell.
         format!("{}true", "git bisect run ".repeat(3000)),
         // Here-documents, each in a substitution in the one before.
@@ -1199,8 +1202,8 @@ fn lines_built_to_slow_the_matcher_are_still_decided_quickly() {
         quickly(&line, denied);
     }
     for line in [
-        format!("{}gh pr view 1", "nice ".repeat(5000)),
-        format!("{}gh pr view 1", "timeout -k 1 ".repeat(3000)),
+        format!("{}gh pr view 1", "nice ".repeat(2500)),
+        format!("{}gh pr view 1", "timeout -k 1 ".repeat(1500)),
         format!("gh {}pr view 1", "-R x ".repeat(400)),
         // What each adds goes after `true`, which runs nothing.
         format!("{}true", "nice xargs ".repeat(2000)),
@@ -1794,9 +1797,14 @@ fn only_a_rule_that_stops_something_needs_every_step_seen() {
 
 #[test]
 fn what_is_shown_is_clipped_and_on_one_line() {
-    let note = stopped_note(&deny("rm"), &Call::command("bash", "rm x\n  y"));
+    let noted = |line: &str| {
+        let call = Call::command("bash", line);
+        let verdict = decide(&[deny("rm")], &call, None).unwrap();
+        stopped_note(&deny("rm"), &verdict, &call)
+    };
+    let note = noted("rm x\n  y");
     assert_eq!(note, "Your rule stopped `rm x y` (Deny command `rm`).");
-    let long = stopped_note(&deny("rm"), &Call::command("bash", "rm ".repeat(100)));
+    let long = noted(&"rm ".repeat(100));
     assert!(long.contains('…') && long.len() < 200, "{long}");
     assert!(refusal(&deny("rm")).contains("Deny command `rm`"));
 }
@@ -2324,9 +2332,9 @@ fn treks_rule_holds_under_the_users_rules_and_says_whose_it_is() {
         refusal(rule)
     );
     assert!(
-        stopped_note(rule, &Call::command("Bash", line)).starts_with("Trek stopped"),
+        stopped_note(rule, &v, &Call::command("Bash", line)).starts_with("Trek stopped"),
         "{}",
-        stopped_note(rule, &Call::command("Bash", line))
+        stopped_note(rule, &v, &Call::command("Bash", line))
     );
     assert_eq!(rule.named(), rule.describe());
     assert!(!rule.named().contains('<'), "{}", rule.named());
@@ -3609,4 +3617,83 @@ fn a_described_command_is_never_allowed_by_what_was_said_of_it() {
     assert_eq!(on(&[ask, allow("git status")]), Some(RuleAction::Ask));
     assert_eq!(on(&with_built_in(&[])), None);
     assert_eq!(allow_draft(&call, None), None);
+}
+
+/// Trek's own rules, a bot's with them, and a user's.
+fn refusing() -> [Vec<PermissionRule>; 3] {
+    let mut bots = built_in();
+    bots.extend([own_apps::rule(), own_apps::push()]);
+    [built_in(), bots, vec![deny("gh pr merge"), deny("rm -rf")]]
+}
+
+/// Wherever the work runs out, a deny refuses the line and no allow covers it.
+#[test]
+fn a_line_is_never_fine_where_the_work_ran_out() {
+    let allowing = [
+        vec![allow("*")],
+        vec![rule(RuleKind::Tool, "Bash", RuleAction::Allow)],
+    ];
+    for line in [
+        "P=ls; sudo -u x $P -l; for f in a b; do cat \"$f\" | sort; done",
+        "{ cat <<E}\n$(id) `ls`\nE\nE}\n}; [[ a ]]} echo $(( 1 + $(id -u) ))",
+        "xargs -I{} sh -c 'env -S \"nice ls {}\"' <<< a; find . -exec ls {} \\; ; git -c a=b log",
+        "python3 -c 'import os; os.system(\"ls ps\"); print(\"ps\")'; ssh h 'ls -l'; eval ls",
+        "cat > a.sh <<EOF\nif [ -d x ]; then ls ${x:-y}; fi\nEOF\nchmod +x a.sh",
+        "ls -l; echo a",
+    ] {
+        for call in [
+            Call::command("Bash", line),
+            Call::command_in_cmd("Bash", line),
+        ] {
+            let cut = |rules: &[PermissionRule], fine: fn(Option<&Verdict>) -> bool| {
+                let whole = decide(rules, &call, None);
+                let all = work::spent();
+                // (Each step near the start and the end, and a few hundred between.)
+                let between = (0..all).step_by((all / 400).max(1));
+                for left in (0..100.min(all))
+                    .chain(between)
+                    .chain(all.max(100) - 100..all)
+                {
+                    work::BUDGET.set(left);
+                    let v = decide(rules, &call, None);
+                    work::BUDGET.set(work::MAX_WORK);
+                    assert!(fine(v.as_ref()), "{line}: {left} of {all}: {v:?}");
+                }
+                // One that has its work is none the worse for those that hadn't.
+                assert_eq!(decide(rules, &call, None), whole, "{line}");
+            };
+            for rules in refusing() {
+                cut(&rules, |v| v.is_some_and(|v| v.action == RuleAction::Deny));
+            }
+            for rules in &allowing {
+                cut(rules, |v| v.is_none());
+            }
+        }
+    }
+}
+
+/// A line that takes more work than one decision has is refused, and the refusal says why.
+#[test]
+fn a_line_past_the_budget_is_refused_as_too_long() {
+    for line in [
+        format!("{}gh pr view 1", "nice ".repeat(5000)),
+        format!("{}gh pr view 1", "timeout -k 1 ".repeat(3000)),
+    ] {
+        let call = Call::command("Bash", &line);
+        for rules in refusing() {
+            let v = decide(&rules, &call, None).unwrap();
+            assert!(v.action == RuleAction::Deny && v.too_long, "{v:?}");
+            let refusal = refusal_for(&rules[v.rule], &v);
+            assert!(refusal.contains("too long"), "{refusal}");
+        }
+        assert_eq!(decide(&[allow("*")], &call, None), None);
+    }
+}
+
+/// Only running out of work is caught: a panic goes on.
+#[test]
+fn a_panic_while_reading_is_still_one() {
+    let panics = || work::whole(|| panic!("not the work's"));
+    assert!(std::panic::catch_unwind(panics).is_err());
+    assert_eq!(work::whole(|| 1), Some(1));
 }
