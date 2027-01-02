@@ -21,9 +21,40 @@ impl Workspace {
                 failure: self.updater.failure,
                 offer: offer.as_deref(),
                 later: self.updater.later.as_deref(),
-                whats_new: after.then(|| card::WhatsNew::default()),
+                whats_new: after.then(|| card::WhatsNew {
+                    from: self.updated_from().map(|u| u.from.as_str()),
+                    today: self.updated_from().is_some_and(|u| today(u.at)),
+                }),
             },
         )
+    }
+
+    /// This launch is the first of a new version: the sidebar's row says so. With the sidebar out
+    /// of sight, a toast does, once the window is up to show it.
+    pub fn updated(&mut self, from: String, cx: &mut Context<Self>) {
+        let message = t!("launch-updated", version = trek_core::VERSION, from = &from);
+        self.settings.updates.updated = Some(trek_core::settings::Updated {
+            from,
+            to: trek_core::VERSION.into(),
+            at: now_ms(),
+        });
+        self.save_settings(cx);
+        cx.spawn(async move |this, cx| {
+            let _ = this.update(cx, |this, cx| {
+                if this.sidebar_folded() || this.ide() {
+                    cx.emit(WorkspaceEvent::Toast {
+                        message,
+                        undo: None,
+                    })
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// The update that brought the version running, if that's known.
+    pub fn updated_from(&self) -> Option<&trek_core::settings::Updated> {
+        (self.settings.updates.updated.as_ref()).filter(|u| u.to == trek_core::VERSION)
     }
 
     /// `action` restarts Trek the moment it's asked for, with nothing to wait for.
@@ -128,6 +159,13 @@ impl Workspace {
     pub fn update_art(&self, version: &str) -> String {
         crate::backgrounds::update_art(self.settings.appearance.background.as_deref(), version)
     }
+}
+
+/// `at` is today, where the user is.
+fn today(at: i64) -> bool {
+    use chrono::{DateTime, Local};
+    DateTime::from_timestamp_millis(at)
+        .is_some_and(|at| at.with_timezone(&Local).date_naive() == Local::now().date_naive())
 }
 
 /// See [`Workspace::update_changes`].

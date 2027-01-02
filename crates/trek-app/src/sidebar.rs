@@ -2397,8 +2397,7 @@ impl Sidebar {
         // the one-click "restart into it".
         let available = matches!(update, UpdateStatus::Available { .. });
         // Just updated: the pill offers what the update brought, until it's been opened.
-        let whats_new =
-            !ready && !available && !busy && self.workspace.read(cx).whats_new().is_some();
+        let whats_new = !ready && !available && !busy && self.workspace.read(cx).just_updated();
         // An update to install (or what the last one brought): a notice above the footer, only
         // then; the card it opens has the rest. Checking quietly needs no mark at all.
         let notice: Option<(String, String)> = match &update {
@@ -2430,8 +2429,8 @@ impl Sidebar {
                 Some((t!("updater-downloading", version = version), String::new()))
             }
             _ if whats_new => Some((
-                t!("updater-whats-new-in-trek", version = trek_core::VERSION),
-                t!("updater-read"),
+                t!("updater-updated", version = trek_core::VERSION),
+                t!("updater-whats-new"),
             )),
             _ => None,
         };

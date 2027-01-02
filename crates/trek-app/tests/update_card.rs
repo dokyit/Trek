@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{INSTALL_BLOCKED, Trek, open, run, toasts};
+use common::{INSTALL_BLOCKED, Trek, open, open_with, run, toasts};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{TestAppContext, point, px, size};
 use std::time::Duration;
@@ -11,6 +11,8 @@ use trek_app::cover::{Covered, Making};
 use trek_app::updater::card::{Failure, Picture};
 use trek_app::workspace::{Route, SettingsPage, UpdateAction, UpdateStatus};
 use trek_core::RunState;
+use trek_core::settings::Updated;
+use trek_core::store::now_ms;
 use trek_core::update::{Artifact, AvailableUpdate, Blocker};
 
 const NEXT: &str = "99.0.0";
@@ -445,6 +447,87 @@ fn no_painting_where_it_doesnt_fit() {
                 .is_none()
         });
         assert!(still);
+    });
+}
+
+fn updated(to: &str) -> Option<Updated> {
+    Some(Updated {
+        from: "0.1.0".into(),
+        to: to.into(),
+        at: now_ms(),
+    })
+}
+
+/// After an update the sidebar says so until the user has looked, from the first frame (the notes
+/// come later). Another version's update says nothing.
+#[test]
+fn the_row_says_trek_was_updated_until_its_been_opened() {
+    run(async |cx| {
+        let trek = open_with(cx, |s| {
+            s.updates.seen_notes = "0.1.0".into();
+            s.updates.updated = updated(trek_core::VERSION);
+        });
+        assert!(trek.visible(cx, "updater"));
+        // Trek looks for the next one as it starts: the row stays through that.
+        trek.update(cx, |ws, cx| {
+            ws.updater.status = UpdateStatus::Checking;
+            cx.notify();
+        });
+        trek.render(cx);
+        open_card(&trek, cx);
+        let card = trek.read(cx, |ws, cx| ws.update_card(true, cx));
+        assert_eq!(card.head, "What's new");
+        assert_eq!(card.line, "Installed today. You had 0.1.0.");
+        assert_eq!(card.version, trek_core::VERSION);
+        trek.press(cx, "escape");
+        trek.render(cx);
+        assert!(trek.visible(cx, "updater"), "its notes hadn't come");
+        trek.update(cx, |ws, cx| {
+            ws.updater.changelog = vec![trek_core::changelog::Release {
+                version: trek_core::update::current_version(),
+                notes: NOTES.into(),
+                date: String::new(),
+                url: String::new(),
+                prerelease: false,
+            }];
+            cx.notify();
+        });
+        trek.render(cx);
+        open_card(&trek, cx);
+        // All of it, then Escape back to the card and Escape away.
+        trek.click(cx, "updater-everything");
+        trek.render(cx);
+        assert!(trek.visible(cx, "updater-notes"));
+        trek.press(cx, "escape");
+        trek.render(cx);
+        assert!(trek.visible(cx, "update-card") && !trek.visible(cx, "updater-notes"));
+        trek.press(cx, "escape");
+        trek.render(cx);
+        assert!(!trek.visible(cx, "update-card"));
+        assert!(!trek.visible(cx, "updater"), "seen");
+
+        let trek = open_with(cx, |s| {
+            s.updates.seen_notes = "0.1.0".into();
+            s.updates.updated = updated("0.0.9");
+        });
+        assert!(!trek.visible(cx, "updater"));
+    });
+}
+
+/// The toast is for a sidebar that isn't there to say it.
+#[test]
+fn a_toast_says_it_only_with_the_sidebar_away() {
+    run(async |cx| {
+        let trek = open(cx);
+        let said = toasts(&trek, cx);
+        trek.update(cx, |ws, cx| ws.updated("0.1.0".into(), cx));
+        assert!(said.borrow().is_empty(), "{:?}", said.borrow());
+        assert!(trek.read(cx, |ws, _| ws.updated_from().is_some()));
+        trek.update(cx, |ws, cx| {
+            ws.put_sidebar(true);
+            ws.updated("0.1.0".into(), cx)
+        });
+        assert_eq!(said.borrow().len(), 1);
     });
 }
 

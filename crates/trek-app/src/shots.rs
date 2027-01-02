@@ -15,7 +15,7 @@
 //! `send <prompt>`, `attach <path>[|<path>…]` (into the main composer, as a drop: images as thumbnails, other files as tiles), `note text <markdown>|image <path>…|mode write|split|preview` (Notes; see `run`), `project <folder>` (added, and a draft in it), `diff` (the latest turn's changes in the Git tool),
 //! `pair` (a pairing code, its link written to `pair.txt`), `pair-phone [name]|leave` (a stand-in iPhone paired over the protocol, connected or gone), `heic-demo` (an iPhone photo made by the system's codec, attached), `open-link <trek:// link>` (as the system hands Trek one), `file <path> [contains <text>]` and `private <path>` (in the data folder unless absolute, `*name` for a name's end: there, holding `text`, and readable by the user alone), `second-launch <arg>` (Windows: Trek started again, handing `arg` over), `keep-working` / `show-main` (the windows closed with an agent at work, and the main one back), `freeze <seconds>` / `freeze told [n]` (the main thread held as a freeze holds it; the freeze watch told it, with a stacks file), `close-main` (Windows: the close button's own path, with Keep Trek in the tray on), `badge <n>[+]` (the count on the app's icon), `count-all <id> <n>[+]` (`count` over every window), `tray off|on|<state>` (the system's tray or menu bar icon), `programs <name> <n>[+]` / `programs-ended` (programs running under Trek, then gone), `console-windows mark|new <n>` (Windows: console windows on screen), `native` (not translated or emulated), `banners mark|new <n>[+]` (Windows: banners in the notification center), `renders mark|<view> <n>+|<n>-|<=<view>…` (how often views drew, and frames no view drew for, `live`), `housekeeping hold|on` (the workspace's once-a-minute round held off, for at most 30 s, while renders are counted, or let run), `within <id>[*] <id>` (inside another, as drawn), `banner-permission off|restore` and `file-app <ext> on|off` (Windows: Trek's switch in the notification settings; a default app of the check's own), `cloud-file <abs-path> <text>|fetched <n>[+]|away|off` (Windows: a file that lives only in the cloud, from a sync provider of the check's own), `editor has <text>|note <text>` (the file in front shows it; the preview in front says it), `photos open|shown <0|1>|close` (Mac: the system's Photos picker as the + menu opens it, a sheet on the window), `bonjour on|found|off` (the phone server announced through the system's responder, under a name of the check's own, and found as a phone finds it), `programs-stop`, `motion on|system` (animations whatever the system asks, or back to its setting), `signed-out` (`gh`, as Trek starts it, has no login: a capture run never acts as the user), `self-contained` (no runtime from elsewhere loaded), `browser crash` / `browser expect crashed|failed[:<address>]|loaded|why:<word>|asked:<part>|nowhere:<part>|text-lacks:<words>|picking|heard:<answer>|picked:none|<part>…` (the page's process ended; the tab as the panel has it, and the reason Trek's page gives; what the bar asks, what any tab shows or holds, and the element picker; `browser` in `async fn browser`), `browser ask clear` / `browser composer-clear`, `pair-phone upload <name>` (the stand-in sends a file up), `push on|test|alert`, `push-to <port>` (every phone note, to a stand-in for ntfy on this computer), `new` (⌘N), `settled [on|off]`,
 //! `glass on|off`, `tint <0.2–0.95>`, `theme night|paper`, `title <text>` (renames the thread on screen), `dress <Agent>|<Fast model>|<Deep model>` or `dress off` (the mock agent under other names, for marketing frames of a whole window; captioned as examples wherever they're shown), `tools on|off|git|explorer|terminal|browser|design|sidechat|simulator`,
-//! `range today|week|all` (Basecamp's), `accounts-demo` (accounts for Settings, the picker and the Usage card), `compact-demo` (the thread on screen large and idle past its prompt cache, for the Compact chip), `secret-demo` (a secret's request card), `server-ask-demo [always|form]` (a remote server's question before it does something), `server-call <connection> <tool> <json>` (an agent's call to a connection of the profile, its answer in `server-call.json`), `secret-use-demo` (an agent's `run_with_secrets` card, for a secret of Trek's own), `purchase-demo` (an agent's `purchase_request` to Link, for its purchase card: Link connected with a stand-in CLI, `TREK_SECRETS_BIN`), `shop-demo` (an agent's `checkout_handoff`, for its card: Shop turned on, with a stand-in at `TREK_SHOP_MCP_URL`), `usage-demo` (plans and limits for the Usage card, no real agent asked), `limits-demo` (the same windows for the mock agent, for the composer's context card), `update-demo found|getting <percent>|checking|ready|wait|later|failed|blocked|deb|tarball|leave|clear` (the updater in each of its states, with the lines of a made-up release; `deb` and `tarball`: a new version said to a Linux install updated by hand), `reading on|off` (whether an answer is being read aloud, by a voice that hasn't given up), `resume-demo resuming|failed|offered|waiting` (the thread on screen's offer after a relaunch), `workers-demo <state>` (made-up sub-agents and background work for it, for the sidebar's card), `pace <f>` (the mock agent's speed: 1.0 demo, 0 instant),
+//! `range today|week|all` (Basecamp's), `accounts-demo` (accounts for Settings, the picker and the Usage card), `compact-demo` (the thread on screen large and idle past its prompt cache, for the Compact chip), `secret-demo` (a secret's request card), `server-ask-demo [always|form]` (a remote server's question before it does something), `server-call <connection> <tool> <json>` (an agent's call to a connection of the profile, its answer in `server-call.json`), `secret-use-demo` (an agent's `run_with_secrets` card, for a secret of Trek's own), `purchase-demo` (an agent's `purchase_request` to Link, for its purchase card: Link connected with a stand-in CLI, `TREK_SECRETS_BIN`), `shop-demo` (an agent's `checkout_handoff`, for its card: Shop turned on, with a stand-in at `TREK_SHOP_MCP_URL`), `usage-demo` (plans and limits for the Usage card, no real agent asked), `limits-demo` (the same windows for the mock agent, for the composer's context card), `update-demo found|getting <percent>|checking|ready|wait|later|failed|blocked|deb|tarball|updated|leave|clear` (the updater in each of its states, with the lines of a made-up release; `deb` and `tarball`: a new version said to a Linux install updated by hand), `reading on|off` (whether an answer is being read aloud, by a voice that hasn't given up), `resume-demo resuming|failed|offered|waiting` (the thread on screen's offer after a relaunch), `workers-demo <state>` (made-up sub-agents and background work for it, for the sidebar's card), `pace <f>` (the mock agent's speed: 1.0 demo, 0 instant),
 //! `wait <ms>` or `wait idle|permission|question|plan [cap ms]`, `wait file <path> [cap ms]` (until the app has written it), `wait formatted [cap ms]` (until Format Document's formatter has answered), `record <name> <ms> [fps]` (frames
 //! to `<name>.frames/` plus `<name>.ffconcat` for ffmpeg's concat demuxer; `record stop`, `record wait`),
 //! `editor on|off|root|view|panel|chat|ai|open …` (Trek IDE; see `run`), `terminal feed <text>|link <n>`
@@ -7660,11 +7660,11 @@ fn checks_demo(ws: &Entity<Workspace>, arg: &str, cx: &mut App) -> anyhow::Resul
     Ok(())
 }
 
-/// `update-demo found|getting <percent>|checking|ready|wait|later|failed|blocked|deb|tarball|leave|clear
+/// `update-demo found|getting <percent>|checking|ready|wait|later|failed|blocked|deb|tarball|updated|leave|clear
 /// [version]`: an update in any state, as this build couldn't get one any other way (a dev build
 /// can't update itself), to look at what the updater says. The staged path names nothing: Install
 /// now only fails, as this isn't an app bundle anyway. `deb` and `tarball`: what a Linux install
-/// that updates by hand says of a new version. `leave`: what an
+/// that updates by hand says of a new version. `updated`: just after an update. `leave`: what an
 /// update's restart leaves for the version after it, which is this one started again.
 /// The version is 9.9.9 unless one is given.
 fn update_demo(ws: &Entity<Workspace>, arg: &str, cx: &mut App) -> anyhow::Result<()> {
@@ -7753,13 +7753,35 @@ fn update_demo(ws: &Entity<Workspace>, arg: &str, cx: &mut App) -> anyhow::Resul
                 }));
                 ws.updater.status = available;
             }
+            // As the version running now finds things after an update from 0.1.0.
+            "updated" => {
+                ws.updater.status = UpdateStatus::Idle;
+                let running = trek_core::update::current_version();
+                if ws.updater.installed_release().is_none()
+                    && let Some(offer) = ws.updater.offer.take()
+                {
+                    ws.updater.changelog = vec![trek_core::changelog::Release {
+                        version: running,
+                        notes: offer.notes,
+                        date: String::new(),
+                        url: String::new(),
+                        prerelease: false,
+                    }];
+                }
+                ws.settings.updates.seen_notes = "0.1.0".into();
+                ws.settings.updates.updated = Some(trek_core::settings::Updated {
+                    from: "0.1.0".into(),
+                    to: trek_core::VERSION.into(),
+                    at: trek_core::store::now_ms(),
+                });
+            }
             "clear" => {
                 ws.blocked = None;
                 ws.updater.offer = None;
                 ws.updater.status = UpdateStatus::Idle;
             }
             other => anyhow::bail!(
-                "update-demo: unknown state {other:?} (found|getting|checking|ready|wait|later|failed|blocked|deb|tarball|leave|clear)"
+                "update-demo: unknown state {other:?} (found|getting|checking|ready|wait|later|failed|blocked|deb|tarball|updated|leave|clear)"
             ),
         }
         cx.notify();

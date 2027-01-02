@@ -3327,17 +3327,7 @@ impl Workspace {
         }
         if let Some(from) = after_update {
             tracing::info!("updated from {from} to {}", trek_core::VERSION);
-            // Spawned so it lands after the window has subscribed to workspace events.
-            let message = t!("launch-updated", version = trek_core::VERSION, from = from);
-            cx.spawn(async move |this, cx| {
-                let _ = this.update(cx, |_, cx| {
-                    cx.emit(WorkspaceEvent::Toast {
-                        message,
-                        undo: None,
-                    })
-                });
-            })
-            .detach();
+            this.updated(from, cx);
         }
         if this.settings.updates.auto_check {
             this.check_for_updates(false, cx);
@@ -14316,6 +14306,14 @@ impl Workspace {
         self.updater
             .installed_release()
             .filter(|r| !r.notes.is_empty())
+    }
+
+    /// Trek was updated, and the user hasn't looked at what that brought: the sidebar says so, from
+    /// the first frame (the notes themselves take a moment to arrive).
+    pub fn just_updated(&self) -> bool {
+        self.whats_new().is_some()
+            || (self.settings.updates.seen_notes != trek_core::VERSION
+                && self.updated_from().is_some())
     }
 
     pub fn mark_whats_new_seen(&mut self, cx: &mut Context<Self>) {
