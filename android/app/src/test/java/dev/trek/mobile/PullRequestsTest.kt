@@ -21,8 +21,12 @@ import dev.trek.mobile.proto.ServerMessage
 import dev.trek.mobile.proto.onlyReads
 import dev.trek.mobile.proto.wireJson
 import java.io.File
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -233,17 +237,61 @@ class PullRequestsTest {
         assertEquals("Studio didn't answer.", mac.feed.held.value.failed)
         assertEquals(listOf(1L), mac.keys)
         assertFalse(mac.feed.held.value.asking)
+        // The computer is heard again: that ask is no matter any more.
+        mac.feed.heard(changed(3, 4, 2))
+        assertNull(mac.feed.held.value.failed)
         page.cancel()
+    }
+
+    /** Asked twice, and answered the other way round: the later ask's answer stands. */
+    @Test fun aLateAnswerDoesNotReplaceANewerOne() = runTest {
+        val mac = Computer(this)
+        val page = launch { mac.feed.run() }
+        runCurrent()
+        mac.feed.load(again = true)
+        runCurrent()
+        val (first, second) = mac.answers.toList()
+        second.complete(whole(9, 1, 2))
+        runCurrent()
+        first.complete(whole(3, 1))
+        runCurrent()
+        assertEquals(listOf(1L, 2L), mac.keys)
+        assertFalse(mac.feed.held.value.asking)
+        page.cancel()
+    }
+
+    /** Whatever order the app's own tasks are run in: the close goes out before the next opening. */
+    @Test fun aPageOpenedAgainIsHeardOfAfterItWasClosed() = runTest {
+        val tasks = ArrayDeque<Runnable>()
+        val lastFirst = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) = tasks.addFirst(block)
+        }
+        val asked = mutableListOf<ClientMessage>()
+        val feed = PullsFeed(CoroutineScope(lastFirst)) { asked += it; whole(1) }
+        val first = launch { feed.run() }
+        runCurrent()
+        while (tasks.isNotEmpty()) tasks.removeFirst().run()
+        first.cancel()
+        runCurrent()
+        val second = launch { feed.run() }
+        runCurrent()
+        while (tasks.isNotEmpty()) tasks.removeFirst().run()
+        assertEquals(listOf(GetPullRequests(), ClosePullRequests, GetPullRequests()), asked)
+        second.cancel()
     }
 
     @Test fun aListReadAWhileAgoSaysFromWhen() {
         val now = 1_798_000_000_000
         fun from(ago: Long, connected: Boolean = true, vararg problems: PullProblem) =
-            HeldPulls(PullList(1, listOf(row(1)), PullStatus(now - ago * 60_000, problems = problems.toList()))).from(connected, now)
+            HeldPulls(PullList(1, listOf(row(1, PullState.READY, needs = true)), PullStatus(now - ago * 60_000, problems = problems.toList()))).from(connected, now)
         assertNull(from(4))
         assertEquals(now - 11 * 60_000, from(11))
         assertNotNull(from(4, true, PullProblem("limited")))
-        assertNull(from(4, true, PullProblem("no_access")))
+        // What was read before stays listed, whatever the reason.
+        for (why in listOf("signed_out", "no_gh", "failed", "offline")) assertNotNull(why, from(4, true, PullProblem(why)))
+        assertNotNull(from(4, true, PullProblem("failed", listOf("p1"))))
+        assertNull("nothing of it is listed", from(4, true, PullProblem("failed", listOf("p2"))))
+        assertNull(from(4, true, PullProblem("no_access", listOf("p1"))))
         assertNotNull(from(4, connected = false))
     }
 
@@ -268,6 +316,8 @@ class PullRequestsTest {
         val one = held(PullProblem("signed_out", listOf("p2")), readAt = 5)
         assertEquals(listOf("GitHub isn't signed in for tidepool."), said(one))
         assertFalse(one.blocked)
+        // Not all of it was read: one that needs the user may be missing.
+        assertEquals(listOf("Couldn't read everything in tidepool from GitHub."), said(held(PullProblem("failed", listOf("p2")), readAt = 5)))
         // The computer has its name where there are several.
         assertEquals(listOf("Your computer can't reach GitHub."), said(held(PullProblem("offline"))))
         assertEquals(listOf("Studio can't reach GitHub."), said(held(PullProblem("offline")), "Studio"))

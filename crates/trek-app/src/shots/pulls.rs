@@ -229,6 +229,10 @@ impl Demo {
         }
     }
 
+    fn oid(&self) -> String {
+        format!("{:07x}", self.number * 7919)
+    }
+
     /// The pull request as the list's question gets it, or as the card's (`checks`: each of them).
     fn answer(&self, moved: bool, checks: Option<Value>) -> Value {
         let (how, base, (passed, left, failing), minutes) = self.now(moved);
@@ -268,7 +272,7 @@ impl Demo {
                 How::Review | How::Waiting => json!("REVIEW_REQUIRED"),
                 _ => Value::Null,
             },
-            "baseRefName": base, "headRefName": self.head, "headRefOid": format!("{:07x}", self.number * 7919),
+            "baseRefName": base, "headRefName": self.head, "headRefOid": self.oid(),
             "isCrossRepository": false, "author": {"login": if mine { ME } else { "sample-dev" }},
             "reviewRequests": {"totalCount": asked.len(), "nodes": asked},
             "commits": {"nodes": [{"commit": {"statusCheckRollup": rollup}}]},
@@ -311,7 +315,7 @@ fn github(dir: &Path, state: &str) -> anyhow::Result<PathBuf> {
     }
     for p in &PULLS {
         let checks = p.each_check(moved);
-        let names = json!({"pullRequest": {"commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": checks}}}}]}}});
+        let names = json!({"pullRequest": {"commits": {"nodes": [{"commit": {"oid": p.oid(), "statusCheckRollup": {"contexts": {"nodes": checks}}}}]}}});
         std::fs::write(
             dir.join(format!("checks-{}.json", p.number)),
             names.to_string(),

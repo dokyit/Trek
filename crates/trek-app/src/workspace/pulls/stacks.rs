@@ -25,6 +25,8 @@ pub struct Placed {
     pub number: u64,
     pub state: PullState,
     pub needs_you: bool,
+    /// It's the user's own, and ready or not: GitHub didn't say enough to tell.
+    pub may_be_ready: bool,
     /// The one it stands on, open or merged.
     pub after: Option<u64>,
 }
@@ -54,10 +56,11 @@ fn stays(branch: &str, default: &str) -> bool {
 /// By number, the number of the one each stands on, and those that go round in a circle.
 fn parents(pulls: &Pulls) -> (HashMap<u64, u64>, HashSet<u64>) {
     let default = pulls.default_branch.as_str();
-    // Only the repository's own branches: a fork's may have any name, this one's among them.
-    let own = || pulls.open.iter().filter(|p| !p.fork);
+    // Only the repository's own branches: a fork's may have any name, this one's among them. What
+    // goes into one may come from a fork.
+    let own = pulls.open.iter().filter(|p| !p.fork);
     let mut from: HashMap<&str, &Pull> = HashMap::new();
-    for p in own().filter(|p| !p.head.is_empty() && !stays(&p.head, default)) {
+    for p in own.filter(|p| !p.head.is_empty() && !stays(&p.head, default)) {
         // Two from one branch: the one on its way into the main branch, then the older.
         let first = |p: &Pull| (p.base != default, p.number);
         from.entry(&p.head)
@@ -68,7 +71,7 @@ fn parents(pulls: &Pulls) -> (HashMap<u64, u64>, HashSet<u64>) {
             })
             .or_insert(p);
     }
-    let mut on: HashMap<u64, u64> = own()
+    let mut on: HashMap<u64, u64> = (pulls.open.iter())
         .filter_map(|p| {
             let base = from.get(p.base.as_str())?;
             (base.number != p.number).then_some((p.number, base.number))
@@ -113,7 +116,7 @@ fn state(p: &Pull, viewer: Option<&str>, beside: &Beside) -> PullState {
         PullState::NeedsReview
     } else if p.mergeable == Mergeable::Conflicts {
         PullState::Conflicts
-    } else if checks.failed > 0 {
+    } else if checks.failed > 0 || p.fails {
         PullState::Failing
     } else if p.review == Review::ChangesRequested {
         PullState::ChangesRequested
@@ -173,6 +176,16 @@ pub fn groups(pulls: &Pulls, viewer: Option<&str>, theirs: &dyn Fn(&Pull) -> boo
                 PullState::Ready | PullState::Failing | PullState::ChangesRequested => own,
                 _ => false,
             };
+            // Ready but for what GitHub didn't say: whether it merges, or what it stands on.
+            let may_be_ready =
+                own && matches!(
+                    state,
+                    PullState::Open | PullState::Approved | PullState::Cancelled
+                ) && match p.mergeable {
+                    Mergeable::Unknown => true,
+                    Mergeable::Yes => p.clean && beside.unsure,
+                    Mergeable::Conflicts => false,
+                };
             let after = match state {
                 PullState::BaseMerged => beside.on_merged,
                 _ => on,
@@ -181,6 +194,7 @@ pub fn groups(pulls: &Pulls, viewer: Option<&str>, theirs: &dyn Fn(&Pull) -> boo
                 number: p.number,
                 state,
                 needs_you,
+                may_be_ready,
                 after,
             };
             (p.number, (placed, p.at))

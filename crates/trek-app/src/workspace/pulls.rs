@@ -60,6 +60,8 @@ pub struct Reading {
     tried_at: i64,
     next_at: i64,
     unknown: u32,
+    /// One of them was merged or closed while an answer was on its way, which may not know.
+    moved: bool,
     /// The names of failed checks, by pull request: its commit and counts, and what was said.
     names: HashMap<u64, (String, github::Checks, Failed)>,
 }
@@ -201,6 +203,27 @@ impl PullList {
         }
     }
 
+    /// `link` (an address in lower case) by the name its repository has now, where it was renamed.
+    fn link_now(&self, link: &str) -> Option<String> {
+        self.renamed.iter().find_map(|(was, is)| {
+            let number = link.strip_prefix(&was.pulls_url().to_lowercase())?;
+            Some(format!("{}{number}", is.pulls_url().to_lowercase()))
+        })
+    }
+
+    /// The one at `link` is over: its repository is due, also after an answer that's on its way.
+    fn moved(&mut self, link: &str) {
+        let now = self.link_now(link);
+        let now = now.as_deref().unwrap_or(link);
+        for (repo, r) in &mut self.read {
+            let listed = |p: &Pull| repo.url(p.number).eq_ignore_ascii_case(now);
+            if r.pulls.open.iter().any(listed) {
+                r.next_at = 0;
+                r.moved = self.reading;
+            }
+        }
+    }
+
     /// What was said of `asked`, by the name GitHub has for it now, which is given back.
     fn keep(&mut self, asked: &Repo, answer: Result<github::Pulls, Refused>, now: i64) -> Repo {
         let named = answer.as_ref().ok().and_then(|p| p.named.clone());
@@ -236,7 +259,10 @@ impl PullList {
                 r.names
                     .retain(|n, _| pulls.open.iter().any(|p| p.number == *n));
                 (r.pulls, r.at, r.refused) = (pulls, now, None);
-                r.next_at = now + next_ms(soon, left);
+                r.next_at = match std::mem::take(&mut r.moved) {
+                    true => 0,
+                    false => now + next_ms(soon, left),
+                };
             }
             // What was there isn't to be shown to someone who has no access to it (any more).
             Err(why) => {
@@ -303,7 +329,8 @@ impl Workspace {
         if again {
             self.pr_checks.try_again();
         }
-        if !self.pulls.reading && self.pulls.ticker.is_none() {
+        // (Also while the last page's reading goes on: that one looked before.)
+        if self.pulls.ticker.is_none() {
             self.pulls.look_up = true;
         }
         self.pulls_read(true, cx);
@@ -335,15 +362,10 @@ impl Workspace {
     /// repository is read again at the next beat, and its row still opens the thread.
     pub(super) fn pulls_moved(&mut self, thread: &str, url: &str) {
         let link = url.to_lowercase();
+        self.pulls.moved(&link);
         if self.pulls.links.get(&link).is_none_or(|id| id != thread) {
             let _ = self.store.add_pr_link(&link, thread, now_ms());
             self.pulls.links.insert(link, thread.to_string());
-        }
-        for (repo, r) in &mut self.pulls.read {
-            let listed = |p: &Pull| repo.url(p.number).eq_ignore_ascii_case(url);
-            if r.pulls.open.iter().any(listed) {
-                r.next_at = 0;
-            }
         }
     }
 
@@ -367,6 +389,12 @@ impl Workspace {
         let now = now_ms();
         if self.pulls.reading {
             return;
+        }
+        // A wait that's over isn't said any more, though nothing may be due yet.
+        if let Some((GhFailure::RateLimited, Some(until))) = self.pulls.failure
+            && until <= now
+        {
+            self.pulls.failure = None;
         }
         let unknown = match self.pulls.look_up {
             true => (self.workspace_projects().into_iter())
@@ -488,8 +516,10 @@ impl Workspace {
         }
     }
 
-    /// The pull requests among `repos` whose failed checks have no names yet.
+    /// The pull requests among `repos` whose failed checks have no names yet. None of a project
+    /// that was hidden since `repos` were asked about.
     fn pulls_nameless(&self, repos: &[Repo]) -> Vec<(Repo, u64)> {
+        let shown = self.pulls_shown().repos;
         let of = |repo: &Repo| {
             let r = self.pulls.read.get(repo)?;
             let nameless = |p: &&Pull| {
@@ -498,7 +528,8 @@ impl Workspace {
             let numbers = r.pulls.open.iter().filter(nameless).map(|p| p.number);
             Some(numbers.map(|n| (repo.clone(), n)).collect::<Vec<_>>())
         };
-        let mut out: Vec<_> = repos.iter().filter_map(of).flatten().collect();
+        let repos = repos.iter().filter(|r| shown.iter().any(|l| l.repo == **r));
+        let mut out: Vec<_> = repos.filter_map(of).flatten().collect();
         out.truncate(github::NAMES_AT_ONCE);
         out
     }
@@ -605,8 +636,10 @@ async fn pulls_reading(
                     continue;
                 };
                 let pull = r.pulls.open.iter().find(|p| p.number == number);
+                // (Of a commit pushed since, they'd be another's.)
                 if let (Some(p), Some(failed)) = (pull, failed)
                     && let Some(checks) = p.checks
+                    && failed.oid == p.oid
                 {
                     r.names.insert(number, (p.oid.clone(), checks, failed));
                 }
@@ -635,6 +668,12 @@ impl Workspace {
                 })
                 .or_insert((t.id.clone(), t.updated_at));
             }
+        }
+        let renamed: Vec<(String, String)> = (links.iter())
+            .filter_map(|(link, id)| Some((self.pulls.link_now(link)?, id.clone())))
+            .collect();
+        for (link, id) in renamed {
+            links.entry(link).or_insert(id);
         }
         self.pulls.links = links.clone();
         links.retain(|_, id| listed.contains(id));

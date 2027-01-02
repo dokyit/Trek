@@ -57,10 +57,12 @@ impl Repo {
     }
 
     pub fn url(&self, number: u64) -> String {
-        format!(
-            "https://{}/{}/{}/pull/{number}",
-            self.host, self.owner, self.name
-        )
+        format!("{}{number}", self.pulls_url())
+    }
+
+    /// The address of each of its pull requests, up to the number.
+    pub fn pulls_url(&self) -> String {
+        format!("https://{}/{}/{}/pull/", self.host, self.owner, self.name)
     }
 
     /// A pull request's own key in the list (`acme/web#128`).
@@ -132,6 +134,8 @@ pub struct Pull {
     pub author: Option<String>,
     /// None: GitHub wouldn't say. All zero: there are none.
     pub checks: Option<Checks>,
+    /// Some failed, and GitHub wouldn't say how many.
+    pub fails: bool,
     /// Only for one that's closed.
     pub merged: bool,
 }
@@ -146,6 +150,9 @@ pub struct Pulls {
     pub open: Vec<Pull>,
     /// How many are open, listed or not.
     pub open_count: u32,
+    /// Something about an open one is missing (this login may not read the checks): one that waits
+    /// for the user may not be known as that.
+    pub gaps: bool,
     pub closed: Vec<Pull>,
     /// All that are closed were given.
     pub closed_whole: bool,
@@ -188,6 +195,8 @@ pub struct Answer {
 /// The names of a pull request's failed checks, by what it was asked about.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Failed {
+    /// The commit they ran on.
+    pub oid: String,
     pub names: Vec<String>,
     /// How many were cancelled, those that only sum up a cancelled run with them.
     pub cancelled: u32,
@@ -225,7 +234,7 @@ fn names_question(pulls: &[(Repo, u64)]) -> String {
     for (i, (r, number)) in pulls.iter().enumerate() {
         let _ = write!(
             q,
-            "n{i}:repository(owner:\"{}\",name:\"{}\"){{pullRequest(number:{number}){{commits(last:1){{nodes{{commit{{\
+            "n{i}:repository(owner:\"{}\",name:\"{}\"){{pullRequest(number:{number}){{commits(last:1){{nodes{{commit{{oid \
              statusCheckRollup{{contexts(first:{CHECKS}){{nodes{{\
              ...on CheckRun{{name status conclusion startedAt completedAt detailsUrl}}\
              ...on StatusContext{{context state targetUrl startedAt:createdAt}}}}}}}}}}}}}}}}}}",
@@ -288,7 +297,10 @@ pub fn fetch_names(
         let commit =
             &answer["data"][format!("n{i}")]["pullRequest"]["commits"]["nodes"][0]["commit"];
         let nodes = commit["statusCheckRollup"]["contexts"]["nodes"].as_array()?;
-        Some(failed(&repo.url(*number), nodes, &run_cancelled))
+        Some(Failed {
+            oid: words(&commit["oid"]),
+            ..failed(&repo.url(*number), nodes, &run_cancelled)
+        })
     });
     Ok((names.collect(), rate(&answer)))
 }
@@ -322,6 +334,7 @@ fn failed(
             .collect(),
         cancelled: told.iter().filter(|(c, _)| c.cancelled).count() as u32,
         whole: nodes.len() < CHECKS && checks.len() == nodes.len(),
+        ..Default::default()
     }
 }
 
@@ -345,11 +358,11 @@ fn words(v: &Value) -> String {
 /// The answer to [`question`] about `count` repositories.
 pub fn read(answer: &Value, count: usize) -> Answer {
     let data = &answer["data"];
-    // Which repositories something is missing from, and whether it's the whole of it.
+    // Which repositories something is missing from, and whether it's the whole of it. (Of the closed
+    // ones it's no matter.)
     let mut missing: HashMap<String, bool> = HashMap::new();
-    for e in errors(answer) {
-        let mut path = e["path"].as_array().into_iter().flatten();
-        if let Some(of) = path.next().and_then(Value::as_str) {
+    for e in errors(answer).filter(|e| e["path"][1] != "closed") {
+        if let Some(of) = e["path"][0].as_str() {
             let no_access = matches!(e["type"].as_str(), Some("NOT_FOUND" | "FORBIDDEN"));
             *missing.entry(of.to_string()).or_default() |= no_access;
         }
@@ -362,7 +375,9 @@ pub fn read(answer: &Value, count: usize) -> Answer {
                 let id = format!("r{i}");
                 let gap = missing.get(&id).copied();
                 match &data[&id] {
-                    repo if repo["open"].is_object() => Ok(pulls(repo, gap.is_some())),
+                    repo if repo["open"]["nodes"].is_array() => Ok(pulls(repo, gap.is_some())),
+                    // There, and its pull requests weren't given: not the same as none.
+                    repo if repo["open"].is_object() => Err(Refused::Other),
                     _ if gap == Some(true) => Err(Refused::NoAccess),
                     _ => Err(Refused::Other),
                 }
@@ -382,11 +397,13 @@ fn pulls(repo: &Value, gaps: bool) -> Pulls {
         .filter(|(owner, name)| plain(owner) && plain(name));
     Pulls {
         named: named.map(|(owner, name)| (owner.into(), name.into())),
-        closed_whole: (repo["closed"]["nodes"].as_array()).is_some_and(|n| n.len() < CLOSED),
+        closed_whole: (repo["closed"]["nodes"].as_array())
+            .is_some_and(|n| n.len() < CLOSED && n.iter().all(|n| n["number"].is_u64())),
         default_branch: words(&repo["defaultBranchRef"]["name"]),
         open_count: repo["open"]["totalCount"]
             .as_u64()
             .map_or(u32::MAX, |n| n.min(u32::MAX as u64) as u32),
+        gaps: gaps || open.iter().any(|p| p.checks.is_none()),
         open,
         closed: nodes("closed")
             .map(|n| Pull {
@@ -416,6 +433,12 @@ fn either(n: &Value) -> Pull {
 fn open_pull(n: &Value, gaps: bool) -> Pull {
     let asked = &n["reviewRequests"];
     let rollup = &n["commits"]["nodes"][0]["commit"]["statusCheckRollup"];
+    let checks = match rollup {
+        // None there are, or none this login may see.
+        Value::Null => (!gaps).then(Checks::default),
+        rollup => counts(rollup),
+    };
+    let none_counted = checks.is_none_or(|c| c.failed + c.cancelled == 0);
     Pull {
         draft: n["isDraft"].as_bool().unwrap_or(false),
         at: time(&n["updatedAt"]),
@@ -438,21 +461,19 @@ fn open_pull(n: &Value, gaps: bool) -> Pull {
             .filter_map(|r| Some(r["requestedReviewer"]["login"].as_str()?.to_string()))
             .collect(),
         asks: asked["totalCount"].as_u64().unwrap_or(0) > 0,
-        checks: match rollup {
-            // None there are, or none this login may see.
-            Value::Null => (!gaps).then(Checks::default),
-            rollup => Some(counts(rollup)),
-        },
+        fails: none_counted && matches!(rollup["state"].as_str(), Some("FAILURE" | "ERROR")),
+        checks,
         ..either(n)
     }
 }
 
-/// Counted as the card does: a check that was skipped is neither.
-fn counts(rollup: &Value) -> Checks {
+/// Counted as the card does: a check that was skipped is neither. None when either kind's counts are
+/// missing (GitHub gives both, of noughts where there are none).
+fn counts(rollup: &Value) -> Option<Checks> {
     let mut c = Checks::default();
     let contexts = &rollup["contexts"];
     for of in ["checkRunCountsByState", "statusContextCountsByState"] {
-        for s in contexts[of].as_array().into_iter().flatten() {
+        for s in contexts[of].as_array()? {
             let n = s["count"].as_u64().unwrap_or(0).min(u32::MAX as u64) as u32;
             let sum = match s["state"].as_str().unwrap_or_default() {
                 "SUCCESS" | "NEUTRAL" => &mut c.passed,
@@ -469,7 +490,7 @@ fn counts(rollup: &Value) -> Checks {
     if c.left == 0 && matches!(rollup["state"].as_str(), Some("PENDING" | "EXPECTED")) {
         c.left = 1;
     }
-    c
+    Some(c)
 }
 
 #[cfg(test)]

@@ -20,16 +20,16 @@ internal object DemoPulls {
     private const val MIN = 60_000L
     private val REPOS = mapOf("p-api" to "trek-api", "p-atlas" to "atlas-web", "p-field" to "fieldnotes-ios")
 
-    fun list(which: String?, now: Long): ServerMessage.Reply {
+    fun list(which: String?, now: Long, changed: Boolean = false): ServerMessage.Reply {
         val (pulls, status) = when (which) {
             "empty" -> emptyList<Pull>() to PullStatus(read_at = now)
             "signed-out" -> emptyList<Pull>() to PullStatus(problems = listOf(PullProblem("signed_out")))
             "limited" -> PULLS to PullStatus(read_at = now - 24 * MIN, problems = listOf(PullProblem("limited", until = now + 18 * MIN)))
             "long" -> LONG + PULLS to PullStatus(read_at = now, problems = listOf(PullProblem("no_access", listOf("p-mobile"))))
-            else -> PULLS to PullStatus(read_at = now)
+            else -> (if (changed) PULLS + NEW else PULLS) to PullStatus(read_at = now)
         }
         return reply("pull_requests", buildJsonObject {
-            put("rev", 1)
+            put("rev", if (changed) 2 else 1)
             put("pulls", wireJson.encodeToJsonElement(pulls))
             put("status", wireJson.encodeToJsonElement(status))
         })
@@ -39,7 +39,7 @@ internal object DemoPulls {
     fun later(now: Long) = reply("pull_requests_changed", buildJsonObject {
         put("from", 1)
         put("rev", 2)
-        put("pulls", wireJson.encodeToJsonElement(listOf(pull(90, "Search notes by what's in their pictures", "p-field", PullState.READY, thread = "t-onboarding"))))
+        put("pulls", wireJson.encodeToJsonElement(listOf(NEW)))
         put("status", wireJson.encodeToJsonElement(PullStatus(read_at = now)))
     })
 
@@ -55,6 +55,8 @@ internal object DemoPulls {
         pull(87, "Keep drafts when the connection drops", "p-field", PullState.FAILING, failed = 2, thread = "t-offline"),
         pull(412, "Limit how often a login can fail", "p-api", PullState.NEEDS_REVIEW),
     )
+
+    private val NEW = pull(90, "Search notes by what's in their pictures", "p-field", PullState.READY, thread = "t-onboarding")
 
     private val LONG = listOf(
         pull(

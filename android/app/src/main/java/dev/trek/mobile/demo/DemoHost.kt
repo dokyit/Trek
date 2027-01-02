@@ -88,6 +88,8 @@ class DemoHost(
     private var subAgents = DemoSubAgents(data.now)
     /** The page of its pull requests is open: what changes is sent. */
     private var pullsOpen = false
+    /** What changes a moment after it opens did. */
+    private var pullsChanged = false
     private val study = DemoStudy(data)
 
     // Once every thread is there, study's too.
@@ -243,8 +245,13 @@ class DemoHost(
         }
         is GetPullRequests -> {
             pullsOpen = true
-            if (DemoSwitches.pulls == null && !m.again && !DemoSwitches.still) later("", 20_000) { if (pullsOpen) deliver(DemoPulls.later(System.currentTimeMillis())) }
-            DemoPulls.list(DemoSwitches.pulls, System.currentTimeMillis())
+            if (DemoSwitches.pulls == null && !m.again && !pullsChanged && !DemoSwitches.still) later("", 20_000) {
+                if (pullsOpen && !pullsChanged) {
+                    pullsChanged = true
+                    deliver(DemoPulls.later(System.currentTimeMillis()))
+                }
+            }
+            DemoPulls.list(DemoSwitches.pulls, System.currentTimeMillis(), pullsChanged)
         }
         ClosePullRequests -> {
             pullsOpen = false

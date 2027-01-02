@@ -52,12 +52,12 @@ impl Gh {
         std::fs::write(self.dir.join("graphql.json"), answer.to_string()).unwrap();
     }
 
-    /// What's said of the failed checks of the pull requests asked about.
-    fn names(&self, names: &[&str]) {
+    /// What's said of the failed checks of the pull request asked about, which ran on `oid`.
+    fn names(&self, oid: &str, names: &[&str]) {
         let nodes: Vec<Value> = (names.iter())
             .map(|n| json!({"name": n, "status": "COMPLETED", "conclusion": "FAILURE"}))
             .collect();
-        let pull = json!({"commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": nodes}}}}]}});
+        let pull = json!({"commits": {"nodes": [{"commit": {"oid": oid, "statusCheckRollup": {"contexts": {"nodes": nodes}}}}]}});
         let answer = json!({"data": {"n0": {"pullRequest": pull}}});
         std::fs::write(self.dir.join("names.json"), answer.to_string()).unwrap();
     }
@@ -192,7 +192,7 @@ fn a_phone_gets_the_list_at_once_and_then_as_github_tells_it() {
             failing,
         ];
         gh.says(&[(&open, &[merged, old])]);
-        gh.names(&["clippy", "Test (macOS)"]);
+        gh.names("c3", &["clippy", "Test (macOS)"]);
         let trek = trek(&gh, cx);
 
         let first = ask(&trek, false, cx);
@@ -508,7 +508,9 @@ fn once_the_routine_looks_are_used_up_the_list_stands_still_quietly() {
 fn a_repository_that_has_another_name_now_keeps_its_threads() {
     run(async |cx| {
         let gh = Gh::new("renamed");
-        gh.says(&[(&[pull(4, "a", "main", "Refresh sessions")], &[])]);
+        // By its old name and by its new one, it's the same.
+        let open = [pull(4, "a", "main", "Refresh sessions")];
+        gh.says(&[(&open, &[]), (&open, &[])]);
         let file = gh.dir.join("graphql.json");
         let text = std::fs::read_to_string(&file).unwrap();
         let named = text.replace(
@@ -521,8 +523,9 @@ fn a_repository_that_has_another_name_now_keeps_its_threads() {
         project(&trek, "https://github.com/Acme/web-app.git", cx);
         let id = trek.quiet_thread(cx);
         let dir = trek.project.clone();
+        // Opened when it had its old name, which the thread's card still has.
         trek.update(cx, |ws, cx| {
-            let url = "https://github.com/Acme/web-app/pull/4";
+            let url = "https://github.com/acme/web/pull/4";
             ws.pr_checks_track(&id, url, &dir, "Refresh sessions", cx);
         });
         ask(&trek, false, cx);
@@ -563,6 +566,147 @@ fn a_merged_one_still_opens_its_thread_after_a_restart() {
         let list = read(&trek, cx).await;
         assert_eq!(states(&list), [(1, PullState::Merged, "closed")]);
         assert_eq!(list.pulls[0].thread_id, Some(id));
+    });
+}
+
+#[test]
+fn what_is_known_only_in_part_is_said_and_nothing_is_ready_on_a_guess() {
+    run(async |cx| {
+        let gh = Gh::new("in-part");
+        // This login may not read the checks: whether it's ready or failing isn't known.
+        let mut unread = pull(4, "a", "main", "Refresh sessions");
+        unread["commits"] = Value::Null;
+        let refused = json!([{"type": "FORBIDDEN", "path": ["r0", "open", "nodes", 0, "commits"], "message": "no"}]);
+        gh.says_with(&[(&[unread], &[])], 4_900, refused);
+        let trek = trek(&gh, cx);
+        ask(&trek, false, cx);
+        let list = read(&trek, cx).await;
+        assert_eq!(states(&list), [(4, PullState::Open, "open")]);
+        assert_eq!(problems(&list), ["failed"]);
+        assert_eq!(list.status.problems[0].project_ids.len(), 1);
+
+        // Some failed, and GitHub doesn't say how many.
+        let mut failing = pull(4, "a", "main", "Refresh sessions");
+        failing["commits"]["nodes"][0]["commit"]["statusCheckRollup"] = json!({"state": "FAILURE",
+            "contexts": {"checkRunCountsByState": null, "statusContextCountsByState": []}});
+        gh.says(&[(&[failing], &[])]);
+        let list = later(&trek, 5 * MINUTE, cx).await;
+        assert_eq!(states(&list), [(4, PullState::Failing, "needs_you")]);
+        assert_eq!((list.pulls[0].failed, problems(&list)), (0, vec!["failed"]));
+
+        // All of it read: nothing is left to say.
+        gh.says(&[(&[pull(4, "a", "main", "Refresh sessions")], &[])]);
+        let list = later(&trek, 5 * MINUTE, cx).await;
+        assert_eq!(states(&list), [(4, PullState::Ready, "needs_you")]);
+        assert!(problems(&list).is_empty());
+    });
+}
+
+#[test]
+fn one_that_github_is_still_working_out_is_not_left_out_quietly() {
+    run(async |cx| {
+        let gh = Gh::new("unknown");
+        let ready = || pull(4, "a", "main", "Refresh sessions");
+        let mut unknown = ready();
+        unknown["mergeable"] = json!("UNKNOWN");
+        unknown["mergeStateStatus"] = json!("UNKNOWN");
+        gh.says(&[(&[unknown], &[])]);
+        let trek = trek(&gh, cx);
+        ask(&trek, false, cx);
+        let list = read(&trek, cx).await;
+        assert_eq!(states(&list), [(4, PullState::Open, "open")]);
+        assert_eq!(problems(&list), ["failed"]);
+        gh.says(&[(&[ready()], &[])]);
+        let list = later(&trek, MINUTE, cx).await;
+        assert_eq!(states(&list), [(4, PullState::Ready, "needs_you")]);
+        assert!(problems(&list).is_empty());
+    });
+}
+
+/// One of the user's with two failed checks.
+fn failing() -> Value {
+    with_checks(
+        pull(3, "c", "main", "Keep drafts"),
+        &[("SUCCESS", 2), ("FAILURE", 2)],
+    )
+}
+
+#[test]
+fn the_names_of_another_commit_s_checks_are_not_this_one_s() {
+    run(async |cx| {
+        let gh = Gh::new("pushed");
+        gh.says(&[(&[failing()], &[])]);
+        // Pushed between the two questions: the new commit's checks are fine.
+        gh.names("newer", &[]);
+        let trek = trek(&gh, cx);
+        ask(&trek, false, cx);
+        let list = read(&trek, cx).await;
+        assert_eq!(gh.calls().len(), 2);
+        assert_eq!(
+            (list.pulls[0].state, list.pulls[0].failed),
+            (PullState::Failing, 2)
+        );
+        assert!(list.pulls[0].failing.is_empty());
+    });
+}
+
+#[test]
+fn the_checks_of_a_project_hidden_during_the_reading_are_not_asked_about() {
+    run(async |cx| {
+        let gh = Gh::new("hidden-names");
+        gh.says(&[(&[failing()], &[])]);
+        gh.names("c3", &["clippy", "docs"]);
+        let trek = trek(&gh, cx);
+        begin(&trek, false, cx);
+        until_asked(1, &gh, cx);
+        let key = trek.project.display().to_string();
+        trek.update(cx, |ws, _| ws.settings.hidden_projects.push(key));
+        let list = read(&trek, cx).await;
+        assert_eq!((gh.calls().len(), list.pulls.len()), (1, 0));
+    });
+}
+
+#[test]
+fn an_origin_that_changed_while_the_page_was_closed_is_looked_up() {
+    run(async |cx| {
+        let gh = Gh::new("origin");
+        gh.says(&[(&[pull(4, "a", "main", "Refresh sessions")], &[])]);
+        let trek = trek(&gh, cx);
+        begin(&trek, false, cx);
+        until_asked(1, &gh, cx);
+        // Closed, and opened again before that reading is over.
+        trek.update(cx, |ws, cx| {
+            ws.pulls.open = false;
+            assert!(!ws.pulls_tick(cx));
+        });
+        let other = "git@github.com:acme/other.git";
+        git(&trek, &["remote", "set-url", "origin", other]);
+        trek.update(cx, |ws, _| ws.pulls.open = true);
+        begin(&trek, false, cx);
+        read(&trek, cx).await;
+        let list = later(&trek, 0, cx).await;
+        assert_eq!(list.pulls[0].key, "acme/other#4");
+    });
+}
+
+#[test]
+fn a_wait_that_is_over_is_not_said_any_more() {
+    run(async |cx| {
+        let gh = Gh::new("wait-over");
+        gh.says(&[(&[pull(4, "a", "main", "Refresh sessions")], &[])]);
+        let trek = trek(&gh, cx);
+        ask(&trek, false, cx);
+        read(&trek, cx).await;
+        let wait = |left: i64| {
+            let until = trek_core::store::now_ms() + left;
+            Some((trek_app::pr_card::GhFailure::RateLimited, Some(until)))
+        };
+        trek.update(cx, |ws, _| ws.pulls.failure = wait(MINUTE));
+        assert_eq!(problems(&later(&trek, 0, cx).await), ["limited"]);
+        // Over, and the project's own time hasn't come.
+        trek.update(cx, |ws, _| ws.pulls.failure = wait(-1));
+        assert!(problems(&later(&trek, 0, cx).await).is_empty());
+        assert_eq!(gh.calls().len(), 1);
     });
 }
 

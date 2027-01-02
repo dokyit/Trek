@@ -8,10 +8,11 @@ extension MockHost {
         switch message {
         case .pullRequests(let again):
             pullsOpen = true
-            deliver(.pullRequests(re: id, DemoPulls.list(Launch.pulls, now: Self.now)), after: again ? 0.9 : 0.25)
-            guard Launch.pulls == nil, !again else { return }
+            deliver(.pullRequests(re: id, DemoPulls.list(Launch.pulls, now: Self.now, changed: pullsChanged)), after: again ? 0.9 : 0.25)
+            guard Launch.pulls == nil, !again, !pullsChanged else { return }
             later(20) { [weak self] in
-                guard let self, self.pullsOpen else { return }
+                guard let self, self.pullsOpen, !self.pullsChanged else { return }
+                self.pullsChanged = true
                 self.deliver(.pullRequestsChanged(DemoPulls.later(now: Self.now)))
             }
         case .pullRequestsClose:
@@ -33,7 +34,7 @@ enum DemoPulls {
                     state: state, failed: failed, threadId: thread)
     }
 
-    static func list(_ which: String?, now: Int64) -> PullList {
+    static func list(_ which: String?, now: Int64, changed: Bool) -> PullList {
         switch which {
         case "empty": PullList(rev: 1, pulls: [], status: PullStatus(readAt: now))
         case "signed-out": PullList(rev: 1, pulls: [], status: PullStatus(problems: [PullProblem(why: .signedOut)]))
@@ -41,15 +42,16 @@ enum DemoPulls {
             PullList(rev: 1, pulls: pulls, status: PullStatus(readAt: now - 24 * m, problems: [PullProblem(why: .limited, until: now + 18 * m)]))
         case "long":
             PullList(rev: 1, pulls: long + pulls, status: PullStatus(readAt: now, problems: [PullProblem(why: .noAccess, projectIds: ["p-mobile"])]))
-        default: PullList(rev: 1, pulls: pulls, status: PullStatus(readAt: now))
+        default: PullList(rev: changed ? 2 : 1, pulls: changed ? pulls + [new] : pulls, status: PullStatus(readAt: now))
         }
     }
 
     /// One more has its checks done.
     static func later(now: Int64) -> PullChange {
-        PullChange(from: 1, rev: 2, pulls: [pull(90, "Search notes by what's in their pictures", "p-field", .ready, thread: "t-onboarding")],
-                   status: PullStatus(readAt: now))
+        PullChange(from: 1, rev: 2, pulls: [new], status: PullStatus(readAt: now))
     }
+
+    private static let new = pull(90, "Search notes by what's in their pictures", "p-field", .ready, thread: "t-onboarding")
 
     private static let pulls = [
         pull(128, "Refresh sessions in the auth middleware", "p-atlas", .ready, thread: "t-settings"),

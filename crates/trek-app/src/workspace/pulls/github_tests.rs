@@ -158,16 +158,66 @@ fn a_check_that_only_sums_up_a_cancelled_run_is_not_named() {
     assert_eq!(real.names, ["all green"]);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_gh_that_does_not_answer_is_stopped() {
-    let wait = std::time::Duration::from_millis(50);
-    let mut slow = trek_core::procs::command("sleep");
-    slow.arg("30");
-    let began = std::time::Instant::now();
-    let why = pr_card::gh_output(slow, wait).unwrap_err().kind();
-    assert_eq!(why, std::io::ErrorKind::TimedOut);
-    assert!(began.elapsed() < std::time::Duration::from_secs(20));
+    use std::time::{Duration, Instant};
+    // One that goes on and on, and one that's done but left something behind that holds its output.
+    for (does, wait) in [("sleep", 50), ("leave", 3_000)] {
+        let mut slow = trek_core::procs::command(trek_test_fixtures::bin("fixture"));
+        slow.args([does, "30"]);
+        let began = Instant::now();
+        let why = pr_card::gh_output(slow, Duration::from_millis(wait))
+            .unwrap_err()
+            .kind();
+        assert_eq!(why, std::io::ErrorKind::TimedOut, "{does}");
+        assert!(began.elapsed() < Duration::from_secs(20), "{does}");
+    }
+}
+
+#[test]
+fn checks_that_were_not_counted_are_not_taken_for_none() {
+    let counted = |state: &str, kind: &str, counts: Value| {
+        let mut n = node(1);
+        let rollup = &mut n["commits"]["nodes"][0]["commit"]["statusCheckRollup"];
+        rollup["state"] = state.into();
+        rollup["contexts"][kind] = counts;
+        let read = read(&answer(vec![n], Value::Null), 1);
+        let pulls = read.repos[0].as_ref().unwrap();
+        (pulls.open[0].checks, pulls.open[0].fails, pulls.gaps)
+    };
+    let runs = "checkRunCountsByState";
+    assert_eq!(counted("FAILURE", runs, Value::Null), (None, true, true));
+    // All good as far as GitHub says: not for this to be sure of.
+    assert_eq!(counted("SUCCESS", runs, Value::Null), (None, false, true));
+    let of_status = "statusContextCountsByState";
+    assert_eq!(
+        counted("FAILURE", of_status, Value::Null),
+        (None, true, true)
+    );
+    // Counted whole: a failure that's only a cancelled run is that.
+    let cancelled = json!([{"state": "CANCELLED", "count": 2}]);
+    let (checks, fails, gaps) = counted("FAILURE", runs, cancelled);
+    assert_eq!(checks.map(|c| (c.failed, c.cancelled)), Some((0, 2)));
+    assert!(!fails && !gaps);
+}
+
+#[test]
+fn a_list_github_did_not_give_is_not_an_empty_one() {
+    let mut none = answer(vec![], Value::Null);
+    none["data"]["r0"]["open"] = json!({"totalCount": 3, "nodes": null});
+    assert_eq!(read(&none, 1).repos[0], Err(Refused::Other));
+    // One of them is missing: the others are there, and it's known that something isn't.
+    let error =
+        |list: &str| json!([{"type": "SERVICE_UNAVAILABLE", "path": ["r0", list, "nodes", 1]}]);
+    let gaps = |list: &str| {
+        let part = read(&answer(vec![node(1), Value::Null], error(list)), 1);
+        let pulls = part.repos[0].clone().unwrap();
+        (pulls.open.len(), pulls.gaps)
+    };
+    assert_eq!((gaps("open"), gaps("closed")), ((1, true), (1, false)));
+    let mut closed = answer(vec![], Value::Null);
+    closed["data"]["r0"]["closed"]["nodes"] = json!([null]);
+    assert!(!read(&closed, 1).repos[0].as_ref().unwrap().closed_whole);
 }
 
 #[test]
@@ -185,6 +235,7 @@ fn the_names_of_what_failed_outlive_one_that_was_only_cancelled() {
         ..Default::default()
     };
     let failed = Failed {
+        oid: "a1".into(),
         names: vec!["clippy".into()],
         cancelled: 1,
         whole: true,
@@ -193,4 +244,27 @@ fn the_names_of_what_failed_outlive_one_that_was_only_cancelled() {
     let told = &reading.told().open[0];
     assert_eq!(told.checks.map(|c| (c.failed, c.cancelled)), Some((1, 1)));
     assert_eq!(reading.failing(7), ["clippy"]);
+}
+
+#[test]
+fn one_merged_while_an_older_answer_is_on_its_way_is_looked_at_again() {
+    let repo = repo("web");
+    let given = || Pulls {
+        open: vec![Pull {
+            number: 4,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let mut list = super::super::PullList::default();
+    let next = |list: &super::super::PullList| list.read[&repo].next_at;
+    list.keep(&repo, Ok(given()), 1_000);
+    assert!(next(&list) > 1_000);
+    list.reading = true;
+    list.moved("https://github.com/acme/web/pull/4");
+    list.keep(&repo, Ok(given()), 2_000);
+    assert_eq!(next(&list), 0);
+    // The one after that was asked for since.
+    list.keep(&repo, Ok(given()), 3_000);
+    assert!(next(&list) > 3_000);
 }

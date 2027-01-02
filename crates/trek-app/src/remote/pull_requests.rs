@@ -194,6 +194,7 @@ impl Workspace {
                 unread = true;
                 continue;
             };
+            let mut gaps = reading.pulls.gaps;
             match reading.refused {
                 Some(Refused::NoAccess) => problem("no_access", l.projects.clone(), None),
                 Some(Refused::Other) => problem("failed", l.projects.clone(), None),
@@ -213,6 +214,7 @@ impl Workspace {
             let theirs = |p: &Pull| threads.of(l, p).is_some();
             for group in stacks::groups(&pulls, self.pulls.viewer(&l.repo), &theirs) {
                 let (needs, at) = (group.needs_you(), group.at);
+                gaps |= group.rows.iter().any(|r| r.may_be_ready);
                 let mut rows: Vec<PullRow> = (group.rows.iter())
                     .filter_map(|placed| {
                         let pull = by_number.get(&placed.number)?;
@@ -231,6 +233,10 @@ impl Workspace {
                 }
                 open.push((needs, at, rows));
             }
+            // The rows say what was read. One that waits for the user may not be marked.
+            if gaps && reading.refused.is_none() {
+                problem("failed", l.projects.clone(), None);
+            }
             for p in pulls.closed.iter().filter(|p| now - p.at < CLOSED_FOR_MS) {
                 let placed = Placed {
                     number: p.number,
@@ -239,6 +245,7 @@ impl Workspace {
                         false => PullState::Closed,
                     },
                     needs_you: false,
+                    may_be_ready: false,
                     after: None,
                 };
                 closed.push(PullRow {

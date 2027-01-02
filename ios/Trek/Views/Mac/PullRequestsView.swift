@@ -25,6 +25,8 @@ struct PullRequestsView: View {
         let pulls = feed.shown
         let problems = feed.problems(computer: computer, name: name)
         let blocked = pulls.isEmpty && feed.blocked
+        // The last ask had no answer, and the list is the one from before it.
+        let missed = up && !feed.waits ? link.unanswered[.pulls] : nil
         List {
             if !up {
                 ConnectionBanner(state: link.bannerState, detail: link.bannerWords, host: link.name,
@@ -34,8 +36,8 @@ struct PullRequestsView: View {
                     .padding(.bottom, 8)
                     .pullRow()
             }
-            if !blocked {
-                ForEach(problems, id: \.self) { line in
+            if !blocked || missed != nil {
+                ForEach([missed].compactMap { $0 } + (blocked ? [] : problems), id: \.self) { line in
                     Text(line)
                         .font(.ui(.subheadline))
                         .foregroundStyle(Trek.muted)
@@ -85,7 +87,7 @@ struct PullRequestsView: View {
         }
         // Open only while it's on screen and the computer is there: coming back to the app, or the
         // connection to the computer, asks again.
-        .task(id: up && scenePhase != .background) {
+        .task(id: up && scenePhase != .background ? link.id : nil) {
             if up, scenePhase != .background { await feed.run(model) }
         }
     }
@@ -232,6 +234,8 @@ struct PullsPane: View {
     private struct Pick: Hashable {
         var key: String
         var thread: String
+        /// It was tapped. The first in the list stands there by itself.
+        var chosen = false
     }
     @State private var pick: Pick?
     /// The thread pushed over the list, in one column.
@@ -271,11 +275,20 @@ struct PullsPane: View {
             }
             // The thread that was pushed is the one beside the list now.
             if now, let thread = path.last {
-                pick = Pick(key: key(of: thread) ?? "", thread: thread)
+                if here(thread) { pick = Pick(key: key(of: thread) ?? "", thread: thread, chosen: true) }
                 path = []
+            } else if was, !now {
+                // And one that was opened beside it is pushed over it.
+                if let pick, pick.chosen, here(pick.thread) { path = [pick.thread] }
+                pick = nil
             }
         }
         .onChange(of: model.pullsLink?.id) { pick = nil }
+    }
+
+    /// Thread `id` is there, on the computer whose list this is.
+    private func here(_ id: String) -> Bool {
+        model.thread(id) != nil && model.link(for: id)?.id == model.pullsLink?.id
     }
 
     /// The pull request listed first that thread `id` is about.
@@ -290,9 +303,9 @@ struct PullsPane: View {
         pick ?? first(link)
     }
 
-    private func first(_ link: HostLink) -> Pick? {
+    private func first(_ link: HostLink, besides left: String? = nil) -> Pick? {
         for pull in model.pullsFeed(on: link).shown {
-            if let id = pull.threadId.map({ link.qualified($0) }), model.thread(id) != nil { return Pick(key: pull.key, thread: id) }
+            if let id = pull.threadId.map({ link.qualified($0) }), id != left, model.thread(id) != nil { return Pick(key: pull.key, thread: id) }
         }
         return nil
     }
@@ -301,7 +314,7 @@ struct PullsPane: View {
         let now = shown(link)
         return NavigationSplitView(columnVisibility: .constant(.all)) {
             PullRequestsView(link: link, columns: true, picked: now?.key) { pull in
-                openPull(pull, on: link, model, browser: openURL) { pick = Pick(key: pull.key, thread: $0) }
+                openPull(pull, on: link, model, browser: openURL) { pick = Pick(key: pull.key, thread: $0, chosen: true) }
             }
             .navigationSplitViewColumnWidth(Self.listWidth)
         } detail: {
@@ -309,6 +322,8 @@ struct PullsPane: View {
                 Group {
                     if let now {
                         ThreadView(threadID: now.thread)
+                            // Deleted or archived: the next one's stands there.
+                            .environment(\.leaveDetail) { if shown(link)?.thread == now.thread { pick = first(link, besides: now.thread) } }
                     } else {
                         Color.clear.background(PageGround())
                     }

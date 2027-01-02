@@ -10,6 +10,7 @@ import dev.trek.mobile.proto.PullList
 import dev.trek.mobile.proto.PullProblem
 import dev.trek.mobile.proto.ServerMessage
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -54,12 +55,15 @@ data class HeldPulls(
     }
 
     /**
-     * When the list is from, where that isn't now: the computer is away, GitHub couldn't be asked,
-     * or it's been a while.
+     * When the list is from, where that isn't now: the computer is away, GitHub couldn't be read for
+     * some of it, or it's been a while.
      */
     fun from(connected: Boolean, now: Long): Long? {
         val read = list?.status?.read_at ?: return null
-        val held = list.status.problems.any { it.why == "offline" || it.why == "limited" }
+        // (What there's no access to is gone from the list.)
+        val held = list.status.problems.any { p ->
+            p.why != "no_access" && p.why != "not_asked" && (p.project_ids.isEmpty() || p.project_ids.any(projects::contains))
+        }
         return read.takeIf { !connected || held || now - read > FRESH_MS }
     }
 
@@ -85,7 +89,7 @@ data class HeldPulls(
             "offline" -> "${computer ?: "Your computer"} can't reach GitHub."
             "limited" -> until?.let { "GitHub asked Trek to wait until ${clock(it)}." } ?: "GitHub asked Trek to wait a while."
             "not_asked" -> "Not read, too many projects: $of."
-            else -> "Couldn't read $of from GitHub."
+            else -> "Couldn't read everything in $of from GitHub."
         }
     }
 
@@ -107,6 +111,9 @@ class PullsFeed(private val scope: CoroutineScope, private val ask: suspend (Cli
     private val lock = Any()
     private var showing = 0
     private var asking = 0
+    /** The asks sent, and the last of them whose answer is the list: answers may come in any order. */
+    private var sent = 0
+    private var answered = 0
     /** What changed while the whole list was on its way: the answer and it come by different ways, so either may be first. */
     private val waiting = mutableListOf<PullChange>()
 
@@ -121,18 +128,25 @@ class PullsFeed(private val scope: CoroutineScope, private val ask: suspend (Cli
             awaitCancellation()
         } finally {
             // (Gone with the connection, there's nobody to tell, and nothing to.)
-            if (synchronized(lock) { --showing } == 0) scope.launch { runCatching { ask(ClosePullRequests) } }
+            if (synchronized(lock) { --showing } == 0) send { runCatching { ask(ClosePullRequests) } }
         }
     }
 
+    /**
+     * Goes out at once, as far as the connection's own queue, which keeps the order: a page that's
+     * closed and opened again is open on the computer too.
+     */
+    private fun send(what: suspend CoroutineScope.() -> Unit) = scope.launch(start = CoroutineStart.UNDISPATCHED, block = what)
+
     /** The whole list. [again]: GitHub is looked at again too. [opens]: the page comes up. */
     fun load(again: Boolean = false, opens: Boolean = false) {
-        synchronized(lock) {
+        val mine = synchronized(lock) {
             if (asking > 0 && !again && !opens) return
             asking++
+            ++sent
         }
         _held.update { it.copy(asking = true, failed = null) }
-        scope.launch {
+        send {
             var list: PullList? = null
             var failed: String? = null
             try {
@@ -144,7 +158,11 @@ class PullsFeed(private val scope: CoroutineScope, private val ask: suspend (Cli
                 synchronized(lock) {
                     asking--
                     val held = waiting.toList().also { waiting.clear() }
-                    _held.update { it.copy(list = list ?: it.list, failed = failed, asking = asking > 0) }
+                    val newest = mine > answered
+                    if (newest && list != null) answered = mine
+                    _held.update {
+                        if (newest) it.copy(list = list ?: it.list, failed = failed, asking = asking > 0) else it.copy(asking = asking > 0)
+                    }
                     held.forEach(::take)
                 }
             }
@@ -154,7 +172,7 @@ class PullsFeed(private val scope: CoroutineScope, private val ask: suspend (Cli
     /** What the computer sends by itself: a change, or the whole list in place of too many. */
     fun heard(m: ServerMessage.Reply) {
         when (m.type) {
-            "pull_requests" -> PullList.of(m.raw)?.let { list -> _held.update { it.copy(list = list) } }
+            "pull_requests" -> PullList.of(m.raw)?.let { list -> _held.update { it.copy(list = list, failed = null) } }
             "pull_requests_changed" -> PullChange.of(m.raw)?.let(::take)
         }
     }
@@ -166,7 +184,7 @@ class PullsFeed(private val scope: CoroutineScope, private val ask: suspend (Cli
                 return
             }
             when (val taken = _held.value.list?.take(change)) {
-                is PullList.Taken.Applied -> _held.update { it.copy(list = taken.list) }
+                is PullList.Taken.Applied -> _held.update { it.copy(list = taken.list, failed = null) }
                 PullList.Taken.Known -> Unit
                 // Nobody looks at it any more: the next opening asks for the whole.
                 PullList.Taken.Lost, null -> if (showing > 0) load()

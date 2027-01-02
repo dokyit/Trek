@@ -151,6 +151,32 @@ fn state_of(change: impl FnOnce(&mut Pull)) -> (PullState, bool) {
 }
 
 #[test]
+fn one_that_may_be_ready_is_marked_as_that() {
+    let may_be = |pulls: &Pulls, viewer| {
+        let g = groups(pulls, Some(viewer), &|_| false);
+        g[0].rows[0].may_be_ready
+    };
+    let one = |change: fn(&mut Pull)| {
+        let mut p = pull(1, "a", "main");
+        change(&mut p);
+        list(vec![p])
+    };
+    // GitHub is still working out whether it merges.
+    let unknown = one(|p| p.mergeable = Mergeable::Unknown);
+    assert!(may_be(&unknown, "me") && !may_be(&unknown, "someone"));
+    // Known well enough: ready, or not.
+    assert!(!may_be(&one(|_| ()), "me"));
+    assert!(!may_be(&one(|p| p.clean = false), "me"));
+    let waits = one(|p| (p.mergeable, p.review) = (Mergeable::Unknown, Review::Required));
+    assert!(!may_be(&waits, "me"));
+    // Into a branch whose own pull request may be over, with more closed ones than were given.
+    let mut pulls = list(vec![pull(2, "b", "a")]);
+    assert!(!may_be(&pulls, "me"));
+    pulls.closed_whole = false;
+    assert!(may_be(&pulls, "me"));
+}
+
+#[test]
 fn ready_is_only_what_github_says_is() {
     assert_eq!(state_of(|_| ()), (Ready, true));
     assert_eq!(
@@ -209,4 +235,27 @@ fn what_needs_the_user() {
         ..pull(1, "a", "main")
     }]);
     assert!(!groups(&nobody, None, &|_| false)[0].needs_you());
+}
+
+#[test]
+fn one_from_a_fork_comes_after_the_branch_it_goes_into() {
+    let mut pulls = list(vec![pull(1, "feature", "main"), pull(2, "x", "feature")]);
+    pulls.open[1].fork = true;
+    assert_eq!(
+        told(&pulls),
+        [vec![(1, Ready, true, None), (2, After, false, Some(1))]]
+    );
+    // A fork's own branch of that name is another.
+    pulls.open[0].fork = true;
+    assert_eq!(told(&pulls).len(), 2);
+}
+
+#[test]
+fn one_whose_checks_are_not_known_is_never_ready() {
+    let mut pulls = list(vec![pull(1, "a", "main")]);
+    pulls.open[0].checks = None;
+    assert_eq!(told(&pulls), [[(1, Open, false, None)]]);
+    // Some failed, and not how many: that needs the user all the same.
+    pulls.open[0].fails = true;
+    assert_eq!(told(&pulls), [[(1, Failing, true, None)]]);
 }

@@ -42,7 +42,7 @@ The server listens on the local network at that port under the name "Trek test (
 ./.agents/skills/verify-trek/scripts/trek-dev control pulls-demo list
 ```
 
-gives the isolated app four made-up projects with pull requests of every kind, from a made-up `gh` in the disposable data folder (nothing goes to GitHub), and threads for most of them. Open Pull requests on a phone paired with `pair-device`. Then `pulls-demo moved` (the stack's first is merged, the next is ready), `empty`, `signed-out`, `limited` and `offline`: an open page follows within about five seconds, or as it's pulled down. Without a computer, the apps' own demo has the page too: `-TrekDemo YES -TrekTab pulls` on iOS, with `-TrekPulls empty|signed-out|limited|long` for its other states, and `PullShots` draws Android's.
+gives the isolated app (on macOS and Linux: its made-up `gh` is a shell script) four made-up projects with pull requests of every kind, from a made-up `gh` in the disposable data folder (nothing goes to GitHub), and threads for most of them. Open Pull requests on a phone paired with `pair-device`. Then `pulls-demo moved` (the stack's first is merged, the next is ready), `empty`, `signed-out`, `limited` and `offline`: an open page follows within about five seconds, or as it's pulled down. Without a computer, the apps' own demo has the page too: `-TrekDemo YES -TrekTab pulls` on iOS, with `-TrekPulls empty|signed-out|limited|long` for its other states, and `PullShots` draws Android's.
 
 ### Notifications through iCloud
 

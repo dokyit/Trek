@@ -129,11 +129,13 @@ private fun PullRequestsScreen(model: AppModel, nav: Nav, host: HostUi) {
     fun name(project: String) = projects.firstOrNull { it.id == project }?.name
     val problems = held.problems(computer, { Clock.day(it) }, ::name)
     val blocked = pulls.isEmpty() && held.blocked
+    // The last ask had no answer, and the list is the one from before it.
+    val missed = held.failed?.takeIf { host.connected && !held.waits }
 
     val scroll = rememberLazyListState()
     // At the top it stays there: a line from the computer, or the first row's heading, comes in above
     // what was the first, which the list would hold on to.
-    val first = Triple(host.connected, held.list?.status?.problems, pulls.isNotEmpty())
+    val first = listOf(host.connected, missed, held.list?.status?.problems, pulls.isNotEmpty())
     remember(first) {
         Snapshot.withoutReadObservation {
             if (scroll.firstVisibleItemIndex == 0 && scroll.firstVisibleItemScrollOffset == 0 && !scroll.isScrollInProgress) scroll.requestScrollToItem(0)
@@ -180,7 +182,7 @@ private fun PullRequestsScreen(model: AppModel, nav: Nav, host: HostUi) {
                         )
                     }
                 }
-                if (!blocked) items(problems) {
+                items(listOfNotNull(missed) + if (blocked) emptyList() else problems) {
                     Text(it, style = TrekType.subheadline, color = c.muted, modifier = Modifier.padding(vertical = 6.dp))
                 }
                 if (pulls.isEmpty() && !host.connected) {

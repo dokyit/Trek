@@ -1819,12 +1819,15 @@ stands on.
 `needs_you` is said of `needs_review`, and of `ready`, `failing` and `changes_requested` on the user's
 own pull requests: those they opened, and those a thread here is on. Where GitHub doesn't say (it's
 still working out whether it merges, this login may not read the checks, the one it stands on may be
-among those not read) the state is `open`, never `ready`.
+among those not read) the state is `open`, never `ready`, and `status.problems` has the project under
+`failed` when something about its open ones wasn't given, or one of the user's own may be ready and
+GitHub doesn't say enough to tell: one that needs the user may not be marked.
+Where GitHub says checks failed and not how many, the state is `failing` with no `failed`.
 
 `status.problems` says what couldn't be read: `no_gh` (the GitHub CLI isn't on the computer), `offline`
 and `limited` (GitHub wants fewer questions, `until` then) are about all of it, `signed_out` (the
 GitHub CLI has no login) too unless it has `project_ids`: those on a server it has none for.
-`no_access`, `failed` and `not_asked` (past the 40 repositories that are read) about `project_ids`. What
+`no_access`, `failed` (not read, or not all of it) and `not_asked` (past the 40 repositories that are read) about `project_ids`. What
 was read before stays listed, from `read_at`, except where there's no access any more. `left_out`
 counts open pull requests that aren't listed: 50 are read of a repository, and a list has at most 200
 open and 40 closed. `no_projects`: no project is on GitHub.

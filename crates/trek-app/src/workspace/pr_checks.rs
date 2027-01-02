@@ -529,10 +529,15 @@ impl PrChecks {
         self.pause = None;
     }
 
-    /// How much of its limit GitHub says is left, with an answer.
+    /// How much of its limit GitHub says is left, with an answer. A wait that's longer already (the
+    /// other kind of request has a limit of its own) stays as long.
     pub(super) fn rate_left(&mut self, limit: u64, left: u64, reset_at: i64) {
         if left.saturating_mul(100) < limit.saturating_mul(RATE_FLOOR_PERCENT) {
-            self.pause = Some(Pause::Limited { until: reset_at });
+            let until = match self.pause {
+                Some(Pause::Limited { until }) => until.max(reset_at),
+                _ => reset_at,
+            };
+            self.pause = Some(Pause::Limited { until });
         }
     }
 
@@ -2170,6 +2175,13 @@ mod tests {
             r#"{"resources":{"graphql":{"limit":5000,"remaining":4000,"reset":100},"core":{"limit":5000,"remaining":4000,"reset":200}}}"#,
         );
         assert_eq!(p.pause, None);
+
+        // The list of pull requests hears of one kind alone: a longer wait stays as long.
+        p.rate_left(5_000, 100, 200_000);
+        p.rate_left(5_000, 100, 100_000);
+        assert_eq!(p.pause, Some(Pause::Limited { until: 200_000 }));
+        p.rate_left(5_000, 100, 300_000);
+        assert_eq!(p.pause, Some(Pause::Limited { until: 300_000 }));
 
         // Its own count holds whatever GitHub says.
         let mut p = PrChecks::default();

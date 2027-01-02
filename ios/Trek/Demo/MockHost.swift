@@ -49,6 +49,8 @@ final class MockHost: Backend {
     private var cardRerun = false
     /// The pull requests' page is open on the phone.
     var pullsOpen = false
+    /// What changes a moment after it opens did.
+    var pullsChanged = false
     let host: HostInfo
     /// What it says it runs on (`machine_info`).
     private let platform: String

@@ -175,19 +175,57 @@ struct PullRequestsTests {
         await second.value
     }
 
+    /// Asked twice, and answered the other way round: the later ask's answer stands. What changed
+    /// before an answer came is kept for it.
+    @Test func answersAndChangesMayComeInAnyOrder() async throws {
+        let (model, link, mac) = connect(features: ["pull_requests"])
+        let feed = model.pullsFeed(on: link)
+        let page = Task { await feed.run(model) }
+        while mac.pulls.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        feed.ask(model, again: true)
+        let asks = mac.sent.filter { $0.message.asksForPulls }.map(\.id)
+        try #require(asks.count == 2)
+        mac.onMessage?(.pullRequestsChanged(PullChange(from: 9, rev: 10, pulls: [Self.row(2)])))
+        mac.onMessage?(.pullRequests(re: asks[1], PullList(rev: 9, pulls: [Self.row(1)])))
+        mac.onMessage?(.pullRequests(re: asks[0], PullList(rev: 3, pulls: [])))
+        #expect(feed.list?.rev == 10 && feed.list?.pulls.count == 2)
+        #expect(mac.pulls == ["pull_requests", "pull_requests"])
+        // Closed: a change it can't place asks for nothing, as that would open the page again.
+        page.cancel()
+        await page.value
+        mac.onMessage?(.pullRequestsChanged(PullChange(from: 40, rev: 41)))
+        #expect(mac.pulls.last == "pull_requests_close")
+    }
+
+    /// An ask with no answer leaves the list, and is said until the computer is heard again.
+    @Test func aFailedAskKeepsTheListAndIsSaid() async throws {
+        let (model, link, mac) = connect(features: ["pull_requests"])
+        let feed = model.pullsFeed(on: link)
+        feed.take(PullList(rev: 1, pulls: [Self.row(1)]))
+        feed.ask(model, again: true)
+        mac.onMessage?(.error(re: mac.sent.last?.id, code: .hostError, message: "No answer."))
+        #expect(feed.list?.pulls.count == 1 && link.unanswered[.pulls] == "No answer.")
+        mac.onMessage?(.pullRequestsChanged(PullChange(from: 1, rev: 2)))
+        #expect(link.unanswered[.pulls] == nil)
+    }
+
     @Test func aListReadAWhileAgoSaysFromWhen() {
         let (_, link, _) = connect(features: ["pull_requests"])
         let feed = PullsFeed(link: link)
         let now = Date(timeIntervalSince1970: 1_798_000_000)
         let ms = Int64(now.timeIntervalSince1970 * 1000)
         func read(_ ago: Int64, _ problems: [PullProblem]? = nil) -> Int64? {
-            feed.take(PullList(rev: 1, pulls: [Self.row(1)], status: PullStatus(readAt: ms - ago * 60_000, problems: problems)))
+            feed.take(PullList(rev: 1, pulls: [Self.row(1, .ready, needs: true)], status: PullStatus(readAt: ms - ago * 60_000, problems: problems)))
             return feed.from(now: now)
         }
         #expect(read(4) == nil)
         #expect(read(11) == ms - 11 * 60_000)
         #expect(read(4, [PullProblem(why: .limited)]) != nil)
-        #expect(read(4, [PullProblem(why: .noAccess)]) == nil)
+        // What was read before stays listed, whatever the reason.
+        for why in [PullProblem.Why.signedOut, .noGh, .failed, .offline] { #expect(read(4, [PullProblem(why: why)]) != nil) }
+        #expect(read(4, [PullProblem(why: .failed, projectIds: ["p1"])]) != nil)
+        #expect(read(4, [PullProblem(why: .failed, projectIds: ["p2"])]) == nil, "nothing of it is listed")
+        #expect(read(4, [PullProblem(why: .noAccess, projectIds: ["p1"])]) == nil)
         link.connection = .offline("")
         #expect(read(4) != nil)
     }
@@ -212,6 +250,8 @@ struct PullRequestsTests {
         // The rest was read: this is said over it.
         #expect(said(PullStatus(readAt: 5, problems: [PullProblem(why: .signedOut, projectIds: ["p2"])])) == ["GitHub isn't signed in for tidepool."])
         #expect(!feed.blocked)
+        // Not all of it was read: one that needs the user may be missing.
+        #expect(said(PullStatus(readAt: 5, problems: [PullProblem(why: .failed, projectIds: ["p2"])])) == ["Couldn't read everything in tidepool from GitHub."])
         // The computer has its name where there are several.
         #expect(said(PullStatus(problems: [PullProblem(why: .offline)]), computer: "Studio") == ["Studio can't reach GitHub."])
         // All read, and nothing.

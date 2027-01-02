@@ -21,6 +21,11 @@ final class PullsFeed {
     /// Pages showing it: an iPad may have two up for a moment as its window changes.
     @ObservationIgnored private var showing = 0
     @ObservationIgnored private var asking = 0
+    /// The asks sent, and the last of them whose answer is the list: answers may come in any order.
+    @ObservationIgnored private var sent = 0
+    @ObservationIgnored private var answered = 0
+    /// What changed while the whole list was on its way: either may come first.
+    @ObservationIgnored private var waiting: [PullChange] = []
     @ObservationIgnored private var aging: Task<Void, Never>?
 
     init(link: HostLink) { self.link = link }
@@ -59,9 +64,18 @@ final class PullsFeed {
     func ask(_ model: AppModel, again: Bool = false, opens: Bool = false, done: @escaping () -> Void = {}) {
         guard asking == 0 || again || opens else { return done() }
         asking += 1
+        sent += 1
+        let mine = sent
         model.request(.pullRequests(again: again), on: link) { [weak self] reply in
-            self?.asking -= 1
-            if case .pullRequests(_, let list) = reply { self?.take(list) }
+            guard let self else { return done() }
+            asking -= 1
+            if case .pullRequests(_, let list) = reply, mine > answered {
+                answered = mine
+                take(list)
+            }
+            let held = waiting
+            waiting = []
+            for change in held { take(change, model) }
             done()
         }
     }
@@ -76,25 +90,40 @@ final class PullsFeed {
 
     func take(_ list: PullList) {
         if self.list != list { self.list = list }
+        answers()
     }
 
-    /// What changed. One that goes on from another list than this asks for the whole.
+    /// The list is as it is now: an ask that had no answer is no matter any more.
+    private func answers() {
+        if link.unanswered[.pulls] != nil { link.unanswered[.pulls] = nil }
+    }
+
+    /// What changed. One that goes on from another list than this asks for the whole, while the page
+    /// is open: to ask is to open it.
     func take(_ change: PullChange, _ model: AppModel) {
-        guard var now = list else { return ask(model) }
-        switch now.take(change) {
-        case .applied: list = now
+        guard asking == 0 else { return waiting.append(change) }
+        var now = list
+        switch now?.take(change) {
+        case .applied:
+            list = now
+            answers()
         case .known: break
-        case .lost: ask(model)
+        case .lost, nil: if showing > 0 { ask(model) }
         }
     }
 
     // MARK: What the page says about it
 
     /// When the list is from, where that isn't now: the computer is away, GitHub couldn't be
-    /// asked, or it's been a while.
+    /// read for some of it, or it's been a while.
     func from(now: Date = .now) -> Int64? {
         guard let list, let read = list.status.readAt else { return nil }
-        let held = (list.status.problems ?? []).contains { $0.why == .offline || $0.why == .limited }
+        let held = (list.status.problems ?? []).contains { p in
+            // (What there's no access to is gone from the list.)
+            guard p.why != .noAccess, p.why != .notAsked else { return false }
+            guard let of = p.projectIds, !of.isEmpty else { return true }
+            return needs.contains { of.contains($0.projectId) }
+        }
         let old = now.timeIntervalSince1970 - Double(read) / 1000 > Self.fresh
         return link.connection != .connected || held || old ? read : nil
     }
@@ -126,7 +155,7 @@ final class PullsFeed {
             case .noAccess: return "Your GitHub account can't see \(of)."
             case .offline: return "\(computer ?? "Your computer") can't reach GitHub."
             case .limited: return p.until.map { "GitHub asked Trek to wait until \(When.clock($0))." } ?? "GitHub asked Trek to wait a while."
-            case .failed: return "Couldn't read \(of) from GitHub."
+            case .failed: return "Couldn't read everything in \(of) from GitHub."
             case .notAsked: return "Not read, too many projects: \(of)."
             }
         }

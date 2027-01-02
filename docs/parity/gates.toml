@@ -145,7 +145,6 @@ unclaimed = [
 "crates/trek-app/src/workspace/node_setup.rs" = 1
 "crates/trek-app/src/workspace/phone_use.rs" = 1
 "crates/trek-app/src/workspace/predicting.rs" = 12
-"crates/trek-app/src/workspace/pulls/github_tests.rs" = 1
 "crates/trek-app/src/workspace/purchase.rs" = 1
 "crates/trek-app/src/workspace/review.rs" = 3
 "crates/trek-app/src/workspace/secret_queue.rs" = 1
