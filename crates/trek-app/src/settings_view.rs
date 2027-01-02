@@ -546,6 +546,8 @@ pub struct SettingsView {
     /// Trek on iPhone. First on Windows, where the iPhone app can't be built.
     pub(super) pair_in_browser: bool,
     icon_file: Probe<(String, bool)>,
+    /// The languages the system's own recognizer takes dictation in, read once.
+    dictation_languages: Probe<Vec<crate::dictate::tongues::Tongue>>,
     /// Trek's data folder, found once (finding it makes sure it exists).
     pub(super) data_dir: std::path::PathBuf,
     installing_agents: Started,
@@ -851,6 +853,16 @@ impl SettingsView {
             if route != Route::Settings(SettingsPage::Project) {
                 this.icon_file.invalidate();
             }
+            // None read: the system didn't say, so it's asked again on the next visit.
+            if route != Route::Settings(SettingsPage::General)
+                && this
+                    .dictation_languages
+                    .value
+                    .as_ref()
+                    .is_some_and(Vec::is_empty)
+            {
+                this.dictation_languages.invalidate();
+            }
             // Leaving the page hides a shown password and drops an edit under way.
             #[cfg(any(target_os = "macos", target_os = "linux"))]
             if route != Route::Settings(SettingsPage::Passwords) {
@@ -1081,6 +1093,7 @@ impl SettingsView {
             snapshots: Probe::default(),
             local: Probe::default(),
             icon_file: Probe::default(),
+            dictation_languages: Probe::default(),
             firewall: Probe::default(),
             pair_in_browser: !crate::words::is_mac(),
             data_dir: trek_core::paths::data_dir(),

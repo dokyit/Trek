@@ -13,7 +13,7 @@ use std::sync::atomic::AtomicBool;
 pub struct Pass<'a> {
     pub audio: &'a [f32],
     pub offset: usize,
-    /// The take's language once it's kept (Whisper's id), else Whisper guesses.
+    /// The language it's in (Whisper's id), else Whisper guesses.
     pub language: Option<i32>,
     /// The take's last pass, after ✓: worth more care (beam search, and decoding again warmer
     /// when unsure) than the ones that show the text as it comes.
@@ -132,6 +132,18 @@ mod engine {
     }
 
     impl Decoder {
+        /// Each language's chance of being the one spoken in `audio` (its first 30 s), by
+        /// Whisper's id: a pass of the encoder over its whole window.
+        pub fn languages(&mut self, audio: &[f32]) -> Result<Vec<f32>, String> {
+            let threads = threads() as usize;
+            let sound = audio.len().min(FULL_WINDOW * AUDIO_FRAME);
+            self.0
+                .pcm_to_mel(&audio[..sound], threads)
+                .and_then(|()| self.0.lang_detect(0, threads))
+                .map(|(_, chances)| chances)
+                .map_err(|e| e.to_string())
+        }
+
         pub fn decode(&mut self, pass: Pass) -> Result<Decoded, String> {
             let kept = pass.language.and_then(whisper_rs::get_lang_str);
             let decoded = self.run(&pass, kept, None)?;
@@ -246,6 +258,9 @@ mod none {
     }
 
     impl Decoder {
+        pub fn languages(&mut self, _: &[f32]) -> Result<Vec<f32>, String> {
+            Err("no whisper.cpp in this build".into())
+        }
         pub fn decode(&mut self, _: Pass) -> Result<Decoded, String> {
             Err("no whisper.cpp in this build".into())
         }
