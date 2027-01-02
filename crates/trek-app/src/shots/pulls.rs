@@ -358,7 +358,7 @@ case "$1 $2" in
 esac
 "#;
     let script = script
-        .replace("DIR", &dir.to_string_lossy())
+        .replace("DIR", &dir.to_string_lossy().replace('\'', r"'\''"))
         .replace("ME", ME);
     std::fs::write(&gh, script)?;
     #[cfg(unix)]
@@ -381,6 +381,7 @@ fn projects(ws: &Entity<Workspace>, dir: &Path, cx: &mut App) -> anyhow::Result<
             &["init", "-q", "-b", "main"][..],
             &["config", "user.email", "demo@example.com"],
             &["config", "user.name", "Demo"],
+            &["config", "commit.gpgsign", "false"],
             &["commit", "-q", "--allow-empty", "-m", "First"],
             &["remote", "add", "origin", &origin],
         ] {
@@ -459,7 +460,8 @@ pub fn run(ws: &Entity<Workspace>, arg: &str, cx: &mut App) -> anyhow::Result<()
     std::fs::create_dir_all(&dir)?;
     let gh = github(&dir, state)?;
     if first {
-        projects(ws, &dir, cx)?;
+        // Half made, it isn't taken for made the next time.
+        projects(ws, &dir, cx).inspect_err(|_| drop(std::fs::remove_dir_all(&dir)))?;
     }
     ws.update(cx, |ws, cx| {
         ws.pr_checks.set_gh_path(Some(gh));

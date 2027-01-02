@@ -6,22 +6,44 @@ use super::{LiveThread, Workspace};
 use trek_core::steps::{Change, Steps};
 use trek_core::store::Store;
 
+/// Something that happened to a thread's list. Whether it changed it.
+pub(super) type Happened = Box<dyn FnOnce(&mut Steps) -> bool>;
+
 impl LiveThread {
-    /// The list Trek kept, for a thread that hasn't one in hand.
-    pub(super) fn read_steps(&mut self, store: &Store, id: &str) {
+    /// The list Trek kept, for a thread that hasn't one in hand. False where it can't be read now.
+    pub(super) fn read_steps(&mut self, store: &Store, id: &str) -> bool {
         if self.steps.is_none() {
-            self.steps = store.steps(id).unwrap_or_else(|e| {
-                tracing::warn!("read the steps of {id}: {e:#}");
-                None
-            });
+            match store.steps(id) {
+                Ok(steps) => self.steps = steps,
+                Err(e) => {
+                    tracing::warn!("read the steps of {id}: {e:#}");
+                    return false;
+                }
+            }
         }
+        true
     }
 
-    fn keep_steps(&self, store: &Store, id: &str) {
-        if let Some(steps) = &self.steps
-            && let Err(e) = store.set_steps(id, steps)
-        {
-            tracing::warn!("keep the steps of {id}: {e:#}");
+    /// Take in what happened to the list, and keep it. What the store can't read or write now waits
+    /// for the next change or the transcript's next save, so the list it has is never written over
+    /// unread.
+    pub(super) fn save_steps(&mut self, store: &Store, id: &str) {
+        if self.steps_happened.is_empty() && !self.steps_unsaved || !self.read_steps(store, id) {
+            return;
+        }
+        let steps = self.steps.get_or_insert_default();
+        for happened in self.steps_happened.drain(..) {
+            self.steps_unsaved |= happened(steps);
+        }
+        // Said once its turn was over: nothing on it is under way.
+        if self.turn_started.is_none() {
+            steps.rest();
+        }
+        if self.steps_unsaved {
+            match store.set_steps(id, steps) {
+                Ok(()) => self.steps_unsaved = false,
+                Err(e) => tracing::warn!("keep the steps of {id}: {e:#}"),
+            }
         }
     }
 
@@ -34,36 +56,25 @@ impl LiveThread {
         change: Change,
         now: i64,
     ) {
-        // A thread at work that wasn't opened this run: what changes is the list it had.
-        self.read_steps(store, id);
-        let steps = self.steps.get_or_insert_default();
-        let changed = steps.apply(agent, change, now);
-        // Said once its turn was over: nothing on it is under way.
-        if self.turn_started.is_none() {
-            steps.rest();
-        }
-        if changed {
-            self.keep_steps(store, id);
-        }
+        let agent = agent.to_string();
+        (self.steps_happened).push(Box::new(move |steps| steps.apply(&agent, change, now)));
+        self.save_steps(store, id);
     }
 
     /// The user asks for something else.
     pub(super) fn steps_past(&mut self, store: &Store, id: &str) {
-        self.read_steps(store, id);
-        if let Some(steps) = self.steps.as_mut().filter(|s| !s.past) {
-            steps.past = true;
-            self.keep_steps(store, id);
-        }
+        self.steps_happened.push(Box::new(|steps| {
+            !steps.steps.is_empty() && !std::mem::replace(&mut steps.past, true)
+        }));
+        self.save_steps(store, id);
     }
 
     /// The conversation goes back to before some of it: how far the list had come then, nobody
     /// knows.
     pub(super) fn steps_gone(&mut self, store: &Store, id: &str) {
-        self.read_steps(store, id);
-        if self.steps.is_some() {
-            self.steps = Some(Steps::default());
-            self.keep_steps(store, id);
-        }
+        self.steps_happened
+            .push(Box::new(|steps| std::mem::take(steps) != Steps::default()));
+        self.save_steps(store, id);
     }
 }
 

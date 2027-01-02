@@ -260,6 +260,29 @@ class PullRequestsTest {
         page.cancel()
     }
 
+    /**
+     * A whole list comes unasked while an ask is on its way: the newer of the two stands. After it, a
+     * computer that was started again counts from the beginning.
+     */
+    @Test fun anOlderAnswerDoesNotReplaceAListThatCameUnasked() = runTest {
+        for ((unasked, answer) in listOf(11L to 10L, 10L to 11L)) {
+            val mac = Computer(this)
+            mac.feed.load()
+            runCurrent()
+            mac.feed.heard(whole(unasked, unasked))
+            mac.feed.heard(changed(11, 12, 12))
+            mac.answers.removeFirst().complete(whole(answer, answer))
+            runCurrent()
+            assertEquals(12L, mac.feed.held.value.list?.rev)
+            assertEquals(listOf(11L, 12L), mac.keys)
+            mac.feed.load()
+            runCurrent()
+            mac.answers.removeFirst().complete(whole(1, 1))
+            runCurrent()
+            assertEquals(1L, mac.feed.held.value.list?.rev)
+        }
+    }
+
     /** Whatever order the app's own tasks are run in: the close goes out before the next opening. */
     @Test fun aPageOpenedAgainIsHeardOfAfterItWasClosed() = runTest {
         val tasks = ArrayDeque<Runnable>()

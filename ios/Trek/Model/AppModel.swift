@@ -864,8 +864,7 @@ final class AppModel {
         case .unlisted(let t):
             setUnlisted(qualify(t, on: link))
         case .pullRequests(let re, let list):
-            // Without a question: what was sent before it was too much to go on from.
-            if re == nil { pullsFeed(on: link).take(list) } else { link.reply(re, message) }
+            if re == nil { pullsFeed(on: link).heard(list) } else { link.reply(re, message) }
         case .pullRequestsChanged(let change):
             pullsFeed(on: link).take(change, self)
         case .phoneUpdate(let update):
