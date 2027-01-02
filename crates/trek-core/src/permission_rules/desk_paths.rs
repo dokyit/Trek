@@ -7,6 +7,7 @@
 //! left is another bot's command the owner allowed (docs/career.md, "What's left").
 
 use super::shell::{Line, Part, Word};
+use super::work;
 use std::path::{Path, PathBuf};
 
 /// A path, its folders in one case.
@@ -26,25 +27,44 @@ pub(super) fn reads(line: &Line, cwd: Option<&Path>) -> Option<Option<String>> {
     .filter_map(|p| folders(&p.display().to_string(), None))
     .collect();
     roots.dedup();
-    let mut at = cwd.and_then(|c| folders(&c.display().to_string(), None));
+    // Where it is. A `cd` may go to one of two places, as Windows and sh read backslashes
+    // differently: first as if each parted folders, last as sh reads it.
+    let mut at = vec![cwd.and_then(|c| folders(&c.display().to_string(), None))];
     for part in &line.parts {
         let program = part.program().unwrap_or_default();
         if matches!(program.as_str(), "cd" | "pushd" | "chdir" | "set-location") {
             at = match part.words.iter().skip(1).find(|w| !w.text.starts_with('-')) {
-                Some(to) => spellings(to).iter().find_map(|s| folders(s, at.as_deref())),
-                None if part.words.len() == 1 => folders("~", None),
-                None => None,
+                Some(to) => goes_to(to, &at),
+                None if part.words.len() == 1 => vec![folders("~", None)],
+                None => vec![None],
             };
             continue;
         }
-        if roots
-            .iter()
-            .any(|root| reads_in(part, &program, at.as_deref(), root, line.parts.len() > 1))
-        {
+        let more = line.parts.len() > 1;
+        if at.iter().any(|at| {
+            (roots.iter()).any(|root| reads_in(part, &program, at.as_deref(), root, more))
+        }) {
             return Some(Some(part.display()));
         }
     }
     None
+}
+
+/// Where a `cd` to `to` goes from `at`, both as [`reads`] has them.
+fn goes_to(to: &Word, at: &[Option<Folders>]) -> Vec<Option<Folders>> {
+    let all = spellings(to);
+    let goes = |from: &Option<Folders>| all.iter().find_map(|s| folders(s, from.as_deref()));
+    let mut out: Vec<_> = at.iter().map(goes).collect();
+    // (Not one that only ends in a backslash: `cd C:\x\ && …`.)
+    let escaped = |raw: &String| raw.trim_end().contains("\\ ");
+    if to.raw.as_ref().is_some_and(escaped)
+        && let Some(from) = at.last()
+    {
+        out.truncate(1);
+        out.push(folders(&to.text, from.as_deref()).or_else(|| goes(from)));
+    }
+    out.dedup();
+    out
 }
 
 /// Programs that say a path, or a file's name, and nothing of what's in it.
@@ -129,6 +149,7 @@ fn goes_through(part: &Part, program: &str, more: bool) -> bool {
         // One that runs another, or a shell's own words (`sudo rg`, `xargs grep -r`).
         _ => (part.words.iter().enumerate().skip(1)).any(|(i, w)| {
             part.wraps_from.is_some_and(|from| i >= from) && {
+                work::copied(&part.words[i..]);
                 let mut rest = Part::default();
                 rest.words = part.words[i..].to_vec();
                 let program = super::shell::program_name(&w.text);
@@ -166,6 +187,8 @@ fn spellings(word: &Word) -> Vec<String> {
     for text in [Some(word.text.clone()), windows].into_iter().flatten() {
         for (at, c) in text.char_indices() {
             if matches!(c, '=' | '@' | ':' | ',') {
+                // (Each is then read as a path: see [`folders`].)
+                work::text(&text[at..]);
                 out.push(text[at + 1..].to_string());
             }
         }
@@ -182,6 +205,7 @@ fn spellings(word: &Word) -> Vec<String> {
 /// The folders of `text`, a path from `at` unless it's whole. `None`: it can't be told where it
 /// starts.
 fn folders(text: &str, at: Option<&[String]>) -> Option<Folders> {
+    work::spend(40 + text.len() / 6 + 4 * text.matches('/').count());
     let text = text
         .trim_matches(|c| matches!(c, '"' | '\''))
         .to_lowercase();
@@ -199,7 +223,12 @@ fn folders(text: &str, at: Option<&[String]>) -> Option<Folders> {
         }
         None if text.starts_with('/') || drive => (vec![], text.replace('\\', "/")),
         None if text.starts_with(['$', '%', '`']) => return None,
-        None => (at?.to_vec(), text),
+        None => {
+            let at = at?;
+            // (One `cd` after another makes it long.)
+            work::spend(3 * at.len());
+            (at.to_vec(), text)
+        }
     };
     for f in rest.split('/') {
         match f {
@@ -239,8 +268,10 @@ fn against(path: &[String], root: &[String]) -> Where {
         if p.contains("**") || p.contains('{') && !p.contains('}') {
             return Where::Inside;
         }
-        let open = p.contains(['$', '[', '{', '(', '`', '%', '!']);
-        if !(p == r || open || p.contains(['*', '?']) && super::glob(p, r)) {
+        // (By bytes: looked for in every path a long word may hold.)
+        let mut bytes = p.bytes();
+        let open = bytes.any(|b| matches!(b, b'$' | b'[' | b'{' | b'(' | b'`' | b'%' | b'!'));
+        if !(p == r || open || p.bytes().any(|b| matches!(b, b'*' | b'?')) && super::glob(p, r)) {
             return Where::Elsewhere;
         }
     }
@@ -259,9 +290,16 @@ mod tests {
             .is_some_and(|v| v.action == RuleAction::Deny)
     }
 
+    /// A data folder with a space in its path.
+    fn spaced() -> std::path::PathBuf {
+        let tests = std::env::temp_dir().join("trek-core-tests");
+        crate::paths::isolate_thread(tests.join("Application Support/trek"));
+        crate::paths::data_dir()
+    }
+
     #[test]
     fn no_spelling_of_the_cvs_folder_is_read() {
-        let data = crate::paths::data_dir();
+        let data = spaced();
         let d = data.display().to_string().replace('\\', "/");
         let d = d.replace(' ', "\\ ");
         for line in [
@@ -325,6 +363,15 @@ mod tests {
         ] {
             assert!(refused(line, None), "{line}");
         }
+        // A `cd` first: its backslashes are the path's own.
+        let bots = spaced().join("bots").display().to_string();
+        let bots = bots.replace('/', "\\");
+        for line in [
+            format!("cd \"{bots}\\desk\"; cat ab/CV.md"),
+            format!("cd \"{bots}\"; cd .\\desk\\ab; cat CV.md"),
+        ] {
+            assert!(refused(&line, None), "{line}");
+        }
         let cmd = super::super::Call {
             in_cmd: true,
             ..Call::command("Bash", r"type %APPDATA%\trek\Trek\data\bots\desk\ab\CV.md")
@@ -334,13 +381,16 @@ mod tests {
 
     #[test]
     fn other_work_goes_on() {
-        let data = crate::paths::data_dir();
+        let data = spaced();
         let d = data.display().to_string().replace('\\', "/");
         let d = d.replace(' ', "\\ ");
         for line in [
             "cat D/bots/b1/notes.md",
             "rg phone D/worktrees/x",
             "cd D/worktrees/x && rg phone && cat src/*.rs",
+            "cd D/worktrees/a\\ b && rg phone && cat src/*.rs",
+            r"cd C:\work\my\app && cd .. && git add .",
+            r"cd C:\work\my\ && cd .. && rg phone",
             "ls D/bots",
             "ls -la ~",
             "cp notes.md ~",

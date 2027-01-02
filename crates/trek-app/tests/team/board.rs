@@ -2,6 +2,7 @@
 //! agents use it over the real channel.
 
 use super::common::{self, Trek, open_with, run};
+use super::stop::at_work;
 use super::{call, heard_out, pass, team_of};
 use gpui_kit::TestAppContext;
 use serde_json::json;
@@ -950,6 +951,193 @@ fn the_next_job_begins_with_a_clean_board() {
     });
 }
 
+/// A start that came to nothing begins no job: the one before keeps its board and its agents.
+#[test]
+fn a_start_that_fails_leaves_the_board() {
+    run(async |cx| {
+        let db = common::new_project("failed-start").join("trek.sqlite");
+        let project = common::new_project("failed-start-project");
+        let mut s = common::settings();
+        s.tools.team_board = true;
+        s.user_projects.push(project.display().to_string());
+        let store = trek_core::store::Store::open(&db).expect("store");
+        store.ensure_project(&project).expect("project");
+        let (ws, root, window) = common::launch(cx, store, s);
+        let trek = Trek {
+            ws,
+            root,
+            window,
+            project,
+        };
+        let (lead, ids) = team_of(&trek, cx, &["Parser"]).await;
+        let found = json!({ "kind": "found", "text": "The old job's" });
+        call(&trek, cx, &ids[0], "team_post", found).await.unwrap();
+        trek.update(cx, |ws, cx| ws.stop_team(&lead, cx));
+        let at = lead.clone();
+        trek.wait(cx, "the job to end", move |ws| {
+            ws.team_of(&at).unwrap().count(Stands::live) == 0
+        })
+        .await;
+        std::thread::sleep(Duration::from_millis(5));
+        trek.update(cx, |ws, cx| {
+            ws.send_to(&lead, "mock:say Next.".into(), vec![], cx)
+        });
+        trek.wait_done(cx, &lead, RunState::Idle).await;
+        // No thread can be saved, as on a full disk.
+        let disk = rusqlite::Connection::open(&db).unwrap();
+        disk.execute_batch(
+            "CREATE TRIGGER full BEFORE INSERT ON threads
+             BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+        )
+        .unwrap();
+        let params = json!({ "title": "Writer", "prompt": "mock:say done" });
+        for how in ["start_thread", "delegate_task"] {
+            let no = call(&trek, cx, &lead, how, params.clone()).await;
+            assert!(no.unwrap_err().contains("disk full"), "{how}");
+            trek.read(cx, |ws, _| {
+                let team = ws.team_of(&lead).unwrap();
+                assert_eq!((team.posts.len(), team.members.len()), (1, 2), "{how}");
+                assert_eq!(ws.store.team_posts(&lead).unwrap().len(), 1, "{how}");
+            });
+        }
+        disk.execute_batch("DROP TRIGGER full;").unwrap();
+        for how in ["start_thread", "delegate_task"] {
+            call(&trek, cx, &lead, how, params.clone()).await.unwrap();
+        }
+        let team = trek.read(cx, |ws, _| ws.team_of(&lead).unwrap());
+        assert_eq!((team.posts.len(), team.members.len()), (0, 3));
+    });
+}
+
+/// What there was no room for is still to be read, and handed over, after.
+#[test]
+fn a_post_cut_from_an_answer_isnt_lost() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (_, ids) = team_of(&trek, cx, &["Parser", "Writer"]).await;
+        let agent = |cx: &mut TestAppContext, agent: trek_core::AgentId| {
+            trek.update(cx, |ws, cx| {
+                let mut t = ws.thread(&ids[1]).unwrap().clone();
+                t.agent = agent;
+                ws.store.save_thread(&t).unwrap();
+                ws.reload(cx);
+            })
+        };
+        let ask = |n: usize, files: &[String]| {
+            let text = format!("Question {n}. {}", "word ".repeat(100));
+            json!({ "kind": "needs", "text": text, "files": files, "to": ids[1] })
+        };
+        // To one that only hears of them by reading.
+        agent(cx, trek_core::AgentId::OpenCode);
+        let long: Vec<String> = (0..4)
+            .map(|n| format!("src/{n}{}", "x".repeat(team::PATH_CAP - 10)))
+            .collect();
+        const ALL: usize = 24;
+        for n in 0..ALL {
+            call(&trek, cx, &ids[0], "team_post", ask(n, &long))
+                .await
+                .unwrap();
+        }
+        let mut read = vec![];
+        for _ in 0..2 {
+            let board = call(&trek, cx, &ids[1], "team_read", json!({}))
+                .await
+                .unwrap();
+            read.push(board["posts"].to_string());
+        }
+        let has = |said: &str, n: usize| said.contains(&format!("Question {n}."));
+        assert!(!has(&read[0], 0), "they don't all fit");
+        for n in 0..ALL {
+            assert!(read.iter().any(|r| has(r, n)), "question {n}");
+        }
+        // And to one that's handed them: more than it's given at once.
+        agent(cx, common::mock());
+        let access = |cx: &mut TestAppContext, to: OtherThreads| {
+            trek.update(cx, |ws, _| ws.settings.permissions.other_threads = to)
+        };
+        access(cx, OtherThreads::Off);
+        const MORE: usize = ALL + team::PUSH_POSTS + 3;
+        for n in ALL..MORE {
+            call(&trek, cx, &ids[0], "team_post", ask(n, &[]))
+                .await
+                .unwrap();
+        }
+        assert!(news(&trek, cx, &ids[1]).is_empty());
+        access(cx, OtherThreads::Project);
+        call(&trek, cx, &ids[0], "team_post", ask(MORE, &[]))
+            .await
+            .unwrap();
+        pass(cx, Duration::from_millis(50));
+        assert_eq!(news(&trek, cx, &ids[1]).len(), 1);
+        pass(cx, team::PRESSING_GAP * 2);
+        let told = news(&trek, cx, &ids[1]);
+        assert_eq!(told.len(), 2, "{told:?}");
+        for n in ALL..=MORE {
+            let times = told.iter().filter(|t| has(t, n)).count();
+            assert_eq!(times, 1, "question {n}");
+        }
+    });
+}
+
+/// What was posted to one that was stopped reaches it once it goes on.
+#[test]
+fn a_post_to_one_stopped_reaches_it_as_it_goes_on() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (lead, ids) = team_of(&trek, cx, &["Parser", "Writer"]).await;
+        trek.update(cx, |ws, cx| ws.interrupt(&ids[1], cx));
+        trek.wait_done(cx, &ids[1], RunState::Idle).await;
+        let ask = json!({ "kind": "needs", "text": "Which format?", "to": ids[1] });
+        call(&trek, cx, &ids[0], "team_post", ask).await.unwrap();
+        pass(cx, team::GATHER * 2);
+        assert!(news(&trek, cx, &ids[1]).is_empty(), "a post starts no turn");
+        let more = json!({ "id": ids[1], "prompt": "mock:long 90s" });
+        call(&trek, cx, &lead, "send_to_thread", more)
+            .await
+            .unwrap();
+        at_work(&trek, cx, &ids[1]).await;
+        pass(cx, team::PRESSING_GAP * 2);
+        let told = news(&trek, cx, &ids[1]);
+        assert!(
+            told.len() == 1 && told[0].contains("Which format?"),
+            "{told:?}"
+        );
+    });
+}
+
+/// What an agent does is said anew each turn, in the same words or not.
+#[test]
+fn the_same_words_hold_again_in_the_next_turn() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (lead, ids) = team_of(&trek, cx, &["Parser"]).await;
+        let claim = json!({ "kind": "changing", "text": "The parser", "files": ["src/a.rs"] });
+        let post = async |cx: &mut TestAppContext| {
+            let p = claim.clone();
+            call(&trek, cx, &ids[0], "team_post", p).await.unwrap()["posted"] == true
+        };
+        let changes = |cx: &TestAppContext| {
+            trek.read(cx, |ws, _| {
+                ws.team_of(&lead).unwrap().members[1].changing.len()
+            })
+        };
+        assert!(post(cx).await);
+        assert!(!post(cx).await, "not twice in a turn");
+        assert_eq!(changes(cx), 1);
+        trek.update(cx, |ws, cx| ws.interrupt(&ids[0], cx));
+        trek.wait_done(cx, &ids[0], RunState::Idle).await;
+        std::thread::sleep(Duration::from_millis(5));
+        let more = json!({ "id": ids[0], "prompt": "mock:long 90s" });
+        call(&trek, cx, &lead, "send_to_thread", more)
+            .await
+            .unwrap();
+        at_work(&trek, cx, &ids[0]).await;
+        assert_eq!(changes(cx), 0);
+        assert!(post(cx).await);
+        assert_eq!(changes(cx), 1);
+    });
+}
+
 /// The same where the next request goes on in another thread.
 #[test]
 fn what_a_handoff_starts_is_the_next_job() {
@@ -1138,10 +1326,20 @@ fn a_restart_keeps_the_board_and_makes_no_news_of_it() {
             ws.ensure_loaded(&lead, cx);
             ws.ensure_loaded(&ids[0], cx)
         });
+        // For one whose agent hasn't been started yet: handed over once it is.
+        let ask = json!({ "kind": "needs", "text": "Which format?", "to": ids[0] });
+        call(&trek, cx, &lead, "team_post", ask).await.unwrap();
         let more = json!({ "id": ids[0], "prompt": "mock:long 90s" });
         call(&trek, cx, &lead, "send_to_thread", more)
             .await
             .unwrap();
+        at_work(&trek, cx, &ids[0]).await;
+        pass(cx, team::PRESSING_GAP * 2);
+        let told = news(&trek, cx, &ids[0]).join("\n");
+        assert!(
+            told.contains("Which format?") && !told.contains("The old news"),
+            "{told}"
+        );
         let params = json!({ "title": "Writer", "prompt": "mock:long 90s" });
         let writer = call(&trek, cx, &lead, "start_thread", params)
             .await
@@ -1172,6 +1370,6 @@ fn a_restart_keeps_the_board_and_makes_no_news_of_it() {
         let board = call(&trek, cx, &ids[0], "team_read", json!({}))
             .await
             .unwrap();
-        assert_eq!(board["posts"].as_array().unwrap().len(), 2, "{board}");
+        assert_eq!(board["posts"].as_array().unwrap().len(), 3, "{board}");
     });
 }

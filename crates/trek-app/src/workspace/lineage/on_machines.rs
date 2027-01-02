@@ -388,7 +388,6 @@ impl Workspace {
             Ok(planned) => planned,
             Err(e) => return Some(Err(e)),
         };
-        self.team_grows(&call.thread);
         *(self.machines.agents.starting)
             .entry(start.caller.clone())
             .or_default() += 1;
@@ -748,6 +747,11 @@ impl Workspace {
         }
         self.machines.save();
         self.threads_gen += 1;
+        // Stopped with everyone on its job while it was on its way there.
+        let stopped = self.team_stopped_since(&start.caller, start.at);
+        if !stopped {
+            self.team_grows(&start.caller);
+        }
         self.team_joins(&start.caller, &local);
         self.push_row(
             &start.caller,
@@ -765,8 +769,7 @@ impl Workspace {
         self.follow_machine_thread_quietly(&local, cx);
         // Its row may have come before this answer.
         self.machine_rows_moved(&start.host, vec![(tid.to_string(), None)], cx);
-        // Stopped with everyone on its job while it was on its way there.
-        if self.team_stopped_since(&start.caller, start.at) {
+        if stopped {
             self.stop_awaiting(&local);
             self.stop_member(&local, cx);
         }

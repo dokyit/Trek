@@ -374,6 +374,7 @@ shell-unread-heredoc-inside = A here-document in a substitution or arithmetic ne
 shell-unread-heredoc-past = A here-document's text runs on past its brackets.
 shell-unread-heredoc-shift = It opens a here-document in arithmetic, which bash and zsh may read as a shift.
 shell-unread-heredocs = It opens too many here-documents at once to follow.
+shell-unread-length = It's too long for Trek to read whole.
 shell-unread-depth = It nests commands too deeply to follow.
 shell-unread-readings = bash and zsh read it in too many different ways to follow.
 shell-unread-arithmetic = It holds more arithmetic than Trek can follow.

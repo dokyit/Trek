@@ -15,15 +15,14 @@ use std::collections::HashMap;
 
 use super::own_secrets::ONLY_TEXT;
 use super::shell::{WRAPPERS, is_assignment, program_name};
+use super::work;
 
 /// The longest value written in, so a line whose variables hold each other stays short.
 const MAX_VALUE: usize = 256;
 
-/// The most readings of a line: a loop's first words, one each.
-const MAX_LINES: usize = 8;
-
-/// The longest line read again.
-const MAX_LINE: usize = 64 * 1024;
+/// A line up to this long, or twice any longer one's length, is the most one may come to with its
+/// values written in. Past it the line isn't read.
+const MAX_WRITTEN: usize = 128 * 1024;
 
 /// The longest word whose end is looked for.
 const MAX_WORD: usize = 1024;
@@ -31,8 +30,8 @@ const MAX_WORD: usize = 1024;
 /// How far back from a word its command's start is looked for.
 const MAX_BACK: usize = 256;
 
-/// `raw` with its variables' values written in everywhere, a line for each of a loop's first
-/// words. None where nothing changes. For what counts wherever it stands in a line (a path).
+/// `raw` with its variables' values written in everywhere, a line for each of a loop's words.
+/// None where nothing changes. For what counts wherever it stands in a line (a path).
 pub(super) fn lines(raw: &str) -> Vec<String> {
     readings(raw, None)
 }
@@ -45,13 +44,14 @@ pub(super) fn commands(raw: &str, is_tool: fn(&str) -> bool) -> Vec<String> {
 }
 
 fn readings(raw: &str, is_tool: Option<fn(&str) -> bool>) -> Vec<String> {
-    if raw.len() > MAX_LINE || !raw.contains(['$', '`']) {
+    if !raw.contains(['$', '`']) {
         return vec![];
     }
     let chars: Vec<char> = raw.chars().collect();
     let places = places(&chars);
     let mut out: Vec<String> = vec![];
     let mut add = |line: String| {
+        work::spend(out.len() * (1 + line.len() / 16));
         if line != raw && !out.contains(&line) {
             out.push(line);
         }
@@ -61,7 +61,7 @@ fn readings(raw: &str, is_tool: Option<fn(&str) -> bool>) -> Vec<String> {
     let mut maybe = false;
     while turn < most {
         let read = written(&chars, &places, turn, Held::Last, is_tool);
-        most = most.max(read.words.min(MAX_LINES));
+        most = most.max(read.words);
         maybe |= read.maybe;
         add(read.line);
         turn += 1;
@@ -230,7 +230,11 @@ fn written(
     let mut tool_in = None;
     let mut at = 0;
     // A value is short, so what's written stays in proportion to the line.
-    while at < chars.len() && out.len() <= 2 * MAX_LINE {
+    while at < chars.len() {
+        work::spend(2);
+        if out.len() > MAX_WRITTEN.max(2 * chars.len()) {
+            work::stop();
+        }
         let place = places[at];
         if place.string != string {
             // (Out of one string into the next, at least a quote is between them.)
@@ -375,6 +379,7 @@ fn words_before(chars: &[char], places: &[Place], at: usize) -> Option<Vec<Strin
         _ => own,
     };
     let back = at.saturating_sub(MAX_BACK);
+    work::spend(32 + (at - back) / 4);
     let from = (back..at)
         .rev()
         .find(|n| {
@@ -390,6 +395,7 @@ fn words_before(chars: &[char], places: &[Place], at: usize) -> Option<Vec<Strin
             false => words.last_mut()?.push(chars[n]),
         }
     }
+    work::spend(6 * words.len());
     Some(
         words
             .iter()
@@ -464,6 +470,7 @@ fn word_end(chars: &[char], places: &[Place], from: usize) -> usize {
     let mut depth = 0;
     let mut quote = None;
     for at in from..to {
+        work::spend(1);
         let (c, place) = (chars[at], places[at]);
         if own != 0 && place.string != own {
             return at;
@@ -489,6 +496,7 @@ fn word_end(chars: &[char], places: &[Place], from: usize) -> usize {
 /// Whether the command `text` starts with is one `is_tool` knows, past the wrappers before it
 /// (`sudo ls -l`).
 fn names(text: &str, is_tool: fn(&str) -> bool) -> bool {
+    work::spend(8 + text.len());
     text.split_whitespace()
         .find(|w| !WRAPPERS.contains(w) && !w.starts_with('-') && !is_assignment(w))
         .is_some_and(|w| is_tool(&program_name(w)))
@@ -545,6 +553,7 @@ fn name(chars: &[char], from: usize) -> Option<(String, usize)> {
         .iter()
         .position(|c| !(c.is_ascii_alphanumeric() || *c == '_'))
         .map_or(chars.len(), |n| from + n);
+    work::spend(4 + end - from);
     (end > from && !chars[from].is_ascii_digit()).then(|| (chars[from..end].iter().collect(), end))
 }
 
@@ -564,6 +573,7 @@ fn value(chars: &[char], from: usize, values: &Values, inner: bool) -> (Option<S
     let mut out = String::new();
     let mut at = from;
     while let Some(&c) = chars.get(at) {
+        work::spend(4);
         if let Some((value, end)) = expansion(chars, at, values, inner) {
             out.push_str(&value);
             at = end;
@@ -615,20 +625,23 @@ fn loop_words(chars: &[char], at: usize) -> Option<(String, Vec<String>, usize)>
     if !chars[at..].starts_with(&['f', 'o', 'r', ' ']) {
         return None;
     }
-    let end = chars[at..]
+    let len = chars[at..]
         .iter()
         .take(MAX_VALUE)
-        .position(|c| matches!(c, ';' | '\n'))
-        .map(|n| at + n)?;
+        .position(|c| matches!(c, ';' | '\n'));
+    work::spend(8 + len.unwrap_or(MAX_VALUE) / 4);
+    let end = at + len?;
     let head: String = chars[at..end].iter().collect();
     let mut words = head.split_whitespace().skip(1);
     let name = words.next()?.to_string();
     if words.next() != Some("in") {
         return None;
     }
-    let words = words
+    let words: Vec<String> = words
         .map(|w| w.trim_matches(['\'', '"']).to_string())
         .collect();
+    // (A head is read again at each of the line's turns.)
+    work::spend(6 * words.len());
     Some((name, words, end))
 }
 
@@ -678,6 +691,7 @@ fn close(chars: &[char], from: usize, with: char) -> Option<usize> {
         .get(from..)?
         .iter()
         .take(MAX_VALUE)
+        .inspect(|_| work::spend(1))
         .position(|c| *c == with)
         .map(|n| from + n)
 }

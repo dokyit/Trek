@@ -14,7 +14,7 @@
 
 use super::own_secrets::ONLY_TEXT;
 use super::shell::{Line, WordKind, program_name};
-use super::{PermissionRule, RuleAction, RuleKind};
+use super::{PermissionRule, RuleAction, RuleKind, work};
 
 /// The pattern that stands for this rule in a list; as with `own_secrets`, no rule the user
 /// writes can be it.
@@ -206,7 +206,10 @@ fn from_inside(line: &Line, all: &str) -> bool {
         // Text alone does nothing to a file unless it's written to one, which only the whole
         // line has the name of.
         let touches = match part.writes {
-            true => names_them(all),
+            true => {
+                work::spend(all.len());
+                names_them(all)
+            }
             false => !ONLY_TEXT.contains(&program.as_str()) && names_them(&words),
         };
         app && starts || data && touches
@@ -232,6 +235,7 @@ const WHY: &str = "A bot reaches your messages, contacts, calendar, reminders an
 /// `text` in one case, without the quotes and escapes that could split a word, its runs of
 /// spaces one.
 fn flat(text: &str) -> String {
+    work::spend(24 + 2 * text.len());
     let text: String = text
         .to_lowercase()
         .chars()
@@ -277,6 +281,8 @@ pub(super) fn catches(
         if ONLY_TEXT.contains(&program.as_str()) && part.wraps_from.is_none() {
             continue;
         }
+        // Every name below is looked for from the start in each command.
+        work::spend(250);
         let runs = part.words.iter().enumerate().any(|(i, w)| {
             (i == 0 || part.wraps_from.is_some_and(|from| i >= from))
                 && w.kind == WordKind::Fixed
@@ -332,6 +338,9 @@ fn opens(words: &[super::shell::Word]) -> bool {
         let w = flat(&w.text);
         let base = w.rsplit('/').next().unwrap_or(&w);
         let stem = base.strip_suffix(".app").unwrap_or(base);
+        if APPS.contains(&stem) || stem.ends_with("trek") {
+            work::spend(words.len());
+        }
         APPS.contains(&stem) && (base != stem || words.iter().any(|f| f.text.starts_with('-')))
             // Trek again, beside the one that's running or with an environment of its own.
             || (matches!(stem, "trek" | "dev.trek.trek")

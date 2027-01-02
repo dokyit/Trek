@@ -37,9 +37,24 @@ pub enum Opaque {
     UnseenSource,
     RenamedProgram,
     History,
+    /// More work to read than one decision has (see [`super::work`]).
+    TooLong,
 }
 
 impl Opaque {
+    /// Whether Trek stopped reading at a limit of its own: what the line holds past it isn't known.
+    pub(super) fn is_limit(self) -> bool {
+        matches!(
+            self,
+            Opaque::TooManyHeredocs
+                | Opaque::TooDeep
+                | Opaque::TooManyReadings
+                | Opaque::TooMuchArithmetic
+                | Opaque::TooManyPreprocessors
+                | Opaque::TooLong
+        )
+    }
+
     /// It in words, for the user and for the agents.
     pub fn said(self) -> Said {
         match self {
@@ -68,6 +83,7 @@ impl Opaque {
             Opaque::UnseenSource => said!("shell-unread-source"),
             Opaque::RenamedProgram => said!("shell-unread-renamed"),
             Opaque::History => said!("shell-unread-history"),
+            Opaque::TooLong => said!("shell-unread-length"),
         }
     }
 }

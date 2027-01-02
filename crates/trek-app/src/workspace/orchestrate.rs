@@ -870,7 +870,6 @@ impl Workspace {
         } else {
             self.level_for(Some(caller), parent.hand_holding)
         };
-        self.team_grows(caller);
         // Its parent's project (none for a thread in a folder of its own: that folder isn't one).
         let project = self.project_dir(&parent);
         let mut child = self
@@ -911,6 +910,7 @@ impl Workspace {
                 _stop: None,
             },
         );
+        self.team_grows(caller);
         self.team_joins(caller, &id);
         // Its report reaches the parent one way or another, after a relaunch too.
         if let Err(e) = self.store.await_report(caller, &id) {

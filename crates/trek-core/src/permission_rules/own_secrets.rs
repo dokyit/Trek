@@ -18,7 +18,7 @@
 //! Keychain command or item names something only known when it runs.
 
 use super::shell::{self, Line, Part, Word, WordKind, program_name};
-use super::{PermissionRule, RuleAction, RuleKind, written_in};
+use super::{PermissionRule, RuleAction, RuleKind, work, written_in};
 
 /// The pattern that stands for this rule in a list. Settings refuses a command pattern with `<`
 /// in it, so no rule the user writes is this one.
@@ -141,6 +141,7 @@ const COPIERS: &[&str] = &[
 /// `dev.trek.Trek.shared`), as a word or inside one (`-sdev.trek.Trek.shared`), or a
 /// connection's account names (`mcp-oauth:…`).
 fn names_trek(text: &str) -> bool {
+    work::spend(24 + text.len() / 2);
     let text = text.to_lowercase();
     text.contains(&crate::keychain::SERVICE.to_lowercase())
         || crate::keychain::MCP_PREFIXES
@@ -172,15 +173,18 @@ pub(super) fn catches(line: &Line, raw: &str) -> Option<(Option<String>, Caught)
             // A command the line names in a variable, as if it was written.
             written_in::commands(raw, is_tool)
                 .iter()
-                .find_map(|raw| caught_on(&shell::parse(raw), raw))
+                .find_map(|raw| caught_in(raw))
         })
         .or_else(|| {
             // A path in one, wherever it stands.
             written_in::lines(raw).iter().find_map(|raw| {
                 let line = shell::parse(raw);
-                reads_environments(&line, raw)
-                    .or_else(|| line.parts.iter().any(copies_ps).then_some(COPIES_PS))
-                    .map(|why| (None, Some(why)))
+                let why = reads_environments(&line, raw)
+                    .or_else(|| line.parts.iter().any(copies_ps).then_some(COPIES_PS));
+                if why.is_none() && line.limit().is_some() {
+                    work::stop();
+                }
+                why.map(|why| (None, Some(why)))
             })
         })
 }
@@ -188,6 +192,17 @@ pub(super) fn catches(line: &Line, raw: &str) -> Option<(Option<String>, Caught)
 /// Whether `program` is one whose words this rule reads.
 fn is_tool(program: &str) -> bool {
     is_store_tool(program) || program == "ps"
+}
+
+/// As [`caught_on`], for the line with its variables' values written in: one that can't be read to
+/// its end isn't known to be fine. (The line as it was sent says so itself.)
+fn caught_in(raw: &str) -> Option<(Option<String>, Caught)> {
+    let line = shell::parse(raw);
+    let caught = caught_on(&line, raw);
+    if caught.is_none() && line.limit().is_some() {
+        work::stop();
+    }
+    caught
 }
 
 fn caught_on(line: &Line, raw: &str) -> Option<(Option<String>, Caught)> {
@@ -354,6 +369,7 @@ const PRINTERS: &[&str] = &["console", "log", "logger", "logging", "stderr", "st
 /// Whether the string that starts at `at` in `code` is something the code prints: the call it's in
 /// is one of `PRINTS`, and nothing in that call may run it.
 fn is_printed(code: &str, at: usize) -> bool {
+    work::spend(64);
     // (`` print(`ls`) `` prints what a command says.)
     if code[at..].starts_with('`') {
         return false;
@@ -366,6 +382,7 @@ fn is_printed(code: &str, at: usize) -> bool {
         .map_or(at, |(from, _)| from);
     let mut closed = 0;
     for (n, c) in code[from..at].char_indices().rev() {
+        work::spend(1);
         match c {
             ')' | ']' | '}' => closed += 1,
             '(' | '[' | '{' if closed > 0 => closed -= 1,
@@ -408,6 +425,7 @@ fn given_to(code: &str) -> Option<&str> {
     let mut quote = None;
     let mut escaped = false;
     for (at, c) in code.char_indices().take(MAX_STRING) {
+        work::spend(1);
         match c {
             _ if escaped => escaped = false,
             '\\' => escaped = true,
@@ -563,7 +581,7 @@ fn code_shows_environments(code: &str) -> bool {
         || code_runs(code, "ps", string_ps_shows_environments)
 }
 
-/// The longest string of code looked at.
+/// How much of what a call or a list in code is given is looked at.
 const MAX_STRING: usize = 4096;
 
 /// What's between each quote of `code` and the next one like it, and the code after that. Each
@@ -574,11 +592,8 @@ fn strings_in(code: &str) -> Vec<(&str, &str)> {
         .filter(|(_, c)| matches!(c, '\'' | '"' | '`'))
         .filter_map(|(at, quote)| {
             let inside = &code[at + 1..];
-            let end = inside
-                .char_indices()
-                .take(MAX_STRING)
-                .find(|(_, c)| *c == quote)?
-                .0;
+            work::spend(4);
+            let end = inside.find(quote)?;
             Some((&inside[..end], &inside[end + 1..]))
         })
         .collect()
@@ -595,10 +610,13 @@ fn strings_listed(code: &str) -> Vec<&str> {
     let mut from = 0;
     // Where the item being read starts; none once it's known to be a string.
     let mut item = Some(0);
-    while from < MAX_STRING
-        && let Some(at) = code[from..].find(['\'', '"', '[', ']', '(', ')', ','])
-    {
-        let at = from + at;
+    while from < MAX_STRING {
+        let next = code[from..].find(['\'', '"', '[', ']', '(', ')', ',']);
+        // (The next one may be far off, and is looked for a character at a time.)
+        work::spend(24 + next.unwrap_or(code.len() - from));
+        let Some(at) = next.map(|at| from + at) else {
+            break;
+        };
         from = at + 1;
         let bare = item.is_some_and(|item| !code[item..at].trim().is_empty());
         match code.as_bytes()[at] {
@@ -619,7 +637,9 @@ fn strings_listed(code: &str) -> Vec<&str> {
             b']' | b')' => open -= 1,
             quote => {
                 item = None;
-                let Some(end) = code[from..].find(char::from(quote)) else {
+                let end = code[from..].find(char::from(quote));
+                work::text(&code[from..end.map_or(code.len(), |end| from + end)]);
+                let Some(end) = end else {
                     break;
                 };
                 out.push(&code[from..from + end]);
@@ -677,6 +697,7 @@ fn is_ps_binary(word: &Word) -> bool {
 }
 
 fn command_reads(words: &[Word]) -> Option<Caught> {
+    work::words(words);
     let (first, rest) = words.split_first()?;
     // `"$ROOT/bin/ps"` is a `ps`, whatever `$ROOT` holds.
     if first.kind == WordKind::Dynamic
@@ -690,6 +711,7 @@ fn command_reads(words: &[Word]) -> Option<Caught> {
         // A program only known when it runs (`$S find-generic-password …`): what its words would
         // do to `security` or `secret-tool`. Not its leading flags: `$PAGER -i` is no Keychain.
         let rest = rest.iter().skip_while(|w| w.text.starts_with('-'));
+        work::copied(words);
         let rest: Vec<Word> = rest.cloned().collect();
         return security_command(&rest)
             .or_else(|| secret_tool(&rest, false))
@@ -776,6 +798,7 @@ fn reads_environments(line: &Line, raw: &str) -> Option<&'static str> {
             })
             .next()
             .unwrap_or_default();
+        work::spend(16 + path.len());
         // Past the process (`self`, `1`, `*`): `environ`, or a pattern that matches it.
         path.split('/')
             .skip(1)
@@ -835,6 +858,8 @@ fn reaches_link(line: &Line, raw: &str) -> Option<(Option<String>, Caught)> {
         "It reaches the folder where Link's sign-in and one-time cards sit while Trek uses them.";
     const CLI: &str = "It changes Trek's copy of a program that Trek runs with your sign-in.";
     for part in &line.parts {
+        work::words(&part.words);
+        work::spend(64 * part.words.len());
         // As read, and as written (`%APPDATA%\trek\…`, whose `\` sh would take as escapes).
         let paths = || {
             part.assignments
@@ -862,6 +887,7 @@ fn reaches_link(line: &Line, raw: &str) -> Option<(Option<String>, Caught)> {
     }
     // A redirect's file (`> …/tools/link-cli/link-cli`) isn't one of the words.
     let raw = as_path(raw);
+    work::spend(64 * raw.matches('>').count());
     if raw.contains('>')
         && raw
             .split('>')

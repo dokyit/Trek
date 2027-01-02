@@ -163,27 +163,34 @@ fn plain_path(path: &str) -> String {
     format!("{root}{}", parts.join("/"))
 }
 
-/// The paths a post names: as the project has them (`folder` taken off), each once.
+/// All of the project, as a post's path.
+const ALL: &str = ".";
+
+/// The paths a post names: as the project has them (`folder` taken off, and `ALL` for that one
+/// itself), each once.
 pub fn clean_files(files: &[String], folder: Option<&str>) -> Result<Vec<String>, String> {
     let mut out: Vec<String> = vec![];
     let folder = folder.map(plain_path);
-    for f in files {
-        let f = plain_path(f);
-        let f = (folder.as_deref())
-            .and_then(|d| f.strip_prefix(d)?.strip_prefix('/'))
-            .unwrap_or(&f);
+    let here = |c: char| matches!(c, '.' | '/' | '\\');
+    for named in files {
+        let f = plain_path(named);
+        let f = match folder.as_deref() {
+            Some(d) if f == d => ALL,
+            _ if f.is_empty() && named.contains('.') && named.trim().chars().all(here) => ALL,
+            d => (d.and_then(|d| f.strip_prefix(d)?.strip_prefix('/'))).unwrap_or(&f),
+        };
         if f.is_empty() || out.iter().any(|o| o == f) {
             continue;
+        }
+        if out.len() == FILES_CAP {
+            return Err(format!(
+                "A post names at most {FILES_CAP} files: name the folder instead."
+            ));
         }
         if f.chars().count() > PATH_CAP {
             return Err(format!("A path has at most {PATH_CAP} characters."));
         }
         out.push(f.to_string());
-    }
-    if out.len() > FILES_CAP {
-        return Err(format!(
-            "A post names at most {FILES_CAP} files: name the folder instead."
-        ));
     }
     if out.iter().map(|f| f.chars().count()).sum::<usize>() > PATHS_CAP {
         return Err(format!(
@@ -195,16 +202,29 @@ pub fn clean_files(files: &[String], folder: Option<&str>) -> Result<Vec<String>
 
 /// Whether one path is the other, or a folder it's in.
 fn same_place(a: &str, b: &str) -> bool {
-    let within = |a: &str, b: &str| a.strip_prefix(b).is_some_and(|r| r.starts_with('/'));
+    let outside = |p: &str| {
+        p.starts_with('/') || p == ".." || p.starts_with("../") || p.chars().nth(1) == Some(':')
+    };
+    let within = |a: &str, b: &str| match b {
+        ALL => !outside(a),
+        _ => a.strip_prefix(b).is_some_and(|r| r.starts_with('/')),
+    };
     a == b || within(a, b) || within(b, a)
 }
 
-/// Those of `mine` that are in `theirs` too.
+/// Those of `mine` that are in `theirs` too. Where `mine` is all of the project, as `theirs` names
+/// them.
 pub fn shared(mine: &[String], theirs: &[String]) -> Vec<String> {
-    mine.iter()
-        .filter(|m| theirs.iter().any(|t| same_place(m, t)))
-        .cloned()
-        .collect()
+    let mut out: Vec<String> = vec![];
+    for m in mine {
+        let both = theirs.iter().filter(|t| same_place(m, t));
+        for f in both.map(|t| if m == ALL { t } else { m }) {
+            if !out.contains(f) {
+                out.push(f.clone());
+            }
+        }
+    }
+    out
 }
 
 /// Whether `p` answers the question `q`: it's what somebody found who was asked, or anyone did
@@ -456,7 +476,17 @@ mod tests {
         );
         let many: Vec<String> = (0..=FILES_CAP).map(|n| format!("f{n}")).collect();
         assert!(clean_files(&many, None).is_err());
-        assert!(names(&[&"x".repeat(PATH_CAP + 1)], None).is_err());
+        assert!(clean_files(&many[1..], None).is_ok());
+        let long = "x".repeat(PATH_CAP + 1);
+        assert!(names(&[&long], None).is_err());
+        // Too many are too many, whatever comes after.
+        let no = clean_files(&[&many[..], &[long]].concat(), None).unwrap_err();
+        assert!(no.contains("at most 20 files"), "{no}");
+        // The project itself, however it's written.
+        for all in [".", "./", "/w/app", "/w/app/", "/w/app/."] {
+            assert_eq!(names(&[all], Some("/w/app")).unwrap(), ["."], "{all}");
+        }
+        assert!(names(&["", "  "], Some("/w/app")).unwrap().is_empty());
         // Nor is a path a place for a second, longer text.
         let long: Vec<String> = (0..5)
             .map(|n| format!("{n}{}", "x".repeat(PATH_CAP - 1)))
@@ -520,6 +550,11 @@ mod tests {
         );
         assert_eq!(shared(&v(&["src"]), &v(&["src/a.rs"])), ["src"]);
         assert!(shared(&v(&["src/ab.rs"]), &v(&["src/a"])).is_empty());
+        // All of the project is everywhere in it, and nowhere else.
+        let theirs = v(&["src/a.rs", "/w/other/b.rs", "../c.rs", "C:/d.rs"]);
+        assert_eq!(shared(&v(&["."]), &theirs), ["src/a.rs"]);
+        assert_eq!(shared(&theirs, &v(&["."])), ["src/a.rs"]);
+        assert_eq!(shared(&v(&["."]), &v(&["."])), ["."]);
     }
 
     #[test]

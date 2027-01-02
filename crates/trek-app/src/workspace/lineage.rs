@@ -461,7 +461,6 @@ impl Workspace {
             worktree,
             account,
         };
-        self.team_grows(caller);
         let by = caller.to_string();
         let named = title.clone();
         // What its starter knows is in its prompt.
@@ -487,6 +486,7 @@ impl Workspace {
                 cx,
             )
             .map_err(|e| e.to_string())?;
+        self.team_grows(caller);
         self.team_joins(caller, &id);
         let new_title = self
             .thread(&id)
