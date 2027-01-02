@@ -11,6 +11,7 @@ mod levels;
 mod pr_checks;
 mod restart;
 mod search;
+mod steps;
 mod sub_logs;
 mod team;
 mod team_posts;
@@ -696,6 +697,7 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(restart::SCHEMA)?;
     conn.execute_batch(adopted::SCHEMA)?;
     conn.execute_batch(context::SCHEMA)?;
+    conn.execute_batch(steps::SCHEMA)?;
     conn.execute_batch(pr_checks::SCHEMA)?;
     conn.execute_batch(sub_logs::SCHEMA)?;
     conn.execute_batch(team::SCHEMA)?;
@@ -1401,6 +1403,7 @@ impl Store {
             "reviews",
             "review_notes",
             "thread_context",
+            "thread_steps",
             "pr_checks",
             "token_usage",
             "turn_stops",
@@ -3729,6 +3732,7 @@ mod tests {
         s.set_review_notes(&a.id, Some("{}")).unwrap();
         s.set_told_notes(&a.id, "notes").unwrap();
         s.set_context(&a.id, 1, 2).unwrap();
+        s.set_steps(&a.id, &Default::default()).unwrap();
         s.set_tool_lines(&a.id, "e1", Some((1, 1))).unwrap();
         s.record_usage(
             &a.id,
@@ -3813,6 +3817,7 @@ mod tests {
             "reviews",
             "review_notes",
             "thread_context",
+            "thread_steps",
             "token_usage",
             "turn_stops",
             "retired_sessions",

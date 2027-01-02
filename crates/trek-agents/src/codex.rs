@@ -5,8 +5,8 @@ use crate::codex_reads::Reads;
 use crate::rules::Ruling;
 use crate::{
     AgentEvent, BatchHandOff, Billing, Command, Decision, GroupChild, Prompt, Question,
-    SessionConfig, StderrTail, Step, TaskEntry, clip, diff_stat, mcp_servers_json, plan_row,
-    plan_title,
+    SessionConfig, StderrTail, Step, TaskEntry, clip, diff_stat, mcp_servers_json, plan_event,
+    plan_row, plan_title,
 };
 use anyhow::{Context as _, Result, anyhow, bail};
 use serde_json::{Value, json};
@@ -2553,6 +2553,7 @@ impl Session {
             })
             .collect();
         if steps.is_empty() {
+            out.events.push(plan_event(&steps));
             return;
         }
         self.plan_updates += 1;
@@ -2575,6 +2576,7 @@ impl Session {
             output,
             ok: true,
         });
+        out.events.push(plan_event(&steps));
     }
 
     /// Multi-agent v2: a sub-agent started, was given more work, finished or was interrupted.
@@ -5278,6 +5280,7 @@ mod tests {
 
     #[test]
     fn plan_updates_become_checklist_rows() {
+        use trek_core::steps::Change;
         // Shape from the app-server schema (TurnPlanUpdatedNotification).
         let mut s = session("t", false);
         let out = s.incoming(&json!({"method":"turn/plan/updated","params":{"threadId":"t","turnId":"u","explanation":null,"plan":[
@@ -5295,8 +5298,32 @@ mod tests {
                     output: "✓ List files\n→ Count files\n○ Report".into(),
                     ok: true
                 },
+                AgentEvent::Steps(Change::All(vec![
+                    said("List files", Step::Done),
+                    said("Count files", Step::Active),
+                    said("Report", Step::Pending),
+                ])),
             ]
         );
+        // A plan dropped has no row, and there's no list any more.
+        let out = s.incoming(
+            &json!({"method":"turn/plan/updated","params":{"threadId":"t","turnId":"u","plan":[]}}),
+        );
+        assert_eq!(out.events, vec![AgentEvent::Steps(Change::All(vec![]))]);
+        // A sub-agent's plan is its own.
+        let out = s.incoming(
+            &json!({"method":"turn/plan/updated","params":{"threadId":"kid","turnId":"k","plan":[
+            {"step":"Look","status":"inProgress"}]}}),
+        );
+        assert!(!out.events.iter().any(|e| matches!(e, AgentEvent::Steps(_))));
+    }
+
+    fn said(text: &str, state: Step) -> trek_core::steps::Said {
+        trek_core::steps::Said {
+            id: None,
+            text: text.into(),
+            state,
+        }
     }
 
     /// What Codex 0.177.3 sends before it runs an MCP tool.

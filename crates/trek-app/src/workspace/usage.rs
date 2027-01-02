@@ -16,6 +16,7 @@ use trek_agents::limits::Outlook;
 use trek_agents::{AgentStatus, ResetCredit, UsageLimit};
 use trek_core::AgentId;
 use trek_core::basecamp::Range;
+use trek_core::limit::LimitScope;
 use trek_core::pricing::Spend;
 use trek_core::settings::USAGE_SHOWN_MAX;
 use trek_i18n::{Said, said, t};
@@ -538,14 +539,17 @@ impl Workspace {
             None => self.draft_prefs.account.clone(),
         };
         let now = self.now();
-        let mut row = self.focus_row(agent.clone(), model, account.as_deref())?;
+        let mut row = self.focus_row(agent.clone(), model.clone(), account.as_deref())?;
         // Another agent's, with nothing known of the one in use: its account's limits alone.
         // And never one that's about something Trek can't name.
+        let same_agent = row.agent == agent;
         row.limits.retain(|l| {
             !l.label.contains("(scoped)")
-                && (row.agent == agent || trek_agents::limits::model_of(l).is_none())
+                && (same_agent || trek_agents::limits::model_of(l).is_none())
         });
-        let said = trek_agents::limits::plan_outlook(&row.limits, self.usage_read_at(&row), now);
+        self.use_up_limits_met(&mut row, model.filter(|_| same_agent), now);
+        let read_at = |l: &UsageLimit| self.limit_read_at(&row, l);
+        let said = trek_agents::limits::plan_outlook(&row.limits, read_at, now);
         let outlook = said.map(|(outlook, l)| {
             let of = match outlook {
                 Outlook::Lasts => None,
@@ -560,6 +564,33 @@ impl Workspace {
         (outlook.is_some() || most_room.is_some()).then_some(UsageSummary { outlook, most_room })
     }
 
+    /// The limits threads met on `row`'s plan are used up, whatever its last reading says of them:
+    /// that's from before, and a newer one that shows room takes them off the list
+    /// (`limits_met`). One about a model counts while that's the `model` in use.
+    fn use_up_limits_met(&self, row: &mut UsageRow, model: Option<String>, now: i64) {
+        use trek_agents::limits::is_about;
+        let model = model.unwrap_or_default().to_lowercase();
+        for (scope, resets_at) in self.limits_met(&row.agent, row.account.as_deref(), now) {
+            if let Some(l) = row.limits.iter_mut().find(|l| is_about(l, &scope)) {
+                l.percent = 100.;
+                l.resets_at = resets_at.or(l.resets_at.filter(|at| *at > now));
+                continue;
+            }
+            // Not one of those its agent reports.
+            let label = match &scope {
+                LimitScope::Model(name) if !model.contains(&name.to_lowercase()) => continue,
+                LimitScope::Model(name) => format!("Limit · {name}"),
+                _ => String::new(),
+            };
+            row.limits.push(UsageLimit {
+                label,
+                percent: 100.,
+                resets_at,
+                window: String::new(),
+            });
+        }
+    }
+
     /// Of the plans on the card other than `than`'s, the one with the most left in its fullest
     /// limit, if that's more than `left`: its name, and how much. Only those that can be used now,
     /// with a reading that isn't old.
@@ -567,7 +598,11 @@ impl Workspace {
         let now = self.now();
         let ready = self.ready_agents_found();
         let room = |row: &UsageRow| {
-            let read_at = self.usage_read_at(row)?;
+            // The oldest of its figures; none where one's of unknown age.
+            let read_at = (row.limits.iter())
+                .map(|l| self.limit_read_at(row, l))
+                .min()
+                .flatten()?;
             let usable = ready.contains(&row.agent)
                 && (&row.agent, &row.account) != (&than.agent, &than.account)
                 && now - read_at <= trek_agents::limits::PACE_READING_MS
@@ -603,18 +638,21 @@ impl Workspace {
         }
     }
 
-    /// When `row`'s limits were read (unix ms), where that's known.
-    fn usage_read_at(&self, row: &UsageRow) -> Option<i64> {
+    /// When `l`, one of `row`'s limits, was read (unix ms), where that's known: with the plan's
+    /// others, or said since by a turn as it ran.
+    fn limit_read_at(&self, row: &UsageRow, l: &UsageLimit) -> Option<i64> {
+        let login = super::limits::login_key(&row.agent, row.account.as_deref());
         let kept = match &row.account {
             Some(id) => self.accounts.cached.get(id),
             None => self.usage_cached.get(&row.agent.key()),
         };
-        // What was kept of a reading has its time, and `row` may have only some of its limits.
-        // Limits that differ were said since, as a turn ran; unless the last read failed.
-        let same = |s: &&Snapshot| row.limits.iter().all(|l| s.limits.contains(l));
-        row.as_of
-            .or_else(|| kept.filter(same).map(|s| s.read_at))
-            .or_else(|| row.error.is_none().then(|| self.now()))
+        let read = [
+            self.limits_read_at.get(&login).copied(),
+            // Shown again from an earlier run, as no answer came in this one.
+            kept.filter(|s| s.limits.contains(l)).map(|s| s.read_at),
+            (self.windows_said_at.get(&(login, l.label.clone()))).copied(),
+        ];
+        row.as_of.or(read.into_iter().flatten().max())
     }
 
     /// What `agent` last said of its plan, on the card or not.
