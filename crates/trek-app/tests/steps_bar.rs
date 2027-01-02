@@ -67,6 +67,24 @@ fn line(trek: &Trek, cx: &mut TestAppContext) -> String {
     read(trek, cx).0.unwrap_or_default()
 }
 
+/// Tab until the keyboard is on what's called `name`.
+fn tab_to(trek: &Trek, cx: &mut TestAppContext, name: &str) {
+    for _ in 0..80 {
+        trek.press(cx, "tab");
+        trek.a11y_tree(cx);
+        let on = trek.window(cx, |window, _| {
+            let tree = window.last_a11y_tree().unwrap();
+            let focus = tree.focus;
+            (tree.nodes.iter().find(|(id, _)| *id == focus))
+                .and_then(|(_, n)| n.label().map(str::to_string))
+        });
+        if on.is_some_and(|l| l.starts_with(name)) {
+            return;
+        }
+    }
+    panic!("the keyboard never came to {name}");
+}
+
 const SIX: [&str; 6] = ["Read", "Plan", "Write", "Test", "Document", "Ship"];
 
 /// The six, with `on` (from 0) the one the agent is on.
@@ -380,19 +398,7 @@ fn a_long_list_scrolls_to_the_step_it_is_on_and_by_keyboard() {
         };
         says(&trek, cx, &id, 0, at(90));
         // The keyboard reaches the line and opens it.
-        for _ in 0..80 {
-            trek.press(cx, "tab");
-            trek.a11y_tree(cx);
-            let on = trek.window(cx, |window, _| {
-                let tree = window.last_a11y_tree().unwrap();
-                let focus = tree.focus;
-                (tree.nodes.iter().find(|(id, _)| *id == focus))
-                    .and_then(|(_, n)| n.label().map(str::to_string))
-            });
-            if on.is_some_and(|l| l.starts_with("Step 91 of 260")) {
-                break;
-            }
-        }
+        tab_to(&trek, cx, "Step 91 of 260");
         trek.press(cx, "enter");
         trek.render(cx);
         trek.render(cx);
@@ -495,5 +501,181 @@ fn an_open_list_leaves_the_prompt_whole_where_there_is_little_room() {
         assert!(tall(cx) < before, "{:?}, before {before:?}", tall(cx));
         text_size(cx, trek_core::settings::DEFAULT_UI_FONT_SIZE);
         assert_eq!(tall(cx), before);
+    });
+}
+
+#[test]
+fn a_long_prompt_in_a_low_pane_stays_whole_over_an_open_list() {
+    run(async |cx| {
+        let trek = open(cx);
+        let id = at_work(&trek, cx).await;
+        let names: Vec<String> = (0..40).map(|i| format!("Page {i}")).collect();
+        let steps = (names.iter().enumerate())
+            .map(|(ix, n)| (n.as_str(), if ix == 20 { Active } else { Pending }))
+            .collect::<Vec<_>>();
+        says(&trek, cx, &id, 0, list(&steps));
+        cx.simulate_window_resize(trek.window, size(px(1000.), px(460.)));
+        let composer = trek.window(cx, |_, cx| trek.root.read(cx).composer.clone());
+        let write = |cx: &mut TestAppContext, lines: usize| {
+            trek.window(cx, |window, cx| {
+                let text = vec!["A line"; lines].join("\n");
+                composer.update(cx, |c, cx| c.set_text(&text, window, cx));
+            });
+            (0..8).for_each(|_| trek.render(cx));
+        };
+        let whole = |cx: &mut TestAppContext| {
+            let under = trek.bounds(cx, "composer-status");
+            under.is_some_and(|b| b.bottom() <= px(460.))
+        };
+        let tall = |cx: &mut TestAppContext| {
+            let list = trek.bounds(cx, "steps-bar-list");
+            list.map_or(px(0.), |l| l.size.height)
+        };
+        // As many lines as the pane has room for by themselves.
+        let fit: Vec<usize> = (1..=12)
+            .take_while(|lines| {
+                write(cx, *lines);
+                whole(cx)
+            })
+            .collect();
+        write(cx, 1);
+        trek.click(cx, "steps-bar-head");
+        let heights: Vec<_> = (fit.iter())
+            .map(|lines| {
+                write(cx, *lines);
+                assert!(whole(cx), "{lines} lines over the open list, of {fit:?}");
+                tall(cx)
+            })
+            .collect();
+        assert!(heights[0] > px(100.), "{heights:?}");
+        assert!(heights.is_sorted_by(|a, b| a >= b), "{heights:?}");
+        // No room for a row: the line has the step's words again.
+        assert_eq!(heights.last(), Some(&px(0.)), "{heights:?}");
+        assert!(trek.visible(cx, "steps-bar-words"));
+        // And its height back with the prompt's.
+        write(cx, 1);
+        assert_eq!(tall(cx), heights[0]);
+        assert!(!trek.visible(cx, "steps-bar-words"));
+        let list = trek.bounds(cx, "steps-bar-list").unwrap();
+        let row = (trek.bounds(cx, ("steps-bar-row", 20usize))).expect("its step");
+        assert!(list.contains(&row.center()), "{row:?} in {list:?}");
+    });
+}
+
+#[test]
+fn a_step_past_the_first_two_hundred_shows_too() {
+    run(async |cx| {
+        let trek = open(cx);
+        let id = at_work(&trek, cx).await;
+        let names: Vec<String> = (0..460).map(|i| format!("Page {i}")).collect();
+        let at = |on: usize| {
+            let state = |ix: usize| match ix.cmp(&on) {
+                std::cmp::Ordering::Less => Done,
+                std::cmp::Ordering::Equal => Active,
+                std::cmp::Ordering::Greater => Pending,
+            };
+            let steps = (names.iter().enumerate()).map(|(ix, n)| (n.as_str(), state(ix)));
+            list(&steps.collect::<Vec<_>>())
+        };
+        says(&trek, cx, &id, 0, at(230));
+        trek.click(cx, "steps-bar-head");
+        for on in [230, 231, 299, 300, 459, 199] {
+            says(&trek, cx, &id, on as i64, at(on));
+            (0..4).for_each(|_| trek.render(cx));
+            let list = trek.bounds(cx, "steps-bar-list").expect("the list");
+            let row = trek.bounds(cx, ("steps-bar-row", on));
+            let row = row.unwrap_or_else(|| panic!("no row for step {on}"));
+            assert!(list.contains(&row.center()), "{on}: {row:?} in {list:?}");
+        }
+        // What isn't drawn is counted, at each end.
+        says(&trek, cx, &id, 500, at(230));
+        (0..4).for_each(|_| trek.render(cx));
+        tab_to(&trek, cx, "Step 231 of 460");
+        for (key, row) in [("home", "steps-bar-before"), ("end", "steps-bar-more")] {
+            trek.press(cx, key);
+            trek.render(cx);
+            let list = trek.bounds(cx, "steps-bar-list").unwrap();
+            let row = trek.bounds(cx, row).expect("the count");
+            assert!(list.contains(&row.center()), "{row:?} in {list:?}");
+        }
+    });
+}
+
+/// A thread whose agent had come to the third of the six in an earlier run, not opened yet, and the
+/// store's file.
+fn from_before(cx: &mut TestAppContext, name: &str) -> (Trek, String, rusqlite::Connection) {
+    let db = new_project(name).join("trek.sqlite");
+    let project = new_project("project");
+    let store = Store::open(&db).expect("store");
+    let t = store
+        .create_thread(
+            Some(&project),
+            mock(),
+            None,
+            Effort::Medium,
+            HandHolding::Auto,
+        )
+        .expect("thread");
+    let mut steps = trek_core::steps::Steps::default();
+    steps.apply(&mock().key(), six(2), 0);
+    store.set_steps(&t.id, &steps).unwrap();
+    let mut settings = settings();
+    settings.user_projects.push(project.display().to_string());
+    let (ws, root, window) = launch(cx, store, settings);
+    let trek = Trek {
+        ws,
+        root,
+        window,
+        project,
+    };
+    trek.render(cx);
+    let disk = rusqlite::Connection::open(&db).expect("its file");
+    (trek, t.id, disk)
+}
+
+fn add(text: &str) -> Change {
+    Change::Add(Said {
+        id: Some(text.into()),
+        text: text.into(),
+        state: Pending,
+    })
+}
+
+#[test]
+fn a_list_that_cant_be_read_isnt_written_over() {
+    run(async |cx| {
+        let (trek, id, disk) = from_before(cx, "steps-unread");
+        disk.execute_batch("ALTER TABLE thread_steps RENAME TO away")
+            .unwrap();
+        says(&trek, cx, &id, 0, add("Seventh"));
+        disk.execute_batch("ALTER TABLE away RENAME TO thread_steps")
+            .unwrap();
+        says(&trek, cx, &id, 1, add("Eighth"));
+        let kept = trek.read(cx, |ws, _| ws.store.steps(&id).unwrap().unwrap());
+        let words: Vec<&str> = kept.steps.iter().map(|s| s.text.as_str()).collect();
+        assert_eq!(words, [&SIX[..], &["Seventh", "Eighth"]].concat());
+    });
+}
+
+#[test]
+fn a_list_that_couldnt_be_saved_is_saved_with_the_transcript() {
+    run(async |cx| {
+        let (trek, id, disk) = from_before(cx, "steps-unsaved");
+        trek.update(cx, |ws, cx| ws.navigate(Route::Thread(id.clone()), cx));
+        trek.wait_until(cx, "the thread to be read", |trek, cx| {
+            trek.render(cx);
+            trek.visible(cx, "steps-bar")
+        })
+        .await;
+        disk.execute_batch(
+            "CREATE TRIGGER no BEFORE INSERT ON thread_steps
+             BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+        )
+        .unwrap();
+        says(&trek, cx, &id, 0, six(4));
+        disk.execute_batch("DROP TRIGGER no").unwrap();
+        trek.update(cx, |ws, cx| ws.persist_now(&id, cx));
+        let kept = trek.read(cx, |ws, _| ws.store.steps(&id).unwrap().unwrap());
+        assert_eq!(kept.stands(false), trek_core::steps::Stands::Done(4));
     });
 }

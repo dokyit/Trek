@@ -543,6 +543,9 @@ pub struct LiveThread {
     pub context: Option<(u64, u64)>,
     /// Its agent's list of steps (`workspace::steps`).
     steps: Option<trek_core::steps::Steps>,
+    /// What happened to it since the store last could be read, and whether the store lacks any of it.
+    steps_happened: Vec<steps::Happened>,
+    steps_unsaved: bool,
     /// How many tokens the context holds when the agent compacts by itself, where it says
     /// (`AgentEvent::CompactsAt`): the context card counts down to it.
     pub compacts_at: Option<u64>,
@@ -10583,12 +10586,14 @@ impl Workspace {
                     tracing::warn!("save transcript {id}: {e}");
                 }
                 live.save_sub_logs(&self.store, id);
+                live.save_steps(&self.store, id);
                 continue;
             }
             if let Err(e) = self.store.save_transcript(id, &mut live.items) {
                 tracing::warn!("save transcript {id}: {e}");
             }
             live.save_sub_logs(&self.store, id);
+            live.save_steps(&self.store, id);
         }
     }
 
@@ -10617,6 +10622,7 @@ impl Workspace {
         let saved = self.store.save_transcript(id, &mut live.items);
         // Its sub-agents' steps, as they've grown: only what's new or changed.
         live.save_sub_logs(&self.store, id);
+        live.save_steps(&self.store, id);
         if crate::perf::on() && began.elapsed() >= Duration::from_millis(4) {
             let largest = live
                 .items
