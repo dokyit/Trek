@@ -5,7 +5,7 @@
 //! nothing changes for anyone who adds none.
 
 use super::limits::login_key;
-use super::usage::{GROK_READ_EVERY_MS, READ_EVERY_MS, Snapshot, UsageRow, with_last_limits};
+use super::usage::{Came, GROK_READ_EVERY_MS, READ_EVERY_MS, Snapshot, UsageRow};
 use super::{Scope, Workspace, WorkspaceEvent};
 use gpui_kit::Context;
 use std::collections::{HashMap, HashSet};
@@ -446,12 +446,11 @@ impl Workspace {
         } else {
             READ_EVERY_MS
         };
-        let fresh = self.accounts.inflight.contains(id)
-            || self
-                .accounts
-                .fetched
-                .get(id)
-                .is_some_and(|at| now - at < every);
+        let fresh =
+            self.accounts.inflight.contains(id)
+                || self.accounts.fetched.get(id).is_some_and(|at| {
+                    now - at < self.usage_wait(&account.agent(), Some(id), every)
+                });
         if (!force && fresh) || self.agent_updating(&account.agent) {
             return;
         }
@@ -489,34 +488,35 @@ impl Workspace {
             // Another reading, asked for later, got here first.
             Ok(_) if self.read_since(&agent, Some(id), asked) => {}
             Ok(st) => {
-                let (old, cached) = (self.accounts.status.get(id), self.accounts.cached.get(id));
-                match with_last_limits(st, old, cached, now) {
-                    // No word on its limits: nothing to keep, nor to act on.
-                    Ok(late) => {
-                        self.accounts.status.insert(id.to_string(), late);
-                    }
-                    Err(st) => {
-                        let snapshot = Snapshot::of(&st, now);
-                        if snapshot.plan.is_some() || !snapshot.limits.is_empty() {
-                            self.accounts.cached.insert(id.to_string(), snapshot);
-                            self.save_account_snapshots(cx);
-                        }
-                        self.accounts.status.insert(id.to_string(), st);
-                        self.limits_read(&agent, Some(id), asked, cx);
-                    }
+                if self.take_usage(&agent, Some(id), st, asked, cx) != Came::Nothing {
+                    self.limits_read(&agent, Some(id), asked, cx);
                 }
             }
             Err(e) => {
-                self.accounts
-                    .status
-                    .entry(id.to_string())
-                    .or_default()
-                    .error = Some(e.into());
+                if !self.missed_with_limits(&agent, Some(id), &e) {
+                    let st = self.accounts.status.entry(id.to_string()).or_default();
+                    st.error = Some(e.into());
+                }
             }
         }
         self.fill_unknown_resets(cx);
         self.wrap_up_due_on(&agent, Some(id), cx);
         cx.notify();
+    }
+
+    /// Keep what account `id` said of its plan for the next launch.
+    pub(super) fn keep_account_snapshot(
+        &mut self,
+        id: &str,
+        snapshot: Snapshot,
+        cx: &mut Context<Self>,
+    ) {
+        if snapshot.plan.is_some() || !snapshot.limits.is_empty() {
+            self.accounts.cached.insert(id.to_string(), snapshot);
+        } else if self.accounts.cached.remove(id).is_none() {
+            return;
+        }
+        self.save_account_snapshots(cx);
     }
 
     /// Written off the main thread. Plans and limits only: no login is kept here.
@@ -560,7 +560,7 @@ impl Workspace {
                     (None, None) => signed_out(UsageRow::empty(agent.clone(), None)),
                 };
                 row.account = Some(a.id);
-                row
+                self.aged(row)
             })
             .collect()
     }

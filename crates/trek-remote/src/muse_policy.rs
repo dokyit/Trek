@@ -258,7 +258,8 @@ pub fn ruling<'a>(req: &'a HostRequest, facts: Facts) -> Ruling<'a> {
         HostRequest::Icon { req: _, reply: _ }
         | HostRequest::Rules { reply: _ }
         | HostRequest::RuleTest { req: _, reply: _ }
-        | HostRequest::UploadPart { req: _, reply: _ } => trek(Tap),
+        | HostRequest::UploadPart { req: _, reply: _ }
+        | HostRequest::PullRequests { req: _, reply: _ } => trek(Tap),
 
         // ---- work ----
         HostRequest::NewThread { req, reply: _ } => {

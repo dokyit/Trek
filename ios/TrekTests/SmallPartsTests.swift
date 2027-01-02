@@ -65,6 +65,27 @@ struct SmallPartsTests {
         #expect(UsageLimit.freshResets([]).isEmpty)
     }
 
+    // MARK: When a limit was read
+
+    @Test func aLimitOlderThanTheOthersSaysSoItself() {
+        let now = Int64(Date.now.timeIntervalSince1970 * 1000)
+        let old = now - 3 * 3_600_000 - 5000
+        let plain = UsageLimit(label: "5-hour limit", percent: 42)
+        let kept = UsageLimit(label: "Weekly · Fable", percent: 12, asOf: old)
+        // All read together: one line under the plan, as an older computer has it too.
+        #expect(UsageAge.line(old, limits: [plain]) == "As of 3h ago")
+        #expect(UsageAge.line(now, limits: [plain]) == "As of just now")
+        #expect(UsageAge.line(nil, limits: [plain]) == nil)
+        #expect(UsageAge.under(plain) == nil)
+        // One left out of the last answer: it says its own time, and the plan says none.
+        #expect(UsageAge.line(old, limits: [plain, kept]) == nil)
+        #expect(UsageAge.under(kept) == "As of 3h ago")
+        let resets = UsageLimit(label: "Weekly · Fable", percent: 12, resetsAt: now + 7_200_000 + 30_000, asOf: old)
+        #expect(UsageAge.under(resets)?.hasPrefix("Resets ") == true && UsageAge.under(resets)?.hasSuffix(" · As of 3h ago") == true)
+        // Its reset said by the limit above it, its age is still its own.
+        #expect(UsageAge.under(resets, resets: false) == "As of 3h ago")
+    }
+
     // MARK: The pencil
 
     @Test func aThreadWithAnUnsentMessageIsMarked() {

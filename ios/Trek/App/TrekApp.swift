@@ -163,7 +163,7 @@ enum Launch {
     static var openDelay: Double { UserDefaults.standard.double(forKey: "TrekOpenDelay") }
     /// What `-TrekTab local-models` searches Hugging Face for (`-TrekHub qwen`).
     static var hubQuery: String? { UserDefaults.standard.string(forKey: "TrekHub") }
-    /// `basecamp`, `usage`, `notes`, `study`, `bots`, `connections` (Settings), `settings`,
+    /// `basecamp`, `usage`, `notes`, `study`, `bots`, `pulls`, `connections` (Settings), `settings`,
     /// `appearance`, `feedback`, `page-sites`, `search`, or this device's `models`, `chatgpt`,
     /// `local-models`, `providers`, `provider:<id>`, `subscriptions`, `server`.
     static var tab: String? { UserDefaults.standard.string(forKey: "TrekTab") }
@@ -175,6 +175,8 @@ enum Launch {
     /// With `-TrekTab bots`, for a picture: `page` brings up the page of the bot whose chat
     /// opens (`-TrekBot`, or the one bot), `new` opens New bot.
     static var botShows: String? { UserDefaults.standard.string(forKey: "TrekBotShows") }
+    /// With `-TrekTab pulls`, for a picture: the state of the demo's list (`DemoPulls`).
+    static var pulls: String? { UserDefaults.standard.string(forKey: "TrekPulls") }
     /// With `-TrekTab basecamp`, for a picture: `quiet` leaves out what needs the user, `idle`
     /// what's to review and what's at work as well.
     static var basecampShows: String? { UserDefaults.standard.string(forKey: "TrekBasecampShows") }
@@ -300,6 +302,8 @@ enum MainTab: Hashable {
     /// The computer's Bots (`IntegrationPlace`) and Study (`StudyPlace`); Connections are in
     /// Settings.
     case bots, study
+    /// The computer's pull requests (`PullsPane`).
+    case pulls
 }
 
 struct RootView: View {
@@ -524,6 +528,8 @@ struct MainView: View {
                 if sizeClass != .regular { basecampPath = [.integration(.bots)] }
             case "study": tab = sizeClass == .regular ? .study : .basecamp
                 if sizeClass != .regular { basecampPath = [.study] }
+            case "pulls": tab = sizeClass == .regular ? .pulls : .basecamp
+                if sizeClass != .regular { basecampPath = [.pulls] }
             // In Settings, under "Bots and connections".
             case "connections": tab = .settings
             case "settings", "appearance", "feedback", "page-sites", "models", "local-models", "chatgpt", "providers", "subscriptions", "server": tab = .settings
@@ -555,11 +561,11 @@ struct MainView: View {
             openRequested()
         }
         .onChange(of: model.openRequest) { openRequested() }
-        // An iPad window narrowed to compact width has tabs, not the sidebar's places: Study and
-        // Bots move to Basecamp's pages (the Threads tab without a computer for Basecamp).
+        // An iPad window narrowed to compact width has tabs, not the sidebar's places: Study, Bots
+        // and the pull requests move to Basecamp's pages (the Threads tab without a computer for Basecamp).
         .onChange(of: sizeClass) {
-            guard sizeClass != .regular, tab == .study || tab == .bots else { return }
-            let route: BasecampRoute = tab == .study ? .study : .integration(.bots)
+            guard sizeClass != .regular, tab == .study || tab == .bots || tab == .pulls else { return }
+            let route: BasecampRoute = tab == .study ? .study : tab == .pulls ? .pulls : .integration(.bots)
             if model.links.contains(where: { !$0.isPhone }) {
                 tab = .basecamp
                 basecampPath = [route]
@@ -630,6 +636,7 @@ struct MainView: View {
         case .settings: SettingsView()
         case .search: SearchView(path: $searchPath)
         case .bots: BotsPane()
+        case .pulls: PullsPane()
         case .study: NavigationStack {
             StudyPlace { tid in
                 tab = .threads
@@ -649,7 +656,7 @@ extension MainView {
         switch tab {
         case .threads: path.isEmpty
         case .basecamp: basecampPath.isEmpty
-        case .notes, .settings, .search, .bots, .study: false
+        case .notes, .settings, .search, .bots, .study, .pulls: false
         }
     }
 

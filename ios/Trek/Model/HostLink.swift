@@ -155,7 +155,7 @@ final class HostLink: Identifiable, Equatable {
 
     /// What a page waits for with a spinner until the machine answers.
     enum Ask: Hashable {
-        case settings, rules, usage, basecamp, bots, connections, catalog
+        case settings, rules, usage, basecamp, bots, connections, catalog, pulls
 
         init?(_ message: ClientMessage) {
             switch message {
@@ -164,6 +164,7 @@ final class HostLink: Identifiable, Equatable {
             case .bots: self = .bots
             case .connections: self = .connections
             case .connectionCatalog: self = .catalog
+            case .pullRequests: self = .pulls
             case .usage: self = .usage
             case .basecamp: self = .basecamp
             default: return nil

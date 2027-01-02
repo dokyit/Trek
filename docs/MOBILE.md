@@ -290,6 +290,7 @@ listed, so an older Mac (no list) simply doesn't show them. The protocol version
 | `bot_chats` | `bot_chat`, `bot_send`, `bot_seen`, `bot_page`, and what each bot of `bots` says beside its state: Bots as chats (0.4.84; see "Bots as chats") |
 | `bot_setup` | `bot_kinds`, `bot_edit`, `edit` in a bot's page, and `bot_hire`'s `project_id`, `gives`, `people` and `about`: a bot set up from a phone (0.4.84; see "Setting up a bot") |
 | `designs` | `designs`, `design`, `design_picture`: the boards of Designs, looked at (0.4.84; see "Designs") |
+| `pull_requests` | `pull_requests`, `pull_requests_close` and the pushed `pull_requests_changed`: the projects' pull requests, looked at (see "Pull requests") |
 | `study` | `new_thread.study` (`learn`, `practice`, `quiz`, `solve`…): a study session started as the Mac's Study screen starts one, in the learner's study folder (`project_id`, `worktree`, `access` and `plan` don't apply). Its question cards arrive in answers as `trek-html` pages (`<meta name="trek-bare">`) whose `trek.send` posts the answer as the user's next message; the phone hands each the replies sent after it (`trek.replies`) so an answered card shows its answer again |
 
 `use_reset` to `icon`, and `card_actions` to `consult`, `uploads`, `side_chat` and `sub_agent_view`, are described under "Keeping up with the
@@ -783,8 +784,11 @@ order. A Mac too old for one answers `bad_request` ("Unknown message type").
 **Usage**, as the Mac's Usage card shows it: the providers it shows, in its order (three at most,
 picked on the Mac; `picked` says whether by the user or by Trek). Asking refreshes it as opening
 the card does: the agents at most every 30 s, Devin every 10 min; the Mac waits up to 15 s for
-them, and `loading` says one hadn't answered yet. A provider kept from an earlier run says when
-(`as_of`); one with no limits to show says what Trek recorded today (`today`); `no_limits` when it
+them, and `loading` says one hadn't answered yet. A provider whose
+limits weren't read lately says when the oldest was (`as_of`); a limit read well before the others,
+as the last answer left it out, says so itself (`as_of` in it), and a phone that shows that leaves out
+the provider's. Numbers over an hour old that couldn't be read again come with an `error` that says
+how old they are. One with no limits to show says what Trek recorded today (`today`); `no_limits` when it
 said it has none; `resets` are Codex's granted rate-limit resets, which `use_reset` spends.
 
 ```json
@@ -1774,6 +1778,81 @@ level, its connections or its rules.
 {"type":"bot_edit","id":"3","bot_id":"b1","schedule":"daily 09:00"}   → bot_page
 {"type":"bot_edit","id":"4","bot_id":"b1","memory":{"kind":"pin","note_id":"n1","pinned":true}}   → bot_page
 ```
+
+#### Pull requests
+
+With `pull_requests` a phone can look at the pull requests of the projects it's shown, and open one:
+its thread, or its page on GitHub. The apps list the rows that have `needs_you`, each for its own
+state, and leave out the rest. Nothing acts on a pull request from here. A computer without the
+feature has no such page, and its phones don't show the way to it.
+
+`pull_requests` opens the page on this connection. The answer is the whole list as the computer last
+read it, at once: empty, with `status.reading`, the first time. From then on only what changes comes,
+as `pull_requests_changed`, until `pull_requests_close` or the end of the connection. `again` is a pull
+to refresh: what hasn't been read for 30 seconds is read again.
+
+`rev` counts the lists. A change goes on `from` one and makes it `rev`: `pulls` are rows that are new
+or changed, whole, `gone` the keys of those that left, `order` every key in order (only when it isn't
+what it was) and `status` how the reading goes (only when that changed). A phone whose list is at
+another `rev` than `from` asks for the whole list again, unless it's at `rev` or past it. One that
+fell behind is sent the whole list without asking (`pull_requests` with no `re`).
+
+`pulls` are in the order to show them. `section` is `needs_you`, `open` or `closed` (those of the last
+two weeks). The pull requests of a stack have the same `stack`, follow one another, the one to merge
+first at the top, and are in one section: `needs_you` as soon as one of them is, so the number to show
+beside it counts the rows that have `needs_you` themselves. `after` is the number of the one a row
+stands on.
+
+`state` is one word, decided by the computer so that every device says the same:
+
+| `state` | |
+|---|---|
+| `ready` | GitHub says it can be merged now: no conflict, no check or review missing |
+| `needs_review` | this user is asked to review it |
+| `changes_requested` · `failing` | a reviewer wants changes · checks failed (`failed`, the first of them named in `failing`) |
+| `running` | checks aren't over (`left`) |
+| `conflicts` | it conflicts with `base` |
+| `after` | its turn comes after the one it stands on |
+| `base_merged` | the one it stood on (`after`) is merged, and it still goes into that one's branch |
+| `waiting` · `approved` | someone else's review is waited for · it has one, and GitHub wants something else |
+| `cancelled` | checks were cancelled, and none failed |
+| `draft` · `merged` · `closed` | |
+| `open` | none of these for certain. A word a phone doesn't know reads as this one |
+
+`needs_you` is said of `needs_review`, and of `ready`, `failing` and `changes_requested` on the user's
+own pull requests: those they opened, and those a thread here is on. Where GitHub doesn't say (it's
+still working out whether it merges, this login may not read the checks, the one it stands on may be
+among those not read) the state is `open`, never `ready`, and `status.problems` has the project under
+`failed` when something about its open ones wasn't given, or one of the user's own may be ready and
+GitHub doesn't say enough to tell: one that needs the user may not be marked.
+Where GitHub says checks failed and not how many, the state is `failing` with no `failed`.
+
+`status.problems` says what couldn't be read: `no_gh` (the GitHub CLI isn't on the computer), `offline`
+and `limited` (GitHub wants fewer questions, `until` then) are about all of it, `signed_out` (the
+GitHub CLI has no login) too unless it has `project_ids`: those on a server it has none for.
+`no_access`, `failed` (not read, or not all of it) and `not_asked` (past the 40 repositories that are read) about `project_ids`. What
+was read before stays listed, from `read_at`, except where there's no access any more. `left_out`
+counts open pull requests that aren't listed: 50 are read of a repository, and a list has at most 200
+open and 40 closed. `no_projects`: no project is on GitHub.
+
+GitHub is asked by the computer alone, through the GitHub CLI, only while some device has the page
+open, and never about a project that's hidden. Every device gets the one answer. A repository is read
+each minute while checks run there and every five minutes otherwise, half or a quarter as often when
+less than half of GitHub's limit is left, and not at all below a fifth of it. It counts with the looks
+at the cards in threads.
+
+Titles, branches and names are other people's words: plain text on one line, at most 200, 80 and 60
+characters. `url` is made by the computer.
+
+```json
+{"type":"pull_requests","id":"1"}
+  → {"type":"pull_requests","re":"1","rev":7,"pulls":[{"key":"acme/atlas-web#128","number":128,"title":"Refresh sessions in the auth middleware","url":"https://github.com/acme/atlas-web/pull/128","project_id":"p1","section":"needs_you","needs_you":true,"state":"ready","base":"main","passed":14,"approved":true,"author":"sample-dev","at":1798000000000,"thread_id":"t1"}],"status":{"read_at":1798000100000}}
+  ← {"type":"pull_requests_changed","from":7,"rev":8,"gone":["acme/atlas-web#128"],"order":[]}
+{"type":"pull_requests_close","id":"2"}   → ack
+```
+
+`ios/TrekTests/Fixtures/pull-requests-wire.jsonl` has a row in every state, written by `trek-remote`'s
+own test, for the apps' tests to read.
 
 #### Designs
 

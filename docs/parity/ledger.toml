@@ -1702,6 +1702,36 @@ code = ["crates/trek-app/src/remote/designs.rs", "crates/trek-remote/src/protoco
 tests = ["crates/trek-app/tests/designs.rs", "crates/trek-app/src/remote/designs.rs", "crates/trek-remote/src/protocol/designs.rs"]
 
 [[feature]]
+id = "phone-pull-requests"
+area = "iPhone"
+what = "On the phone and iPad, a list has the projects' pull requests that need the user (ready to merge, failing, sent back or to review), and opens each one's thread or its page on GitHub"
+macos = "yes"
+windows = "yes"
+linux = "yes"
+live_skip = "The list is drawn on the phone. What the computer asks of GitHub, when, and what it tells is checked with a made-up `gh` by trek-app's tests/pull_requests.rs, and the lines on the wire by trek-remote's tests."
+how = { macos = "Shared code: read through the GitHub CLI while a phone has the page open (workspace/pulls.rs), sent whole once and then as what changes (remote/pull_requests.rs).", windows = "The same code, with Windows' own `gh`." }
+code = ["crates/trek-app/src/workspace/pulls.rs", "crates/trek-app/src/remote/pull_requests.rs", "crates/trek-remote/src/protocol/pull_requests.rs", "ios/Trek/Views/Mac/PullRequestsView.swift", "android/app/src/main/java/dev/trek/mobile/ui/PullRequests.kt"]
+tests = ["crates/trek-app/tests/pull_requests.rs", "crates/trek-app/src/workspace/pulls/stacks_tests.rs", "crates/trek-app/src/workspace/pulls/github_tests.rs", "crates/trek-app/src/remote/pull_requests_tests.rs", "crates/trek-remote/tests/pull_requests.rs", "crates/trek-app/src/shots/pulls.rs"]
+
+[[feature.promise]]
+what = "GitHub is asked only while a phone has the page open, and once for all of them"
+macos = "crates/trek-app/tests/pull_requests.rs::github_is_asked_only_while_the_page_is_open_and_once_for_every_phone"
+windows = "crates/trek-app/tests/pull_requests.rs::github_is_asked_only_while_the_page_is_open_and_once_for_every_phone"
+linux = "crates/trek-app/tests/pull_requests.rs::github_is_asked_only_while_the_page_is_open_and_once_for_every_phone"
+
+[[feature.promise]]
+what = "Nothing is said to be ready to merge unless GitHub says so"
+macos = "crates/trek-app/src/workspace/pulls/stacks_tests.rs::ready_is_only_what_github_says_is"
+windows = "crates/trek-app/src/workspace/pulls/stacks_tests.rs::ready_is_only_what_github_says_is"
+linux = "crates/trek-app/src/workspace/pulls/stacks_tests.rs::ready_is_only_what_github_says_is"
+
+[[feature.promise]]
+what = "A project that is hidden is not asked about, and its pull requests leave the list"
+macos = "crates/trek-app/tests/pull_requests.rs::a_project_that_is_hidden_is_not_asked_about_and_its_rows_go"
+windows = "crates/trek-app/tests/pull_requests.rs::a_project_that_is_hidden_is_not_asked_about_and_its_rows_go"
+linux = "crates/trek-app/tests/pull_requests.rs::a_project_that_is_hidden_is_not_asked_about_and_its_rows_go"
+
+[[feature]]
 id = "phone-sub-agents"
 area = "iPhone"
 what = "On the iPhone, a sub-agent's row opens it: Trek's own as its thread, the agent's own as its transcript (prompt, calls and output, live), with Stop and a message where its agent takes one"
