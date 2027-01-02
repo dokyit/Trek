@@ -12,7 +12,7 @@ download page (there's no apt repository, so `apt upgrade` doesn't bring it).
 | macOS, Linux | `curl -fsSL https://trekdesktop.com/install.sh \| sh` |
 | macOS | `brew install --cask dokyit/trek/trek` |
 | Windows | `irm https://trekdesktop.com/install.ps1 \| iex` |
-| Windows | `winget install dokyit.Trek` (once microsoft/winget-pkgs lists it, below) |
+| Windows | `winget install dokyit.Trek` |
 | Chromebook (Linux turned on) | `curl -fsSL https://trekdesktop.com/install.sh \| sh -s -- --deb` |
 | macOS, Linux, Windows | `npx trek-desktop` |
 
@@ -135,15 +135,13 @@ To uninstall: Settings › Apps › Trek › Uninstall.
 winget install dokyit.Trek
 ```
 
-The manifests are in [`packaging/winget/`](../packaging/winget/) as they were submitted to
-[microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) (pull request
-[#493611](https://github.com/microsoft/winget-pkgs/pull/493611), from dokyit's fork): the Inno
-installer, user scope, `ProductCode` `Trek_is1`. Until that's merged, `winget install` doesn't find
-Trek. Their bot asks the contributor to agree to Microsoft's CLA once, by commenting
-`@microsoft-github-policy-service agree` on the pull request; then their validation runs the installer
-in a sandbox and a moderator merges it.
+It installs the Inno installer for the user, with no administrator (`ProductCode` `Trek_is1`). The
+manifests winget reads are in
+[microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs/tree/master/manifests/d/dokyit/Trek);
+[`packaging/winget/`](../packaging/winget/) has the first ones, as they were submitted.
 
-Later versions are pull requests to winget-pkgs too. [Komac](https://github.com/russellbanks/Komac)
+Each stable release is a pull request there: their validation runs the installer in a sandbox and a
+moderator merges it, which can take a day or more, so winget may be a version behind. [Komac](https://github.com/russellbanks/Komac)
 writes and submits them (`brew install komac`):
 
 ```sh

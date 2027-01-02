@@ -643,6 +643,8 @@ final class AppModel {
             link?.connectionDetail = text
             link?.detailOpensSettings = opensSettings
         }
+        // Once the packet is on its way, waking it dials by itself.
+        (b as? TrekClient)?.mayLook = { [weak link] in link?.waking == nil }
         b.onState = { [weak self, weak link] state in
             guard let self, let link else { return }
             let was = link.connection

@@ -1325,6 +1325,8 @@ impl Driver {
                     Some(Ok(Message::Text(text))) if says_awake(&text) => {
                         tracing::info!("trek-remote client: the machine is awake; dialling now");
                         self.resting = false;
+                        // Told first: however the dialling goes now, it isn't asleep.
+                        self.emit(Event::Message(ServerMessage::Awake));
                     }
                     Some(Ok(Message::Close(_)) | Err(_)) | None => {
                         ws = None;
