@@ -121,8 +121,8 @@ private val RANGES = listOf("today" to "Today", "week" to "This week", "all" to 
 /** Where the range last picked is kept (the iPhone's `basecampRange`). */
 private const val RANGE = "basecampRange"
 
-/** "Needs review" rows shown before "Show more", as on the computer. */
-private const val REVIEW_SHOWN = 8
+/** "Needs review" rows shown before "Show more", as on the iPhone. */
+private const val REVIEW_SHOWN = 3
 
 /** Threads of "Waited on you" shown before "Show more". */
 private const val WAITED_SHOWN = 5

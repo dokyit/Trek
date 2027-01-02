@@ -2755,6 +2755,8 @@ impl Composer {
     /// Ready what a take needs before the mic is pressed (the pointer came to it): what
     /// recognizes speech, and the folder's file names. The microphone stays closed.
     fn ready_to_dictate(&mut self, cx: &mut Context<Self>) {
+        let general = &self.workspace.read(cx).settings.general;
+        dictate::speak_in(general.dictation_language.as_deref());
         dictate::warm();
         pickers::ensure_file_index(self, cx);
     }

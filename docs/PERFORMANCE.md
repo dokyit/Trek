@@ -396,6 +396,33 @@ script/cargo-locked build --release -p trek-dictate --example dictate_bench
 <target>/release/examples/dictate_bench <cases.json> <names.txt> <out.jsonl>   # trek-dictate-helper beside it
 ```
 
+### Whisper, on Windows and Linux
+
+Taken on 2027-01-01 with the Whisper that Trek runs there, its own passes built for the same Mac (a PC's times differ; the words
+don't). Beside the 115 recordings: 131 of nobody speaking (rooms, streets, fans, keys, coughs), 121 takes in eight languages, and 308
+short, quiet, noisy or tightly cut ones. "Before" took whatever was louder than the room for speech and kept the first guess at the
+language after 2 s; "after" is `local/voice.rs` and `Language` in `local/transcript.rs`.
+
+| What | Before | After |
+|---|---|---|
+| Text made up with nobody speaking (131) | 111 | 8 |
+| Takes in the wrong language (121, none in English) | 28 | 3 |
+| Words wrong in those takes | 41.0 % | 23.9 % |
+| Single short words that came back empty (60) | 4 | 3 |
+| Words wrong, people | 13.6 % | 11.5 % (too few to call a difference) |
+| Words wrong, spoken lines against what was meant | 6.9 % | 6.9 % |
+| Names written as the project does (36) | 26 | 26 |
+| First words after speech starts, median / 90th percentile | 1.69 / 2.12 s | 1.77 / 2.56 s |
+| ✓ to the final text, median / 90th percentile | 0.73 / 1.09 s | 0.75 / 1.35 s |
+
+First words are from 60 of the 115, live, both versions in turns at a load average of 9 to 42. The wait after ✓ is the live one from before
+plus what was added, reckoned on a modelled clock: 20 of 115 takes wait longer, for a guess at the language still being made at ✓ or, where
+none was sure, for one more; at most about 0.7 s.
+
+A guess at the language costs about 0.7 s here, a pass of the encoder over its whole window, and most short takes need one. A window of
+10 or 15 s is quicker and is sure of the wrong language for some short commands, so the whole one stays. The voice detector costs
+about 3 ms for each second of sound.
+
 ## Reopening an idle session
 
 To give memory back, Trek ends an agent's process after 90 seconds of quiet and starts it again, on the same session, with

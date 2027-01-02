@@ -58,6 +58,10 @@ Third-party materials bundled in this repository:
   backends left out (vendor/whisper-rs-sys/whisper.cpp/LICENSE). The speech model dictation
   downloads, once its user agrees, is OpenAI's Whisper base model
   (github.com/openai/whisper), MIT, as whisper.cpp publishes it.
+* crates/trek-dictate/assets/ggml-silero-v6.2.0.bin — Silero VAD 6.2 (Silero Team,
+  github.com/snakers4/silero-vad), MIT (crates/trek-dictate/assets/LICENSE-Silero), in the form
+  whisper.cpp publishes it (huggingface.co/ggml-org/whisper-vad): it tells a voice from a noisy
+  room in the same dictation.
 * Agent and provider logos under crates/trek-assets/assets/logos,
   ios/Trek/Assets.xcassets/Logos and site/remote/logos are trademarks of their respective owners
   (Anthropic, OpenAI, Google, Microsoft/GitHub, xAI, Cursor, Factory, DeepSeek,

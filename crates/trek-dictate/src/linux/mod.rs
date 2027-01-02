@@ -35,6 +35,14 @@ pub fn available() -> bool {
     engine::can_run()
 }
 
+pub fn recognizer() -> Option<crate::Recognizer> {
+    available().then_some(crate::Recognizer::Whisper)
+}
+
+pub fn languages() -> Vec<crate::tongues::Tongue> {
+    crate::tongues::ALL.to_vec()
+}
+
 /// Where it can't, a dimmed mic stays, and clicking it says why.
 pub fn fallback() -> Option<Said> {
     (!available()).then(|| said!("dictation-linux-none"))

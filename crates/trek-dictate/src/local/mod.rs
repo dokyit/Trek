@@ -10,5 +10,6 @@ pub mod engine;
 pub mod model;
 pub mod recording;
 pub mod transcript;
+pub mod voice;
 #[cfg(any(windows, target_os = "linux"))]
 pub mod whisper;

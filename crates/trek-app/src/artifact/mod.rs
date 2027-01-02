@@ -2316,6 +2316,10 @@ impl ArtifactState {
         use crate::composer::voice::{Event, Phase};
         let take = self.voice.take;
         let (tx, rx) = async_channel::bounded(1);
+        if let Some(ws) = cx.try_global::<crate::workspace::GlobalWorkspace>() {
+            let general = &ws.0.read(cx).settings.general;
+            crate::dictate::speak_in(general.dictation_language.as_deref());
+        }
         crate::dictate::ensure_permission(tx);
         cx.spawn_in(window, async move |this, cx| {
             let allowed = rx

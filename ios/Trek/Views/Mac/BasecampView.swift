@@ -23,11 +23,12 @@ nonisolated struct HeldRange: Equatable {
     }
 }
 
-/// Basecamp, the Mac's activity dashboard: what needs the user, what's ready for review and
-/// what's at work (`BasecampNow`), the plans' limits, then, for today, this week or all time, the
+/// Basecamp, the Mac's activity dashboard: what needs the user and what's ready for review
+/// (`BasecampNow`), the plans' limits, then, for today, this week or all time, the
 /// range's totals, its turns over time and the tables by project and by model
 /// (`BasecampNumbers`). One column on a phone; in an iPad's pane what stands now takes the wide
-/// column and the figures the narrow one beside it. From a Mac before `basecamp_v2`, the older
+/// column and the figures the narrow one beside it, until nothing stands now: then the range's
+/// numbers have the wide column (`NumbersPlace`). From a Mac before `basecamp_v2`, the older
 /// recap: the trek in sentences, the elevation profile and the stat tiles. Worded as the Mac
 /// words it.
 struct BasecampView: View {
@@ -48,6 +49,15 @@ struct BasecampView: View {
     @State private var closing = 0
     /// What was answered from the rows of the computer shown.
     @State private var answers = BasecampAnswers()
+    /// Where a wide pane has the range's numbers; nil until the computer's first answer.
+    @State private var stands: NumbersPlace?
+    /// Whether a finger is on the page, and whether it is at its top.
+    @State private var rest = PageRest.State()
+    /// How high the quiet line stands over the numbers: what stands in for it takes as much.
+    @State private var line: CGFloat = 0
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityVoiceOverEnabled) private var spoken
+    @MotionAllowed private var motion
 
     /// The figures' column in a wide pane, and the least pane that has two columns.
     static let figures: CGFloat = 264
@@ -67,10 +77,10 @@ struct BasecampView: View {
     /// The rows that wait: what needs the user, then what's finished and unread
     /// (`Basecamp.waiting`, as the count beside "Basecamp" reads it).
     private var review: [ReviewRow] { link?.waiting(range) ?? [] }
-    /// The computer's own threads at work or running something, the longest at it last.
-    private var working: [ThreadSummary] {
-        guard let link else { return [] }
-        return (model.working + model.inBackground).filter { $0.parentId == nil && model.link(for: $0.id) === link }
+    /// How many of the computer's own threads are at work or running something.
+    private var working: Int {
+        guard let link else { return 0 }
+        return BasecampQuiet.atWork(model.threads, owns: { link.owns($0) })
     }
     /// The computer's name, while threads wait that aren't its own: Basecamp is one computer's,
     /// and its "Nothing needs you" then says whose, so it never stands against a list that has some.
@@ -83,7 +93,20 @@ struct BasecampView: View {
     private var wide: Bool { sizeClass == .regular && width >= Self.twoColumns && v2 && !typeSize.isAccessibilitySize }
     /// Nothing waits and nothing runs, in a wide pane with art behind it: the art comes up.
     private var idle: Bool {
-        wide && loaded != nil && review.isEmpty && working.isEmpty && ArtBackdrop.fills(.pane)
+        wide && loaded != nil && review.isEmpty && working == 0 && ArtBackdrop.fills(.pane) && place == .beside
+    }
+    /// Nothing to answer or to review, and no row answered here that still stands.
+    private var clear: Bool { review.isEmpty && answers.standing.isEmpty }
+    /// Where the numbers belong as things are, and where they are: they follow when that moves
+    /// nothing under a finger (`NumbersPlace.follows`).
+    private var due: NumbersPlace { .of(clear: clear, artComesUp: working == 0 && ArtBackdrop.fills(.pane)) }
+    private var place: NumbersPlace { stands ?? (loaded == nil ? .beside : due) }
+    /// The page is on screen, with its two columns.
+    private var seen: Bool { wide && path.isEmpty && phase != .background }
+    /// How many totals stand in a row of the wide column. Five need its usual width and text:
+    /// in less, "Agent time" is cut short.
+    private var across: Int {
+        min(width, Self.widest) - 2 * Self.margin - Self.figures - BasecampColumns.gap >= 440 && typeSize <= .xLarge ? 5 : 3
     }
     /// The numbers that stay while the picked range is read: the range before it, and only while
     /// the computer is still expected to answer. Once it's away or didn't answer they'd stand
@@ -120,6 +143,7 @@ struct BasecampView: View {
                 // The limits and the figures move up with the rows, as the next row does.
                 .allowsHitTesting(closing == 0)
             }
+            .modifier(PageRest(on: wide, rest: $rest, following: following, follow: follow))
             .fadesUnderBottomBars()
             .readableMargins(wide ? Self.widest : 820)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -157,7 +181,10 @@ struct BasecampView: View {
                 .plainInBar()
             }
             // Another computer's page: what was answered on this one isn't drawn there.
-            .onChange(of: link?.id) { answers = BasecampAnswers() }
+            .onChange(of: link?.id) {
+                answers = BasecampAnswers()
+                stands = nil
+            }
             .task(id: "\(range)-\(link?.id ?? "")") {
                 slow = false
                 model.loadBasecamp(range, on: link)
@@ -188,7 +215,7 @@ struct BasecampView: View {
         }
     }
 
-    /// What stands now: what needs the user, what's ready, what's at work.
+    /// What stands now: what needs the user and what's ready.
     @ViewBuilder
     private var now: some View {
         if loaded != nil {
@@ -237,29 +264,80 @@ struct BasecampView: View {
     }
 
     /// An iPad's pane: what stands now in the wide column, the limits and the range's figures in
-    /// the narrow one beside it.
+    /// the narrow one beside it; with nothing standing now, the figures under that line.
     private var columns: some View {
-        HStack(alignment: .top, spacing: 40) {
+        BasecampColumns(place: place, side: Self.figures) {
             VStack(alignment: .leading, spacing: 28) {
                 // Before the first read, the line that says it's being read, once.
-                if loaded == nil { asking.padding(.top, 40) } else { now }
+                if loaded == nil {
+                    asking.padding(.top, 40)
+                } else if place == .main, !clear {
+                    // Something came in under a finger: the page stays as it is, and its line
+                    // says so and brings the rows.
+                    BasecampArrived(rows: review) { move(to: due) }
+                        .frame(minHeight: line, alignment: .topLeading)
+                } else {
+                    now
+                }
             }
+            .onGeometryChange(for: CGFloat?.self) { [quiet = loaded != nil && place == .main && clear] in quiet ? $0.size.height : nil } action: { if let high = $0 { line = high } }
             .frame(maxWidth: .infinity, alignment: .leading)
             VStack(alignment: .leading, spacing: 28) {
                 BasecampLimits(link: link) { path.append(.usage) }
-                VStack(alignment: .leading, spacing: 10) {
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 10) {
+                head {
                     HStack(spacing: 8) {
                         BasecampTitle(title: "Usage")
                         if slow, held != nil { ProgressView().controlSize(.small) }
                     }
                     BasecampRangeTabs(range: picked, reading: slow && held != nil)
-                    numbers(asks: loaded != nil)
+                        .frame(maxWidth: Self.figures, alignment: place == .main ? .trailing : .leading)
+                        .frame(maxWidth: .infinity, alignment: place == .main ? .trailing : .leading)
                 }
+                numbers(asks: loaded != nil)
+                    .environment(\.basecampWide, place == .beside)
+                    .environment(\.basecampAcross, across)
+                    .padding(.top, place == .main ? 10 : 0)
             }
-            .frame(width: Self.figures, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, Self.margin)
         .padding(.top, 12)
+    }
+
+    /// "Usage" and the range: over the narrow column's figures, or at the two ends of a line.
+    private var head: AnyLayout {
+        place == .main ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+    }
+
+    private var following: Following {
+        Following(due: due, place: stands, loaded: loaded != nil, seen: seen, spoken: spoken, touched: rest.touched, atTop: rest.atTop)
+    }
+
+    /// The numbers take the place that is due, now or once nothing under a finger would move.
+    private func follow() async {
+        guard loaded != nil else { return }
+        guard let stands else { return stands = due }
+        guard stands != due else { return }
+        switch NumbersPlace.follows(seen: seen, atTop: rest.atTop, touched: rest.touched, spoken: spoken, sinceTouch: Date.now.timeIntervalSince(rest.lifted)) {
+        case .now: if seen { move(to: due) } else { self.stands = due }
+        case .after(let wait):
+            try? await Task.sleep(for: .seconds(wait))
+            if !Task.isCancelled { move(to: due) }
+        case .later: break
+        }
+    }
+
+    /// The numbers go over to the other column, and for a moment nothing on the page takes a tap.
+    private func move(to new: NumbersPlace) {
+        withAnimation(motion ? .smooth(duration: 0.35) : nil) { stands = new }
+        closing += 1
+        Task {
+            try? await Task.sleep(for: AnswerInPlace.hold)
+            closing -= 1
+        }
     }
 
     /// A Mac from before `basecamp_v2`: its recap, profile and tiles, and the range over all of it.
