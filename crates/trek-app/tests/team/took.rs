@@ -97,6 +97,28 @@ fn a_job_ended_once_everyone_is_done_and_read_again() {
     });
 }
 
+/// Putting away the one that ended last doesn't move when the job ended.
+#[test]
+fn a_job_ended_when_it_did_whoever_is_put_away_since() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (lead, ids) = team_of(&trek, cx, &["Parser", "Writer"]).await;
+        for id in &ids {
+            stops(&trek, cx, id).await;
+        }
+        trek.wait_done(cx, &lead, RunState::Idle).await;
+        let ended = |cx: &TestAppContext| {
+            let team = trek.read(cx, |ws, _| ws.team_of(&lead).unwrap());
+            took(&trek, cx, &lead).ended(&team)
+        };
+        let was = ended(cx).expect("it's over");
+        let last = took(&trek, cx, &lead).turns[&ids[1]][0].1;
+        assert_eq!(was, last, "the writer's was the last turn");
+        trek.update(cx, |ws, cx| ws.archive(&ids[1], cx));
+        assert_eq!(ended(cx), Some(was));
+    });
+}
+
 /// `id` is given work by `lead`, or by the user alone (`None`), till it's stopped.
 async fn works(trek: &Trek, cx: &mut TestAppContext, by: Option<&str>, id: &str) {
     std::thread::sleep(Duration::from_millis(5));

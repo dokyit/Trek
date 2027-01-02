@@ -10,11 +10,11 @@ mod stop;
 mod took;
 
 use common::{Trek, open, run};
-use gpui_kit::TestAppContext;
+use gpui_kit::{AppContext as _, TestAppContext};
 use serde_json::{Value, json};
 use std::time::Duration;
-use trek_app::workspace::PanelTool;
 use trek_app::workspace::team::{Squares, Stands};
+use trek_app::workspace::{PanelTool, WorkspaceEvent};
 use trek_core::RunState;
 use trek_core::settings::OtherThreads;
 use trek_core::store::Item;
@@ -215,10 +215,76 @@ fn the_hub_names_nobody_on_the_job_twice() {
     });
 }
 
+/// Trek's own sub-agent is in the team, and its agent's own beside it aren't.
+#[test]
+fn the_hub_lists_only_the_agents_own_sub_agents_beside_the_job() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (lead, _) = team_of(&trek, cx, &["Parser"]).await;
+        trek.update(cx, |ws, cx| {
+            ws.send_to(&lead, "mock:subagents 60s".into(), vec![], cx)
+        });
+        let own = |ws: &trek_app::workspace::Workspace, lead: &str| {
+            let team = ws.team_of(lead).unwrap();
+            team.members.iter().filter(|m| m.row.is_some()).count()
+        };
+        let at = lead.clone();
+        trek.wait(cx, "its agent's own sub-agents", move |ws| own(ws, &at) > 1)
+            .await;
+        let task = json!({ "title": "Review", "prompt": "mock:long 90s" });
+        call(&trek, cx, &lead, "delegate_task", task).await.unwrap();
+        trek.render(cx);
+        assert!(trek.visible(cx, "hub-team"));
+        trek.click(cx, "hub-subagents");
+        trek.render(cx);
+        let n = trek.read(cx, |ws, _| own(ws, &lead));
+        assert!(trek.visible(cx, ("hub-subagent", n - 1)));
+        assert!(!trek.visible(cx, ("hub-subagent", n)), "named twice");
+    });
+}
+
+/// From a window of a thread's own, its job and who is on it open in the main one, which comes
+/// forward.
+#[test]
+fn a_thread_window_opens_its_own_job() {
+    use gpui_kit::test::TestWindowExt as _;
+    run(async |cx| {
+        let trek = open(cx);
+        let (lead, ids) = team_of(&trek, cx, &["Parser"]).await;
+        let own = trek.open_thread_window(cx, &lead);
+        trek.update(cx, |ws, cx| ws.new_thread(cx));
+        let other = trek.send(cx, "mock:say Something else.");
+        trek.wait_done(cx, &other, RunState::Idle).await;
+        let forward = std::rc::Rc::new(std::cell::Cell::new(0));
+        let n = forward.clone();
+        cx.update(|cx| {
+            cx.subscribe(&trek.ws, move |_, e: &WorkspaceEvent, _| {
+                n.set(n.get() + usize::from(matches!(e, WorkspaceEvent::ActivateMain)))
+            })
+            .detach()
+        });
+        let click = |cx: &mut TestAppContext, id: gpui_kit::ElementId| {
+            trek.render_in(cx, own);
+            cx.update_window(own, |_, window, cx| window.click(id, cx))
+                .unwrap();
+            cx.run_until_parked();
+        };
+        click(cx, "hub".into());
+        click(cx, "hub-team".into());
+        assert_eq!(trek.thread_id(cx), lead);
+        trek.render(cx);
+        assert!(trek.visible(cx, ("team-row", 1usize)), "its job");
+        assert_eq!(forward.get(), 1);
+        click(cx, "team-glance".into());
+        click(cx, ("team-row", 1usize).into());
+        assert_eq!(trek.thread_id(cx), ids[0]);
+        assert_eq!(forward.get(), 2, "the window it opens in comes forward");
+    });
+}
+
 /// A lead whose agent starts a thread for each of `scenes` (a title, and the steps of its turn).
 async fn scenes(trek: &Trek, cx: &mut TestAppContext, scenes: &[(String, &str)]) -> String {
-    let dir = std::env::temp_dir().join(format!("trek-team-{}", trek_core::store::now_ms()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = common::new_project("team-scenes");
     let lead = trek.send(cx, "mock:say Here are the parts.");
     trek.wait_done(cx, &lead, RunState::Idle).await;
     for (ix, (title, steps)) in scenes.iter().enumerate() {

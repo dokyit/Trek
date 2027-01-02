@@ -1294,13 +1294,24 @@ impl Store {
             "UPDATE threads SET continued_from = ?2 WHERE continued_from = ?1 AND id <> ?2",
             params![gone, into],
         )?;
+        // Where both were on a job: on the one that isn't left.
+        c.execute(
+            "DELETE FROM team_members WHERE thread_id = ?2 AND until IS NOT NULL
+             AND EXISTS (SELECT 1 FROM team_members WHERE thread_id = ?1 AND until IS NULL)",
+            params![gone, into],
+        )?;
         c.execute(
             "UPDATE OR IGNORE team_members SET thread_id = ?2 WHERE thread_id = ?1",
             params![gone, into],
         )?;
         c.execute(
-            "UPDATE team_members SET lead_id = ?2 WHERE lead_id = ?1 AND thread_id <> ?2",
+            "UPDATE OR IGNORE team_members SET lead_id = ?2 WHERE lead_id = ?1",
             params![gone, into],
+        )?;
+        // Nobody works for itself.
+        c.execute(
+            "DELETE FROM team_members WHERE thread_id = ?1 AND lead_id = ?1",
+            params![into],
         )?;
         c.execute(
             "DELETE FROM wakes WHERE child_id = ?1 OR (parent_id = ?1 AND child_id = ?2)",
@@ -1382,6 +1393,9 @@ impl Store {
         for table in [
             "carried",
             "items",
+            "team_members",
+            "team_hushed",
+            "team_jobs",
             "tool_lines",
             "told_notes",
             "reviews",

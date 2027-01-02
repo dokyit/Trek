@@ -57,6 +57,8 @@ pub struct TeamPanel {
     workspace: Entity<Workspace>,
     /// The thread whose job it shows. `None`: the one in view, in the side panel.
     thread: Option<String>,
+    /// It's in a thread's own window: another's opens in the main one.
+    own_window: bool,
     /// Those that are done show too, past a few.
     unfolded: bool,
     /// The clocks of those at work tick while it shows (`tick`).
@@ -81,6 +83,7 @@ impl TeamPanel {
         Self {
             workspace,
             thread: None,
+            own_window: false,
             unfolded: false,
             _tick: None,
             took: None,
@@ -91,10 +94,17 @@ impl TeamPanel {
         }
     }
 
-    /// The job `thread` is on, whatever is in view.
-    pub fn of(workspace: Entity<Workspace>, thread: String, cx: &mut Context<Self>) -> Self {
+    /// The job `thread` is on, whatever is in view. `own_window`: over the composer of a window
+    /// of that thread's own.
+    pub fn of(
+        workspace: Entity<Workspace>,
+        thread: String,
+        own_window: bool,
+        cx: &mut Context<Self>,
+    ) -> Self {
         Self {
             thread: Some(thread),
+            own_window,
             ..Self::new(workspace, cx)
         }
     }
@@ -151,7 +161,10 @@ impl TeamPanel {
 
     fn open(&self, m: &Member, cx: &mut Context<Self>) {
         (self.workspace).update(cx, |ws, cx| {
-            LineageRow::go(ws, &m.id, false, cx);
+            // What's in this window already stays in it.
+            if !self.own_window || self.thread.as_ref() != Some(&m.id) {
+                LineageRow::go(ws, &m.id, self.own_window, cx);
+            }
             if let Some(row) = &m.row {
                 ws.reveal_sub_agent(&m.id, row, cx);
             }

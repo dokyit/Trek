@@ -23,6 +23,9 @@ pub struct Took {
     pub(crate) at_work: usize,
 }
 
+/// When one put away since last moved isn't kept: its turns are read each time.
+const AWAY: i64 = i64::MIN;
+
 /// What to read of a job.
 pub struct Ask {
     lead: String,
@@ -36,10 +39,10 @@ pub struct Ask {
 impl Ask {
     /// `None`: nobody works for it, nor did.
     pub fn of(ws: &Workspace, team: &Team) -> Option<Self> {
-        let moved = team.worked.iter().filter_map(|(id, spans)| {
-            let t = ws.thread(id)?;
+        let moved = team.worked.iter().map(|(id, spans)| {
             // Its turn's end moves it.
-            Some((id.clone(), (t.updated_at, spans.clone())))
+            let at = ws.thread(id).map_or(AWAY, |t| t.updated_at);
+            (id.clone(), (at, spans.clone()))
         });
         Some(Self {
             lead: team.lead.clone(),
@@ -70,7 +73,7 @@ impl Ask {
         let was = was.filter(|w| w.lead == self.lead).unwrap_or_default();
         let still = |id: &String| {
             let at = self.moved.get(id);
-            at.is_some() && at == was.moved.get(id)
+            at.is_some_and(|(at, _)| *at != AWAY) && at == was.moved.get(id)
         };
         let (kept, again): (Vec<String>, Vec<String>) = self.moved.keys().cloned().partition(still);
         let mut turns: HashMap<String, Vec<(i64, i64)>> = (kept.into_iter())

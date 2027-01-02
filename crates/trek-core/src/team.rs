@@ -4,6 +4,8 @@
 mod board;
 pub use board::*;
 
+use crate::store::ToolStatus;
+
 /// How far an agent is with its own to-do list: a step is done, under way or still to come.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Steps {
@@ -29,13 +31,19 @@ impl Steps {
         (steps.all > 0).then_some(steps)
     }
 
-    /// From the calls of an agent's turn, oldest first, each a title, its detail and its output:
-    /// whole lists ("Update plan"), or Claude Code's tasks, made and moved on one by one.
-    pub fn of<'a>(calls: impl Iterator<Item = (&'a str, &'a str, &'a str)>) -> Option<Steps> {
+    /// From the calls of an agent's turn, oldest first, each a title, its detail, its output and
+    /// how it went: whole lists ("Update plan"), or Claude Code's tasks, made and moved on one by
+    /// one.
+    pub fn of<'a>(
+        calls: impl Iterator<Item = (&'a str, &'a str, &'a str, ToolStatus)>,
+    ) -> Option<Steps> {
         let mut list = None;
         let mut tasks: Vec<(String, String)> = vec![];
-        for (title, detail, output) in calls {
+        for (title, detail, output, status) in calls {
             match title {
+                _ if status == ToolStatus::Denied => {}
+                // A task moves once the call that moves it has gone through.
+                "TaskUpdate" if status != ToolStatus::Done => {}
                 // Codex says why first, a blank line above.
                 "Update plan" => {
                     let steps = output.rsplit("\n\n").next().and_then(Steps::read);
@@ -110,7 +118,8 @@ mod tests {
     #[test]
     fn steps_come_from_lists_and_from_tasks() {
         let of = |calls: &[(&'static str, &'static str, &'static str)]| {
-            Steps::of(calls.iter().copied()).map(|s| (s.done, s.under_way, s.all))
+            Steps::of(calls.iter().map(|(t, d, o)| (*t, *d, *o, ToolStatus::Done)))
+                .map(|s| (s.done, s.under_way, s.all))
         };
         let list = ("Update plan", "", "Tests next.\n\n✓ Read it\n→ Write it");
         assert_eq!(
@@ -131,7 +140,17 @@ mod tests {
             moved(r#"{"taskId":"9","status":"completed"}"#),
         ];
         assert_eq!(of(&tasks), Some((1, 1, 2)));
-        let steps = Steps::of([list].into_iter()).unwrap().ended();
+        let steps = Steps::read("✓ Read it\n→ Write it").unwrap().ended();
         assert_eq!((steps.done, steps.under_way), (2, 0));
+        // One that failed, or hasn't gone through yet, moved nothing.
+        for status in [ToolStatus::Failed, ToolStatus::Running, ToolStatus::Denied] {
+            let (made, moved) = (tasks[0], tasks[3]);
+            let calls = [
+                (made.0, made.1, made.2, ToolStatus::Done),
+                (moved.0, moved.1, "", status),
+            ];
+            let steps = Steps::of(calls.into_iter()).unwrap();
+            assert_eq!((steps.done, steps.all), (0, 1), "{status:?}");
+        }
     }
 }

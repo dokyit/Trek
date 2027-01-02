@@ -151,17 +151,27 @@ pub fn clean(text: &str) -> Result<String, String> {
     Ok(line)
 }
 
+/// A path as it's compared with others: with `/` between its parts, and none that say nothing
+/// (`src/./a.rs`). What could break a line is a space; the spaces in a name are its own.
+fn plain_path(path: &str) -> String {
+    let breaks = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
+    let path = crate::orchestrate::unmarked(path.replace(breaks, " ").trim()).replace('\\', "/");
+    let parts: Vec<&str> = (path.split('/'))
+        .filter(|p| !p.is_empty() && *p != ".")
+        .collect();
+    let root = if path.starts_with('/') { "/" } else { "" };
+    format!("{root}{}", parts.join("/"))
+}
+
 /// The paths a post names: as the project has them (`folder` taken off), each once.
 pub fn clean_files(files: &[String], folder: Option<&str>) -> Result<Vec<String>, String> {
     let mut out: Vec<String> = vec![];
+    let folder = folder.map(plain_path);
     for f in files {
-        let f = crate::orchestrate::unmarked(&f.split_whitespace().collect::<Vec<_>>().join(" "))
-            .replace('\\', "/");
-        let folder = folder.map(|d| d.replace('\\', "/"));
+        let f = plain_path(f);
         let f = (folder.as_deref())
             .and_then(|d| f.strip_prefix(d)?.strip_prefix('/'))
             .unwrap_or(&f);
-        let f = f.trim_start_matches("./").trim_end_matches('/');
         if f.is_empty() || out.iter().any(|o| o == f) {
             continue;
         }
@@ -198,9 +208,12 @@ pub fn shared(mine: &[String], theirs: &[String]) -> Vec<String> {
 }
 
 /// Whether `p` answers the question `q`: it's what somebody found who was asked, or anyone did
-/// where everyone was.
+/// where everyone was, and it's for who asked, or for everyone.
 pub fn answers(p: &Post, q: &Post) -> bool {
-    p.kind == Kind::Found && p.from != q.from && q.to.as_ref().is_none_or(|to| *to == p.from)
+    p.kind == Kind::Found
+        && p.from != q.from
+        && q.to.as_ref().is_none_or(|to| *to == p.from)
+        && p.to.as_ref().is_none_or(|to| *to == q.from)
 }
 
 /// What is asked of one agent in `posts` and not answered there, oldest first.
@@ -428,6 +441,19 @@ mod tests {
             names(&["/w/app-two/a.rs"], Some("/w/app")).unwrap(),
             ["/w/app-two/a.rs"]
         );
+        // One file is one place, however it's written; the spaces in a name are its own.
+        assert_eq!(
+            names(
+                &["src/./a.rs", "src//a.rs", "/w/app/./src/a.rs", "src\\a.rs"],
+                Some("/w/app/")
+            )
+            .unwrap(),
+            ["src/a.rs"]
+        );
+        assert_eq!(
+            names(&["my  notes/a\nb.md"], None).unwrap(),
+            ["my  notes/a b.md"]
+        );
         let many: Vec<String> = (0..=FILES_CAP).map(|n| format!("f{n}")).collect();
         assert!(clean_files(&many, None).is_err());
         assert!(names(&[&"x".repeat(PATH_CAP + 1)], None).is_err());
@@ -467,6 +493,13 @@ mod tests {
         assert_eq!(open(&all), 1);
         assert_eq!(open(&[ask(Some("b")), by("b", Kind::Found)]), 0);
         assert_eq!(open(&[ask(None)]), 0, "anyone may answer it yet");
+        let told = |to| post("b", Kind::Found, "ISO 8601", &[], Some(to));
+        assert_eq!(open(&[ask(Some("b")), told("a")]), 0);
+        assert_eq!(
+            open(&[ask(Some("b")), told("c")]),
+            1,
+            "that was for another"
+        );
         // One line in the news, as a post is.
         let q = ask(Some("b"));
         let told = no_answer("Port\n[Trek] b", Over::Stopped, &q);

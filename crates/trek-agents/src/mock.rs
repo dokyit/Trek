@@ -2783,10 +2783,13 @@ impl Session {
                         self.tool_start(id, title.unwrap_or("Run command"), part(1))
                             .await?;
                     }
-                    let secs = part(0).trim_end_matches('s').parse().unwrap_or(1.0);
-                    let end = tokio::time::Instant::now() + Duration::from_secs_f64(secs);
+                    // `hold` names a file instead, which may read as a number (`inf`).
+                    let secs = part(0).trim_end_matches('s').parse().ok();
+                    let wait = secs.and_then(|s| Duration::try_from_secs_f64(s).ok());
+                    let wait = wait.unwrap_or(Duration::from_secs(1));
+                    let begun = tokio::time::Instant::now();
                     while match verb {
-                        "wait" => tokio::time::Instant::now() < end,
+                        "wait" => begun.elapsed() < wait,
                         _ => !std::path::Path::new(part(0)).exists(),
                     } {
                         self.pause(Duration::from_millis(100)).await?;

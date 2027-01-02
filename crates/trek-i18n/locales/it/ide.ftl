@@ -32,7 +32,7 @@ team-folded = { $count ->
 team-steps = { $done } di { $all } passaggi
 team-done = { $done } di { $all } completati
 team-answer = Rispondi
-team-shared = { $files }, modificato anche da { $who }
+team-shared = { $files }: modifiche anche di { $who }
 team-used = { $tokens } token
 team-used-here = { $used } su questo computer
 # La bacheca del team, da non confondere con una lavagna di Designs.

@@ -359,6 +359,88 @@ fn news_waits_for_the_users_answer() {
     });
 }
 
+/// Nor does it follow one that has left the job since, and works for the user alone.
+#[test]
+fn news_follows_nobody_off_the_job() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (lead, ids) = team_of(&trek, cx, &["Parser", "Writer"]).await;
+        // The user goes on with the writer, then the others are done.
+        trek.update(cx, |ws, cx| ws.interrupt(&ids[1], cx));
+        trek.wait_done(cx, &ids[1], RunState::Idle).await;
+        trek.update(cx, |ws, cx| {
+            ws.send_to(&ids[1], "mock:long 90s".into(), vec![], cx)
+        });
+        let at = ids[1].clone();
+        let running = trek_core::store::ToolStatus::Running;
+        trek.wait(cx, "a step of its work", move |ws| {
+            (ws.live[&at].items.iter())
+                .any(|i| matches!(i, Item::Tool { status, .. } if *status == running))
+        })
+        .await;
+        trek.update(cx, |ws, cx| ws.interrupt(&ids[0], cx));
+        trek.wait_done(cx, &ids[0], RunState::Idle).await;
+        heard_out(&trek, cx, &lead).await;
+        let of = |cx: &TestAppContext| trek.read(cx, |ws, _| ws.team_lead(&ids[1]));
+        let found = |text: &str| json!({ "kind": "found", "text": text });
+        call(&trek, cx, &ids[0], "team_post", found("Dates are in UTC."))
+            .await
+            .unwrap();
+        assert_eq!(of(cx), lead);
+        pass(cx, team::GATHER * 2);
+        assert_eq!(news(&trek, cx, &ids[1]).len(), 1, "while it's on the job");
+        // What's found next is on its way as the user asks the lead for something else.
+        call(&trek, cx, &ids[0], "team_post", found("Names are in NFC."))
+            .await
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(5));
+        trek.update(cx, |ws, cx| {
+            ws.send_to(&lead, "mock:say Something else.".into(), vec![], cx)
+        });
+        assert_eq!(of(cx), ids[1]);
+        pass(cx, team::GATHER * 2);
+        assert_eq!(news(&trek, cx, &ids[1]).len(), 1);
+    });
+}
+
+/// One whose turn is over and that only offers its plan still may answer: who asked it hears that
+/// nobody will once the user has dealt with the plan.
+#[test]
+fn a_question_is_closed_with_the_last_card_of_who_was_asked() {
+    use trek_agents::{AgentEvent, Decision, Prompt};
+    run(async |cx| {
+        let trek = open(cx);
+        let (_, ids) = team_of(&trek, cx, &["Parser", "Writer"]).await;
+        let ask = json!({ "kind": "needs", "text": "Which format?", "to": ids[1] });
+        call(&trek, cx, &ids[0], "team_post", ask).await.unwrap();
+        let plan = AgentEvent::PermissionRequest {
+            request_id: "plan-1".into(),
+            title: "Plan".into(),
+            detail: String::new(),
+            prompt: Some(Prompt::Plan("1. Add the route".into())),
+            call: None,
+        };
+        trek.update(cx, |ws, cx| {
+            let over = AgentEvent::TurnComplete { error: None };
+            ws.apply_events(&ids[1], vec![over, plan], cx)
+        });
+        cx.run_until_parked();
+        assert_eq!(trek.run_state(cx, &ids[1]), RunState::NeedsYou);
+        pass(cx, team::GATHER * 2);
+        assert!(news(&trek, cx, &ids[0]).is_empty());
+        trek.update(cx, |ws, cx| {
+            ws.respond(&ids[1], "plan-1", Decision::Deny, cx)
+        });
+        pass(cx, team::GATHER * 2);
+        let told = news(&trek, cx, &ids[0]);
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(
+            told[0].contains("nobody answers what you asked it: Which format?"),
+            "{told:?}"
+        );
+    });
+}
+
 /// Whoever posts is told when nobody is handed it, and why.
 #[test]
 fn a_post_nobody_is_handed_says_so() {

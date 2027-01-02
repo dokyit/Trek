@@ -53,6 +53,12 @@ fn tool_title(name: &str, input: &Value) -> (String, String) {
                 s("command")
             },
         ),
+        // Read back for how far its agent is (`trek_core::team::Steps::of`): whole, whatever
+        // else the call changes.
+        "TaskUpdate" if input.to_string().len() > 200 => (
+            name.to_string(),
+            json!({ "taskId": input["taskId"], "status": input["status"] }).to_string(),
+        ),
         other => (other.to_string(), clip(&input.to_string(), 200)),
     }
 }
@@ -6310,6 +6316,21 @@ mod tests {
         assert_eq!(
             tool_title("TodoWrite", &input),
             ("Update plan".into(), "Fixing the bug".into())
+        );
+    }
+
+    /// How far its agent is gets read back from it (`trek_core::team::Steps`), however much else
+    /// the call changes.
+    #[test]
+    fn a_task_update_says_which_task_and_how_it_stands_whole() {
+        let long = "Write the tests. ".repeat(40);
+        let input = json!({ "description": long, "status": "completed", "taskId": "7" });
+        let (title, detail) = tool_title("TaskUpdate", &input);
+        let said: Value = serde_json::from_str(&detail).expect("whole JSON");
+        assert_eq!(title, "TaskUpdate");
+        assert_eq!(
+            (&said["taskId"], &said["status"]),
+            (&json!("7"), &json!("completed"))
         );
     }
 

@@ -17,6 +17,7 @@ use crate::activity::{self, ToolKind};
 use crate::fluent;
 use crate::panels::team::{TeamPanel, Went};
 use crate::scale::{radius, space, text, to_rems};
+use crate::ui::KeyboardReachable as _;
 use crate::workspace::team::Glance;
 use crate::workspace::{Scope, Workspace, WorkspaceEvent};
 use gpui_kit::component::popover::Popover;
@@ -1340,7 +1341,7 @@ impl Render for WorkingBar {
             };
             // Who is on the job opens over the composer: from the words for the agent's own
             // sub-agents, or from the job.
-            let opens = |id: &'static str, anchor: Anchor, el: AnyElement| {
+            let opens = |id: &'static str, says: String, anchor: Anchor, el: AnyElement| {
                 let entity = cx.entity();
                 Popover::new("sub-agents-list")
                     .anchor(anchor)
@@ -1353,6 +1354,10 @@ impl Render for WorkingBar {
                         open: list_open,
                         el: div()
                             .id(id)
+                            .role(Role::Button)
+                            .aria_label(says)
+                            .aria_expanded(list_open)
+                            .keyboard_reachable(cx)
                             .test_support()
                             .min_w_0()
                             .px(px(4.))
@@ -1383,10 +1388,11 @@ impl Render for WorkingBar {
                 } else {
                     Anchor::BottomRight
                 };
-                opens("team-glance", side, el.into_any_element())
+                opens("team-glance", t!("tool-team"), side, el.into_any_element())
             });
             let who = if h.agents > 0 {
-                opens("sub-agents-at-work", Anchor::BottomLeft, who)
+                let says = t!("workers-count", count = h.agents);
+                opens("sub-agents-at-work", says, Anchor::BottomLeft, who)
             } else {
                 who
             };
@@ -1456,7 +1462,8 @@ impl WorkingBar {
         let thread = self.shown.as_ref().map(|s| s.thread.clone());
         self.team = (thread.filter(|_| open)).map(|thread| {
             let ws = self.workspace.clone();
-            let team = cx.new(|cx| TeamPanel::of(ws, thread, cx));
+            let own_window = matches!(self.scope, Scope::Thread(_));
+            let team = cx.new(|cx| TeamPanel::of(ws, thread, own_window, cx));
             self._team_sub = Some(cx.subscribe(&team, |this, _, _: &Went, cx| {
                 this.open_team(false, cx);
             }));

@@ -1789,7 +1789,7 @@ impl Workspace {
 
     /// A sub-agent of `parent`'s that a usage limit paused won't resume: its parent has moved
     /// on (Stop, archiving).
-    fn forget_limited(&mut self, child: &str, cx: &mut Context<Self>) {
+    pub(super) fn forget_limited(&mut self, child: &str, cx: &mut Context<Self>) {
         let Some(d) = self.delegations.get_mut(child).filter(|d| d.limited) else {
             return;
         };

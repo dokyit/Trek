@@ -2032,7 +2032,7 @@ impl LineageRow {
             state: t
                 .filter(|_| link.answers_a_call())
                 .map(|t| ws.thread_state(&t.id)),
-            stopped: ws.stopped_by_user(thread),
+            stopped: ws.stopped_by_user(thread) || ws.halted(thread),
         })
     }
 

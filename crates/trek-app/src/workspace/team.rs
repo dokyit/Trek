@@ -19,7 +19,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 use trek_core::AgentId;
-use trek_core::store::{Item, TeamMember, Thread, ToolStatus};
+use trek_core::store::{Item, TeamMember, Thread};
 use trek_core::team::{self, Over, Post, Steps};
 use trek_remote as tr;
 
@@ -63,8 +63,6 @@ struct Job {
     /// When they were last stopped, whatever has begun since: a start from before it that only
     /// now comes back from another computer stops too.
     last_stop: Option<i64>,
-    /// Those on other computers a stop went to, whose agents' own sub-agents may need another.
-    stopping: HashSet<String>,
     /// What each was last told by another on the job (`send_to_thread`).
     told: HashMap<String, Words>,
     board: Board,
@@ -86,6 +84,18 @@ struct On {
     /// it was on then, for one on another computer (`working_since`).
     halted: bool,
     turn: Option<i64>,
+    /// On another computer, and its row doesn't show yet that the stop did all it's to do there
+    /// (`stops_there`).
+    stopping: bool,
+}
+
+/// Whether two times another computer gave for when a turn began are of one turn: it works them
+/// out anew for each row, to the second.
+fn same_turn(a: Option<i64>, b: Option<i64>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => (a - b).abs() <= 1_000,
+        (a, b) => a == b,
+    }
 }
 
 /// How an agent on a job stands.
@@ -278,13 +288,15 @@ impl Workspace {
                 vec![]
             });
             let jobs: Vec<(String, Job)> = (jobs.into_iter())
-                .map(|(lead, since)| {
+                .map(|j| {
                     let job = Job {
-                        since,
+                        since: j.since,
+                        stopped: j.stopped,
+                        last_stop: j.stopped,
                         board: Board::kept(),
                         ..Default::default()
                     };
-                    (lead, job)
+                    (j.lead, job)
                 })
                 .collect();
             (jobs, members)
@@ -323,7 +335,8 @@ impl Workspace {
                 earlier: m.earlier,
                 own: false,
                 halted: m.halted,
-                turn: None,
+                turn: m.turn,
+                stopping: m.stopping,
             };
             self.teams.on.insert(m.thread, on);
         }
@@ -333,6 +346,7 @@ impl Workspace {
             .collect();
         for host in hosts {
             self.team_there(&host, None, cx);
+            self.stops_there(&host, true, cx);
         }
         cx.notify();
     }
@@ -476,6 +490,8 @@ impl Workspace {
             until: on.until,
             earlier: on.earlier.clone(),
             halted: on.halted,
+            turn: on.turn,
+            stopping: on.stopping,
         };
         if let Err(e) = self.store.keep_team_member(&member) {
             tracing::warn!("keep who works on a job: {e:#}");
@@ -527,6 +543,7 @@ impl Workspace {
                 own: false,
                 halted: false,
                 turn: None,
+                stopping: false,
             };
             self.teams.on.insert(id.clone(), on);
             self.keep_member(&id);
@@ -537,11 +554,20 @@ impl Workspace {
     /// again.
     fn halts(&mut self, id: &str, halted: bool) {
         let turn = (self.machines.row_any(id)).and_then(|r| r.working_since);
-        let Some(on) = self.teams.on.get_mut(id).filter(|on| on.halted != halted) else {
+        let changes = |on: &&mut On| on.halted != halted || (!halted && on.stopping);
+        let Some(on) = self.teams.on.get_mut(id).filter(changes) else {
             return;
         };
-        (on.halted, on.turn) = (halted, turn);
+        (on.halted, on.turn, on.stopping) = (halted, turn, false);
         self.keep_member(id);
+    }
+
+    /// Whether a stop has still something to do for `id` on its computer.
+    fn stopping(&mut self, id: &str, stopping: bool) {
+        if let Some(on) = (self.teams.on.get_mut(id)).filter(|on| on.stopping != stopping) {
+            on.stopping = stopping;
+            self.keep_member(id);
+        }
     }
 
     pub(super) fn halted(&self, id: &str) -> bool {
@@ -572,6 +598,8 @@ impl Workspace {
                 TaskState::NeedsYou => Stands::NeedsYou,
                 TaskState::Running if t.paused.is_some() => Stands::Paused,
                 TaskState::Running => Stands::Working,
+                // It hit a limit, and takes its task back up once that lifts.
+                TaskState::Failed if self.resumes(&t.id) => Stands::Paused,
                 // From an earlier run, before the transcript that says so is read.
                 TaskState::Done | TaskState::Failed if self.halted(&t.id) => Stands::Stopped,
                 TaskState::Done => Stands::Finished,
@@ -588,6 +616,11 @@ impl Workspace {
             ThreadState::Failed => Stands::Failed,
             ThreadState::Finished => Stands::Finished,
         }
+    }
+
+    /// Whether `id`, paused at a limit here, goes on by itself once that lifts.
+    fn resumes(&self, id: &str) -> bool {
+        self.held_back(id) && self.pause(id).is_some_and(|p| p.resume)
     }
 
     /// How `t`, a thread or a sub-agent on another computer, stands: as its row says.
@@ -724,9 +757,7 @@ impl Workspace {
                     output,
                     status,
                     ..
-                } if *status != ToolStatus::Denied => {
-                    Some((title.as_str(), detail.as_str(), output.as_str()))
-                }
+                } => Some((title.as_str(), detail.as_str(), output.as_str(), *status)),
                 _ => None,
             }))
         });
@@ -928,8 +959,10 @@ impl Workspace {
             self.job_asked(&lead).is_none_or(|at| at <= j.since) || self.under_way(&lead)
         });
         if goes_on {
-            if let Some(job) = self.teams.jobs.get_mut(&lead) {
-                job.stopped = None;
+            if let Some(job) = self.teams.jobs.get_mut(&lead)
+                && job.stopped.take().is_some()
+            {
+                self.keep_stopped(&lead, None);
             }
             return;
         }
@@ -956,6 +989,12 @@ impl Workspace {
         self.teams.jobs.insert(lead, job);
     }
 
+    fn keep_stopped(&self, lead: &str, at: Option<i64>) {
+        if let Err(e) = self.store.stop_team_job(lead, at) {
+            tracing::warn!("keep when a job was stopped: {e:#}");
+        }
+    }
+
     /// `caller`'s work goes on in another thread. Where it ran a job that's over and the user has
     /// asked something new since, that's the next one's: the old one's board, time and cost stay
     /// with the old one.
@@ -971,8 +1010,8 @@ impl Workspace {
         let now = self.now();
         if let Some(job) = self.teams.jobs.get_mut(lead) {
             (job.stopped, job.last_stop) = (Some(now), Some(now));
-            job.stopping.clear();
             job.board.hush();
+            self.keep_stopped(lead, Some(now));
         }
         let workers: Vec<(String, Option<String>, bool)> = (self.workers(lead).into_iter())
             .map(|(t, s)| (t.id.clone(), t.parent_id.clone(), s.live()))
@@ -981,6 +1020,13 @@ impl Workspace {
         // One that ends by itself just now is news to nobody either.
         for id in std::iter::once(lead).chain(workers.iter().map(|(id, ..)| id.as_str())) {
             self.waits_for_none(id);
+        }
+        // A sub-agent paused at a limit has no turn for the stop of who it works for to end.
+        for (id, ..) in workers.iter().filter(|w| w.2) {
+            if !is_remote(id) && self.thread(id).is_some_and(|t| t.parent_id.is_some()) {
+                self.end_pause(id, false, cx);
+                self.forget_limited(id, cx);
+            }
         }
         if live(self, lead) {
             self.stop_member(lead, cx);
@@ -1027,11 +1073,8 @@ impl Workspace {
             self.machine_thread_action(id, tr::ThreadAction::CancelResume, cx);
         }
         // And it leaves the agent's own sub-agents at work: once the turn is over, a second one
-        // ends those (`team_there`).
-        let lead = self.team_lead(id);
-        if let Some(job) = self.teams.jobs.get_mut(&lead) {
-            job.stopping.insert(id.to_string());
-        }
+        // ends those (`stops_there`).
+        self.stopping(id, true);
         self.interrupt(id, cx);
     }
 
@@ -1072,13 +1115,13 @@ impl Workspace {
     }
 
     /// `id`'s agent is sent something: it hears of others again, and what it does now no stop
-    /// from before ends.
-    pub(super) fn team_heard(&mut self, id: &str) {
+    /// from before ends. `asked`: it's a request of the user's (`team_asked`).
+    pub(super) fn team_sent(&mut self, id: &str, asked: bool) {
+        if asked {
+            self.team_asked(id);
+        }
         if self.teams.hushed.remove(id) {
             self.keep_hushed(id);
-        }
-        for job in self.teams.jobs.values_mut() {
-            job.stopping.remove(id);
         }
         self.halts(id, false);
     }
@@ -1103,39 +1146,44 @@ impl Workspace {
         if !(self.teams.jobs.values()).any(|j| j.members.iter().any(on_host)) {
             return;
         }
-        let now = self.now();
-        let late = |j: &Job| j.stopped.is_some_and(|at| now - at < LATE);
         // Each is looked at once, whether it went on a job or not.
         let mut seen: HashSet<String> = HashSet::new();
+        // And those whose own rows came before the one of who started them.
+        let mut joined: HashSet<String> = HashSet::new();
         loop {
             let Some(m) = self.machines.get(host) else {
                 return;
             };
-            let found = (m.rows.iter())
-                .filter(|r| row.is_none_or(|(tid, _)| r.id == tid))
-                .find_map(|r| {
-                    let up = [&r.parent_id, &r.started_by, &r.continued_from];
-                    let up = up.into_iter().flatten().next()?;
-                    let (id, by) = (local_id(host, &r.id), local_id(host, up));
-                    if self.teams.on.contains_key(&id) || seen.contains(&id) {
-                        return None;
-                    }
-                    // On none once its lead is archived (`team_joins` goes by the same).
-                    let since = self.teams.jobs.get(&self.team_lead(&by))?.since;
-                    // By that computer's clock, if the turn that may have started it still runs.
-                    let turn = m.row_of(up).and_then(|r| r.working_since);
-                    let new = row.is_some_and(|(_, new)| new)
-                        || r.updated_at >= turn.unwrap_or(since).min(since);
-                    new.then_some((by, id))
-                });
+            let found = (m.rows.iter()).find_map(|r| {
+                let up = [&r.parent_id, &r.started_by, &r.continued_from];
+                let up = up.into_iter().flatten().next()?;
+                let (id, by) = (local_id(host, &r.id), local_id(host, up));
+                let came = row.is_none_or(|(tid, _)| r.id == tid);
+                if !came && !joined.contains(&by) {
+                    return None;
+                }
+                if self.teams.on.contains_key(&id) || seen.contains(&id) {
+                    return None;
+                }
+                // On none once its lead is archived (`team_joins` goes by the same).
+                let since = self.teams.jobs.get(&self.team_lead(&by))?.since;
+                // By that computer's clock, if the turn that may have started it still runs.
+                let turn = m.row_of(up).and_then(|r| r.working_since);
+                let new = row.is_some_and(|(tid, new)| new && r.id == tid)
+                    || r.updated_at >= turn.unwrap_or(since).min(since);
+                new.then_some((by, id))
+            });
             let Some((by, id)) = found else {
                 break;
             };
             self.team_joins(&by, &id);
             seen.insert(id.clone());
+            if self.on_job(&id).is_some() {
+                joined.insert(id.clone());
+            }
             let lead = self.team_lead(&id);
             let live = self.thread(&id).is_some_and(|t| self.stands(t).live());
-            if live && self.teams.jobs.get(&lead).is_some_and(late) {
+            if live && self.stopped_late(&lead) {
                 self.halts(&id, true);
                 self.stop_member(&id, cx);
             }
@@ -1145,24 +1193,56 @@ impl Workspace {
             .filter(|(id, on)| on.halted && on_host(id))
             .filter(|(id, on)| {
                 let now = self.machines.row_any(id).and_then(|r| r.working_since);
-                now.is_some() && now != on.turn
+                now.is_some() && !same_turn(now, on.turn)
             })
             .map(|(id, _)| id.clone())
             .collect();
         for id in on {
             self.halts(&id, false);
         }
-        // Whose turn a stop ended, and whose agent's own sub-agents are still out.
-        let again: Vec<(String, String)> = (self.teams.jobs.iter())
-            .filter(|(_, j)| late(j))
-            .flat_map(|(lead, j)| j.stopping.iter().map(move |id| (lead.clone(), id.clone())))
-            .filter(|(_, id)| on_host(id) && self.machines.waiting_one(id))
+        self.stops_there(host, false, cx);
+    }
+
+    /// Whether what comes now from another computer may still be of what was under way there when
+    /// everyone on `lead`'s job was stopped (`LATE`).
+    fn stopped_late(&self, lead: &str) -> bool {
+        (self.teams.jobs.get(lead))
+            .and_then(|j| j.stopped)
+            .is_some_and(|at| self.now() - at < LATE)
+    }
+
+    /// What the stops sent to computer `host` have still to do there, by its rows. `back`: it's
+    /// connected anew, or Trek is, and what was sent before may never have got there.
+    pub(crate) fn stops_there(&mut self, host: &str, back: bool, cx: &mut Context<Self>) {
+        let stopping: Vec<(String, Option<i64>, bool)> = (self.teams.on.iter())
+            .filter(|(id, on)| on.stopping && split_id(id).is_some_and(|(h, _)| h == host))
+            .map(|(id, on)| (id.clone(), on.turn, self.stopped_late(&on.lead)))
             .collect();
-        for (lead, id) in again {
-            if let Some(job) = self.teams.jobs.get_mut(&lead) {
-                job.stopping.remove(&id);
+        for (id, turn, late) in stopping {
+            let Some(row) = self.machines.reachable_row(&id) else {
+                continue;
+            };
+            let resumes = self.resumes_there(&id);
+            let at_it = matches!(
+                row.run_state,
+                tr::RunState::Working | tr::RunState::NeedsYou
+            );
+            if crate::machines::waits(row) {
+                // Its turn is over, and its agent's own sub-agents are out still: another stop ends
+                // those. Somebody may have set others to work since.
+                let of_it = late || row.interrupted;
+                self.stopping(&id, false);
+                if of_it {
+                    self.interrupt(&id, cx);
+                }
+            } else if resumes || at_it {
+                // (At work on another turn it's halted no more: `team_there`.)
+                if back && (resumes || turn.is_some() && same_turn(row.working_since, turn)) {
+                    self.stop_member(&id, cx);
+                }
+            } else if !late || row.pause.is_some() {
+                self.stopping(&id, false);
             }
-            self.interrupt(&id, cx);
         }
     }
 

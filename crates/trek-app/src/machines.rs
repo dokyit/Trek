@@ -2223,6 +2223,9 @@ impl Workspace {
         if snapshot || row.is_some() {
             let row = row.as_ref().map(|(tid, new)| (tid.as_str(), *new));
             self.team_there(host, row, cx);
+            if snapshot {
+                self.stops_there(host, true, cx);
+            }
         }
         if snapshot {
             self.machine_agents_back(host, cx);

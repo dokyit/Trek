@@ -7,6 +7,7 @@ use gpui_kit::TestAppContext;
 use serde_json::json;
 use std::path::PathBuf;
 use std::time::Duration;
+use trek_app::workspace::LineageRow;
 use trek_app::workspace::team::Stands;
 use trek_core::settings::OtherThreads;
 use trek_core::store::Item;
@@ -190,6 +191,69 @@ fn launch(cx: &mut TestAppContext, db: &std::path::Path, project: &std::path::Pa
     }
 }
 
+/// What Trek answers itself asks nothing of the agent: the thread stays where it was.
+#[test]
+fn a_command_of_treks_leaves_a_thread_on_its_job() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (lead, ids) = team_of(&trek, cx, &["Parser"]).await;
+        trek.update(cx, |ws, cx| ws.stop_team(&lead, cx));
+        all_stopped(&trek, cx, &lead).await;
+        for text in ["/cost", "/permissions auto", "  "] {
+            trek.update(cx, |ws, cx| {
+                ws.send_own(&ids[0], text.into(), vec![], None, cx)
+            });
+            trek.read(cx, |ws, _| {
+                assert_eq!(ws.team_lead(&ids[0]), lead, "{text:?}");
+                let team = ws.team_of(&lead).unwrap();
+                assert_eq!(team.members[1].stands, Stands::Stopped, "{text:?}");
+            });
+        }
+    });
+}
+
+/// A sub-agent paused at a usage limit has no turn to stop, and takes its task up again at the reset:
+/// not after everyone was stopped.
+#[test]
+fn a_sub_agent_paused_at_a_limit_goes_on_no_more_after_a_stop() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (exec, base) = (cx.executor(), trek_core::store::now_ms());
+        let start = exec.now();
+        trek.update(cx, move |ws, _| {
+            ws.clock = trek_app::workspace::Clock::new(move || {
+                base + (exec.now() - start).as_millis() as i64
+            })
+        });
+        let (lead, _) = team_of(&trek, cx, &["Parser"]).await;
+        let task = json!({ "title": "Review", "prompt": "mock:limit 5s", "mode": "implement" });
+        call(&trek, cx, &lead, "delegate_task", task).await.unwrap();
+        let sub = trek.read(cx, |ws, _| ws.children(&lead)[0].id.clone());
+        let at = sub.clone();
+        trek.wait(cx, "the limit to pause it", move |ws| {
+            ws.pause(&at).is_some() && !ws.turn_running(&at)
+        })
+        .await;
+        heard_out(&trek, cx, &lead).await;
+        trek.update(cx, |ws, cx| ws.resume_at_reset(&sub, cx));
+        let stands = |cx: &TestAppContext| {
+            let team = trek.read(cx, |ws, _| ws.team_of(&lead).unwrap());
+            (team.members.into_iter().find(|m| m.id == sub)).map(|m| m.stands)
+        };
+        assert_eq!(stands(cx), Some(Stands::Paused));
+        trek.update(cx, |ws, cx| ws.stop_team(&lead, cx));
+        all_stopped(&trek, cx, &lead).await;
+        let session = trek.read(cx, |ws, _| ws.thread(&sub).unwrap().native_id.clone());
+        trek_agents::mock::lift_limit(&session.expect("a session"));
+        let before = trek.items(cx, &sub).len();
+        for _ in 0..60 {
+            pass(cx, Duration::from_secs(5));
+        }
+        assert_eq!(stands(cx), Some(Stands::Stopped));
+        assert_eq!(trek.items(cx, &sub).len(), before, "nothing was sent to it");
+    });
+}
+
 /// A thread of an old job that the user goes on with alone is off the next one, whichever of the
 /// two is stopped.
 #[test]
@@ -308,6 +372,8 @@ fn a_restart_keeps_who_is_on_the_job() {
             ws.send_to(&ids[1], "mock:say Mine now.".into(), vec![], cx)
         });
         trek.wait_done(cx, &ids[1], RunState::Idle).await;
+        // Its lead's transcript is saved a moment after it changes.
+        pass(cx, Duration::from_secs(5));
         trek.window(cx, |window, _| window.remove_window());
         drop(trek);
 
@@ -323,6 +389,20 @@ fn a_restart_keeps_who_is_on_the_job() {
             assert_eq!(m.stands, Stands::Stopped, "{}", m.title);
         }
         assert_eq!(trek.read(cx, |ws, _| ws.thread_stands(&ids[0])), "Stopped");
+        // In its lead's transcript too.
+        trek.update(cx, |ws, cx| ws.ensure_loaded(&lead, cx));
+        let read = lead.clone();
+        trek.wait(cx, "its transcript", move |ws| ws.live[&read].loaded)
+            .await;
+        let rows = trek.items(cx, &lead);
+        let row = trek.read(cx, |ws, _| {
+            (rows.iter()).find_map(|i| match i {
+                Item::Tool { id, detail, .. } => LineageRow::read(ws, id, detail),
+                _ => None,
+            })
+        });
+        let row = row.expect("the row of what it started");
+        assert!(row.thread == ids[0] && row.stopped);
         assert_eq!(trek.read(cx, |ws, _| ws.team_lead(&ids[1])), ids[1]);
     });
 }

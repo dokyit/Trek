@@ -120,11 +120,59 @@ mod tests {
         s.open_team_job("lead", 9).unwrap();
         assert!(s.team_posts("lead").unwrap().is_empty());
         assert_eq!(s.team_posts("other").unwrap().len(), 1);
-        let mut jobs = s.team_jobs().unwrap();
+        let mut jobs: Vec<(String, i64)> = (s.team_jobs().unwrap().into_iter())
+            .map(|j| (j.lead, j.since))
+            .collect();
         jobs.sort();
         assert_eq!(jobs, [("lead".into(), 9), ("other".into(), 1)]);
         // A place is never given twice, so what an agent has seen stays seen.
         assert!(s.post_to_team("lead", &post("a", "new")).unwrap() > second);
+    }
+
+    /// Two rows of one agent session become one: it's on the job it hasn't left, and nothing stays
+    /// of the other.
+    #[test]
+    fn a_thread_merged_into_another_keeps_its_place_on_a_job() {
+        use crate::store::TeamMember;
+        for gone_is_on in [true, false] {
+            let s = Store::in_memory().unwrap();
+            let new = || {
+                s.create_thread(
+                    None,
+                    crate::AgentId::ClaudeCode,
+                    None,
+                    crate::Effort::Medium,
+                    crate::HandHolding::Auto,
+                )
+                .unwrap()
+            };
+            let (mut gone, mut kept) = (new(), new());
+            gone.native_id = Some("sess".into());
+            s.save_thread(&gone).unwrap();
+            for (t, on) in [(&gone, gone_is_on), (&kept, !gone_is_on)] {
+                let member = TeamMember {
+                    thread: t.id.clone(),
+                    lead: if on { "now" } else { "before" }.into(),
+                    at: 1,
+                    until: (!on).then_some(2),
+                    earlier: vec![],
+                    halted: false,
+                    turn: None,
+                    stopping: false,
+                };
+                s.keep_team_member(&member).unwrap();
+                s.hush(&t.id, true).unwrap();
+                s.open_team_job(&t.id, 1).unwrap();
+            }
+            kept.native_id = Some("sess".into());
+            s.save_thread(&kept).unwrap();
+            let on: Vec<_> = (s.team_members().unwrap().into_iter())
+                .map(|m| (m.thread, m.lead))
+                .collect();
+            assert_eq!(on, [(kept.id.clone(), "now".to_string())], "{gone_is_on}");
+            assert_eq!(s.hushed().unwrap(), [kept.id.clone()]);
+            assert_eq!(s.team_jobs().unwrap().len(), 1);
+        }
     }
 
     #[test]

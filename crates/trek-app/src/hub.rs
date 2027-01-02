@@ -455,10 +455,7 @@ fn model(ws: &Workspace, scope: &Scope, cx: &App) -> Option<Model> {
     // One row for everyone on the job: nobody it counts is listed again.
     let on_job = |id: &str| team.as_ref().is_some_and(|o| o.ids.iter().any(|o| o == id));
     let covered = |a: &HubAgent| a.thread.as_deref().is_some_and(on_job);
-    let agents = match agents.iter().all(covered) {
-        true => vec![],
-        false => agents,
-    };
+    let agents: Vec<HubAgent> = agents.into_iter().filter(|a| !covered(a)).collect();
     let lineage = thread
         .as_ref()
         .map(|t| {
@@ -1769,6 +1766,8 @@ fn card(
             .collect::<Vec<_>>()
             .join(" · ");
             let (ws, pop) = (ws.clone(), pop.clone());
+            // The tool shows the job of the thread beside it.
+            let thread = m.thread.clone().filter(|_| from_window);
             this = this.child(
                 look::row("hub-team", false, cx)
                     .test_support()
@@ -1777,9 +1776,11 @@ fn card(
                     .child(trailing(summary, cx))
                     .on_click(move |_, window, cx| {
                         close(&pop, window, cx);
-                        ws.update(cx, |_, cx| {
+                        ws.update(cx, |ws, cx| {
+                            if let Some(id) = &thread {
+                                ws.show_in_main(Route::Thread(id.clone()), cx);
+                            }
                             cx.emit(WorkspaceEvent::OpenTool(PanelTool::Team));
-                            activate(cx);
                         });
                     }),
             );

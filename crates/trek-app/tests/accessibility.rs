@@ -306,6 +306,37 @@ fn tab_reaches_the_study_kinds_on_the_second_row() {
     });
 }
 
+/// Who is on the job opens from the bar over the composer with the keyboard alone.
+#[test]
+fn tab_reaches_who_is_at_work_and_enter_opens_it() {
+    run(async |cx| {
+        let trek = open(cx);
+        let id = trek.send(cx, "mock:subagents 60s");
+        trek.wait(cx, "its agent's own sub-agents", move |ws| {
+            ws.team_of(&id).is_some_and(|t| t.members.len() > 2)
+        })
+        .await;
+        trek.render(cx);
+        // From the top of the window: in the composer Tab is the composer's.
+        trek.window(cx, |window, cx| window.blur(cx));
+        let current = tree(&trek, cx);
+        let bar = find(&current, |n| {
+            n.role() == Role::Button && name(n).is_some_and(|n| n.ends_with("sub-agents"))
+        })
+        .expect("who is at work");
+        let target = node_id(&bar);
+        let reached = (0..=read(&current).controls).any(|_| {
+            trek.press(cx, "tab");
+            tree(&trek, cx);
+            trek.window(cx, |window, _| window.last_a11y_tree().unwrap().focus) == target
+        });
+        assert!(reached, "Tab reaches it");
+        trek.press(cx, "enter");
+        trek.render(cx);
+        assert!(trek.visible(cx, "sub-agents-list-card"));
+    });
+}
+
 #[test]
 fn disabled_appearance_slider_is_skipped_and_cannot_be_stepped() {
     run(async |cx| {

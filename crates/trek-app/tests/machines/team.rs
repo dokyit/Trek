@@ -37,14 +37,24 @@ fn in_time<T>(what: &str, f: impl FnOnce() -> T) -> T {
 
 /// A lead here, and its worker `t-1` on Machine E.
 async fn job_there(trek: &Trek, cx: &mut TestAppContext) -> (String, String, Arc<Mutex<Ended>>) {
+    job_on(trek, cx, ("Machine E", E), Rows::default()).await
+}
+
+/// The same on another one, by its name and id, whose snapshots list `rows`.
+async fn job_on(
+    trek: &Trek,
+    cx: &mut TestAppContext,
+    (computer, host): (&'static str, &'static str),
+    rows: Rows,
+) -> (String, String, Arc<Mutex<Ended>>) {
     let name = trek.project.file_name().unwrap().to_string_lossy();
     let ended = Arc::new(Mutex::new(Ended::default()));
     let to = ended.clone();
     let (link, _) = scripted_having(
-        "Machine E",
+        computer,
         tr::feature::ALL,
         vec![project_there("p-1", &name)],
-        Rows::default(),
+        rows,
         move |req, _| match req {
             tr::HostRequest::AgentThread { reply, .. } => {
                 let mut to = to.lock().unwrap();
@@ -72,21 +82,23 @@ async fn job_there(trek: &Trek, cx: &mut TestAppContext) -> (String, String, Arc
             _ => {}
         },
     );
-    pair_scripted(trek, cx, E, link).await;
+    pair_scripted(trek, cx, host, link).await;
     let path = trek.project.display().to_string();
     trek.update(cx, |ws, _| {
-        let m = (ws.machines.list.iter_mut()).find(|m| m.id() == E).unwrap();
+        let m = (ws.machines.list.iter_mut())
+            .find(|m| m.id() == host)
+            .unwrap();
         m.entry.projects.insert(path, "p-1".into());
     });
     let lead = trek.send(cx, "mock:say One part.");
     trek.wait_done(cx, &lead, RunState::Idle).await;
     let params =
-        serde_json::json!({ "prompt": "Build it.", "title": "Build", "machine": "Machine E" });
+        serde_json::json!({ "prompt": "Build it.", "title": "Build", "machine": computer });
     let started = agent_call(trek, cx, &lead, "start_thread", params)
         .await
         .unwrap();
     let id = started["id"].as_str().unwrap().to_string();
-    assert_eq!(id, local_id(E, "t-1"));
+    assert_eq!(id, local_id(host, "t-1"));
     (lead, id, ended)
 }
 
@@ -164,6 +176,113 @@ fn what_a_worker_there_starts_is_on_the_job_and_stops_with_it() {
         assert!(!(ended.lock().unwrap().stops).contains(&"t-9".to_string()));
         assert_eq!(trek.run_state(cx, &lead), RunState::Idle);
         assert!(trek.read(cx, |ws, _| wakes_in(ws, &lead)).is_empty());
+    });
+}
+
+/// The row of who started one may come after its own.
+#[test]
+fn rows_come_from_there_in_any_order() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (lead, _, _) = job_there(&trek, cx).await;
+        row_now(&trek, cx, E, working("t-1", "Build"));
+        let by = |up: &str, tid: &str, title: &str| tr::ThreadSummary {
+            started_by: Some(up.into()),
+            ..working(tid, title)
+        };
+        row_now(&trek, cx, E, by("t-2", "t-3", "Tests"));
+        assert_eq!(stands(&trek, cx, &lead).len(), 1, "nobody here started it");
+        row_now(&trek, cx, E, by("t-1", "t-2", "Lexer"));
+        let mut on: Vec<String> = (stands(&trek, cx, &lead).into_iter())
+            .map(|s| s.0)
+            .collect();
+        on.sort();
+        assert_eq!(on, ["Build", "Lexer", "Tests"]);
+    });
+}
+
+/// A stop that Trek closed on, here, before it did all it's to do there is sent again at the next
+/// start: for the turn it was for, and for what that one left at work, once; never for another turn.
+#[test]
+fn a_stop_is_finished_there_after_a_restart() {
+    run(async |cx| {
+        let db = new_project("stop-restart").join("trek.sqlite");
+        let project = new_project("stop-restart-project");
+        let relaunch = |cx: &mut TestAppContext| {
+            let mut s = common::settings();
+            s.user_projects.push(project.display().to_string());
+            let store = trek_core::store::Store::open(&db).unwrap();
+            let (ws, root, window) = common::launch(cx, store, s);
+            let trek = Trek {
+                ws,
+                root,
+                window,
+                project: project.clone(),
+            };
+            trek.render(cx);
+            trek
+        };
+        const Q: (&str, &str) = ("Machine Q", "machine-q");
+        // What it's asked to stop by the time Trek is back and has seen `row` there.
+        let again = async |cx: &mut TestAppContext,
+                           trek: Trek,
+                           rows: &Rows,
+                           ended: &Arc<Mutex<Ended>>,
+                           row: tr::ThreadSummary| {
+            trek.update(cx, |ws, _| ws.machines.list.clear());
+            drop(trek);
+            cx.run_until_parked();
+            ended.lock().unwrap().stops.clear();
+            *rows.lock().unwrap() = vec![row];
+            let trek = relaunch(cx);
+            trek.wait(cx, "the machine's threads", |ws| {
+                ws.machine_home(Q.1).is_some()
+            })
+            .await;
+            cx.background_executor
+                .timer(Duration::from_millis(1500))
+                .await;
+            cx.run_until_parked();
+            let stops = ended.lock().unwrap().stops.clone();
+            (trek, stops)
+        };
+        let trek = relaunch(cx);
+        let rows = Rows::default();
+        let (lead, _, ended) = job_on(&trek, cx, Q, rows.clone()).await;
+        let at = now_ms();
+        let row = |state, at| agent_row("t-1", "Build", state, at);
+        let at_it = row(tr::RunState::Working, at);
+        row_now(&trek, cx, Q.1, at_it.clone());
+        trek.update(cx, |ws, cx| ws.stop_team(&lead, cx));
+        asked(&trek, cx, &ended, "it to be stopped", |e| {
+            !e.stops.is_empty()
+        })
+        .await;
+
+        // It never got there: the same turn still runs.
+        let (trek, stops) = again(cx, trek, &rows, &ended, at_it).await;
+        assert_eq!(stops, ["t-1"]);
+        // The turn is over, and its agent's own sub-agents go on.
+        let left = tr::ThreadSummary {
+            busy_in_background: Some(true),
+            interrupted: true,
+            ..row(tr::RunState::Idle, at + 2_000)
+        };
+        let (trek, stops) = again(cx, trek, &rows, &ended, left.clone()).await;
+        assert_eq!(stops, ["t-1"]);
+        let (trek, stops) = again(cx, trek, &rows, &ended, left).await;
+        assert!(stops.is_empty(), "once: {stops:?}");
+        // And what somebody there has given it since goes on.
+        trek.update(cx, |ws, cx| ws.stop_team(&lead, cx));
+        asked(&trek, cx, &ended, "it to be stopped", |e| {
+            !e.stops.is_empty()
+        })
+        .await;
+        let other = row(tr::RunState::Working, at + 60_000);
+        let (trek, stops) = again(cx, trek, &rows, &ended, other).await;
+        assert!(stops.is_empty(), "{stops:?}");
+        assert_eq!(stands(&trek, cx, &lead)[0].1, Stands::Working);
+        trek.update(cx, |ws, cx| ws.forget_machine(Q.1, cx));
     });
 }
 

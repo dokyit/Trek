@@ -7,11 +7,12 @@ use anyhow::Result;
 use rusqlite::params;
 
 pub(super) const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS team_jobs (
-  thread_id TEXT PRIMARY KEY, since INTEGER NOT NULL
+  thread_id TEXT PRIMARY KEY, since INTEGER NOT NULL, stopped INTEGER
 );
 CREATE TABLE IF NOT EXISTS team_members (
   thread_id TEXT PRIMARY KEY, lead_id TEXT NOT NULL, at INTEGER NOT NULL, until INTEGER,
-  halted INTEGER NOT NULL DEFAULT 0, earlier TEXT NOT NULL DEFAULT '[]'
+  halted INTEGER NOT NULL DEFAULT 0, turn INTEGER, stopping INTEGER NOT NULL DEFAULT 0,
+  earlier TEXT NOT NULL DEFAULT '[]'
 );
 CREATE TABLE IF NOT EXISTS team_hushed (thread_id TEXT PRIMARY KEY);";
 
@@ -28,6 +29,20 @@ pub struct TeamMember {
     /// The user stopped it with everyone on the job before it was done, and it has had nothing to
     /// do since.
     pub halted: bool,
+    /// The turn it was on then, for one on another computer: when that began, by its clock.
+    pub turn: Option<i64>,
+    /// That computer hasn't shown yet that the stop got there.
+    pub stopping: bool,
+}
+
+/// A job several agents work on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TeamJob {
+    pub lead: String,
+    /// Since when it goes on (unix ms).
+    pub since: i64,
+    /// When the user stopped everyone on it, if nothing was started on it since.
+    pub stopped: Option<i64>,
 }
 
 impl Store {
@@ -38,18 +53,35 @@ impl Store {
             super::team_posts::clear(&tx, lead)?;
             tx.execute(
                 "INSERT INTO team_jobs (thread_id, since) VALUES (?1, ?2)
-                 ON CONFLICT(thread_id) DO UPDATE SET since = excluded.since",
+                 ON CONFLICT(thread_id) DO UPDATE SET since = excluded.since, stopped = NULL",
                 params![lead, since],
             )?;
             tx.commit()
         })
     }
 
-    /// Every lead with a job, and since when.
-    pub fn team_jobs(&self) -> Result<Vec<(String, i64)>> {
+    /// Keep when everyone on `lead`'s job was stopped, or that something was started on it since.
+    pub fn stop_team_job(&self, lead: &str, stopped: Option<i64>) -> Result<()> {
         self.with(|c| {
-            let mut st = c.prepare("SELECT thread_id, since FROM team_jobs")?;
-            let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            c.execute(
+                "UPDATE team_jobs SET stopped = ?2 WHERE thread_id = ?1",
+                params![lead, stopped],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// Every job, each by its lead.
+    pub fn team_jobs(&self) -> Result<Vec<TeamJob>> {
+        self.with(|c| {
+            let mut st = c.prepare("SELECT thread_id, since, stopped FROM team_jobs")?;
+            let rows = st.query_map([], |r| {
+                Ok(TeamJob {
+                    lead: r.get(0)?,
+                    since: r.get(1)?,
+                    stopped: r.get(2)?,
+                })
+            })?;
             whole(rows, "a job run by several agents")
         })
     }
@@ -69,9 +101,12 @@ impl Store {
         let earlier = serde_json::to_string(&m.earlier)?;
         self.with(|c| {
             c.execute(
-                "INSERT OR REPLACE INTO team_members (thread_id, lead_id, at, until, halted, earlier)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![m.thread, m.lead, m.at, m.until, m.halted, earlier],
+                "INSERT OR REPLACE INTO team_members
+                 (thread_id, lead_id, at, until, halted, earlier, turn, stopping)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    m.thread, m.lead, m.at, m.until, m.halted, earlier, m.turn, m.stopping
+                ],
             )?;
             Ok(())
         })
@@ -105,8 +140,8 @@ impl Store {
     pub fn team_members(&self) -> Result<Vec<TeamMember>> {
         self.with(|c| {
             let mut st = c.prepare(
-                "SELECT thread_id, lead_id, at, until, halted, earlier FROM team_members
-                 ORDER BY at, rowid",
+                "SELECT thread_id, lead_id, at, until, halted, earlier, turn, stopping
+                 FROM team_members ORDER BY at, rowid",
             )?;
             let rows = st.query_map([], |r| {
                 Ok(TeamMember {
@@ -116,6 +151,8 @@ impl Store {
                     until: r.get(3)?,
                     halted: r.get(4)?,
                     earlier: json(r, 5)?,
+                    turn: r.get(6)?,
+                    stopping: r.get(7)?,
                 })
             })?;
             whole(rows, "who works on a job")
@@ -136,7 +173,9 @@ mod tests {
             at: 30,
             until: None,
             earlier: vec![(1, 5), (9, 20)],
-            halted: false,
+            halted: true,
+            turn: Some(7),
+            stopping: true,
         };
         s.keep_team_member(&m).unwrap();
         assert_eq!(s.team_members().unwrap(), [m]);
@@ -148,5 +187,15 @@ mod tests {
         assert_eq!(s.hushed().unwrap(), ["a"]);
         s.with(|c| super::super::deleted::clear(c, "a")).unwrap();
         assert!(s.hushed().unwrap().is_empty() && s.team_members().unwrap().is_empty());
+        // When they were all stopped goes with the job's next start, and with the next job.
+        let stopped = || s.team_jobs().unwrap()[0].stopped;
+        s.open_team_job("lead", 1).unwrap();
+        s.stop_team_job("lead", Some(5)).unwrap();
+        assert_eq!(stopped(), Some(5));
+        s.stop_team_job("lead", None).unwrap();
+        assert_eq!(stopped(), None);
+        s.stop_team_job("lead", Some(6)).unwrap();
+        s.open_team_job("lead", 9).unwrap();
+        assert_eq!(stopped(), None);
     }
 }

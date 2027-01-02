@@ -832,6 +832,10 @@ impl Workspace {
         if let Some((_, task)) = task {
             task.detach();
         }
+        // It has left the job since.
+        if self.team_lead(id) != lead {
+            return;
+        }
         let on = self.board_on();
         let (news, _) = self.news_for(lead, id);
         if !on || news.is_empty() || !self.takes_news(id) {

@@ -7249,11 +7249,14 @@ impl Workspace {
             && quiet.is_none()
             && !again
             && (said_at.is_some() || !self.goes_on_with(&text));
-        // As it's written: on a job or by itself (`team`).
-        if along && asked_anew && lineage::is_users(&text) {
-            self.team_asked(id);
+        // As it's written: on a job or by itself (`team`). Nothing is asked of its agent where
+        // there's nothing to send, or Trek answers it.
+        let alone = along && asked_anew && lineage::is_users(&text);
+        let ours = builtin_command(&text).is_some();
+        let empty = text.trim().is_empty() && images.is_empty();
+        if !ours && !empty {
+            self.team_sent(id, alone);
         }
-        self.team_heard(id);
         // What agents were given in secret stays out of every message, whoever sends it (an
         // agent's brief for a handoff or a new thread, the phone, the user): it would become an
         // item, a recap and the phone's.
@@ -7349,6 +7352,9 @@ impl Workspace {
             self.persist_items(&id, cx);
             cx.notify();
             return;
+        }
+        if ours {
+            self.team_sent(&id, alone);
         }
         // The agent is waiting on a question: what the user types is their answer, in their own words.
         let question = self
@@ -10700,7 +10706,10 @@ impl Workspace {
             self.mutate_thread(id, cx, |t| t.run_state = state);
             match running {
                 true => self.team_goes_on(id, cx),
-                false => self.deliver_wakes(id, cx),
+                false => {
+                    self.deliver_wakes(id, cx);
+                    self.team_over(id, cx);
+                }
             }
         }
         cx.notify();
@@ -10841,6 +10850,7 @@ impl Workspace {
             if taken {
                 self.team_goes_on(id, cx);
             } else {
+                self.team_over(id, cx);
                 cx.emit(WorkspaceEvent::Toast {
                     message: t!("answer-session-ended"),
                     undo: None,
@@ -13755,7 +13765,7 @@ impl Workspace {
         }
     }
 
-    /// Answer one of Trek's own commands (`BUILTIN_COMMANDS`, `/clear`) in thread `id`, or in the
+    /// Answer one of Trek's own commands (`builtin_command`) in thread `id`, or in the
     /// draft (`None`). `None` when `text` isn't one Trek answers there: it goes to the agent.
     fn run_builtin_command(
         &mut self,
@@ -13763,7 +13773,7 @@ impl Workspace {
         text: &str,
         cx: &mut Context<Self>,
     ) -> Option<Said> {
-        let cmd = text.strip_prefix('/')?.split_whitespace().next()?;
+        let cmd = builtin_command(text)?;
         let thread = match id {
             Some(id) => Some(self.thread(id)?.clone()),
             None => None,
@@ -15076,6 +15086,24 @@ pub fn init(cx: &mut App) -> Entity<Workspace> {
     let ws = cx.new(Workspace::new);
     cx.set_global(GlobalWorkspace(ws.clone()));
     ws
+}
+
+/// The command `text` is, if it's one Trek answers itself (`run_builtin_command`).
+fn builtin_command(text: &str) -> Option<&str> {
+    let cmd = text.trim().strip_prefix('/')?.split_whitespace().next()?;
+    matches!(
+        cmd,
+        "permissions"
+            | "access"
+            | "mode"
+            | "clear"
+            | "new"
+            | "usage"
+            | "context"
+            | "cost"
+            | "model"
+    )
+    .then_some(cmd)
 }
 
 /// Commands Trek handles itself, shown first in the `/` menu.
