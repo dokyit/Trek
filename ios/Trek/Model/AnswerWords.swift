@@ -53,6 +53,9 @@ nonisolated enum AnswerWords {
         }, list.loose ? "\n\n" : "\n")
     }
 
+    /// A paragraph's or a heading's words.
+    static func line(_ markdown: String) -> String { text(inline(markdown)) }
+
     private static func inline(_ markdown: String) -> [Piece] {
         let parsed = Inline.parsed(markdown)
         return parsed.runs.map { run in

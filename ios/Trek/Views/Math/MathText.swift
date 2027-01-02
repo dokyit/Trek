@@ -258,16 +258,7 @@ enum MathInline {
     static func text(_ markdown: String, size: CGFloat, weight: Font.Weight, dark: Bool, projectHue: Int?) -> Text {
         let b = Array(markdown.utf8)
         let regions = MathDetect.regions(b)
-        var masked = [UInt8]()
-        masked.reserveCapacity(b.count)
-        var at = 0
-        for (n, r) in regions.enumerated() {
-            masked.append(contentsOf: b[at..<r.range.lowerBound])
-            masked.append(contentsOf: Array(String(placeholder(n)).utf8))
-            at = r.range.upperBound
-        }
-        masked.append(contentsOf: b[at...])
-        let attributed = Inline.parsed(String(decoding: masked, as: UTF8.self))
+        let attributed = masked(b, regions)
 
         var parts: [Text] = []
         for run in attributed.runs {
@@ -290,6 +281,39 @@ enum MathInline {
             if start < slice.endIndex { parts.append(Text(AttributedString(slice[start..<slice.endIndex]))) }
         }
         return joined(parts[...])
+    }
+
+    /// `b` read as Markdown, with each formula a placeholder.
+    private static func masked(_ b: [UInt8], _ regions: [MathDetect.Region]) -> AttributedString {
+        var masked = [UInt8]()
+        masked.reserveCapacity(b.count)
+        var at = 0
+        for (n, r) in regions.enumerated() {
+            masked.append(contentsOf: b[at..<r.range.lowerBound])
+            masked.append(contentsOf: Array(String(placeholder(n)).utf8))
+            at = r.range.upperBound
+        }
+        masked.append(contentsOf: b[at...])
+        return Inline.parsed(String(decoding: masked, as: UTF8.self))
+    }
+
+    /// The words `text(…)` shows, with "…" for each formula it draws, and those formulas' sources
+    /// (one it can't draw shows its source).
+    static func words(_ markdown: String) -> (words: String, drawn: [String]) {
+        let b = Array(markdown.utf8)
+        let regions = MathDetect.regions(b)
+        var words = "", drawn: [String] = []
+        for c in masked(b, regions).characters {
+            guard let n = index(c), n < regions.count else { words.append(c); continue }
+            let source = regions[n].source(b)
+            if regions[n].closed, MathRender.image(regions[n].tex(b), display: false, em: 16 * MathRender.scale) != nil {
+                words += "…"
+                drawn.append(source)
+            } else {
+                words += source
+            }
+        }
+        return (words, drawn)
     }
 
     /// `parts` as one `Text`, nested about log₂(n) deep rather than n: each `Text("\(a)\(b)")` is
