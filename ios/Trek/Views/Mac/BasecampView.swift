@@ -21,8 +21,8 @@ nonisolated struct HeldRange: Equatable {
     }
 }
 
-/// Basecamp, the Mac's activity dashboard: what needs the user, what's ready for review and
-/// what's at work (`BasecampNow`), the plans' limits, then, for today, this week or all time, the
+/// Basecamp, the Mac's activity dashboard: what needs the user and what's ready for review
+/// (`BasecampNow`), the plans' limits, then, for today, this week or all time, the
 /// range's totals, its turns over time and the tables by project and by model
 /// (`BasecampNumbers`). One column on a phone; in an iPad's pane what stands now takes the wide
 /// column and the figures the narrow one beside it. From a Mac before `basecamp_v2`, the older
@@ -65,10 +65,10 @@ struct BasecampView: View {
     /// The rows that wait: what needs the user, then what's finished and unread
     /// (`Basecamp.waiting`, as the count beside "Basecamp" reads it).
     private var review: [ReviewRow] { link?.waiting(range) ?? [] }
-    /// The computer's own threads at work or running something, the longest at it last.
-    private var working: [ThreadSummary] {
-        guard let link else { return [] }
-        return (model.working + model.inBackground).filter { $0.parentId == nil && model.link(for: $0.id) === link }
+    /// How many of the computer's own threads are at work or running something.
+    private var working: Int {
+        guard let link else { return 0 }
+        return BasecampQuiet.atWork(model.threads, owns: { link.owns($0) })
     }
     /// The computer's name, while threads wait that aren't its own: Basecamp is one computer's,
     /// and its "Nothing needs you" then says whose, so it never stands against a list that has some.
@@ -81,7 +81,7 @@ struct BasecampView: View {
     private var wide: Bool { sizeClass == .regular && width >= Self.twoColumns && v2 && !typeSize.isAccessibilitySize }
     /// Nothing waits and nothing runs, in a wide pane with art behind it: the art comes up.
     private var idle: Bool {
-        wide && loaded != nil && review.isEmpty && working.isEmpty && ArtBackdrop.fills(.pane)
+        wide && loaded != nil && review.isEmpty && working == 0 && ArtBackdrop.fills(.pane)
     }
     /// The numbers that stay while the picked range is read: the range before it, and only while
     /// the computer is still expected to answer. Once it's away or didn't answer they'd stand
@@ -185,7 +185,7 @@ struct BasecampView: View {
         }
     }
 
-    /// What stands now: what needs the user, what's ready, what's at work.
+    /// What stands now: what needs the user and what's ready.
     @ViewBuilder
     private var now: some View {
         if loaded != nil {

@@ -1,8 +1,9 @@
 import SwiftUI
 
-// Basecamp as it stands now, before its numbers: what needs the user, what's ready to look at
-// and, on a wide pane, what's at work. Rows lie on the page's own ground with a hairline between
-// them, and an approval whose whole command fits its row is answered there.
+// Basecamp as it stands now, before its numbers: what needs the user and what's ready to look
+// at. Rows lie on the page's own ground with a hairline between them, and an approval whose whole
+// command fits its row is answered there. What's at work has its rows in the threads' list; here
+// it's only counted, when nothing else is listed.
 
 extension EnvironmentValues {
     /// Basecamp in two columns (an iPad's pane): rows carry a mark, buttons stand beside their
@@ -172,17 +173,15 @@ nonisolated enum BasecampQuiet: Equatable {
     case busy
     /// Nothing needs the user, but something is listed under it.
     case nothingNeedsYou
-    /// Nothing needs the user, and `working` threads are at work that this screen doesn't list.
+    /// Nothing needs the user and nothing is listed, but this many threads are at work.
     case atWork(Int)
     /// Nothing needs the user and nothing runs.
     case idle
 
-    /// `listsWork`: threads at work have rows here (a wide pane).
-    static func of(needs: Int, review: Int, working: Int, listsWork: Bool) -> BasecampQuiet {
+    static func of(needs: Int, review: Int, working: Int) -> BasecampQuiet {
         if needs > 0 { return .busy }
-        if review == 0, working == 0 { return .idle }
-        if review == 0, !listsWork { return .atWork(working) }
-        return .nothingNeedsYou
+        if review > 0 { return .nothingNeedsYou }
+        return working > 0 ? .atWork(working) : .idle
     }
 
     /// `apart`: the computer's name while threads wait that aren't its own (another computer's,
@@ -203,6 +202,13 @@ extension BasecampQuiet {
     /// what the list's "Needs you" counts, less that computer's own.
     static func elsewhere(_ threads: [ThreadSummary], owns: (String) -> Bool) -> Int {
         threads.count { $0.waitsOnYou && $0.section != .snoozed && !owns($0.id) }
+    }
+
+    /// How many of `threads` are the shown computer's (`owns`, by id) and at work or running
+    /// something, wherever the list keeps them: a pinned, snoozed or settled one runs as much as
+    /// the rest. Not the threads of sub-agents: the thread that sent them counts for them.
+    static func atWork(_ threads: [ThreadSummary], owns: (String) -> Bool) -> Int {
+        threads.count { $0.parentId == nil && ($0.atWork || $0.runsInBackground) && owns($0.id) }
     }
 }
 
@@ -252,12 +258,12 @@ private struct ShowMore: View {
     }
 }
 
-/// "Needs you" (questions, approvals, plans, failures), "Needs review" (finished threads not
-/// looked at yet) and, in a wide pane, "Working". A row opens its thread.
+/// "Needs you" (questions, approvals, plans, failures) and "Needs review" (finished threads not
+/// looked at yet). A row opens its thread.
 struct BasecampNow: View {
     var rows: [ReviewRow]
-    /// The computer's threads at work, the longest at it last.
-    var working: [ThreadSummary]
+    /// How many of the computer's threads are at work (`BasecampQuiet.atWork`).
+    var working: Int
     /// The computer's name while threads wait elsewhere too (`BasecampQuiet.words(on:)`).
     var apart: String? = nil
     /// What was answered here, kept by the page.
@@ -291,7 +297,7 @@ struct BasecampNow: View {
     @State private var settling = 0
 
     private var mostNeeds: Int { wide ? 5 : 3 }
-    private var mostReview: Int { wide ? 5 : 8 }
+    private var mostReview: Int { wide ? 5 : 3 }
 
     var body: some View {
         let listed = rows.filter { row in
@@ -308,7 +314,7 @@ struct BasecampNow: View {
             return "\(row.threadId)\u{0}\(request ?? "")"
         }
         let review = rows.filter { $0.needsYou != true }
-        let quiet = BasecampQuiet.of(needs: needs.count, review: review.count, working: working.count, listsWork: wide)
+        let quiet = BasecampQuiet.of(needs: needs.count, review: review.count, working: working)
         VStack(alignment: .leading, spacing: 28) {
             if let words = quiet.words(on: apart) {
                 // Alone on the page it's the page's line; over other lists it only says why the
@@ -346,21 +352,6 @@ struct BasecampNow: View {
                     if review.count > mostReview {
                         BasecampHairline()
                         ShowMore(more: review.count - mostReview, expanded: $allReview)
-                    }
-                }
-            }
-            if wide, !working.isEmpty {
-                section("Working", working.count) {
-                    ForEach(Array(working.enumerated()), id: \.element.id) { i, thread in
-                        if i > 0 { BasecampHairline() }
-                        NavigationLink(value: BasecampRoute.thread(thread.id)) {
-                            ThreadRow(thread: thread)
-                                .environment(\.compactRows, false)
-                                .padding(.vertical, 11)
-                                .frame(minHeight: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
                     }
                 }
             }
