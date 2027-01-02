@@ -4,6 +4,7 @@ import dev.trek.mobile.net.RequestFailed
 import dev.trek.mobile.proto.ClientMessage
 import dev.trek.mobile.proto.ClosePullRequests
 import dev.trek.mobile.proto.GetPullRequests
+import dev.trek.mobile.proto.Pull
 import dev.trek.mobile.proto.PullChange
 import dev.trek.mobile.proto.PullList
 import dev.trek.mobile.proto.PullProblem
@@ -28,10 +29,28 @@ data class HeldPulls(
 ) {
     val reading: Boolean get() = asking || list?.status?.reading == true
 
+    /** Those that need the user, in the computer's order: each for its own state, whatever it's stacked with. */
+    val needs: List<Pull> = list?.pulls.orEmpty().filter { it.needs_you }
+
+    /** The projects these are from. */
+    val projects: Set<String> = needs.mapTo(LinkedHashSet()) { it.project_id }
+
+    /** The picked project, while there's more than one to pick from and it's one of them. */
+    val picked: String? = project?.takeIf { projects.size > 1 && it in projects }
+
+    /** What the page lists: those that need the user, or the picked project's. */
+    val shown: List<Pull> = if (picked == null) needs else needs.filter { it.project_id == picked }
+
     /** Nothing has been read yet, and nothing says it can't be. */
     val waits: Boolean get() {
-        val l = list ?: return true
-        return l.pulls.isEmpty() && l.status.read_at == null && !l.status.no_projects && l.status.problems.isEmpty()
+        val status = list?.status ?: return true
+        return needs.isEmpty() && status.read_at == null && !status.no_projects && status.problems.isEmpty()
+    }
+
+    /** Nothing is known of what there is, so an empty page says why ([problems]), not that nothing needs the user. */
+    val blocked: Boolean get() {
+        val status = list?.status ?: return false
+        return status.no_projects || status.read_at == null || status.problems.any { it.project_ids.isEmpty() }
     }
 
     /**
@@ -44,14 +63,14 @@ data class HeldPulls(
         return read.takeIf { !connected || held || now - read > FRESH_MS }
     }
 
-    /** Nothing can be read at all: the GitHub CLI isn't there (`no_gh`) or has no login (`signed_out`). */
-    val closedDoor: String? get() = list?.takeIf { it.pulls.isEmpty() }?.status?.problems?.firstOrNull { it.why == "no_gh" || it.why == "signed_out" && it.project_ids.isEmpty() }?.why
+    /** A line for each thing that couldn't be read. [computer]: its name, where there are several. [name]: a project's. */
+    fun problems(computer: String?, clock: (Long) -> String, name: (String) -> String?): List<String> {
+        val status = list?.status ?: return emptyList()
+        if (status.no_projects) return listOf("None of your projects is on GitHub.")
+        return status.problems.map { it.said(computer, clock, name) }
+    }
 
-    /** A line for each thing that couldn't be read, over the list. [name]: a project's. */
-    fun problems(host: String, clock: (Long) -> String, name: (String) -> String?): List<String> =
-        if (closedDoor != null) emptyList() else list?.status?.problems.orEmpty().map { it.said(host, clock, name) }
-
-    private fun PullProblem.said(host: String, clock: (Long) -> String, name: (String) -> String?): String {
+    private fun PullProblem.said(computer: String?, clock: (Long) -> String, name: (String) -> String?): String {
         val names = project_ids.mapNotNull(name)
         val of = when (names.size) {
             0 -> "your projects"
@@ -60,12 +79,12 @@ data class HeldPulls(
             else -> "${names[0]} and ${names.size - 1} more"
         }
         return when (why) {
-            "signed_out" -> if (names.isNotEmpty()) "The GitHub CLI on $host isn't signed in for $of." else "The GitHub CLI isn't signed in on $host. Run gh auth login in a terminal there."
-            "no_gh" -> "Trek needs the GitHub CLI on $host to read pull requests."
-            "no_access" -> "The GitHub account on $host can't see $of."
-            "offline" -> "$host can't reach GitHub."
+            "signed_out" -> if (names.isNotEmpty()) "GitHub isn't signed in for $of." else "GitHub isn't signed in on ${computer ?: "your computer"}. Run gh auth login there."
+            "no_gh" -> "Trek needs the GitHub CLI on ${computer ?: "your computer"}: cli.github.com."
+            "no_access" -> "Your GitHub account can't see $of."
+            "offline" -> "${computer ?: "Your computer"} can't reach GitHub."
             "limited" -> until?.let { "GitHub asked Trek to wait until ${clock(it)}." } ?: "GitHub asked Trek to wait a while."
-            "not_asked" -> "Not read, as there are too many projects: $of."
+            "not_asked" -> "Not read, too many projects: $of."
             else -> "Couldn't read $of from GitHub."
         }
     }

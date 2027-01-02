@@ -197,6 +197,9 @@ data class UiState(
     /** The machines that are computers: this phone left out. */
     val computers: List<HostUi> get() = hosts.filter { !it.isPhone }
 
+    /** [host]'s name, where it isn't the only computer. */
+    fun nameAmong(host: HostUi): String? = host.name.takeIf { computers.size > 1 }
+
     /**
      * The machine Search and Notes read from: the one picked, else the first computer connected,
      * else this phone (always connected), else the first paired.

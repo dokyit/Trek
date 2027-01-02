@@ -1779,7 +1779,8 @@ level, its connections or its rules.
 #### Pull requests
 
 With `pull_requests` a phone can look at the pull requests of the projects it's shown, and open one:
-its thread, or its page on GitHub. Nothing acts on a pull request from here. A computer without the
+its thread, or its page on GitHub. The apps list the rows that have `needs_you`, each for its own
+state, and leave out the rest. Nothing acts on a pull request from here. A computer without the
 feature has no such page, and its phones don't show the way to it.
 
 `pull_requests` opens the page on this connection. The answer is the whole list as the computer last

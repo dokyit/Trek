@@ -153,7 +153,7 @@ fun PlaceBody(model: AppModel, place: Screen.Place, nav: Nav) {
 enum class PlaceKind(val route: String, val title: String, val icon: Int, val summary: String) {
     Bots(Places.BOTS, "Bots", TrekSymbol.bots, "Telegram, MausBot, Manus and Trek's own"),
     Study(Places.STUDY, "Study", TrekSymbol.study, "Learn, practise, take a quiz or solve a problem, with a tutor"),
-    Pulls(Places.PULL_REQUESTS, "Pull requests", TrekSymbol.pullRequest, "Those of your projects, and what needs you"),
+    Pulls(Places.PULL_REQUESTS, "Pull requests", TrekSymbol.pullRequest, "The ones that need you"),
     Connections(Places.CONNECTIONS, "Connections", TrekSymbol.connections, "Google Workspace, Microsoft 365, GitHub and more"),
 }
 

@@ -210,7 +210,7 @@ struct BasecampPlaceRows: View {
 
     private var places: [Place] { Self.always + (model.pullsLink == nil ? [] : [Self.pulls]) }
     private static let pulls = Place(title: "Pull requests", symbol: TrekSymbol.pullRequest,
-                                     hint: "Those of your projects, and what needs you", route: .pulls)
+                                     hint: "The ones that need you", route: .pulls)
     private static let always = [
         Place(title: IntegrationKind.bots.title, symbol: IntegrationKind.bots.symbol, hint: IntegrationKind.bots.summary,
               route: .integration(.bots)),

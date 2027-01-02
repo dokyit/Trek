@@ -4,12 +4,10 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -59,8 +57,7 @@ class PullShots(private val name: String, private val state: String?) {
         @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
         fun cases() = listOf(
             "night" to null, "paper" to null, "console-aosta" to null, "air-paper" to null, "basecamp-night" to null, "basecamp-paper" to null, "largest-night" to null, "largest-paper" to null,
-            "long-night" to "long", "long-paper" to "long", "closed-night" to null, "empty-night" to "empty", "signed-out-night" to "signed-out",
-            "no-gh-paper" to "no-gh", "no-projects-paper" to "no-projects", "limited-paper" to "limited",
+            "long-night" to "long", "empty-night" to "empty", "empty-paper" to "empty", "signed-out-night" to "signed-out", "limited-paper" to "limited",
         ).map { arrayOf(it.first, it.second) }
     }
 
@@ -89,12 +86,6 @@ class PullShots(private val name: String, private val state: String?) {
         compose.setContent { TrekTheme(model.looks) { TrekRoot(model, startTab = Tab.Basecamp, start = start) } }
         compose.waitUntil(10_000) { model.ui.value.hosts.all { it.connected } && model.ui.value.threads.isNotEmpty() }
         settle()
-        if (name.startsWith("closed")) {
-            compose.onNodeWithTag("pull-requests").performScrollToNode(hasTestTag("pulls-closed"))
-            compose.onNodeWithTag("pulls-closed").performClick()
-            settle()
-            compose.onNodeWithTag("pull-requests").performScrollToNode(hasTestTag("pull-405"))
-        }
         compose.waitForIdle()
         captureScreenRoboImage("build/outputs/roborazzi/pulls-$name.png")
         when (name) {
@@ -103,10 +94,10 @@ class PullShots(private val name: String, private val state: String?) {
             "basecamp-night" -> {
                 compose.onNodeWithTag("place-${Places.PULL_REQUESTS}").performClick()
                 settle()
-                compose.onNodeWithTag("pull-128").assertIsDisplayed()
+                compose.onNodeWithTag("pull-acme/atlas-web#128").assertIsDisplayed()
             }
-            "signed-out-night" -> compose.onNodeWithText("No pull requests to show").assertIsDisplayed()
-            "empty-night" -> compose.onNodeWithText("No open pull requests").assertIsDisplayed()
+            "signed-out-night" -> compose.onNodeWithText("GitHub isn't signed in on your computer. Run gh auth login there.").assertIsDisplayed()
+            "empty-night" -> compose.onNodeWithText("Nothing needs you").assertIsDisplayed()
         }
     }
 
@@ -124,17 +115,17 @@ class PullShots(private val name: String, private val state: String?) {
         settle()
         // (Under the bar counts as displayed.)
         fun at(text: String) = compose.onNodeWithText(text, substring = true).fetchSemanticsNode().boundsInRoot
-        val (line, bar) = at("reach GitHub") to at(" · from ")
+        val (line, bar) = at("reach GitHub") to at("From ")
         assertTrue("$line under $bar", line.top >= bar.bottom)
     }
 
     private fun opensItsThread() {
-        val row = compose.onNodeWithTag("pull-128").fetchSemanticsNode().config
-        val said = row.getOrNull(SemanticsProperties.ContentDescription)?.single().orEmpty()
-        assertTrue(said, said.startsWith("Refresh sessions in the auth middleware, Ready to merge, 14 passed, Approved, pull request 128 in atlas-web, 1 of 3 in a stack, thread "))
+        val (mine, asked) = "pull-acme/atlas-web#128" to "pull-acme/trek-api#412"
+        val row = compose.onNodeWithTag(mine).fetchSemanticsNode().config
+        assertEquals("Refresh sessions in the auth middleware, Ready to merge, atlas-web", row.getOrNull(SemanticsProperties.ContentDescription)?.single())
         assertEquals("Opens its thread", row.getOrNull(SemanticsActions.OnClick)?.label)
-        assertEquals("Opens it on GitHub", compose.onNodeWithTag("pull-412").fetchSemanticsNode().config.getOrNull(SemanticsActions.OnClick)?.label)
-        compose.onNodeWithTag("pull-128").performClick()
+        assertEquals("Opens it on GitHub", compose.onNodeWithTag(asked).fetchSemanticsNode().config.getOrNull(SemanticsActions.OnClick)?.label)
+        compose.onNodeWithTag(mine).performClick()
         settle()
         compose.onNodeWithTag("pull-requests").assertDoesNotExist()
     }

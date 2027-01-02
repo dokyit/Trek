@@ -10,8 +10,8 @@ final class PullsFeed {
     private(set) var list: PullList?
     /// The project picked in the page's menu (the computer's own id for it). Nil: all.
     var project: String?
-    /// That project, while the computer still shows it.
-    var picked: String? { project.flatMap { id in link.projects.contains { $0.id == id } ? id : nil } }
+    /// That project, while there's more than one to pick from and it's one of them.
+    var picked: String? { project.flatMap { projects.count > 1 && projects.contains($0) ? $0 : nil } }
     /// The list is too old for a number beside its name.
     private(set) var aged = false
 
@@ -25,8 +25,16 @@ final class PullsFeed {
 
     init(link: HostLink) { self.link = link }
 
-    /// How many wait for the user, as last read.
-    var needsYou: Int { aged ? 0 : list?.pulls.count(where: \.needsYou) ?? 0 }
+    /// Those that need the user, in the computer's order: each for its own state, whatever it's
+    /// stacked with.
+    var needs: [Pull] { list?.pulls.filter(\.needsYou) ?? [] }
+    /// What the page lists: these, or the picked project's.
+    var shown: [Pull] { picked.map { id in needs.filter { $0.projectId == id } } ?? needs }
+    /// The projects these are from.
+    var projects: Set<String> { Set(needs.map(\.projectId)) }
+
+    /// How many need the user, as last read.
+    var needsYou: Int { aged ? 0 : needs.count }
 
     /// The page is up and the computer is there: asks, and lets go as the task ends.
     func run(_ model: AppModel) async {
@@ -91,28 +99,35 @@ final class PullsFeed {
         return link.connection != .connected || held || old ? read : nil
     }
 
-    /// Nothing can be read at all, and why: the GitHub CLI isn't there or has no login, or there's
-    /// no project to ask about.
-    var closedDoor: PullProblem.Why? {
-        guard let list, list.pulls.isEmpty else { return nil }
-        return list.status.problems?.first { $0.why == .noGh || $0.why == .signedOut && ($0.projectIds ?? []).isEmpty }?.why
+    /// Nothing has been read yet, and nothing says it can't be.
+    var waits: Bool {
+        guard let list else { return true }
+        return needs.isEmpty && list.status.readAt == nil && list.status.noProjects != true && (list.status.problems ?? []).isEmpty
     }
 
-    /// A line for each thing that couldn't be read, over the list. `name`: a project's.
-    func problems(name: (String) -> String?) -> [String] {
-        guard let list, closedDoor == nil else { return [] }
-        return (list.status.problems ?? []).map { p in
+    /// Nothing is known of what there is, so an empty page says why (`problems`), not that nothing
+    /// needs the user.
+    var blocked: Bool {
+        guard let status = list?.status else { return false }
+        return status.noProjects == true || status.readAt == nil || (status.problems ?? []).contains { ($0.projectIds ?? []).isEmpty }
+    }
+
+    /// A line for each thing that couldn't be read. `computer`: its name, where there are several.
+    func problems(computer: String?, name: (String) -> String?) -> [String] {
+        guard let status = list?.status else { return [] }
+        if status.noProjects == true { return ["None of your projects is on GitHub."] }
+        return (status.problems ?? []).map { p in
             let names = (p.projectIds ?? []).compactMap(name)
             let of = names.isEmpty ? "your projects" : names.count > 2 ? "\(names[0]) and \(names.count - 1) more" : names.formatted(.list(type: .and))
             switch p.why {
-            case .signedOut where !names.isEmpty: return "The GitHub CLI on \(link.name) isn't signed in for \(of)."
-            case .signedOut: return "The GitHub CLI isn't signed in on \(link.name). Run gh auth login in a terminal there."
-            case .noGh: return "Trek needs the GitHub CLI on \(link.name) to read pull requests."
-            case .noAccess: return "The GitHub account on \(link.name) can't see \(of)."
-            case .offline: return "\(link.name) can't reach GitHub."
+            case .signedOut where !names.isEmpty: return "GitHub isn't signed in for \(of)."
+            case .signedOut: return "GitHub isn't signed in on \(computer ?? "your computer"). Run gh auth login there."
+            case .noGh: return "Trek needs the GitHub CLI on \(computer ?? "your computer"): cli.github.com."
+            case .noAccess: return "Your GitHub account can't see \(of)."
+            case .offline: return "\(computer ?? "Your computer") can't reach GitHub."
             case .limited: return p.until.map { "GitHub asked Trek to wait until \(When.clock($0))." } ?? "GitHub asked Trek to wait a while."
             case .failed: return "Couldn't read \(of) from GitHub."
-            case .notAsked: return "Not read, as there are too many projects: \(of)."
+            case .notAsked: return "Not read, too many projects: \(of)."
             }
         }
     }

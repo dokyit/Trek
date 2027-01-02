@@ -1603,7 +1603,7 @@ tests = ["crates/trek-app/tests/designs.rs", "crates/trek-app/src/remote/designs
 [[feature]]
 id = "phone-pull-requests"
 area = "iPhone"
-what = "On the phone and iPad, a list of the projects' pull requests says which need the user, which stand on another and how each one's checks and review are, and opens its thread or its page on GitHub"
+what = "On the phone and iPad, a list has the projects' pull requests that need the user (ready to merge, failing, sent back or to review), and opens each one's thread or its page on GitHub"
 macos = "yes"
 windows = "yes"
 linux = "yes"
